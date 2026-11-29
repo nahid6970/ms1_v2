@@ -1,0 +1,21 @@
+{
+  "top_n": 100,
+  "skip_hidden": false,
+  "follow_dir_symlinks": false,
+  "exclude_patterns": [
+    "node_modules/*"
+  ],
+  "exclude_enabled": false,
+  "dirs_first": true,
+  "show_tooltips": false,
+  "top_files_cols": [
+    0,
+    1
+  ],
+  "tree_cols": [
+    1,
+    2,
+    3,
+    6
+  ]
+}
