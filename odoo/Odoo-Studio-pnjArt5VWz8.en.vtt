@@ -1,0 +1,191 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.000 --> 00:00:08.820 align:start position:19%
+hello dear odoors in this video we'll
+talk about some basic concepts namely
+
+00:00:05.580 --> 00:00:13.799 align:start position:19%
+models views and Fields so we can better
+understand how Studio works we will also
+
+00:00:11.460 --> 00:00:18.300 align:start position:19%
+discover the app together so let's get
+into it
+
+00:00:15.420 --> 00:00:22.500 align:start position:19%
+first let's talk about models models
+Define the data that the upper module
+
+00:00:20.340 --> 00:00:28.260 align:start position:19%
+should contain they represent different
+business Concepts such as sales orders
+
+00:00:25.019 --> 00:00:32.399 align:start position:19%
+contacts products and so on let's access
+the product template model for example
+
+00:00:30.840 --> 00:00:36.960 align:start position:19%
+I can click right here my sales
+application and access my products this
+
+00:00:35.219 --> 00:00:40.500 align:start position:19%
+model includes all the products in our
+database and each product is a record in
+
+00:00:39.239 --> 00:00:45.780 align:start position:19%
+this model
+each model contains a series of fields
+
+00:00:42.660 --> 00:00:50.879 align:start position:19%
+which are used to sort data for example
+if I click on this product right here
+
+00:00:47.640 --> 00:00:55.079 align:start position:19%
+the field product name contains well you
+guessed it the name of this particular
+
+00:00:52.620 --> 00:00:59.579 align:start position:19%
+product while a field can be sold
+contains a value used to determine
+
+00:00:57.480 --> 00:01:04.680 align:start position:19%
+whether the product can be sold
+now as you can see these two Fields
+
+00:01:02.399 --> 00:01:10.020 align:start position:19%
+don't look the same one is a text field
+and the other one is a checkbox that is
+
+00:01:07.740 --> 00:01:13.979 align:start position:19%
+because in odoo there are different type
+of fields but we'll talk more about
+
+00:01:11.760 --> 00:01:19.500 align:start position:19%
+fields in the next video there's lots to
+say and what about views oh yes views
+
+00:01:17.040 --> 00:01:24.119 align:start position:19%
+views Define how the data of a model
+should be displayed and are mostly made
+
+00:01:21.540 --> 00:01:28.200 align:start position:19%
+up of XML a marketed language just like
+HTML
+
+00:01:25.560 --> 00:01:32.880 align:start position:19%
+one model can have several views which
+are simply different ways to show the
+
+00:01:29.759 --> 00:01:38.220 align:start position:19%
+same data so for example in nodu we have
+our beloved kanban view it can also be
+
+00:01:35.220 --> 00:01:42.659 align:start position:19%
+the form view list view calendar view so
+here for the product template model this
+
+00:01:40.320 --> 00:01:47.340 align:start position:19%
+is the form view but if I go back to see
+all my products I'm still in the product
+
+00:01:44.759 --> 00:01:50.759 align:start position:19%
+template model but this is the kanban
+view
+
+00:01:48.180 --> 00:01:54.780 align:start position:19%
+I can select another one using the icons
+here on the right for example the list
+
+00:01:53.340 --> 00:01:59.159 align:start position:19%
+View
+there are also other Concepts involved
+
+00:01:56.880 --> 00:02:03.299 align:start position:19%
+in models such as access rights and
+filter rules but we won't go into that
+
+00:02:01.259 --> 00:02:06.780 align:start position:19%
+for now so before we discover Studio
+let's summarize what we've learned so
+
+00:02:05.520 --> 00:02:10.860 align:start position:19%
+far
+in your database you have different
+
+00:02:08.759 --> 00:02:15.599 align:start position:19%
+models which contain the list of fields
+used to store the data as well as the
+
+00:02:13.260 --> 00:02:19.440 align:start position:19%
+access right filter rules and the views
+that the model renders okay now let's
+
+00:02:18.000 --> 00:02:22.620 align:start position:19%
+open Studio
+so we're still in the product template
+
+00:02:21.060 --> 00:02:26.700 align:start position:19%
+model and I'm going to click on the
+studio icon right here
+
+00:02:25.020 --> 00:02:30.060 align:start position:19%
+we're currently still in the list view
+which means I can customize this view if
+
+00:02:28.980 --> 00:02:34.560 align:start position:19%
+I need to
+you can also switch to another view from
+
+00:02:32.099 --> 00:02:41.420 align:start position:19%
+here using the same view icons on the
+right or by clicking views
+
+00:02:37.680 --> 00:02:41.420 align:start position:19%
+let's select the form View
+
+00:02:41.459 --> 00:02:47.280 align:start position:19%
+so as you can see you can go to the
+model in view you want to change and
+
+00:02:45.180 --> 00:02:51.120 align:start position:19%
+then Open studio from there just like we
+did or you can change views directly
+
+00:02:49.140 --> 00:02:55.680 align:start position:19%
+from Studio what if I want to switch
+models of course let me show you how you
+
+00:02:53.580 --> 00:03:00.360 align:start position:19%
+can do that so if I want to switch to
+the sales order model I can select via
+
+00:02:57.840 --> 00:03:05.160 align:start position:19%
+the menus here orders quotations and
+here I am or if the model is not
+
+00:03:03.120 --> 00:03:09.720 align:start position:19%
+available in the current APP say project
+for example I can just go back to the
+
+00:03:07.560 --> 00:03:13.019 align:start position:19%
+home menu and select another app from
+here
+
+00:03:11.040 --> 00:03:17.220 align:start position:19%
+when you're done with your changes just
+click close
+
+00:03:14.780 --> 00:03:20.580 align:start position:19%
+that's it for this video make sure to
+check out our online documentation if
+
+00:03:19.140 --> 00:03:24.659 align:start position:19%
+you'd like to know more about models
+views and Fields thank you for watching
+
+00:03:22.739 --> 00:03:27.019 align:start position:19%
+and see you in the next one back to you
+in the studio
+

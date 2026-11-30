@@ -1,0 +1,176 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.120 --> 00:00:07.319 align:start position:19%
+hide the road words welcome to the next
+video of this ODU Studio tutorial Series
+
+00:00:05.000 --> 00:00:11.880 align:start position:19%
+in this video we're going to build our
+app from scratch tailor-made for a
+
+00:00:09.360 --> 00:00:15.839 align:start position:19%
+company Sherlock Holmes why start from
+scratch when odoo already has over 60
+
+00:00:13.679 --> 00:00:21.180 align:start position:19%
+apps 1500 models and countless
+connections between them you ask well
+
+00:00:18.300 --> 00:00:25.320 align:start position:19%
+you see our needs are as unique as the
+properties we manage and we need to
+
+00:00:22.859 --> 00:00:29.039 align:start position:19%
+collect very specific information so
+let's get started on building the custom
+
+00:00:27.119 --> 00:00:33.059 align:start position:19%
+real estate app that will meet all of
+our business needs
+
+00:00:30.720 --> 00:00:37.200 align:start position:19%
+let's jump into a database and to create
+a new app I will open studio and click
+
+00:00:35.340 --> 00:00:40.800 align:start position:19%
+on the new app icon here
+you can go right away on the next step
+
+00:00:38.880 --> 00:00:44.460 align:start position:19%
+and this is where you need to choose the
+name for your future app since our
+
+00:00:42.899 --> 00:00:49.920 align:start position:19%
+business Sherlock Holmes is a real
+estate company that's what I will be
+
+00:00:46.379 --> 00:00:54.420 align:start position:19%
+calling my app so real estate
+on the right you can either design your
+
+00:00:52.200 --> 00:00:58.320 align:start position:19%
+Icon by selecting the colors and an icon
+or if you have one you can choose to
+
+00:00:56.460 --> 00:01:02.399 align:start position:19%
+upload your own which is what I will do
+here
+
+00:01:00.180 --> 00:01:05.820 align:start position:19%
+or app is called real estate but you
+also need to choose what our model will
+
+00:01:03.840 --> 00:01:10.860 align:start position:19%
+be called this one app can contain
+multiple models just like the sales app
+
+00:01:07.860 --> 00:01:15.780 align:start position:19%
+as quotations product templates price
+lists and so on here we will create a
+
+00:01:13.439 --> 00:01:21.479 align:start position:19%
+model for different properties so I will
+name it properties
+
+00:01:18.360 --> 00:01:25.619 align:start position:19%
+and leave the selection on the new model
+on the next step we can choose the main
+
+00:01:23.880 --> 00:01:30.600 align:start position:19%
+features we want for the properties
+model the chatter custom sorting And
+
+00:01:28.259 --> 00:01:34.500 align:start position:19%
+archiving are selected by default and it
+usually doesn't hurt to keep them
+
+00:01:32.460 --> 00:01:39.240 align:start position:19%
+what other features should we add Audrey
+I use the project app and I would like
+
+00:01:36.840 --> 00:01:44.579 align:start position:19%
+the same features mainly kanban stages
+and assigning employees
+
+00:01:41.640 --> 00:01:49.680 align:start position:19%
+of course then let's select pipeline
+stages and user assignment is anything
+
+00:01:47.400 --> 00:01:54.960 align:start position:19%
+else missing from the app it would be
+nice to display a picture of the
+
+00:01:51.600 --> 00:02:00.840 align:start position:19%
+property and its value sure let's select
+then picture and monetary value here oh
+
+00:01:58.860 --> 00:02:05.219 align:start position:19%
+and the owner's contact details would
+also be useful I will actually add them
+
+00:02:03.479 --> 00:02:09.599 align:start position:19%
+manually later to show you a bit more
+how we can create relational Fields so
+
+00:02:07.740 --> 00:02:12.500 align:start position:19%
+let's skip that for now and finally
+create your app
+
+00:02:12.540 --> 00:02:18.780 align:start position:19%
+and voila we have created our app and as
+you can see a few elements were already
+
+00:02:17.040 --> 00:02:21.959 align:start position:19%
+automatically added to our new model
+thanks to the suggested features we
+
+00:02:21.000 --> 00:02:26.700 align:start position:19%
+selected
+one quick note about access control when
+
+00:02:24.780 --> 00:02:31.140 align:start position:19%
+you create a new model audu will create
+two different Access Control lists for
+
+00:02:28.739 --> 00:02:36.300 align:start position:19%
+you one for administrators who have all
+access rights and one for internal users
+
+00:02:33.780 --> 00:02:40.800 align:start position:19%
+who have all rights except the ability
+to delete records if you want to learn
+
+00:02:38.940 --> 00:02:46.080 align:start position:19%
+more about access control be sure to
+check out our online documentation
+
+00:02:43.680 --> 00:02:50.519 align:start position:19%
+all right let's close studio and see
+what it looks like
+
+00:02:47.819 --> 00:02:55.920 align:start position:19%
+we have the kanban stage the picture
+field irresponsible the value field we
+
+00:02:53.220 --> 00:02:59.940 align:start position:19%
+added and also the chatter on the right
+we can select the properties menu and
+
+00:02:58.080 --> 00:03:05.400 align:start position:19%
+there we already have several views
+available by default looking great isn't
+
+00:03:02.700 --> 00:03:09.180 align:start position:19%
+it and if we go back to our home menu we
+can also see that a real setup is
+
+00:03:07.019 --> 00:03:12.780 align:start position:19%
+displayed right here
+that's it for this video thank you for
+
+00:03:11.040 --> 00:03:16.400 align:start position:19%
+watching and I will see you in the next
+one back to you in the studio
+

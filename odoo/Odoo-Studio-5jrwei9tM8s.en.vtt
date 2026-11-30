@@ -1,0 +1,235 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:03.560 --> 00:00:09.400 align:start position:19%
+Hi dear Odooers. In this video, we're
+going to talk about reports and how you
+
+00:00:07.440 --> 00:00:13.720 align:start position:19%
+can customize existing reports to suit
+your needs. Let's get started.
+
+00:00:12.160 --> 00:00:18.160 align:start position:19%
+First of all, let's customize the
+default layout of all our reports.
+
+00:00:16.040 --> 00:00:22.440 align:start position:19%
+This is done outside of Studio, so we'll
+go to settings and in the company
+
+00:00:20.080 --> 00:00:28.360 align:start position:19%
+section, I will click configure document
+layout.
+
+00:00:24.280 --> 00:00:31.720 align:start position:19%
+Here, I will add my company's logo.
+And as you can see, Odoo automatically
+
+00:00:30.040 --> 00:00:35.240 align:start position:19%
+adapts the colors that will be used,
+which I will leave as they are.
+
+00:00:34.160 --> 00:00:40.120 align:start position:19%
+Now, let's update the look of our
+reports by choosing the folder theme.
+
+00:00:38.200 --> 00:00:45.320 align:start position:19%
+The rest looks good to me, so I'll just
+continue and save these changes.
+
+00:00:43.400 --> 00:00:50.280 align:start position:19%
+If you want to customize a specific
+report, let's say the sales order
+
+00:00:47.080 --> 00:00:54.680 align:start position:19%
+report, we can access the sales app,
+open Studio,
+
+00:00:52.160 --> 00:00:58.680 align:start position:19%
+and click reports.
+Reports are linked to a model and by
+
+00:00:56.480 --> 00:01:03.240 align:start position:19%
+default, the reports displayed here are
+the ones linked to the current model. In
+
+00:01:00.720 --> 00:01:07.760 align:start position:19%
+this case, the sales order model.
+I can remove the filter to display all
+
+00:01:05.080 --> 00:01:12.600 align:start position:19%
+reports if I need to.
+Now, before you edit an existing report,
+
+00:01:10.200 --> 00:01:16.600 align:start position:19%
+it's best to duplicate it first by
+clicking the three dots here.
+
+00:01:14.880 --> 00:01:20.760 align:start position:19%
+So that I always have the original in
+case of a mistake.
+
+00:01:19.040 --> 00:01:24.760 align:start position:19%
+The first thing I want to do here is
+remove the original version from the
+
+00:01:22.520 --> 00:01:28.880 align:start position:19%
+print menu by disabling this show in
+print menu option.
+
+00:01:26.680 --> 00:01:33.920 align:start position:19%
+And I will also rename it so that I know
+this is our original one.
+
+00:01:32.320 --> 00:01:36.880 align:start position:19%
+That's it for this report. I will now
+access the other one and start working
+
+00:01:35.760 --> 00:01:41.240 align:start position:19%
+on it.
+First thing I want to do again is rename
+
+00:01:38.760 --> 00:01:45.360 align:start position:19%
+this one.
+And we're good to go.
+
+00:01:43.200 --> 00:01:49.760 align:start position:19%
+Now, you may be wondering why some text
+appears with a blue background. Well,
+
+00:01:47.680 --> 00:01:52.520 align:start position:19%
+that text represents placeholders that
+will be updated when you generate the
+
+00:01:51.240 --> 00:01:56.360 align:start position:19%
+report.
+For example, fields like the sales order
+
+00:01:54.240 --> 00:02:01.320 align:start position:19%
+number, dates, or the name of the
+salesperson will show the correct value
+
+00:01:58.640 --> 00:02:05.240 align:start position:19%
+in the final report.
+There are also some conditional blocks
+
+00:02:03.120 --> 00:02:09.960 align:start position:19%
+which have a dotted line around them
+like these address blocks at the top of
+
+00:02:07.040 --> 00:02:13.360 align:start position:19%
+the report or the issue date.
+What's shown in the final report will
+
+00:02:11.720 --> 00:02:17.800 align:start position:19%
+depend on the conditions that have been
+set.
+
+00:02:14.560 --> 00:02:22.480 align:start position:19%
+Here, if I click issue date, we can see
+there are a couple of conditions. If I
+
+00:02:20.040 --> 00:02:27.120 align:start position:19%
+take this one for instance, it will show
+another label, quotation date, rather
+
+00:02:24.440 --> 00:02:32.959 align:start position:19%
+than issue date if the document is not
+an invoice proforma and has a state
+
+00:02:29.520 --> 00:02:38.640 align:start position:19%
+draft or sent.
+Next, let's look at our order lines
+
+00:02:36.400 --> 00:02:43.120 align:start position:19%
+uh and how they're going to be shown.
+What we see here is a dynamic table.
+
+00:02:41.320 --> 00:02:47.400 align:start position:19%
+By dynamic, I mean that it's going to
+expand to show the correct number of
+
+00:02:44.640 --> 00:02:51.520 align:start position:19%
+rows when the report is generated.
+You can also edit the table to show
+
+00:02:49.000 --> 00:02:55.560 align:start position:19%
+exactly the information you need.
+Let's delete this column for instance
+
+00:02:53.360 --> 00:02:59.440 align:start position:19%
+that I don't need.
+And I would like to add a new column at
+
+00:02:57.640 --> 00:03:04.640 align:start position:19%
+the very beginning of my table to show
+our product's category. So, I can simply
+
+00:03:02.000 --> 00:03:08.600 align:start position:19%
+insert it left and name it
+category.
+
+00:03:07.200 --> 00:03:12.959 align:start position:19%
+In the cell just below, to add the
+field, you just type {slash} and select
+
+00:03:11.320 --> 00:03:17.320 align:start position:19%
+field.
+Here, I want to look for my product,
+
+00:03:15.519 --> 00:03:22.480 align:start position:19%
+click the right arrows to show the list
+of related fields, and add
+
+00:03:20.080 --> 00:03:27.400 align:start position:19%
+category.
+That's the one I'm looking for.
+
+00:03:24.959 --> 00:03:31.519 align:start position:19%
+Now, let's talk about the report editor.
+Let's say I want to make the total
+
+00:03:28.800 --> 00:03:36.239 align:start position:19%
+amount of my sales order more visible.
+I can simply select it and format it
+
+00:03:33.920 --> 00:03:42.840 align:start position:19%
+using the options that will just be
+displayed, sorry, just above.
+
+00:03:39.840 --> 00:03:46.840 align:start position:19%
+I can change the color here, as well as
+make it bigger.
+
+00:03:45.000 --> 00:03:51.519 align:start position:19%
+That's better.
+Once we have saved our customized
+
+00:03:48.480 --> 00:03:55.280 align:start position:19%
+report, we can click print preview and
+see all the changes we just made.
+
+00:03:55.840 --> 00:04:01.760 align:start position:19%
+In the sample PDF file here, you can see
+the theme we chose, the new column
+
+00:03:59.880 --> 00:04:06.280 align:start position:19%
+category with the corresponding value
+for each order line, and the more
+
+00:04:03.520 --> 00:04:10.080 align:start position:19%
+visible total amount.
+That's it for this video. If you want to
+
+00:04:08.040 --> 00:04:13.400 align:start position:19%
+learn more about report customization,
+be sure to check out our online
+
+00:04:11.320 --> 00:04:17.840 align:start position:19%
+documentation. Thanks for watching and
+see you in the next one. Back to you in
+
+00:04:15.240 --> 00:04:17.840 align:start position:19%
+the studio.
+

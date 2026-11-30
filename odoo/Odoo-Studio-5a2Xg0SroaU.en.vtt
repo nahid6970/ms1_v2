@@ -1,0 +1,275 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.000 --> 00:00:07.200 align:start position:19%
+hide hero doers in a previous video we
+talked about simple fields in this video
+
+00:00:05.040 --> 00:00:11.880 align:start position:19%
+we will tackle another essential kind of
+fields relational fields as we
+
+00:00:10.019 --> 00:00:16.680 align:start position:19%
+previously mentioned a model usually
+represents a business concept it could
+
+00:00:14.219 --> 00:00:21.359 align:start position:19%
+be an invoice a sales order a product
+and so on and models often need to work
+
+00:00:19.320 --> 00:00:26.699 align:start position:19%
+together to illustrate what happens in a
+business they have relationships
+
+00:00:24.359 --> 00:00:31.679 align:start position:19%
+these relationships are expressed
+through a specific type of field namely
+
+00:00:28.859 --> 00:00:38.579 align:start position:19%
+relational fields there are four types
+of relational Fields many to one one too
+
+00:00:34.920 --> 00:00:42.899 align:start position:19%
+many many to many and related fields
+first let's talk about many-to-one
+
+00:00:40.559 --> 00:00:46.980 align:start position:19%
+fields for example here we are in the
+sales order model and as you can see
+
+00:00:44.760 --> 00:00:50.520 align:start position:19%
+this is linked to the contact model via
+the customer field
+
+00:00:48.539 --> 00:00:54.600 align:start position:19%
+it allows you to indicate which contact
+is linked to the sales order this is
+
+00:00:52.980 --> 00:01:00.000 align:start position:19%
+called a many-to-one relationship
+because many sales orders can refer to
+
+00:00:56.820 --> 00:01:03.660 align:start position:19%
+one contact and we use
+a simple customer
+
+00:01:01.260 --> 00:01:07.740 align:start position:19%
+there are many reasons for that the main
+one is that you want to avoid redundancy
+
+00:01:05.880 --> 00:01:12.240 align:start position:19%
+if you use the text field you would need
+to add the same information such as the
+
+00:01:09.659 --> 00:01:14.760 align:start position:19%
+customer's address email and so on each
+time the same customer would order from
+
+00:01:13.979 --> 00:01:18.720 align:start position:19%
+you
+by only adding it once on the contact
+
+00:01:16.799 --> 00:01:24.000 align:start position:19%
+model you can reuse that information
+anywhere in odoo so that's a many-to-one
+
+00:01:21.479 --> 00:01:26.880 align:start position:19%
+relation you could also look at the
+relationship from the point of view of
+
+00:01:25.560 --> 00:01:32.040 align:start position:19%
+the contact model
+I will access them through the order's
+
+00:01:29.040 --> 00:01:35.820 align:start position:19%
+menu right here and access Brian Baker
+we could add a feel on the contact model
+
+00:01:33.780 --> 00:01:40.020 align:start position:19%
+to list all sales holders that are
+linked to a contact
+
+00:01:37.680 --> 00:01:44.820 align:start position:19%
+here that will be a one-to-many relation
+where one contact contains references to
+
+00:01:42.360 --> 00:01:48.479 align:start position:19%
+many sales orders but let's not do that
+because we can already access the list
+
+00:01:46.380 --> 00:01:52.920 align:start position:19%
+of orders for a contact using this cell
+smart button
+
+00:01:49.979 --> 00:01:59.000 align:start position:19%
+instead let's imagine that rather than
+having to go into each sales orders to
+
+00:01:54.899 --> 00:01:59.000 align:start position:19%
+see the individual order lines like so
+
+00:02:00.659 --> 00:02:06.719 align:start position:19%
+we want to see all the order lines from
+all of the different sales orders linked
+
+00:02:04.560 --> 00:02:11.459 align:start position:19%
+to that specific customer in one single
+single place in this case we also need
+
+00:02:09.599 --> 00:02:16.200 align:start position:19%
+to add a one-to-many field to our
+contact model
+
+00:02:13.020 --> 00:02:20.879 align:start position:19%
+let's go back to it and open Studio
+I will first add a tab by clicking on
+
+00:02:18.720 --> 00:02:26.180 align:start position:19%
+the plus icon right here
+to keep it all organized I will call it
+
+00:02:23.400 --> 00:02:26.180 align:start position:19%
+order lines
+
+00:02:27.000 --> 00:02:29.599 align:start position:19%
+foreign
+
+00:02:29.780 --> 00:02:34.640 align:start position:19%
+field and drag and drop it where I want
+it
+
+00:02:35.340 --> 00:02:38.000 align:start position:19%
+like so
+
+00:02:38.459 --> 00:02:45.780 align:start position:19%
+and the one too many
+last step is to select the reciprocal
+
+00:02:43.260 --> 00:02:50.519 align:start position:19%
+many to one field in this case I will be
+looking for cells Over The Line
+
+00:02:48.780 --> 00:02:54.300 align:start position:19%
+this is only possible because there's
+already a many-to-one relationship
+
+00:02:52.200 --> 00:02:59.519 align:start position:19%
+between the sales order line and the
+contact models right that's right for a
+
+00:02:57.120 --> 00:03:03.599 align:start position:19%
+one-to-many relation to exist there must
+be a minute to one relation as well
+
+00:03:01.560 --> 00:03:07.860 align:start position:19%
+if it does not exist then we have to
+create it first in this situation the
+
+00:03:06.120 --> 00:03:11.159 align:start position:19%
+sales order lines model already has a
+field called customer that is a
+
+00:03:09.480 --> 00:03:16.940 align:start position:19%
+many-to-one field connecting to the
+contacts model so I'm just going to
+
+00:03:13.200 --> 00:03:16.940 align:start position:19%
+select it and confirm
+
+00:03:17.459 --> 00:03:25.319 align:start position:19%
+and voila there are all the lines
+now let's talk about another type of
+
+00:03:22.620 --> 00:03:29.159 align:start position:19%
+Link many too many where many records
+from one model can reference many
+
+00:03:26.940 --> 00:03:34.920 align:start position:19%
+records from another model the typical
+use case is tags for example let's take
+
+00:03:32.519 --> 00:03:39.780 align:start position:19%
+a product with tags both are different
+models a product can have many tags and
+
+00:03:37.980 --> 00:03:43.860 align:start position:19%
+at the same time each tag can be linked
+to many products unlike sales orders
+
+00:03:42.060 --> 00:03:47.760 align:start position:19%
+which can only be linked to one single
+customer
+
+00:03:45.720 --> 00:03:52.560 align:start position:19%
+and finally we have related fields
+related fields defined on the current
+
+00:03:49.980 --> 00:03:54.780 align:start position:19%
+model a field from another model that
+already has a relation with the current
+
+00:03:53.879 --> 00:03:58.440 align:start position:19%
+model
+related fields do not create
+
+00:03:56.220 --> 00:04:02.700 align:start position:19%
+relationships between models but instead
+they use relationships to display
+
+00:04:00.360 --> 00:04:06.599 align:start position:19%
+information on different models
+so for example if I want to add the
+
+00:04:04.860 --> 00:04:11.220 align:start position:19%
+customer's email address on the sales
+order model which already has a relation
+
+00:04:08.640 --> 00:04:18.120 align:start position:19%
+with the contact model I would do that
+through a related field so let's do it
+
+00:04:14.760 --> 00:04:23.100 align:start position:19%
+I will simply access my orders
+and I will add it on a form View
+
+00:04:20.820 --> 00:04:25.800 align:start position:19%
+here I can drag and drop my related
+field
+
+00:04:24.000 --> 00:04:30.120 align:start position:19%
+and select
+the customer
+
+00:04:27.600 --> 00:04:33.680 align:start position:19%
+click on the right arrow right here and
+specify that I want to see his email
+
+00:04:34.440 --> 00:04:38.780 align:start position:19%
+make sure to change the label as well to
+make it clear
+
+00:04:42.540 --> 00:04:46.820 align:start position:19%
+and now we can close studio and see what
+it looks like
+
+00:04:49.139 --> 00:04:55.560 align:start position:19%
+accessing one of the existing sales
+orders here you will see that Brian's
+
+00:04:52.860 --> 00:04:59.280 align:start position:19%
+email now appears on the sales orders
+as you can see fields are one of the
+
+00:04:57.419 --> 00:05:03.479 align:start position:19%
+most critical elements of an ODU
+database and again if you want to learn
+
+00:05:01.500 --> 00:05:06.960 align:start position:19%
+everything about Fields be sure to check
+out our online documentation
+
+00:05:05.220 --> 00:05:10.580 align:start position:19%
+thanks for watching and see you in the
+next one back to you in the studio
+

@@ -1,0 +1,226 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.280 --> 00:00:07.520 align:start position:19%
+hello dear oders in the last video we
+created our own real estate app from
+
+00:00:04.680 --> 00:00:11.840 align:start position:19%
+scratch in this video we'll continue to
+build our app by adding fields to our
+
+00:00:09.280 --> 00:00:16.000 align:start position:19%
+model so that it fully meets our needs
+we'll need to know if a property is for
+
+00:00:13.599 --> 00:00:20.600 align:start position:19%
+sale or for rent who the owner is and
+their contact information as well as
+
+00:00:18.039 --> 00:00:26.640 align:start position:19%
+what type of property it is let's get
+into it let's access or real estate
+
+00:00:23.680 --> 00:00:30.800 align:start position:19%
+application and Open studio since we
+need to gather a lot of information on
+
+00:00:28.640 --> 00:00:35.920 align:start position:19%
+properties we will switch to the form
+View and create new Fields there then we
+
+00:00:34.040 --> 00:00:41.079 align:start position:19%
+can easily reuse those fields on other
+views later first let's add a field to
+
+00:00:38.879 --> 00:00:46.840 align:start position:19%
+check whether the property is for rent
+or for sale the best option here would
+
+00:00:43.680 --> 00:00:52.160 align:start position:19%
+be to use a selection field Define the
+values for
+
+00:00:49.280 --> 00:00:58.920 align:start position:19%
+rent or for
+sale confirm and change the label to
+
+00:00:57.039 --> 00:01:01.920 align:start position:19%
+rent or
+sell
+
+00:01:02.640 --> 00:01:08.799 align:start position:19%
+now let's add the relation to the
+contact model so we can define the
+
+00:01:06.200 --> 00:01:12.759 align:start position:19%
+properties owner for that as you should
+already know if you watch the video on
+
+00:01:10.560 --> 00:01:18.080 align:start position:19%
+relational fields we need to add a many
+to one field so let's add one in this
+
+00:01:15.600 --> 00:01:22.880 align:start position:19%
+tab select a many to one that you can
+simply drag and drop and select the
+
+00:01:20.360 --> 00:01:26.400 align:start position:19%
+target model which will be a contact in
+this
+
+00:01:24.119 --> 00:01:31.840 align:start position:19%
+case and
+confirm we'll rename it to owner
+
+00:01:32.320 --> 00:01:40.880 align:start position:19%
+I will also make this field required to
+make sure that people have to fill in a
+
+00:01:37.759 --> 00:01:45.880 align:start position:19%
+value every time they create a property
+would I be able to create new contacts
+
+00:01:42.759 --> 00:01:49.799 align:start position:19%
+from the real estate app of course as
+you can see here we can disable creation
+
+00:01:48.040 --> 00:01:54.759 align:start position:19%
+of new records from this view if you
+want to but the checkbox is not selected
+
+00:01:52.079 --> 00:01:59.479 align:start position:19%
+by default okay great and could we also
+display the their email address and
+
+00:01:56.840 --> 00:02:03.759 align:start position:19%
+their phone number sure since you
+already added a relational Fields link
+
+00:02:01.640 --> 00:02:08.640 align:start position:19%
+to the contact model we can add any
+fields from that model to properties
+
+00:02:05.640 --> 00:02:12.680 align:start position:19%
+model using related fields let me first
+move the owner to the right so that we
+
+00:02:10.479 --> 00:02:18.200 align:start position:19%
+gather all their information in one
+place now let's add their email by
+
+00:02:15.200 --> 00:02:25.879 align:start position:19%
+selecting a related field and choosing
+that we want to see the owner click the
+
+00:02:21.319 --> 00:02:25.879 align:start position:19%
+right arrow and their
+
+00:02:25.920 --> 00:02:34.640 align:start position:19%
+email you can confirm and make sure to
+relabel to
+
+00:02:32.080 --> 00:02:37.640 align:start position:19%
+email we will do the exact same thing
+for the phone by drag and dropping the
+
+00:02:36.560 --> 00:02:43.319 align:start position:19%
+related
+field selecting the
+
+00:02:40.840 --> 00:02:49.360 align:start position:19%
+owner and specifying that we want to see
+their phone
+
+00:02:45.440 --> 00:02:53.200 align:start position:19%
+displayed I will rename it once again
+and this is a great reminder to always
+
+00:02:51.040 --> 00:02:59.800 align:start position:19%
+check the widgets because we actually do
+have a form widget available
+
+00:02:56.080 --> 00:03:05.560 align:start position:19%
+here perfect now let's maybe add a field
+so we can select the type of property to
+
+00:03:02.680 --> 00:03:10.200 align:start position:19%
+do so I will select a selection field
+and specify the options which could be a
+
+00:03:08.799 --> 00:03:18.120 align:start position:19%
+house in this
+case an
+
+00:03:12.959 --> 00:03:18.120 align:start position:19%
+apartment maybe land as well and
+
+00:03:18.799 --> 00:03:22.200 align:start position:19%
+offices I will
+
+00:03:22.760 --> 00:03:31.680 align:start position:19%
+confirm and name it property type
+whoops property type
+
+00:03:31.799 --> 00:03:38.680 align:start position:19%
+great finally let's add a multi-line
+text field for the address so we can
+
+00:03:36.680 --> 00:03:45.159 align:start position:19%
+have enough room if the address is too
+long I will select the multi-line text
+
+00:03:42.760 --> 00:03:51.159 align:start position:19%
+here and
+simply renaming address could we remove
+
+00:03:48.680 --> 00:03:56.840 align:start position:19%
+the canand save button that way our
+employees can only change the stage in a
+
+00:03:53.400 --> 00:04:01.200 align:start position:19%
+Canan view absolutely you can simply
+select the field it opens the properties
+
+00:03:59.360 --> 00:04:06.079 align:start position:19%
+tab and at the bottom you can always
+remove any field from the
+
+00:04:03.560 --> 00:04:11.120 align:start position:19%
+view all right let's close studio and
+test what we've done so far I will
+
+00:04:08.519 --> 00:04:18.959 align:start position:19%
+create our first property here that will
+be our Charming house in
+
+00:04:14.760 --> 00:04:18.959 align:start position:19%
+Brussels the value is
+
+00:04:19.799 --> 00:04:31.800 align:start position:19%
+500,000 it is obviously for sale and
+it's a house the address is 123 Happy
+
+00:04:28.120 --> 00:04:37.199 align:start position:19%
+Street in 1 ,000
+Brussels and we'll save it right I
+
+00:04:35.160 --> 00:04:41.600 align:start position:19%
+forgot to fill in the owner here because
+we made it mandatory before so we'll fix
+
+00:04:39.199 --> 00:04:41.600 align:start position:19%
+that right
+
+00:04:42.400 --> 00:04:49.560 align:start position:19%
+away now I still need to add a few more
+simple Fields so I'll do that offscreen
+
+00:04:47.600 --> 00:04:54.199 align:start position:19%
+and I will see you in the next video
+back to you in the
+
+00:04:51.199 --> 00:04:54.199 align:start position:19%
+studio
+

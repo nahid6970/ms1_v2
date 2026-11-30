@@ -1,0 +1,350 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.080 --> 00:00:07.399 align:start position:19%
+hello dear oders in this video we'll
+create menus so we can access everything
+
+00:00:04.920 --> 00:00:11.719 align:start position:19%
+we need directly from our app we'll also
+look at how we can optimize our app by
+
+00:00:09.400 --> 00:00:15.200 align:start position:19%
+adding search filters and domains so
+let's get
+
+00:00:12.759 --> 00:00:19.160 align:start position:19%
+started so I'm already in studio in the
+app we created I want to be able to
+
+00:00:17.359 --> 00:00:23.240 align:start position:19%
+easily access the records of my real
+estate agents and my other contacts so
+
+00:00:21.720 --> 00:00:28.080 align:start position:19%
+the first thing we're going to do is
+provide access to the employee and
+
+00:00:25.240 --> 00:00:32.840 align:start position:19%
+contact models from the apps menu to do
+so I'm going to click here on the Ed
+
+00:00:30.199 --> 00:00:37.600 align:start position:19%
+menu and as you can see we already have
+some menu items that were created when
+
+00:00:34.840 --> 00:00:42.840 align:start position:19%
+we created the app we can add new menus
+items by clicking the new menu button
+
+00:00:39.719 --> 00:00:48.760 align:start position:19%
+here and I will call here my first menu
+agents and Link it to an existing models
+
+00:00:46.000 --> 00:00:48.760 align:start position:19%
+in this case my
+
+00:00:49.760 --> 00:00:57.320 align:start position:19%
+employees and I can confirm for this
+first menu the second menu I would like
+
+00:00:54.280 --> 00:01:02.840 align:start position:19%
+to create will be for my contact but it
+will also contain two sub menus to do so
+
+00:00:59.920 --> 00:01:07.159 align:start position:19%
+so I can create a new menu that I can
+name
+
+00:01:04.080 --> 00:01:14.159 align:start position:19%
+contacts and specify it as a parent menu
+for now again confirm and for my two sub
+
+00:01:11.040 --> 00:01:19.159 align:start position:19%
+menus I will do the same one will be for
+my Seekers and here in this case I will
+
+00:01:16.920 --> 00:01:22.079 align:start position:19%
+again link it to an existing model in
+this case
+
+00:01:22.119 --> 00:01:27.360 align:start position:19%
+contact I can confirm and I will do the
+same for my
+
+00:01:28.240 --> 00:01:33.079 align:start position:19%
+owners linked to the contact
+
+00:01:33.560 --> 00:01:40.079 align:start position:19%
+model like
+this now to specify that these two
+
+00:01:38.240 --> 00:01:46.000 align:start position:19%
+should be the submenus of the contacts
+menu I can simply slide them to the
+
+00:01:42.560 --> 00:01:49.759 align:start position:19%
+right like so and one last um thing I
+would like to do here would be to keep
+
+00:01:47.840 --> 00:01:54.360 align:start position:19%
+the configuration at the end of the menu
+bar so to do so I can simply drag and
+
+00:01:52.040 --> 00:01:56.880 align:start position:19%
+drop the whole block here at the bottom
+I think that's it for the menu so I will
+
+00:01:55.799 --> 00:02:02.640 align:start position:19%
+confirm my
+changes and how will all do not to only
+
+00:01:59.439 --> 00:02:06.920 align:start position:19%
+display owners or Seekers for that we
+need to apply filters and more precisely
+
+00:02:04.799 --> 00:02:11.400 align:start position:19%
+filter rules so I'll click on the filter
+rules tab here and this is where all the
+
+00:02:09.679 --> 00:02:16.319 align:start position:19%
+existing filter rules related to the
+current model appear some filter rules
+
+00:02:13.920 --> 00:02:20.160 align:start position:19%
+are automatically created for example
+when a user saves the current search to
+
+00:02:18.120 --> 00:02:24.440 align:start position:19%
+use it by default like it's the case
+here we can also create new ones and
+
+00:02:22.840 --> 00:02:29.840 align:start position:19%
+that's what we'll do here for each sub
+menu so I'll go ahead and and click on
+
+00:02:26.560 --> 00:02:36.000 align:start position:19%
+the new button I can give a name to this
+a new filter of ours so I will call it
+
+00:02:33.239 --> 00:02:41.480 align:start position:19%
+Seekers leave it available for all users
+and Link it to the proper model which is
+
+00:02:38.480 --> 00:02:45.640 align:start position:19%
+contact in this case I also want to
+specify that it's it will be the default
+
+00:02:43.280 --> 00:02:50.440 align:start position:19%
+filter as soon as you click on the menu
+and for the action you want to be
+
+00:02:47.000 --> 00:02:55.000 align:start position:19%
+looking for the menu name so again
+Seekers finally I'll add a domain which
+
+00:02:53.319 --> 00:02:59.440 align:start position:19%
+is what allows us to define the
+conditions to be used for filtering the
+
+00:02:57.120 --> 00:03:04.400 align:start position:19%
+records domains are actually used in
+many places in no and we'll see a few
+
+00:03:01.599 --> 00:03:09.159 align:start position:19%
+other examples later on in this video so
+we'll add our condition and the one we
+
+00:03:07.480 --> 00:03:15.000 align:start position:19%
+want to be adding will be that to
+specify that our contact
+
+00:03:11.959 --> 00:03:20.959 align:start position:19%
+type here should be
+secer or I can add another one it could
+
+00:03:18.400 --> 00:03:25.440 align:start position:19%
+also be both and you should make sure
+that it can match any of those records
+
+00:03:22.799 --> 00:03:30.200 align:start position:19%
+so make sure to also um switch this
+option here that's it for this filter I
+
+00:03:28.040 --> 00:03:34.439 align:start position:19%
+will save it and to make it easier for
+the second one you can actually
+
+00:03:31.480 --> 00:03:39.799 align:start position:19%
+duplicate it and then adap adapt it
+slightly so that it applies to
+
+00:03:37.159 --> 00:03:45.400 align:start position:19%
+owners looking for the owner's menu as
+well and then change the domain
+
+00:03:43.159 --> 00:03:49.360 align:start position:19%
+accordingly could we apply a similar
+domain to the owner field in the
+
+00:03:47.200 --> 00:03:54.840 align:start position:19%
+properties model I'd like to restrict
+the selection to owners only that makes
+
+00:03:52.319 --> 00:03:59.720 align:start position:19%
+sense of course to do so let's switch to
+our properties model access the form
+
+00:03:57.560 --> 00:04:03.840 align:start position:19%
+View and select our owner field this
+this is where I'll be able to add a
+
+00:04:01.439 --> 00:04:08.360 align:start position:19%
+domain here on the left and you can add
+here our conditions just like we've done
+
+00:04:06.360 --> 00:04:15.000 align:start position:19%
+so here we want to specify again that
+our contact type has to be an
+
+00:04:11.319 --> 00:04:19.600 align:start position:19%
+owner or of course it could be both and
+again make sure that it can match any of
+
+00:04:16.840 --> 00:04:24.160 align:start position:19%
+those rules that's exactly what I wanted
+thank you great and the last domain
+
+00:04:22.520 --> 00:04:28.360 align:start position:19%
+example I'd like to show you is on
+search filters so let's say we want to
+
+00:04:26.560 --> 00:04:33.039 align:start position:19%
+be able to search separately for
+properties that are either for rent or
+
+00:04:30.400 --> 00:04:37.960 align:start position:19%
+for sale to do that we need to customize
+the search View and add filters
+
+00:04:35.720 --> 00:04:42.600 align:start position:19%
+components so I will drag and drop this
+block
+
+00:04:39.080 --> 00:04:48.160 align:start position:19%
+here and uh name my first uh filter so
+that one will be for
+
+00:04:44.440 --> 00:04:55.440 align:start position:19%
+rent and add a domain again this time on
+the rent or sale field and specify the
+
+00:04:51.800 --> 00:05:01.320 align:start position:19%
+um value for rent I can confirm this one
+and drag and drop a new
+
+00:04:58.199 --> 00:05:07.199 align:start position:19%
+component that will will be for
+sale and add my domain on the same uh
+
+00:05:04.320 --> 00:05:13.160 align:start position:19%
+field so uh rent or
+sale but for the OD value this time and
+
+00:05:10.639 --> 00:05:18.240 align:start position:19%
+confirm now to make it a little bit more
+clean I could also add a
+
+00:05:15.280 --> 00:05:23.039 align:start position:19%
+separator just like that what if I made
+a mistake and I need to change the
+
+00:05:20.639 --> 00:05:28.759 align:start position:19%
+conditions then you can just go back on
+your filter click the domain and change
+
+00:05:25.440 --> 00:05:33.280 align:start position:19%
+the conditions at any time now I think
+we're ready to test or changes so let's
+
+00:05:30.600 --> 00:05:37.600 align:start position:19%
+close Studio wait can we add one last
+thing I'd like to access an owner's
+
+00:05:35.360 --> 00:05:42.479 align:start position:19%
+properties from the contact form that's
+a great idea for this we can add a smart
+
+00:05:40.120 --> 00:05:47.280 align:start position:19%
+button to the contact form so let's
+access it via the new menus we created
+
+00:05:44.720 --> 00:05:52.120 align:start position:19%
+and switch to the form view the plus
+icon here will create our new uh smart
+
+00:05:49.479 --> 00:05:55.680 align:start position:19%
+button which I will name
+properties and I will select an icon for
+
+00:05:54.440 --> 00:06:00.280 align:start position:19%
+it
+too now in order to be able to add a
+
+00:05:58.560 --> 00:06:03.960 align:start position:19%
+button there must must be an existing
+relationship between the two models and
+
+00:06:02.400 --> 00:06:07.599 align:start position:19%
+that's the case here since we've added
+the owner field to the properties model
+
+00:06:06.120 --> 00:06:13.479 align:start position:19%
+so that will be the field I will be
+looking for owner linked to
+
+00:06:10.680 --> 00:06:17.880 align:start position:19%
+properties I cannot confirm and it adds
+or smart button I think it's time to
+
+00:06:15.880 --> 00:06:23.599 align:start position:19%
+close studio and see what it all looks
+like if I select our Seekers uh submenu
+
+00:06:21.520 --> 00:06:29.039 align:start position:19%
+only my contacts defined as Seekers will
+be displayed and the same goes for our
+
+00:06:26.199 --> 00:06:35.319 align:start position:19%
+owners if I select one of them we see
+their properties displayed on
+
+00:06:31.680 --> 00:06:41.120 align:start position:19%
+top for my properties I can now quickly
+um filter them whether they're for rent
+
+00:06:37.639 --> 00:06:45.880 align:start position:19%
+or for sale and if I create a new one
+and want to specify the owner only the
+
+00:06:43.319 --> 00:06:49.919 align:start position:19%
+contacts defined as owners will be
+displayed can you believe how easy it
+
+00:06:48.160 --> 00:06:54.080 align:start position:19%
+was to add new menus to our app and
+create new filters to our models now our
+
+00:06:52.560 --> 00:06:58.080 align:start position:19%
+app is fully functional and more
+enjoyable to use that's it for this
+
+00:06:56.440 --> 00:07:00.720 align:start position:19%
+video thank you for watching and I'll
+see you in the next one back to you in
+
+00:06:59.919 --> 00:07:03.720 align:start position:19%
+the
+studio
+

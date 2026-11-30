@@ -1,0 +1,201 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:04.000 --> 00:00:09.960 align:start position:19%
+Hi there Odooers. In this video, we're
+going to talk about approval rules.
+
+00:00:08.160 --> 00:00:14.560 align:start position:19%
+These rules let you define when an
+approval step is needed before certain
+
+00:00:12.000 --> 00:00:18.480 align:start position:19%
+actions can be completed in Odoo.
+At Sherlock Holmes, we want to keep a
+
+00:00:16.320 --> 00:00:22.200 align:start position:19%
+close eye on our outgoing payments, so
+we're going to make sure vendor bills
+
+00:00:20.080 --> 00:00:26.480 align:start position:19%
+are over 1,000 euros are approved by
+Amy, the CEO, before the money leaves
+
+00:00:24.440 --> 00:00:29.920 align:start position:19%
+the Sherlock Holmes account. Let's get
+to it.
+
+00:00:28.280 --> 00:00:34.880 align:start position:19%
+So, I'm here in my database and we're
+going to open the accounting app and
+
+00:00:31.360 --> 00:00:34.880 align:start position:19%
+take a look at our vendor bills.
+
+00:00:34.960 --> 00:00:40.800 align:start position:19%
+As you can see, we often have vendor
+bills above 1,000 euros, like this one
+
+00:00:38.640 --> 00:00:44.920 align:start position:19%
+from Prestige Vehicle Hire for upcoming
+corporate event. Looks like it's a good
+
+00:00:42.920 --> 00:00:49.440 align:start position:19%
+time to set up that approval rule, so
+let's open Studio.
+
+00:00:47.440 --> 00:00:53.400 align:start position:19%
+In Odoo, approval rules are attached to
+buttons. In this case, we want to add
+
+00:00:51.680 --> 00:00:57.560 align:start position:19%
+the rule to the pay button at the top
+left of the form.
+
+00:00:55.680 --> 00:01:01.680 align:start position:19%
+Once I click the button, the properties
+tab opens.
+
+00:00:59.000 --> 00:01:06.200 align:start position:19%
+There, you'll see the approvals and the
+option to add an approval step.
+
+00:01:04.360 --> 00:01:11.400 align:start position:19%
+Let's click on that.
+As soon as we say approval is needed, a
+
+00:01:08.040 --> 00:01:16.120 align:start position:19%
+small avatar appears on the pay button.
+Now, let's define who can approve.
+
+00:01:14.480 --> 00:01:20.800 align:start position:19%
+Right now, I'm logged in as Amy, the
+owner of Sherlock Holmes, and she wants
+
+00:01:18.040 --> 00:01:20.800 align:start position:19%
+the final say.
+
+00:01:21.320 --> 00:01:28.800 align:start position:19%
+We also want Ryan to be notified when
+Amy has approved the payment of a bill,
+
+00:01:25.240 --> 00:01:32.920 align:start position:19%
+so he will be a user to notify.
+Next, we're going to define which bills
+
+00:01:31.040 --> 00:01:37.960 align:start position:19%
+need approval, so I'm going to click on
+the filter icon to add a new rule.
+
+00:01:36.240 --> 00:01:42.200 align:start position:19%
+The total in this case will have to be
+greater than 1,000 euros.
+
+00:01:44.640 --> 00:01:50.600 align:start position:19%
+Just like this.
+So, that's our basic approval rule set
+
+00:01:48.400 --> 00:01:55.360 align:start position:19%
+up. If you wanted to add an extra layer
+of control, we could add an additional
+
+00:01:52.840 --> 00:01:58.760 align:start position:19%
+approval step. For example, if Ryan's
+manager, Peter, should approve before
+
+00:01:57.240 --> 00:02:02.440 align:start position:19%
+the CEO.
+You can also change the order in which
+
+00:02:00.880 --> 00:02:08.080 align:start position:19%
+your approvals are needed. So, we could
+say Peter needs to approve first.
+
+00:02:06.400 --> 00:02:11.480 align:start position:19%
+If you add too many steps by mistake,
+you can just delete them by clicking the
+
+00:02:09.720 --> 00:02:14.959 align:start position:19%
+trash can icon.
+In our case, we're keeping things
+
+00:02:12.760 --> 00:02:18.560 align:start position:19%
+simple. We just need one approval step,
+so let's delete the second one.
+
+00:02:18.600 --> 00:02:24.920 align:start position:19%
+Now, let's go studio and log in as our
+employee, Ryan, to see how that approval
+
+00:02:22.000 --> 00:02:29.200 align:start position:19%
+rule works in practice. Here, in Ryan's
+account, if he opens the prestige
+
+00:02:26.520 --> 00:02:33.440 align:start position:19%
+vehicle hire bill and tries to pay,
+a warning message appears telling him
+
+00:02:31.120 --> 00:02:37.240 align:start position:19%
+that an approval is missing.
+This creates an activity for the
+
+00:02:34.800 --> 00:02:41.200 align:start position:19%
+assigned approver, Amy, which also shows
+up in the chatter.
+
+00:02:39.040 --> 00:02:45.520 align:start position:19%
+Let's log back in as Amy to see what she
+sees. Amy sees the grant approval
+
+00:02:43.640 --> 00:02:50.160 align:start position:19%
+activity for the prestige vehicle hire
+bill in the list of vendor bills.
+
+00:02:47.800 --> 00:02:53.520 align:start position:19%
+And if she goes to her activities,
+she will see that a payment is waiting
+
+00:02:52.040 --> 00:02:58.160 align:start position:19%
+to be approved.
+Amy can open the bill and check that all
+
+00:02:56.000 --> 00:03:01.480 align:start position:19%
+the details are correct.
+The recipient bank seems all right and
+
+00:02:59.680 --> 00:03:06.080 align:start position:19%
+already trusted.
+When she's happy, she can either pay
+
+00:03:03.160 --> 00:03:10.440 align:start position:19%
+directly or click the avatar and then
+the approve button, so that Ryan can
+
+00:03:08.160 --> 00:03:14.080 align:start position:19%
+take care of the payment.
+In the chatter, the bill is then marked
+
+00:03:12.239 --> 00:03:17.160 align:start position:19%
+as approved for payment and Ryan has
+been notified.
+
+00:03:15.560 --> 00:03:21.560 align:start position:19%
+Ryan can now pay the bill and start
+planning our corporate event.
+
+00:03:19.880 --> 00:03:25.280 align:start position:19%
+Well, that wraps up our tutorial on
+creating approval rules using Odoo
+
+00:03:23.320 --> 00:03:28.800 align:start position:19%
+Studio. Don't forget to check out our
+online documentation for more in-depth
+
+00:03:27.560 --> 00:03:34.160 align:start position:19%
+information.
+Thanks for watching and see you next
+
+00:03:30.320 --> 00:03:34.160 align:start position:19%
+time. Back to you in the studio.
+

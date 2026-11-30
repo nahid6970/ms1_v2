@@ -1,0 +1,152 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.000 --> 00:00:06.060 align:start position:19%
+hello dear oh doers and welcome to this
+video about simple Fields so now that we
+
+00:00:04.380 --> 00:00:09.000 align:start position:19%
+know a bit more about Studios basic
+concepts it's time to put them to good
+
+00:00:08.220 --> 00:00:13.200 align:start position:19%
+use
+as we mentioned in the previous video
+
+00:00:10.800 --> 00:00:18.000 align:start position:19%
+fields are used to store data in our
+models but that's not all they also
+
+00:00:15.719 --> 00:00:22.800 align:start position:19%
+Define the type of data that is stored
+within them for example text predefined
+
+00:00:21.119 --> 00:00:26.939 align:start position:19%
+values and dates
+in Odo there are two main categories of
+
+00:00:24.840 --> 00:00:30.900 align:start position:19%
+fields simple fields and relational
+Fields let's first discover what simple
+
+00:00:29.460 --> 00:00:34.559 align:start position:19%
+fields are
+we're going to look at the product form
+
+00:00:32.820 --> 00:00:40.079 align:start position:19%
+that I can access via the sales
+application right here on this form the
+
+00:00:37.620 --> 00:00:44.579 align:start position:19%
+product name field is a text field can
+be sold can be purchased or check boxes
+
+00:00:42.480 --> 00:00:48.719 align:start position:19%
+while the product type is a selection
+field where we can select one of several
+
+00:00:47.100 --> 00:00:54.059 align:start position:19%
+predefined values
+now let's open Studio
+
+00:00:51.180 --> 00:00:57.960 align:start position:19%
+if I select one of the fields here a new
+tab appears on the left with the
+
+00:00:56.219 --> 00:01:02.460 align:start position:19%
+properties this is where I could
+customize the selected field
+
+00:00:59.940 --> 00:01:07.740 align:start position:19%
+here I can indicate whether the field is
+invisible required or read only
+
+00:01:05.519 --> 00:01:11.220 align:start position:19%
+but we can even add conditions to these
+fields to be invisible required or read
+
+00:01:09.960 --> 00:01:16.560 align:start position:19%
+only
+here for example you can see that this
+
+00:01:13.799 --> 00:01:20.700 align:start position:19%
+field is conditionally invisible if I
+click on the button conditional you can
+
+00:01:18.600 --> 00:01:28.020 align:start position:19%
+see the condition it will be invisible
+if the type of the product is a service
+
+00:01:24.600 --> 00:01:32.759 align:start position:19%
+if we remove this condition and confirm
+The Fill will always be invisible but
+
+00:01:30.840 --> 00:01:36.020 align:start position:19%
+let's not do that for now and undo our
+change
+
+00:01:34.080 --> 00:01:41.460 align:start position:19%
+you can also change other properties
+such as the label the help tooltip to
+
+00:01:39.720 --> 00:01:45.659 align:start position:19%
+give users more details about the
+purpose of the field its default values
+
+00:01:44.159 --> 00:01:49.920 align:start position:19%
+and so on
+note that different types of fields have
+
+00:01:47.820 --> 00:01:55.140 align:start position:19%
+different properties so the content of
+this tab changes based on the fields you
+
+00:01:51.840 --> 00:01:59.700 align:start position:19%
+have selected and what about widgets all
+right widgets help you display the
+
+00:01:57.299 --> 00:02:04.920 align:start position:19%
+fields data in different ways for
+example the invoicing policy field is a
+
+00:02:02.460 --> 00:02:09.420 align:start position:19%
+selection field which uses a drop down
+selection widget but you could use a
+
+00:02:07.259 --> 00:02:12.720 align:start position:19%
+different one for example the radio
+widget
+
+00:02:10.560 --> 00:02:16.379 align:start position:19%
+this widget is useful when you only have
+a few options available and you want to
+
+00:02:14.640 --> 00:02:20.280 align:start position:19%
+see all of them on the form
+a selection widget on the other hand
+
+00:02:18.300 --> 00:02:24.540 align:start position:19%
+would be more useful if we have a lot
+more options as we would not want to see
+
+00:02:22.260 --> 00:02:28.319 align:start position:19%
+them all on the form so don't forget to
+check out all the different widgets
+
+00:02:26.340 --> 00:02:31.500 align:start position:19%
+available when you add a field
+that's it for this video but if you
+
+00:02:30.180 --> 00:02:34.680 align:start position:19%
+would like to know more about fields and
+widgets be sure to check out our online
+
+00:02:33.360 --> 00:02:38.760 align:start position:19%
+documentation
+in the next video we will learn how you
+
+00:02:36.599 --> 00:02:42.319 align:start position:19%
+can add a simple field to a view I will
+see you then back to you in the studio
+

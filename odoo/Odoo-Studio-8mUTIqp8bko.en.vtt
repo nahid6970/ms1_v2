@@ -1,0 +1,136 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.080 --> 00:00:07.160 align:start position:19%
+hello dear oders in the last video we
+added new fields to the form view of our
+
+00:00:04.359 --> 00:00:11.599 align:start position:19%
+new properties model since then we've
+added a few more fields and our business
+
+00:00:09.160 --> 00:00:15.679 align:start position:19%
+has really taken off we have several
+properties available it's now time to
+
+00:00:13.960 --> 00:00:20.160 align:start position:19%
+look at our models outv viws and
+customize them as
+
+00:00:17.119 --> 00:00:25.279 align:start position:19%
+well let's access our real estate app
+and Open studio right since we're in the
+
+00:00:23.439 --> 00:00:30.519 align:start position:19%
+cband view let's make a quick change to
+it I will search for the field rent or
+
+00:00:27.679 --> 00:00:36.200 align:start position:19%
+sale and add it on my card
+right next to the price field here I
+
+00:00:33.120 --> 00:00:41.600 align:start position:19%
+will also make it bold so it stands out
+just what I need now let's move to the
+
+00:00:38.879 --> 00:00:46.960 align:start position:19%
+search view this view allows us to
+filter group and search for records
+
+00:00:44.559 --> 00:00:52.239 align:start position:19%
+let's look at a group by list as you can
+see we already have two Fields here
+
+00:00:49.199 --> 00:00:56.520 align:start position:19%
+responsible and Stage let's add another
+one so we can group properties based on
+
+00:00:54.079 --> 00:01:01.000 align:start position:19%
+whether they're for rent or for sale to
+do that we will look for the exact same
+
+00:00:58.760 --> 00:01:05.600 align:start position:19%
+field we just add it
+and drag and drop it right here it could
+
+00:01:03.760 --> 00:01:11.680 align:start position:19%
+also be useful to group our Properties
+by property type so I'll add this field
+
+00:01:07.560 --> 00:01:16.360 align:start position:19%
+as well this was called property type
+right
+
+00:01:13.400 --> 00:01:21.560 align:start position:19%
+here then the easiest way for us to
+search for property is by address so
+
+00:01:18.799 --> 00:01:27.680 align:start position:19%
+what I what I can do is add the address
+to the list of autocompletion
+
+00:01:24.840 --> 00:01:31.799 align:start position:19%
+fields like so these are the fields you
+can choose to search through when using
+
+00:01:29.600 --> 00:01:35.320 align:start position:19%
+the search bar in the model I'll
+actually remove the responsible because
+
+00:01:33.960 --> 00:01:40.720 align:start position:19%
+I don't need
+it the last thing we can do with this
+
+00:01:38.439 --> 00:01:46.040 align:start position:19%
+view is customized filters but we'll
+leave that for another video that's it
+
+00:01:43.000 --> 00:01:50.439 align:start position:19%
+for search view anything else Audrey yes
+I'd like to have an overview of our
+
+00:01:47.479 --> 00:01:56.200 align:start position:19%
+planned activities okay then we'll go to
+the Views Tab and click on the activity
+
+00:01:52.719 --> 00:02:00.240 align:start position:19%
+view to activate it all right I think
+it's time to close studio and see what
+
+00:01:57.799 --> 00:02:03.240 align:start position:19%
+the app looks like this this is the
+activity view we just added but
+
+00:02:01.840 --> 00:02:08.119 align:start position:19%
+obviously there are no activities
+planned yet for the other views The
+
+00:02:06.240 --> 00:02:13.360 align:start position:19%
+cband View hasn't changed too much
+except for the for rent or for sale that
+
+00:02:09.959 --> 00:02:17.800 align:start position:19%
+is now here if you open the search panel
+we have the fields that we added if we
+
+00:02:15.519 --> 00:02:22.560 align:start position:19%
+Select Property type our properties are
+now Group by type which is super
+
+00:02:19.920 --> 00:02:27.800 align:start position:19%
+convenient and I can type an address for
+example Happy Street to search for
+
+00:02:25.200 --> 00:02:31.480 align:start position:19%
+properties with this address that's it
+for this video don't forget to check out
+
+00:02:29.560 --> 00:02:35.400 align:start position:19%
+our user documentation to learn more
+about fields and Views thank you for
+
+00:02:33.440 --> 00:02:39.519 align:start position:19%
+watching and see you in the next one
+back to you in the studio
+

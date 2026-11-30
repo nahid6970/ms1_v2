@@ -1,0 +1,176 @@
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.359 --> 00:00:07.319 align:start position:19%
+hello dear odors in the previous video
+we learned about simple Fields today
+
+00:00:05.460 --> 00:00:10.559 align:start position:19%
+we'll see how we can add fields to a
+view
+
+00:00:07.980 --> 00:00:16.139 align:start position:19%
+you see I own a real estate agency
+Sherlock Holmes and although I love
+
+00:00:13.380 --> 00:00:19.260 align:start position:19%
+audio as it is I need to customize a few
+things for it to fully meet the needs of
+
+00:00:17.940 --> 00:00:24.119 align:start position:19%
+my company
+the first thing we're going to do is add
+
+00:00:21.840 --> 00:00:29.340 align:start position:19%
+a field so we can differentiate contacts
+looking to sell or lease a property from
+
+00:00:27.000 --> 00:00:32.640 align:start position:19%
+those looking to buy or rent one let's
+do it
+
+00:00:30.720 --> 00:00:36.000 align:start position:19%
+before you customize your database with
+Studio you should first perform the
+
+00:00:34.320 --> 00:00:40.440 align:start position:19%
+changes and test them in a duplicate
+database I've already duplicated my
+
+00:00:38.219 --> 00:00:46.160 align:start position:19%
+database here so now I'm going to to
+access the contact form
+
+00:00:43.140 --> 00:00:46.160 align:start position:19%
+and Open studio
+
+00:00:47.219 --> 00:00:53.100 align:start position:19%
+now let's add a field to our contact
+form as you can imagine there are
+
+00:00:51.539 --> 00:00:57.600 align:start position:19%
+already a lot of fields available in
+odoo so you should always check if the
+
+00:00:55.320 --> 00:01:01.440 align:start position:19%
+field you want to add may already exist
+in the database before you add a new one
+
+00:00:59.460 --> 00:01:06.900 align:start position:19%
+so here I'm going to check out the
+existing field first right here and look
+
+00:01:03.780 --> 00:01:11.760 align:start position:19%
+for something like contact
+or type Maybe
+
+00:01:09.420 --> 00:01:16.020 align:start position:19%
+no that's not what I'm looking for
+now since the field doesn't exist I will
+
+00:01:14.280 --> 00:01:20.040 align:start position:19%
+create a new one I will choose a
+selection field in this case and I can
+
+00:01:18.060 --> 00:01:23.880 align:start position:19%
+simply drag and drop it anywhere on the
+form that's it
+
+00:01:21.780 --> 00:01:28.799 align:start position:19%
+now I just need to specify the values
+for this field which would be owner
+
+00:01:29.340 --> 00:01:37.220 align:start position:19%
+Seeker
+and maybe both option
+
+00:01:33.840 --> 00:01:37.220 align:start position:19%
+and simply confirm
+
+00:01:37.439 --> 00:01:42.240 align:start position:19%
+now
+first thing you may want to do in the
+
+00:01:40.560 --> 00:01:48.500 align:start position:19%
+properties on the left would be to First
+change the label
+
+00:01:44.700 --> 00:01:48.500 align:start position:19%
+to something like contact type
+
+00:01:48.720 --> 00:01:55.259 align:start position:19%
+and you know what I feel it would
+actually fit better in the under the
+
+00:01:52.860 --> 00:01:58.079 align:start position:19%
+address block right here
+perfect
+
+00:01:56.520 --> 00:02:02.399 align:start position:19%
+now instead of a drop down list
+selection I want these options to be
+
+00:02:00.060 --> 00:02:07.740 align:start position:19%
+displayed as radio buttons so I'm going
+to change the widget to radio
+
+00:02:05.820 --> 00:02:12.120 align:start position:19%
+just like that
+by default the options are displayed
+
+00:02:10.259 --> 00:02:17.459 align:start position:19%
+vertically but I would like the display
+to be horizontal so that it takes up
+
+00:02:14.400 --> 00:02:23.280 align:start position:19%
+less space wait and how do we save the
+changes right good question changes are
+
+00:02:21.420 --> 00:02:28.560 align:start position:19%
+saved automatically every time we leave
+the field as you can see right here
+
+00:02:26.400 --> 00:02:32.160 align:start position:19%
+now we've added this field to the form
+view but I also want to see it in the
+
+00:02:30.300 --> 00:02:36.599 align:start position:19%
+list view so let's switch to the list
+View and add our field
+
+00:02:34.500 --> 00:02:39.120 align:start position:19%
+since you have already created field we
+can now search rate in the existing
+
+00:02:38.040 --> 00:02:44.879 align:start position:19%
+fields
+it was called Contact type look there it
+
+00:02:42.360 --> 00:02:47.760 align:start position:19%
+is you can simply select it and drag and
+drop it wherever you want on your list
+
+00:02:46.560 --> 00:02:51.379 align:start position:19%
+View
+let's close studio and test it
+
+00:02:52.140 --> 00:02:59.160 align:start position:19%
+look at that our fill is already there
+and ready to be used let this let's
+
+00:02:56.819 --> 00:03:03.360 align:start position:19%
+define this contact as an owner by using
+the radio button we've just added and
+
+00:03:01.080 --> 00:03:08.760 align:start position:19%
+switch back to the list View
+as you can see the field is there too
+
+00:03:06.840 --> 00:03:13.459 align:start position:19%
+that's it for this video thank you for
+watching and see you in the next one
+
+00:03:10.260 --> 00:03:13.459 align:start position:19%
+back to you in the studio
+
