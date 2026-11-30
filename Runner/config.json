@@ -1,0 +1,112 @@
+{
+  "search_roots": {
+    "C:\\@delta\\ms1": true,
+    "C:\\@delta\\db": true,
+    "C:\\@delta\\msBackups": true,
+    "C:\\Users\\nahid\\Pictures": false,
+    "D:\\": false,
+    "C:\\Users\\nahid\\delta": true
+  },
+  "visibility": {
+    ".git": false,
+    ".venv": false,
+    ".vscode": false,
+    "__pycache__": false,
+    "bin": false,
+    "node_modules": false,
+    "obj": false,
+    ".gitignore": false,
+    ".uv-envs": false
+  },
+  "theme": {
+    "folder_normal": 208,
+    "folder_bookmark": 150,
+    "file_normal": 250,
+    "file_bookmark": 121,
+    "font_face": "JetBrainsMono NFP"
+  },
+  "show_collapse_indicators": false,
+  "extension_icons": {
+    ".py": {
+      "icon": "",
+      "color": 221
+    },
+    ".json": {
+      "icon": "",
+      "color": 215
+    },
+    ".ahk": {
+      "icon": "󰘳",
+      "color": 83
+    },
+    ".md": {
+      "icon": "󰈙",
+      "color": 39
+    },
+    ".txt": {
+      "icon": "󰦨",
+      "color": 250
+    },
+    ".svg": {
+      "icon": "󰜡",
+      "color": 39
+    },
+    ".html": {
+      "icon": "",
+      "color": 202
+    },
+    ".css": {
+      "icon": "",
+      "color": 69
+    },
+    ".js": {
+      "icon": "",
+      "color": 221
+    },
+    ".ts": {
+      "icon": "",
+      "color": 69
+    },
+    ".go": {
+      "icon": "󰟓",
+      "color": 81
+    },
+    ".rs": {
+      "icon": "",
+      "color": 208
+    },
+    ".pdf": {
+      "icon": "",
+      "color": 197
+    },
+    "folder": {
+      "icon": "",
+      "color": 220
+    },
+    ".7z, .rar, .zip, .gz, .tar": {
+      "icon": "󰿺",
+      "color": 172
+    },
+    ".jpeg, .gif, .png, .ico, .webp": {
+      "icon": "",
+      "color": 207
+    },
+    ".cpp, .cs, .h": {
+      "icon": "",
+      "color": 110
+    },
+    "__default__": {
+      "icon": "",
+      "color": 3
+    }
+  },
+  "show_extension_dots": true,
+  "show_extension_commas": true,
+  "git_age_enabled": true,
+  "git_age_max_files": 25,
+  "bookmarked_config_setting": {
+    "type": "theme_color",
+    "key": "icon_colors",
+    "label": "Configure Icon Colors"
+  }
+}

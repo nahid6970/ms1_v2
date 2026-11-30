@@ -1,0 +1,134 @@
+[
+  {
+    "path": "C:\\@delta\\ms1\\flask\\5018_cell",
+    "name": "5018 [Cell]"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\scripts\\run",
+    "name": "RUN Manager"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\flask\\5000_myhome",
+    "name": "5000 [myHome]"
+  },
+  {
+    "path": "C:\\@delta\\db\\@Convex",
+    "name": "Convex Projects"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\flask",
+    "name": "Flask Projects"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\tools",
+    "name": "Tools"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\autohotkey\\ahk_shortcuts.json",
+    "name": ""
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension",
+    "name": "Chrome Extension"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\scripts\\run\\dir_launcher",
+    "name": "Directory Launcher Manager"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\scripts\\run\\command_runner",
+    "name": "Command Runner Manager"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\scripts\\ytc",
+    "name": "YTC + Chrome Extension"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\testing\\MD_Launcher",
+    "name": "Drag & Drop Launcher"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\flask\\5555_terminal",
+    "name": "5555 [Terminal]"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\tools\\code_merger",
+    "name": "Code Merger"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\md",
+    "name": "md Files"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\tools\\port killer\\port_killer.py",
+    "name": "Port Killer"
+  },
+  {
+    "path": "C:\\@delta\\msBackups\\icon",
+    "name": "ICON"
+  },
+  {
+    "path": "C:\\@delta\\db\\vlr",
+    "name": "VLR Valorant Stats"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\Element_Copy",
+    "name": "Element_Copy"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\Automation",
+    "name": "Automation"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\highlight",
+    "name": "Highlight"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\image_checker",
+    "name": "Image Checker"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\SideBar",
+    "name": "SideBar"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\tab_saver",
+    "name": "Tab Saver"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\asset\\Glance\\glance.yml",
+    "name": "Glance"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\script_loader",
+    "name": "Script Loader"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager",
+    "name": "Convex Extension"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\google_talk",
+    "name": "Google Talk"
+  },
+  {
+    "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\note_taker",
+    "name": "Note Taker (Domain)"
+  },
+  {
+    "path": "C:\\@delta\\db\\@Convex\\image-share",
+    "name": "Gallery"
+  },
+  {
+    "path": "C:\\@delta\\db\\@Convex\\myFiles",
+    "name": "myFiles"
+  },
+  {
+    "path": "C:\\@delta\\db\\@Convex\\myhome-convex",
+    "name": "myHome"
+  },
+  {
+    "path": "C:\\@delta\\db\\@Convex\\gameARR-convex",
+    "name": "gameArr"
+  }
+]
