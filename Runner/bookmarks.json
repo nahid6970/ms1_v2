@@ -4,7 +4,7 @@
     "name": "5018 [Cell]"
   },
   {
-    "path": "C:\\@delta\\ms1\\scripts\\run",
+    "path": "C:\\Users\\nahid\\delta\\ms1\\Runner",
     "name": "RUN Manager"
   },
   {
@@ -32,11 +32,11 @@
     "name": "Chrome Extension"
   },
   {
-    "path": "C:\\@delta\\ms1\\scripts\\run\\dir_launcher",
+    "path": "C:\\Users\\nahid\\delta\\ms1\\Runner\\dir_launcher",
     "name": "Directory Launcher Manager"
   },
   {
-    "path": "C:\\@delta\\ms1\\scripts\\run\\command_runner",
+    "path": "C:\\Users\\nahid\\delta\\ms1\\Runner\\command_runner",
     "name": "Command Runner Manager"
   },
   {

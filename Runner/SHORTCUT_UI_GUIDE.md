@@ -1,6 +1,6 @@
 # Shortcut UI Guide
 
-This document explains the shortcut-driven UI pattern used in [Run.py](C:\@delta\ms1\scripts\run\Run.py) so you can rebuild it in another project.
+This document explains the shortcut-driven UI pattern used in [Run.py](C:\Users\nahid\delta\ms1\Runner\Run.py) so you can rebuild it in another project.
 
 ## Goal
 

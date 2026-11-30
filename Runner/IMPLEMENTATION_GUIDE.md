@@ -4,7 +4,7 @@ This document outlines the standard architecture, visual style, and shortcut con
 
 ## 1. Directory & Data Standards
 - **Database Location**: All JSON history, bookmarks, and settings must be stored in `C:\@delta\db\FZF_launcher`.
-- **Script Location**: Place related scripts in their own subfolder under `C:\@delta\ms1\scripts\run`.
+- **Script Location**: Place related scripts in their own subfolder under `C:\Users\nahid\delta\ms1\Runner`.
 - **Bookmark Format**: Store as a list of dictionaries to support custom names:
   ```json
   [
