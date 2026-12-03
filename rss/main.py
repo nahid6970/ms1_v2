@@ -741,7 +741,14 @@ class MyRSSApp(QMainWindow):
 
     # --- SETTINGS & PERSISTENCE ---
     def init_settings(self):
-        self.settings = {"retention_days": 7, "auto_refresh_minutes": 30, "article_filter_mode": "ALL", "show_hidden_articles": False, "close_to_tray": False}
+        self.settings = {
+            "retention_days": 7,
+            "auto_refresh_minutes": 30,
+            "article_filter_mode": "ALL",
+            "show_hidden_articles": False,
+            "close_to_tray": False,
+            "custom_feeds": []
+        }
         if os.path.exists(SETTINGS_FILE):
             try:
                 with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
@@ -765,9 +772,60 @@ class MyRSSApp(QMainWindow):
                     self.feeds = data.get("feeds", [])
             except Exception:
                 self.feeds = []
-        else:
-            # Seed default starter feeds for immediate usability
+        
+        if not self.feeds:
+            # Seed default starter feeds (including free game feeds) for immediate usability
             self.feeds = [
+                {
+                    "url": "https://www.indiegamebundles.com/category/free/feed/",
+                    "title": "Free Games Game Bundles - Indie Game Bundles",
+                    "category": "Free Games",
+                    "tags": ["free", "games"],
+                    "favicon": "",
+                    "last_fetched": None,
+                    "fetch_error": None,
+                    "articles": []
+                },
+                {
+                    "url": "https://www.freegameplanet.com/feed/",
+                    "title": "Free Game Planet",
+                    "category": "Free Games",
+                    "tags": ["free", "indie", "games"],
+                    "favicon": "",
+                    "last_fetched": None,
+                    "fetch_error": None,
+                    "articles": []
+                },
+                {
+                    "url": "https://www.indiegamebundles.com/feed/",
+                    "title": "Indie Game Bundles",
+                    "category": "Bundles & Deals",
+                    "tags": ["bundles", "deals", "pc"],
+                    "favicon": "",
+                    "last_fetched": None,
+                    "fetch_error": None,
+                    "articles": []
+                },
+                {
+                    "url": "https://www.dsogaming.com/feed/",
+                    "title": "DSOGaming",
+                    "category": "Gaming News",
+                    "tags": ["pc", "news"],
+                    "favicon": "",
+                    "last_fetched": None,
+                    "fetch_error": None,
+                    "articles": []
+                },
+                {
+                    "url": "https://nichegamer.com/feed/",
+                    "title": "Niche Gamer",
+                    "category": "Gaming News",
+                    "tags": ["indie", "news"],
+                    "favicon": "",
+                    "last_fetched": None,
+                    "fetch_error": None,
+                    "articles": []
+                },
                 {
                     "url": "https://feeds.arstechnica.com/arstechnica/index",
                     "title": "Ars Technica",
@@ -789,7 +847,16 @@ class MyRSSApp(QMainWindow):
                     "articles": []
                 }
             ]
-            self.save_feeds_data()
+
+        # Merge any custom feeds saved in settings (which are git-tracked in settings.json)
+        existing_urls = {f.get("url") for f in self.feeds}
+        custom_feeds = self.settings.get("custom_feeds", [])
+        for cfeed in custom_feeds:
+            if cfeed.get("url") and cfeed.get("url") not in existing_urls:
+                self.feeds.append(cfeed)
+                existing_urls.add(cfeed.get("url"))
+
+        self.save_feeds_data()
 
     def save_feeds_data(self):
         try:
@@ -1401,6 +1468,10 @@ class MyRSSApp(QMainWindow):
             new_feed["fetch_error"] = None
             new_feed["articles"] = []
             self.feeds.append(new_feed)
+
+            # Sync feed definitions to settings.json so it gets tracked in git
+            self.save_feed_definitions_to_settings()
+
             self.save_feeds_data()
             self.populate_sidebar()
             self.sync_all_feeds()
@@ -1443,6 +1514,10 @@ class MyRSSApp(QMainWindow):
                     if selectors_changed:
                         for article in feed.get("articles", []):
                             article.pop("full_content", None)
+                    
+                    # Sync feed definitions to settings.json
+                    self.save_feed_definitions_to_settings()
+
                     self.save_feeds_data()
                     self.populate_sidebar()
                     if selectors_changed and self.current_article and self.current_article[1] is feed:
@@ -1460,6 +1535,10 @@ class MyRSSApp(QMainWindow):
             elif action == act_delete:
                 if QMessageBox.question(self, "DELETE STREAM", f"Terminate stream '{feed.get('title')}'?") == QMessageBox.StandardButton.Yes:
                     self.feeds.remove(feed)
+                    
+                    # Sync feed definitions to settings.json
+                    self.save_feed_definitions_to_settings()
+
                     self.save_feeds_data()
                     self.populate_sidebar()
                     self.refresh_article_list()
