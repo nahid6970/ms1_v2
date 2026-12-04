@@ -1,9 +1,10 @@
 {
   "retention_days": 7,
   "auto_refresh_minutes": 30,
-  "article_filter_mode": "UNREAD",
+  "article_filter_mode": "ALL",
   "show_hidden_articles": false,
   "close_to_tray": true,
+  "custom_feeds": [],
   "feeds": [
     {
       "url": "https://www.indiegamebundles.com/category/free/feed/",
