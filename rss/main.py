@@ -1154,19 +1154,28 @@ class MyRSSApp(QMainWindow):
 
         # Keep the sidebar focused on one flat list of feeds.
         for feed in self.feeds:
+            disabled = feed.get("disabled", False)
             unread_count = len([a for a in feed.get("articles", []) if not a.get("read", False)])
-            feed_item = QTreeWidgetItem(self.nav_tree, [f"[{unread_count}] {feed.get('title') or feed.get('url')}"])
+            prefix = "[OFF] " if disabled else f"[{unread_count}] "
+            feed_item = QTreeWidgetItem(self.nav_tree, [f"{prefix}{feed.get('title') or feed.get('url')}"])
             feed_item.setData(0, Qt.ItemDataRole.UserRole, ("FEED", feed))
             pix = base64_to_pixmap(feed.get("favicon", ""))
             if pix:
                 feed_item.setIcon(0, QIcon(pix))
-            if feed.get("fetch_error"):
+            if feed.get("fetch_error") and not disabled:
                 feed_item.setToolTip(0, f"Fetch Error: {feed.get('fetch_error')}")
 
-            if unread_count > 0:
+            font = feed_item.font(0)
+            if disabled:
+                feed_item.setForeground(0, QColor(CP_SUBTEXT))
+                font.setStrikeOut(True)
+            elif unread_count > 0:
                 feed_item.setForeground(0, QColor(CP_RED))
+                font.setStrikeOut(False)
             else:
                 feed_item.setForeground(0, QColor(CP_SUBTEXT))
+                font.setStrikeOut(False)
+            feed_item.setFont(0, font)
 
         self.nav_tree.expandAll()
 
@@ -1524,6 +1533,7 @@ class MyRSSApp(QMainWindow):
             act_edit = menu.addAction("⚙ Edit Feed")
             act_mark = menu.addAction("✓ Mark Feed Read")
             act_copy_url = menu.addAction("🔗 Copy Feed URL")
+            act_toggle_disable = menu.addAction("✔ Enable Feed" if feed.get("disabled", False) else "🚫 Disable Feed")
             act_delete = menu.addAction("✖ Delete Feed")
 
             action = menu.exec(self.nav_tree.viewport().mapToGlobal(pos))
@@ -1555,6 +1565,12 @@ class MyRSSApp(QMainWindow):
                 self.refresh_article_list()
             elif action == act_copy_url:
                 QApplication.clipboard().setText(feed.get("url", ""))
+            elif action == act_toggle_disable:
+                feed["disabled"] = not feed.get("disabled", False)
+                self.save_feed_definitions_to_settings()
+                self.save_feeds_data()
+                self.populate_sidebar()
+                self.refresh_article_list()
             elif action == act_delete:
                 if QMessageBox.question(self, "DELETE STREAM", f"Terminate stream '{feed.get('title')}'?") == QMessageBox.StandardButton.Yes:
                     self.feeds.remove(feed)
@@ -1602,13 +1618,21 @@ class MyRSSApp(QMainWindow):
             self.status_bar_lbl.setText("// SYNC IN PROGRESS... PLEASE WAIT")
             return
 
+        active_feeds = [f for f in self.feeds if not f.get("disabled", False)]
+        if not active_feeds:
+            self.status_bar_lbl.setText("// NO ACTIVE FEEDS TO SYNC")
+            return
+
         self.status_bar_lbl.setText("// CONTACTING INTEL NODES... SYNCING")
-        self.fetch_worker = FeedFetchWorker(self.feeds, self.settings.get("retention_days", 7))
+        self.fetch_worker = FeedFetchWorker(active_feeds, self.settings.get("retention_days", 7))
         self.fetch_worker.finished_feed.connect(self.on_feed_sync_finished)
         self.fetch_worker.all_done.connect(self.on_all_feeds_synced)
         self.fetch_worker.start()
 
     def sync_single_feed(self, feed):
+        if feed.get("disabled", False):
+            self.status_bar_lbl.setText("// FEED IS DISABLED")
+            return
         if self.fetch_worker and self.fetch_worker.isRunning():
             return
         self.fetch_worker = FeedFetchWorker([feed], self.settings.get("retention_days", 7))
