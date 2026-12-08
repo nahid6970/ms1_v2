@@ -1155,7 +1155,7 @@ class MyRSSApp(QMainWindow):
         # Keep the sidebar focused on one flat list of feeds.
         for feed in self.feeds:
             unread_count = len([a for a in feed.get("articles", []) if not a.get("read", False)])
-            feed_item = QTreeWidgetItem(self.nav_tree, [f"{feed.get('title') or feed.get('url')} [{unread_count}]"])
+            feed_item = QTreeWidgetItem(self.nav_tree, [f"[{unread_count}] {feed.get('title') or feed.get('url')}"])
             feed_item.setData(0, Qt.ItemDataRole.UserRole, ("FEED", feed))
             pix = base64_to_pixmap(feed.get("favicon", ""))
             if pix:
