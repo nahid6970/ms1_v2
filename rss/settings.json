@@ -16,16 +16,6 @@
       ]
     },
     {
-      "url": "https://www.freegameplanet.com/feed/",
-      "title": "Free Game Planet",
-      "category": "Free Games",
-      "tags": [
-        "free",
-        "indie",
-        "games"
-      ]
-    },
-    {
       "url": "https://www.indiegamebundles.com/feed/",
       "title": "Indie Game Bundles",
       "category": "Bundles & Deals",
@@ -42,33 +32,6 @@
       "tags": [
         "pc",
         "news"
-      ]
-    },
-    {
-      "url": "https://nichegamer.com/feed/",
-      "title": "Niche Gamer",
-      "category": "Gaming News",
-      "tags": [
-        "indie",
-        "news"
-      ]
-    },
-    {
-      "url": "https://feeds.arstechnica.com/arstechnica/index",
-      "title": "Ars Technica",
-      "category": "Tech",
-      "tags": [
-        "tech",
-        "science"
-      ]
-    },
-    {
-      "url": "https://news.ycombinator.com/rss",
-      "title": "Hacker News",
-      "category": "Tech",
-      "tags": [
-        "tech",
-        "startups"
       ]
     }
   ]

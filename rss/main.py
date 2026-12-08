@@ -763,6 +763,24 @@ class MyRSSApp(QMainWindow):
         except Exception as e:
             print(f"Error saving settings: {e}")
 
+    def save_feed_definitions_to_settings(self):
+        try:
+            feed_defs = []
+            for feed in self.feeds:
+                feed_def = {
+                    "url": feed.get("url"),
+                    "title": feed.get("title"),
+                    "category": feed.get("category"),
+                    "tags": feed.get("tags", []),
+                }
+                if feed.get("article_selectors"):
+                    feed_def["article_selectors"] = feed.get("article_selectors")
+                feed_defs.append(feed_def)
+            self.settings["feeds"] = feed_defs
+            self.save_settings()
+        except Exception as e:
+            print(f"Error saving feed definitions to settings: {e}")
+
     def load_feeds_data(self):
         self.feeds = []
         if os.path.exists(FEEDS_FILE):
@@ -850,7 +868,7 @@ class MyRSSApp(QMainWindow):
 
         # Merge any custom feeds saved in settings (which are git-tracked in settings.json)
         existing_urls = {f.get("url") for f in self.feeds}
-        custom_feeds = self.settings.get("custom_feeds", [])
+        custom_feeds = self.settings.get("custom_feeds", []) + self.settings.get("feeds", [])
         for cfeed in custom_feeds:
             if cfeed.get("url") and cfeed.get("url") not in existing_urls:
                 self.feeds.append(cfeed)
