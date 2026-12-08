@@ -1161,7 +1161,12 @@ class MyRSSApp(QMainWindow):
             if pix:
                 feed_item.setIcon(0, QIcon(pix))
             if feed.get("fetch_error"):
+                feed_item.setToolTip(0, f"Fetch Error: {feed.get('fetch_error')}")
+
+            if unread_count > 0:
                 feed_item.setForeground(0, QColor(CP_RED))
+            else:
+                feed_item.setForeground(0, QColor(CP_SUBTEXT))
 
         self.nav_tree.expandAll()
 
