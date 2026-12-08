@@ -924,6 +924,7 @@ class MyRSSApp(QMainWindow):
         unread_count = sum(
             1
             for feed in self.feeds
+            if not feed.get("disabled", False)
             for article in feed.get("articles", [])
             if not article.get("read", False)
         )
