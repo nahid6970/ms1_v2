@@ -1152,9 +1152,26 @@ class MyRSSApp(QMainWindow):
     def populate_sidebar(self):
         self.nav_tree.clear()
 
-        # Keep the sidebar focused on one flat list of feeds.
-        for feed in self.feeds:
+        # Keep the sidebar focused on one flat list of feeds, with disabled feeds at the bottom.
+        sorted_feeds = sorted(self.feeds, key=lambda f: (1 if f.get("disabled", False) else 0))
+        has_active = any(not f.get("disabled", False) for f in self.feeds)
+        separator_added = False
+
+        for feed in sorted_feeds:
             disabled = feed.get("disabled", False)
+            if disabled and has_active and not separator_added:
+                sep_item = QTreeWidgetItem(self.nav_tree, [""])
+                sep_item.setData(0, Qt.ItemDataRole.UserRole, ("SECTION", None))
+                sep_item.setFlags(sep_item.flags() & ~Qt.ItemFlag.ItemIsSelectable & ~Qt.ItemFlag.ItemIsEnabled)
+                sep_item.setSizeHint(0, QSize(0, 12))
+
+                line = QFrame()
+                line.setFrameShape(QFrame.Shape.HLine)
+                line.setFrameShadow(QFrame.Shadow.Plain)
+                line.setStyleSheet(f"background-color: {CP_DIM}; max-height: 1px; border: none;")
+                self.nav_tree.setItemWidget(sep_item, 0, line)
+                separator_added = True
+
             unread_count = len([a for a in feed.get("articles", []) if not a.get("read", False)])
             prefix = "[OFF] " if disabled else f"[{unread_count}] "
             feed_item = QTreeWidgetItem(self.nav_tree, [f"{prefix}{feed.get('title') or feed.get('url')}"])
