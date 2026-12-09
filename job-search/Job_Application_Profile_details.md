@@ -32,6 +32,10 @@ Use this file as my source of truth when helping complete job application forms.
 - Gender: Male
 - Nationality: Bangladeshi
 - Religion: Islam
+- Birth Registration: No
+- Passport ID: No
+- Quota: Not Applicable
+- Departmental status: Not Applicable
 - Marital status: Unmarried
 - Blood group: AB+
 - National ID (NID): 1505190676

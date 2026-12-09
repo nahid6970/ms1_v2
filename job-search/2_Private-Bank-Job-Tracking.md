@@ -1,7 +1,7 @@
 # Bank Jobs Tracker — BD Govt Job
 
 **Source:** [BD Govt Job Bank Jobs feed](https://bdgovtjob.net/category/bank-jobs/)  
-**Last checked:** 3 December 2026  
+**Last checked:** 8 December 2026  
 **Latest scan range:** Bank feed scanned for new December 2026 circulars.
 
 ## Scan and evaluation method
@@ -18,8 +18,8 @@
 
 | Employer / post (details link) | Notice date; deadline | Eligibility and strict conditions | Location / commute | Status |
 |---|---|---|---|---|
-| Premier Bank PLC — Trainee Junior Officer (General) ([details](https://jobstestbd.com/premier-bank-tjo-job-2026/)) | Published 29 Nov; deadline 12 Dec 2026 | ✅ Your BBA and MBA in Finance match the general officer educational requirement. Verify age limits and CGPA criteria in the circular. | Dhaka / nationwide branches; verify commute from Narayanganj. | New bank post 29 Nov; suitable fresher match. |
+| IFIC Bank PLC — Transaction Service Officer (TSO) ([details](https://bdjobs.com/h/company-insight/33671?tab=jobs)) | Published 8 Dec 2026; deadline 20 Dec 2026 | ✅ Minimum Graduate with no 3rd class/division at any stage; age not over 32. Your BBA/MBA in Finance and grades (CGPA 3.30/3.23, GPA 5.0) fully qualify. | Nationwide / Dhaka branches; verify commute from Narayanganj. | **New Bank Post 8 Dec**; excellent fresher match. |
+| Premier Bank PLC — Trainee Junior Officer (General) ([details](https://jobstestbd.com/premier-bank-tjo-job-2026/)) | Published 29 Nov; deadline 20 Dec 2026 | ✅ Your BBA and MBA in Finance match the general officer educational requirement. Age limit up to 35-42 depending on post. | Dhaka / nationwide branches; verify commute from Narayanganj. | Tracked; suitable fresher match. |
 | Bangladesh Bank — Assistant Director (150 posts) ([details](https://bdgovtjob.net/bangladesh-bank-job-circular/)) | Notice 26 Nov; listed 29 Nov; deadline 27 Dec 2026 | ⚠️ Age 21–32 on 1 Nov; four-year bachelor's or bachelor's plus Master's (combined duration ≥4 years); at least 2 first-division/class results from SSC onward; no third division/class. Profile age/degrees appear to fit; confirm CGPA equivalencies from transcripts. | Dhaka and offices nationwide; posting location varies, commute to verify. | Tracked; high-priority finance/banking match. |
-| BRAC Bank — 5 circulars ([details](https://bdgovtjob.net/brac-bank-limited-job-circular/)) | Listed deadlines Nov/Dec; page posted 21 Nov | ⚠️ Five current circulars; exact post-level requirements need review for Finance fit, CGPA, experience, skills, and age. | Duty stations vary; verify assignment and commute. | Existing roundup. |
-| Al-Arafah Islami Bank — 6 roles ([details](https://bdgovtjob.net/al-arafah-islami-bank-job-circular/)) | Sources Nov; deadlines Nov/Dec | ❌ Tracked roles require relevant banking experience; Officer–MIS requires 5 years including 3 in MIS/CPV-Retail IRM. | Dhaka/nationwide by role; verify assignment and commute. | Existing roundup; unchanged. |
-| Modhumoti Bank — Head of Common Services Division (AVP–VP) ([details](https://bdgovtjob.net/modhumoti-bank-job-circular/)) | Listed 20 Nov; deadline 9 Dec | ❌ Postgraduate degree plus at least 10 years in commercial-bank common/general services, procurement, supply chain or facilities. | Gulshan-1, Dhaka HQ; verify commute from Narayanganj. | Existing post; not suitable for fresher. |
+| BRAC Bank — 5 circulars ([details](https://bdgovtjob.net/brac-bank-limited-job-circular/)) | Listed deadlines Nov/Dev; page posted 21 Nov | ⚠️ Five current circulars; exact post-level requirements need review for Finance fit, CGPA, experience, skills, and age. | Duty stations vary; verify assignment and commute. | Existing roundup. |
+| Al-Arafah Islami Bank — 6 roles ([details](https://bdgovtjob.net/al-arafah-islami-bank-job-circular/)) | Sources Nov; deadlines Nov/Dev | ❌ Tracked roles require relevant banking experience; Officer–MIS requires 5 years including 3 in MIS/CPV-Retail IRM. | Dhaka/nationwide by role; verify assignment and commute. | Existing roundup; unchanged. |
