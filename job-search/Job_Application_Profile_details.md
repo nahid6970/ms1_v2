@@ -27,6 +27,8 @@ Use this file as my source of truth when helping complete job application forms.
 - If there is an “Other” option, use it and enter the specific value. If only Dhaka and Narayanganj are offered for District, choose Narayanganj for this pinned address.
 - For thana, prefer Fatullah. If Fatullah is unavailable, do not automatically select Siddhirganj; check whether Narayanganj Sadar is an accepted broader choice, otherwise ask me.
 ## Personal information
+- Home District: Lakshmipur (for permanent/home district fields)
+- Applicant Category: Without Experience Candidate (Fresher)
 - Date of birth: 01/01/1999 (confirm date format if the form uses a different one)
 - Place of birth: Lakshmipur
 - Gender: Male
@@ -73,6 +75,7 @@ Use this file as my source of truth when helping complete job application forms.
 
 ## Skills and language
 - Computer skills: MS Word, MS Excel, MS PowerPoint, MS Outlook, Bijoy Bangla
+- Core skills / Core departments (for banking portals like Premier Bank): Microsoft Office / Excel, Data Entry & Analysis, Customer Service, Communication Skills, Problem Solving, Time Management, Basic Accounting, Research & Reporting, Team Collaboration, Documentation & Filing
 - English reading: High
 - English writing: High
 - English speaking: Medium
@@ -82,18 +85,29 @@ Use this file as my source of truth when helping complete job application forms.
 2. Narayanganj
 3. Lakshmipur
 
+## Online profiles & additional details
+- LinkedIn profile: (Blank / Ask me if needed)
+- Professional Certifications (JAIBB / DAIBB): Not completed / Not applicable (Fresher)
+- Ex-employee of Premier Bank (or other banks): No
+- Previously interviewed at Premier Bank: No
+- Housing Building Loan (HBL) / Car loan / Loans: None / No
+- Current salary: N/A (Fresher)
+- Expected salary: Negotiable / As per bank standard scale
+
 ## References
 ### Reference 1
 - Name: Razib Hossain
-- Position: Business Manager (Acting Project Manager, Local)
+- Position / Designation: Business Manager (Acting Project Manager, Local)
 - Organization/address: Sinosoft Co., Ltd., BISDP
+- Relationship: Professional / Former Supervisor
 - Phone: 01674303354
 - Email: razib6150@gmail.com
 
 ### Reference 2
 - Name: Riyad Hossain
-- Position: Computer Operator
+- Position / Designation: Computer Operator
 - Organization/address: Montri Porishod Sochibaloy
+- Relationship: Professional / Acquaintance
 - Phone: 01757294248
 - Email: dorakhaichi272@gmail.com
 
