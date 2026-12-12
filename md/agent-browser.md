@@ -31,10 +31,38 @@ C:\Users\<your-user>\scoop\apps\nodejs\current\bin
 
 Then open a new PowerShell window. Keep the working Scoop Node installation ahead of `C:\Users\<your-user>\AppData\Local\vite-plus\bin`, whose Node/npm shim was pointing to missing npm files.
 
-## Launch a visible browser
+## Launch modes
+
+### Fresh agent-browser profile (no Chrome profile)
+
+Omit `--profile` to start agent-browser's own clean browser profile. This is the normal mode used initially; it does not load your everyday Chrome tabs, extensions, or saved logins.
 
 ```powershell
 agent-browser open https://example.com --headed
+```
+
+To reset to a fresh, no-profile session after using a Chrome profile, close the current agent-browser session first. Launch settings remain attached to a running session, so closing it clears the selected profile:
+
+```powershell
+agent-browser close
+agent-browser open https://example.com --headed
+```
+
+### Copy login state from your Chrome Default profile
+
+Your Chrome profile is named `Default` (display name `Nahid`). To launch agent-browser with a temporary copy of its login state:
+
+```powershell
+# Close regular Chrome first if it is using this profile
+agent-browser --profile Default open https://example.com --headed
+```
+
+This copies the profile to a temporary directory and can bring over sign-in state, extension data, and session tabs. It does not modify your original Chrome profile, and changes made in the temporary copy (including new logins) are discarded when the agent-browser session closes. Some extensions may show errors in the copied browser.
+
+List detected Chrome profiles with:
+
+```powershell
+agent-browser profiles
 ```
 
 The first launch may ask you to install its bundled Chrome. Run this once if needed:
@@ -43,6 +71,21 @@ The first launch may ask you to install its bundled Chrome. Run this once if nee
 agent-browser install
 ```
 
+## Troubleshooting: it keeps opening with my regular Chrome profile
+
+A plain `agent-browser open ...` starts the clean agent-browser browser. If it instead shows your regular Chrome tabs or extensions, a `Default` profile selection may still be active in the current session or set in the environment/configuration.
+
+First close the current browser session, clear a profile override in this PowerShell window, and launch without `--profile`:
+
+```powershell
+agent-browser close
+Remove-Item Env:AGENT_BROWSER_PROFILE -ErrorAction SilentlyContinue
+agent-browser open https://example.com --headed
+```
+
+If this fixes it only until you open a new PowerShell window, check whether `AGENT_BROWSER_PROFILE` is set as a persistent user environment variable, and remove that variable if it points to `Default`. Also check `C:\Users\<your-user>\.agent-browser\config.json` for a `"profile": "Default"` setting and remove that setting if you want clean launches by default. Do not pass `--profile Default` when launching a clean browser.
+
+`agent-browser close` resets the profile choice stored by the running agent-browser session. The `--profile Default` option loads a temporary copy of Chrome's profile; it does not make the regular Chrome profile itself the browser controlled by agent-browser.
 ## Inspect the current agent-browser page
 
 ```powershell
@@ -65,7 +108,7 @@ For an AI agent, a useful prompt is:
 ## Common commands
 
 ```powershell
-# Open or navigate to a page
+# Open or navigate to a page in a fresh agent-browser profile
 agent-browser open https://example.com --headed
 
 # Take a new snapshot after navigation or interaction
@@ -100,3 +143,4 @@ agent-browser --auto-connect tab list
 ```
 
 A headed launch opens a visible browser window. The CLI reported that its bundled Chrome was behind the latest stable release on the initial launch; `agent-browser install` updates/downloads its browser build.
+
