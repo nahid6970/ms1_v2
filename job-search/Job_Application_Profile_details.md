@@ -17,6 +17,19 @@ Use this file as my source of truth when helping complete job application forms.
 - Alternate contact: 01757294248
 - Present address: AAM Tower, Flat A-8, Giridhara Residential Area, near Giridhara Jame Masjid/Mohila Madrasa, Giridhara, Kutubpur, Narayanganj Sadar, Narayanganj (pin: 23.690151130975117, 90.47621599352141)
 - Permanent address: Munshibari, P.O. Radhapur, Ward 9, Lakshmipur, Post Code 3706, Lakshmipur Sadar, Lakshmipur
+- Address fields as entered on the ACC application form:
+  - Present Care Of: NURUL AMIN
+  - Present Village/Road/House/Flat: AAM Tower, Flat A-8, Giridhara Residential Area, Giridhara, Kutubpur
+  - Present District: Narayanganj
+  - Present Upazila/P.S.: Narayanganj Sadar
+  - Present Post Office: Narayanganj
+  - Present Post Code: 1420
+  - Permanent Care Of: NURUL AMIN
+  - Permanent Village/Road/House/Flat: Munshibari, Ward 9
+  - Permanent District: Lakshmipur
+  - Permanent Upazila/P.S.: Lakshmipur Sadar
+  - Permanent Post Office: Radhapur
+  - Permanent Post Code: 3706
 
 
 ## Address and dropdown matching guidance
