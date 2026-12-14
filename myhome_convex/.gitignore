@@ -1,0 +1,8 @@
+node_modules/
+.convex/
+.env.local
+convex/_generated/
+.wrangler/
+deploy/
+__pycache__/
+*.pyc

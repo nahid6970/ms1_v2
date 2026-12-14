@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Home</title>
+  <link rel="shortcut icon" href="https://cdn-icons-png.flaticon.com/512/4021/4021539.png" type="image/x-icon">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    (function() {
+      try {
+        var settings = JSON.parse(localStorage.getItem('myhome-settings') || '{}');
+        var savedDays = Number(settings.siteLockDays);
+        var days = Number.isFinite(savedDays) ? Math.max(0, Math.min(30, Math.floor(savedDays))) : 3;
+        var lastUnlockedAt = Number(localStorage.getItem('myhome-site-last-unlocked-at')) || 0;
+        var stillUnlocked = days > 0 && lastUnlockedAt > 0 && Date.now() - lastUnlockedAt < days * 24 * 60 * 60 * 1000;
+        if (settings.siteLockEnabled !== false && !stillUnlocked) {
+          document.documentElement.classList.add('site-lock-required');
+        }
+      } catch (error) {
+        document.documentElement.classList.add('site-lock-required');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/nerd-fonts-web@3.0.0/dist/nerd-fonts-generated.min.css">
+  <style>
+    #site-lock-screen { display: none; }
+    html.site-lock-required #site-lock-screen { display: flex !important; }
+
+    /* Ensure nerd font icons display properly */
+    .nf,
+    [class*="nf-"] {
+      font-family: 'JetBrainsMono NFP', monospace !important;
+      font-style: normal;
+      font-weight: normal;
+      font-variant: normal;
+      text-transform: none;
+      line-height: 1;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  </style>
+  <link rel="stylesheet" href="style.css?v=9">
+</head>
+
+<body>
+  <div id="site-lock-screen" style="position:fixed;inset:0;z-index:100000;background:#1a1a1a;align-items:center;justify-content:center;padding:20px;">
+    <form id="site-lock-form" style="width:min(360px,100%);background:#2d2d2d;border:1px solid #e53935;border-radius:8px;padding:24px;box-shadow:0 8px 32px rgba(0,0,0,.6);">
+      <h1 style="font-size:20px;margin-bottom:8px;">MyHome is locked</h1>
+      <p style="color:#bbb;font-size:13px;margin-bottom:16px;">Enter the site password to continue.</p>
+      <input id="site-lock-password" type="password" autocomplete="current-password" placeholder="Password" required style="width:100%;box-sizing:border-box;padding:10px;background:#111;border:1px solid #555;color:#fff;border-radius:4px;font-size:15px;">
+      <div id="site-lock-error" role="alert" style="min-height:18px;color:#ff6b6b;font-size:12px;margin-top:8px;"></div>
+      <button type="submit" style="width:100%;padding:9px;background:#e53935;border:0;border-radius:4px;color:#fff;font-weight:bold;cursor:pointer;">Unlock</button>
+    </form>
+  </div>
+  <script>
+    (function() {
+      var SETTINGS_KEY = 'myhome-settings';
+      var UNLOCKED_AT_KEY = 'myhome-site-last-unlocked-at';
+      var SITE_PASSWORD = '182358';
+      var screen = document.getElementById('site-lock-screen');
+      var input = document.getElementById('site-lock-password');
+      var error = document.getElementById('site-lock-error');
+      var settings = {};
+      try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
+      var enabled = settings.siteLockEnabled !== false;
+      var savedDays = Number(settings.siteLockDays);
+      var days = Number.isFinite(savedDays) ? Math.max(0, Math.min(30, Math.floor(savedDays))) : 3;
+      var lastUnlockedAt = Number(localStorage.getItem(UNLOCKED_AT_KEY)) || 0;
+      var stillUnlocked = days > 0 && lastUnlockedAt > 0 && Date.now() - lastUnlockedAt < days * 24 * 60 * 60 * 1000;
+      if (!enabled || stillUnlocked) screen.style.display = 'none';
+      else setTimeout(function() { input.focus(); }, 0);
+
+      document.getElementById('site-lock-form').addEventListener('submit', function(event) {
+        event.preventDefault();
+        if (input.value !== SITE_PASSWORD) {
+          error.textContent = 'Incorrect password. Try again.';
+          input.select();
+          return;
+        }
+        localStorage.setItem(UNLOCKED_AT_KEY, String(Date.now()));
+        document.documentElement.classList.remove('site-lock-required');
+        screen.style.display = 'none';
+      });
+    })();
+  </script>
+
+  <div class="topbar" id="topbar">
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex-shrink:0;border-right:1px solid #555;padding-right:8px;margin-right:4px;height:40px;">
+      <div id="version-badge" style="background:#555;color:#ccc;padding:1px 5px;border-radius:3px;font-size:10px;line-height:1.4;">N/A</div>
+      <button id="settings-btn" title="Settings" onclick="document.getElementById('settings-panel').classList.toggle('hidden')" style="background:none;border:none;color:#fff;cursor:pointer;font-size:14px;padding:0;line-height:1;">⚙️</button>
+    </div>
+    <div class="top-center-controls" id="sidebar-buttons-container"></div>
+    <div id="bulk-edit-controls" class="bulk-edit-controls" style="display:none;">
+      <span id="bulk-selection-count">0 selected</span>
+      <button type="button" id="bulk-edit-open">Edit CSS</button>
+      <button type="button" id="bulk-selection-clear">Clear</button>
+    </div>
+  </div>
+
+  <!-- Settings Panel -->
+  <div id="settings-panel" class="hidden" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#2d2d2d;border:1px solid #e53935;border-radius:6px;padding:12px 16px;z-index:999;min-width:260px;box-shadow:0 4px 12px rgba(0,0,0,0.5);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong style="color:#fff;">Settings</strong>
+      <span onclick="document.getElementById('settings-panel').classList.add('hidden')" style="cursor:pointer;color:#aaa;font-size:18px;">&times;</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;color:#ccc;cursor:pointer;">
+      <input type="checkbox" id="setting-hide-group-names">
+      Hide group names
+    </label>
+    <label style="display:flex;align-items:center;gap:8px;color:#ccc;cursor:pointer;margin-top:8px;">
+      <input type="checkbox" id="setting-open-same-tab">
+      Open links in same tab
+    </label>
+    <div style="margin-top:10px;padding-top:10px;border-top:1px solid #444;">
+      <div style="display:flex;align-items:center;gap:8px;color:#ccc;">
+        <label for="setting-site-lock-enabled" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="setting-site-lock-enabled">
+          Require site password every
+        </label>
+        <input type="number" id="setting-site-lock-days" min="0" max="30" step="1" style="width:56px;box-sizing:border-box;">
+        days
+      </div>
+    </div>
+    <div style="margin-top:12px;padding-top:10px;border-top:1px solid #444;display:flex;flex-direction:column;gap:8px;">
+      <strong style="color:#fff;font-size:12px;">Auto Fit Size Settings</strong>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;color:#ccc;font-size:12px;text-align:center;">
+        <div>Lowest (%)</div>
+        <div>Default (%)</div>
+        <div>Highest (%)</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        <input type="number" id="setting-auto-fit-scale-min" min="1" step="1" style="width:100%;box-sizing:border-box;">
+        <input type="number" id="setting-auto-fit-scale-default" min="1" step="1" style="width:100%;box-sizing:border-box;">
+        <input type="number" id="setting-auto-fit-scale-max" min="1" step="1" style="width:100%;box-sizing:border-box;">
+      </div>
+    </div>
+    <button id="apply-settings-btn" onclick="window.applySettings()" style="background:#4caf50;color:#000;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;margin-top:12px;width:100%;font-weight:bold;font-size:12px;transition:all 0.2s;">
+      Apply Settings
+    </button>
+    <button id="reset-all-youtube-btn" onclick="window.resetAllYouTubeTracking()" style="background:#ff9800;color:#000;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;margin-top:12px;width:100%;font-weight:bold;font-size:12px;transition:all 0.2s;">
+      Reset YouTube Tracking (Fresh Count)
+    </button>
+    <button id="refresh-enabled-thumbnails-btn" onclick="window.refreshEnabledThumbnails()" style="background:#00bcd4;color:#000;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;margin-top:12px;width:100%;font-weight:bold;font-size:12px;transition:all 0.2s;">
+      Refresh Enabled Thumbnails 🔄
+    </button>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+      <button id="settings-ok-btn" onclick="window.applySettings().then(function(){ document.getElementById('settings-panel').classList.add('hidden'); })" style="background:#4caf50;color:#000;border:none;padding:7px 16px;border-radius:4px;cursor:pointer;font-weight:bold;font-size:12px;">
+        OK
+      </button>
+    </div>
+  </div>
+
+  <div class="flex-container2">
+    <div id="links-container"></div>
+
+    <!-- Edit Group Popup -->
+    <div id="edit-group-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <h3>Group Settings</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="edit-group-form">
+          <input type="hidden" id="edit-group-original-name">
+          <div style="display: flex; gap: 10px;">
+            <div class="group-input-container" style="flex:1;">
+              <input type="text" id="edit-group-name" placeholder="Group Name" required>
+              <button type="button" class="group-picker-btn" onclick="toggleGroupPicker(event, 'edit-group-name')">▼</button>
+            </div>
+            <input type="text" id="edit-group-top-name" placeholder="Display Name" style="flex:1;">
+          </div>
+
+          <label for="edit-group-copy-style-from">Copy styling from</label>
+          <div class="group-input-container" style="width:100%; margin-bottom:8px;">
+            <input type="text" id="edit-group-copy-style-from" placeholder="Search groups to copy styling" autocomplete="off">
+            <button type="button" class="group-picker-btn" onclick="toggleGroupPicker(event, 'edit-group-copy-style-from')" aria-label="Choose a group">▼</button>
+          </div>
+
+          <!-- Group Type -->
+          <div class="type-picker-block">
+            <div class="type-picker-row">
+              <label class="type-chip">
+                <input type="radio" name="edit-group-type" value="horizontal" checked>
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z" fill="currentColor"/></svg>
+                  <span>Normal</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-group-type" value="top">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v5H3zm0 8h8v10H3zm10 0h8v5h-8zm0 7h8v3h-8z" fill="currentColor"/></svg>
+                  <span>Top</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-group-type" value="box">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z" fill="currentColor"/></svg>
+                  <span>Box</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Display Style -->
+          <div class="type-picker-block">
+            <div class="type-picker-row">
+              <label class="type-chip">
+                <input type="radio" name="edit-group-display" value="flex" checked>
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h4v14H3zm6 0h4v14H9zm6 0h6v14h-6z" fill="currentColor"/></svg>
+                  <span>Flex</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-group-display" value="list-item">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z" fill="currentColor"/></svg>
+                  <span>List</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Options -->
+          <div class="option-chip-row">
+            <div class="group-items-per-row-setting" title="Items per row (0 = automatic wrapping)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h5v6H3zm7 0h5v6h-5zm7 0h4v6h-4zM3 14h5v6H3zm7 0h5v6h-5zm7 0h4v6h-4z" fill="currentColor"/></svg>
+              <input type="number" id="edit-group-items-per-row" min="0" max="50" step="1" placeholder="0" aria-label="Items per row (0 = automatic wrapping)">
+            </div>
+            <label class="option-chip">
+              <input type="checkbox" id="edit-group-password-protect">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a5 5 0 015 5v2h1a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V10a2 2 0 012-2h1V6a5 5 0 015-5zm0 2a3 3 0 00-3 3v2h6V6a3 3 0 00-3-3zm0 9a2 2 0 110 4 2 2 0 010-4z" fill="currentColor"/></svg>
+                <span>Password</span>
+              </span>
+            </label>
+            <label class="option-chip">
+              <input type="checkbox" id="edit-group-group-start-new-line">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm0 5h10v2H4zm0 5h6v2H4zm11-8 5 4-5 4v-3h-4v-2h4z" fill="currentColor"/></svg>
+                <span>New Line</span>
+              </span>
+            </label>
+            <label class="option-chip" title="Center this group’s items when rows are not full">
+              <input type="checkbox" id="edit-group-center-content" aria-label="Center group items">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v4H4zm10 0h6v4h-6zM7 11h10v4H7zm-3 6h6v3H4zm10 0h6v3h-6z" fill="currentColor"/></svg>
+                <span>Center</span>
+              </span>
+            </label>
+          </div>
+          <input type="password" id="edit-group-password-value" placeholder="Group password" style="display:none; margin-top:4px;">
+
+          <!-- Top/Box Group Colors -->
+          <div id="collapsible-settings" style="display: none;">
+            <small style="color:#aaa; display:block; margin: 6px 0 2px;">Button Colors</small>
+            <div class="compact-size-row">
+              <input type="text" id="edit-group-top-bg-color" placeholder="BG" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-top-text-color" placeholder="Text" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-top-border-color" placeholder="Border" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-top-hover-color" placeholder="Hover" class="color-input" style="flex:1;">
+            </div>
+            <small style="color:#aaa; display:block; margin: 6px 0 2px;">Button Size &amp; Font</small>
+            <div class="compact-size-row">
+              <input type="text" id="edit-group-top-width" placeholder="Width" style="flex:1;">
+              <input type="text" id="edit-group-top-height" placeholder="Height" style="flex:1;">
+              <input type="text" id="edit-group-top-font-family" placeholder="Font" style="flex:1;">
+              <input type="text" id="edit-group-top-font-size" placeholder="Size" style="flex:1;">
+            </div>
+            <small style="color:#aaa; display:block; margin: 6px 0 2px;">Popup Colors</small>
+            <div class="compact-size-row">
+              <input type="text" id="edit-group-popup-bg-color" placeholder="BG" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-popup-text-color" placeholder="Text" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-popup-border-color" placeholder="Border" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-popup-border-radius" placeholder="Radius" style="flex:1;">
+            </div>
+          </div>
+
+          <!-- Normal/Box Group Colors -->
+          <div id="horizontal-settings" style="display: none;">
+            <small style="color:#aaa; display:block; margin: 6px 0 2px;">Group Colors</small>
+            <div class="compact-size-row">
+              <input type="text" id="edit-group-horizontal-bg-color" placeholder="BG" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-horizontal-text-color" placeholder="Text" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-horizontal-border-color" placeholder="Border" class="color-input" style="flex:1;">
+              <input type="text" id="edit-group-horizontal-hover-color" placeholder="Hover" class="color-input" style="flex:1;">
+            </div>
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Quick Add Link Popup -->
+    <div id="quick-add-link-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <h3>Quick Add Link</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="quick-add-link-form">
+          <input type="url" id="quick-link-url" placeholder="URL (e.g., https://example.com)" required>
+          <div class="group-input-container">
+            <input type="text" id="quick-link-group" placeholder="Group (optional)">
+            <button type="button" class="group-picker-btn"
+              onclick="toggleGroupPicker(event, 'quick-link-group')">▼</button>
+          </div>
+          <button type="submit">Add</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Add Link Popup -->
+    <div id="add-link-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <h3>Add Link</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="add-link-form">
+          <input type="text" id="link-name" placeholder="Name">
+          <div class="group-input-container">
+            <input type="text" id="link-group" placeholder="Group">
+            <button type="button" class="group-picker-btn" onclick="toggleGroupPicker(event, 'link-group')">▼</button>
+          </div>
+          <div class="option-chip-row">
+            <label class="option-chip">
+              <input type="checkbox" id="link-hidden">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5c5.5 0 9.5 5.4 10.5 7-1 1.6-5 7-10.5 7S2.5 13.6 1.5 12C2.5 10.4 6.5 5 12 5zm0 2C8.3 7 5.2 10.2 3.9 12 5.2 13.8 8.3 17 12 17s6.8-3.2 8.1-5C18.8 10.2 15.7 7 12 7zm0 2.5A2.5 2.5 0 1112 14.5 2.5 2.5 0 0112 9.5z" fill="currentColor"></path>
+                </svg>
+                <span>Hide</span>
+              </span>
+            </label>
+            <label class="option-chip" title="Start on New Line">
+              <input type="checkbox" id="link-start-new-line" aria-label="Start on New Line">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h10v2H4zm0 5h10v2H4zm0 5h6v2H4zm11-8 5 4-5 4v-3h-4v-2h4z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="YouTube Tracking">
+              <input type="checkbox" id="link-youtube-tracking" aria-label="YouTube Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M10 15l5.19-3L10 9v6m11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 .6-.03 1.29-.1 2.09-.06.8-.15 1.43-.28 1.9-.13.47-.36.85-.66 1.13-.3.28-.73.48-1.28.62-.55.13-1.4.24-2.55.33-1.15.08-2.27.12-3.36.12s-2.21-.04-3.36-.12c-1.15-.09-2-.2-2.55-.33-.55-.14-.98-.34-1.28-.62-.3-.28-.53-.66-.66-1.13-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-.6.03-1.29.1-2.09.06-.8.15-1.43.28-1.9.13-.47.36-.85.66-1.13.3-.28.73-.48 1.28-.62.55-.13 1.4-.24 2.55-.33C7.96 5.86 9.08 5.82 10.17 5.82s2.21.04 3.36.12c1.15.09 2 .2 2.55.33.55.14.98.34 1.28.62.3.28.53.66.66 1.13z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Click Tracking">
+              <input type="checkbox" id="link-click-tracking" aria-label="Click Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5v5.2l3.6 2.1-1 1.7-4.6-2.7V7h2z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Note" style="position:relative;">
+              <input type="checkbox" id="link-note-chip" aria-label="Note">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a1 1 0 011 1v14l-4 4H5a1 1 0 01-1-1V4a1 1 0 011-1zm1 2v14h9v-3h3V5zm10 12v1.6L17.6 17z" fill="currentColor"/></svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Edit note" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('link-note-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+            <label class="option-chip" title="Auto Fit" style="position:relative;">
+              <input type="checkbox" id="link-li-auto-fit" aria-label="Auto Fit" checked>
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 4h-4v2h6v-6h-2z" fill="currentColor"></path>
+                </svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Adjust auto-fit size" onclick="event.preventDefault();event.stopPropagation();window.toggleAutoFitScaleInput('link');"></span>
+            </label>
+            <label class="option-chip" title="Folder Picker" style="position:relative;">
+              <input type="checkbox" id="link-folder-picker" aria-label="Folder Picker">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z" fill="currentColor"/></svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Set folder path" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('link-folder-path-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+            <label class="option-chip" title="Fallback URL on Failure" style="position:relative;">
+              <input type="checkbox" id="link-fallback-chip" aria-label="Fallback URL on Failure">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.59-3.58L13 9l6 6z" fill="currentColor"></path>
+                </svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Choose fallback URL" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('link-fallback-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+          </div>
+          <div id="link-li-auto-fit-scale-input" class="auto-fit-scale-row" style="display:none;">
+            <div class="auto-fit-scale-label">Auto Fit Size</div>
+            <div class="auto-fit-scale-slider">
+              <div class="auto-fit-scale-track"><div class="auto-fit-scale-track-fill"></div></div>
+              <input type="range" id="link-li-auto-fit-scale" min="0.70" max="1.35" step="0.05" value="1.00">
+            </div>
+            <div id="link-li-auto-fit-scale-value" class="auto-fit-scale-value" aria-live="polite">100%</div>
+          </div>
+          <div id="link-folder-path-input" style="display:none;">
+            <input type="text" id="link-folder-path" placeholder="Folder path (e.g. C:\projects\gallery)" style="width:100%;box-sizing:border-box;">
+          </div>
+          <div id="link-note-input" style="display:none;">
+            <textarea id="link-note" placeholder="Note..." style="width:100%;box-sizing:border-box;min-height:60px;resize:vertical;margin-top:2px;"></textarea>
+          </div>
+          <div id="link-fallback-input" style="display:none; margin-top: 5px;">
+            <select id="link-fallback-select" style="width:100%; padding: 6px; border-radius: 4px; background: #1a1a1a; color: #fff; border: 1px solid #333; outline: none;" title="Fallback URL to run if first one fails">
+              <option value="">No Fallback</option>
+            </select>
+          </div>
+          <div id="urls-container">
+            <div class="url-input-group">
+              <input type="url" class="url-input" placeholder="URL" required>
+              <button type="button" onclick="addUrlField()">+</button>
+            </div>
+          </div>
+          <div class="type-picker-block">
+            <div class="type-picker-row">
+              <label class="type-chip">
+                <input type="radio" name="link-type" value="text" checked>
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7h14v2H5zm0 4h9v2H5zm0 4h14v2H5z" fill="currentColor"></path>
+                  </svg>
+                  <span>Text</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="link-type" value="nerd-font">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 5h2v14H6zm10 0h2v14h-2zM9.5 7h5a2.5 2.5 0 010 5h-5zm0 7h8v2h-8z" fill="currentColor"></path>
+                  </svg>
+                  <span>NerdF</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="link-type" value="img">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zm0 2v10h14V7zm2 8 3-4 2 3 3-4 4 5zM9 10.5A1.5 1.5 0 1010.5 9 1.5 1.5 0 009 10.5z" fill="currentColor"></path>
+                  </svg>
+                  <span>Image</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="link-type" value="svg">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 6h16v12H4zm2 2v8h12V8zm2 6 2-4 2 3 2-2 2 3H8z" fill="currentColor"></path>
+                  </svg>
+                  <span>SVG</span>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="link-text" placeholder="Text" style="flex: 1;">
+            <input type="text" id="link-icon-class" placeholder="Icon Class" style="flex: 1;">
+            <select id="link-fallback-select" style="flex: 1; padding: 6px; border-radius: 4px; background: #1a1a1a; color: #fff; border: 1px solid #333; outline: none;" title="Fallback URL to run if first one fails">
+              <option value="">No Fallback</option>
+            </select>
+          </div>
+          <div style="display: flex; align-items: center; gap: 5px; width: 100%;">
+            <input type="url" id="link-img-src" placeholder="Image URL" style="flex: 1;">
+            <label class="inline-chip" title="Enable thumbnail refresh in Settings">
+              <input type="checkbox" id="link-thumbnail-refresh-enabled">
+              <span class="inline-chip-body">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                  <path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
+                </svg>
+              </span>
+            </label>
+            <button type="button" class="reload-icon-btn" onclick="reloadLinkIcon('urls-container', 'link-img-src')" title="Reload Icon">🔄</button>
+          </div>
+          <textarea id="link-svg-code" placeholder="SVG Code" style="display:none;"></textarea>
+          <div class="compact-size-row">
+            <input type="text" id="link-width" placeholder="Width" style="flex: 1;">
+            <input type="text" id="link-height" placeholder="Height" style="flex: 1;">
+            <input type="text" id="link-li-width" placeholder="Item Width" style="flex: 1;">
+            <input type="text" id="link-li-height" placeholder="Item Height" style="flex: 1;">
+          </div>
+          <div class="compact-size-row">
+            <input type="text" id="link-color" value="transparent" placeholder="Color" class="color-input" style="flex: 1;">
+            <input type="text" id="link-background-color" value="transparent" placeholder="Background" class="color-input" style="flex: 1;">
+            <input type="text" id="link-li-bg-color" value="transparent" placeholder="Item BG" class="color-input" style="flex: 1;">
+            <input type="text" id="link-li-hover-color" placeholder="Item Hover" class="color-input" style="flex: 1;">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="link-font-family" placeholder="Font Family" style="flex: 1;">
+            <input type="text" id="link-font-size" placeholder="Font Size" style="flex: 1;">
+          </div>
+          <div class="compact-size-row compact-size-row-two">
+            <input type="text" id="link-li-border-color" value="transparent" placeholder="Border Color" class="color-input"
+              style="flex: 1;">
+            <input type="text" id="link-li-border-radius" placeholder="Border Radius" style="flex: 1;">
+          </div>
+          <input type="text" id="link-border-radius" placeholder="Inner Radius">
+          <input type="text" id="link-title" placeholder="Tooltip">
+          <button type="submit">Add</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Edit Link Popup -->
+    <div id="edit-link-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <h3 id="edit-link-popup-title">Edit Link</h3>
+            <button type="button" id="format-capture-btn" onclick="window.formatPainter.capture()" title="Copy format from this item">📋</button>
+            <button type="button" class="format-painter-btn" onclick="window.formatPainter.paste()" title="Paste format to this item">🎨</button>
+          </div>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="edit-link-form">
+          <input type="hidden" id="edit-link-id">
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-link-name" placeholder="Name" style="flex: 1;">
+            <div class="group-input-container">
+              <input type="text" id="edit-link-group" placeholder="Group">
+              <button type="button" class="group-picker-btn"
+                onclick="toggleGroupPicker(event, 'edit-link-group')">▼</button>
+            </div>
+          </div>
+          <div class="option-chip-row">
+            <label class="option-chip">
+              <input type="checkbox" id="edit-link-hidden">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5c5.5 0 9.5 5.4 10.5 7-1 1.6-5 7-10.5 7S2.5 13.6 1.5 12C2.5 10.4 6.5 5 12 5zm0 2C8.3 7 5.2 10.2 3.9 12 5.2 13.8 8.3 17 12 17s6.8-3.2 8.1-5C18.8 10.2 15.7 7 12 7zm0 2.5A2.5 2.5 0 1112 14.5 2.5 2.5 0 0112 9.5z" fill="currentColor"></path>
+                </svg>
+                <span>Hide</span>
+              </span>
+            </label>
+            <label class="option-chip" title="Start on New Line">
+              <input type="checkbox" id="edit-link-start-new-line" aria-label="Start on New Line">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h10v2H4zm0 5h10v2H4zm0 5h6v2H4zm11-8 5 4-5 4v-3h-4v-2h4z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip bulk-auto-fit-option" title="Auto Fit" style="position:relative;">
+              <input type="checkbox" id="edit-link-li-auto-fit" aria-label="Auto Fit">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 4h-4v2h6v-6h-2z" fill="currentColor"></path>
+                </svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Adjust auto-fit size" onclick="event.preventDefault();event.stopPropagation();window.toggleAutoFitScaleInput('edit-link');"></span>
+            </label>
+            <label class="option-chip" title="YouTube Tracking">
+              <input type="checkbox" id="edit-link-youtube-tracking" aria-label="YouTube Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M10 15l5.19-3L10 9v6m11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 .6-.03 1.29-.1 2.09-.06.8-.15 1.43-.28 1.9-.13.47-.36.85-.66 1.13-.3.28-.73.48-1.28.62-.55.13-1.4.24-2.55.33-1.15.08-2.27.12-3.36.12s-2.21-.04-3.36-.12c-1.15-.09-2-.2-2.55-.33-.55-.14-.98-.34-1.28-.62-.3-.28-.53-.66-.66-1.13-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-.6.03-1.29.1-2.09.06-.8.15-1.43.28-1.9.13-.47.36-.85.66-1.13.3-.28.73-.48 1.28-.62.55-.13 1.4-.24 2.55-.33C7.96 5.86 9.08 5.82 10.17 5.82s2.21.04 3.36.12c1.15.09 2 .2 2.55.33.55.14.98.34 1.28.62.3.28.53.66.66 1.13z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Click Tracking">
+              <input type="checkbox" id="edit-link-click-tracking" aria-label="Click Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5v5.2l3.6 2.1-1 1.7-4.6-2.7V7h2z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Note" style="position:relative;">
+              <input type="checkbox" id="edit-link-note-chip" aria-label="Note">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a1 1 0 011 1v14l-4 4H5a1 1 0 01-1-1V4a1 1 0 011-1zm1 2v14h9v-3h3V5zm10 12v1.6L17.6 17z" fill="currentColor"/></svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Edit note" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('edit-link-note-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+            <label class="option-chip" title="Folder Picker" style="position:relative;">
+              <input type="checkbox" id="edit-link-folder-picker" aria-label="Folder Picker">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z" fill="currentColor"/></svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Set folder path" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('edit-link-folder-path-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+            <label class="option-chip" title="Fallback URL on Failure" style="position:relative;">
+              <input type="checkbox" id="edit-link-fallback-chip" aria-label="Fallback URL on Failure">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.59-3.58L13 9l6 6z" fill="currentColor"></path>
+                </svg>
+              </span>
+              <span class="note-edit-toggle-btn" title="Choose fallback URL" onclick="event.preventDefault();event.stopPropagation();var d=document.getElementById('edit-link-fallback-input');d.style.display=d.style.display==='none'?'block':'none';"></span>
+            </label>
+          </div>
+          <div id="edit-link-li-auto-fit-scale-input" class="auto-fit-scale-row" style="display:none;">
+            <div class="auto-fit-scale-label">Auto Fit Size</div>
+            <div class="auto-fit-scale-slider">
+              <div class="auto-fit-scale-track"><div class="auto-fit-scale-track-fill"></div></div>
+              <input type="range" id="edit-link-li-auto-fit-scale" min="0.70" max="1.35" step="0.05" value="1.00">
+            </div>
+            <div id="edit-link-li-auto-fit-scale-value" class="auto-fit-scale-value" aria-live="polite">100%</div>
+          </div>
+          <div id="edit-link-folder-path-input" style="display:none;">
+            <input type="text" id="edit-link-folder-path" placeholder="Folder path (e.g. C:\projects\gallery)" style="width:100%;box-sizing:border-box;">
+          </div>
+          <div id="edit-link-note-input" style="display:none;">
+            <textarea id="edit-link-note" placeholder="Note..." style="width:100%;box-sizing:border-box;min-height:60px;resize:vertical;margin-top:2px;"></textarea>
+          </div>
+          <div id="edit-link-fallback-input" style="display:none; margin-top: 5px;">
+            <select id="edit-link-fallback-select" style="width:100%; padding: 6px; border-radius: 4px; background: #1a1a1a; color: #fff; border: 1px solid #333; outline: none;" title="Fallback URL to run if first one fails">
+              <option value="">No Fallback</option>
+            </select>
+          </div>
+          <div id="edit-urls-container">
+            <div class="url-input-group">
+              <input type="url" class="url-input" placeholder="URL" required>
+              <button type="button" onclick="addEditUrlField()">+</button>
+            </div>
+          </div>
+          <div class="type-picker-block">
+            <div class="type-picker-row">
+              <label class="type-chip">
+                <input type="radio" name="edit-link-type" value="text" checked>
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7h14v2H5zm0 4h9v2H5zm0 4h14v2H5z" fill="currentColor"></path>
+                  </svg>
+                  <span>Text</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-link-type" value="nerd-font">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 5h2v14H6zm10 0h2v14h-2zM9.5 7h5a2.5 2.5 0 010 5h-5zm0 7h8v2h-8z" fill="currentColor"></path>
+                  </svg>
+                  <span>NerdF</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-link-type" value="img">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zm0 2v10h14V7zm2 8 3-4 2 3 3-4 4 5zM9 10.5A1.5 1.5 0 1010.5 9 1.5 1.5 0 009 10.5z" fill="currentColor"></path>
+                  </svg>
+                  <span>Image</span>
+                </span>
+              </label>
+              <label class="type-chip">
+                <input type="radio" name="edit-link-type" value="svg">
+                <span class="type-chip-body">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 6h16v12H4zm2 2v8h12V8zm2 6 2-4 2 3 2-2 2 3H8z" fill="currentColor"></path>
+                  </svg>
+                  <span>SVG</span>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-link-text" placeholder="Text" style="flex: 1;">
+            <input type="text" id="edit-link-icon-class" placeholder="Icon Class" style="flex: 1;">
+            <select id="edit-link-fallback-select" style="flex: 1; padding: 6px; border-radius: 4px; background: #1a1a1a; color: #fff; border: 1px solid #333; outline: none;" title="Fallback URL to run if first one fails">
+              <option value="">No Fallback</option>
+            </select>
+          </div>
+          <div style="display: flex; align-items: center; gap: 5px; width: 100%;">
+            <input type="url" id="edit-link-img-src" placeholder="Image URL" style="flex: 1;">
+            <label class="inline-chip" title="Enable thumbnail refresh in Settings">
+              <input type="checkbox" id="edit-link-thumbnail-refresh-enabled">
+              <span class="inline-chip-body">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                  <path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
+                </svg>
+              </span>
+            </label>
+            <button type="button" class="reload-icon-btn" onclick="reloadLinkIcon('edit-urls-container', 'edit-link-img-src')" title="Reload Icon">🔄</button>
+          </div>
+          <textarea id="edit-link-svg-code" placeholder="SVG Code" style="display:none;"></textarea>
+          <div id="edit-link-css-customizations">
+          <div id="edit-link-bulk-group-setting" class="group-input-container" style="display:none;">
+            <input type="text" id="bulk-edit-link-group" placeholder="Move selected links to group">
+            <button type="button" class="group-picker-btn" onclick="toggleGroupPicker(event, 'bulk-edit-link-group')" aria-label="Choose a group">▼</button>
+          </div>
+          <div class="compact-size-row">
+            <input type="text" id="edit-link-width" placeholder="Width" style="flex: 1;">
+            <input type="text" id="edit-link-height" placeholder="Height" style="flex: 1;">
+            <input type="text" id="edit-link-li-width" placeholder="Item Width" style="flex: 1;">
+            <input type="text" id="edit-link-li-height" placeholder="Item Height" style="flex: 1;">
+          </div>
+          <div class="compact-size-row">
+            <input type="text" id="edit-link-color" value="transparent" placeholder="Color" class="color-input" style="flex: 1;">
+            <input type="text" id="edit-link-background-color" value="transparent" placeholder="Background" class="color-input" style="flex: 1;">
+            <input type="text" id="edit-link-li-bg-color" value="transparent" placeholder="Item BG" class="color-input" style="flex: 1;">
+            <input type="text" id="edit-link-li-hover-color" placeholder="Item Hover" class="color-input" style="flex: 1;">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-link-font-family" placeholder="Font Family" style="flex: 1;">
+            <input type="text" id="edit-link-font-size" placeholder="Font Size" style="flex: 1;">
+          </div>
+          <div class="compact-size-row compact-size-row-two">
+            <input type="text" id="edit-link-li-border-color" value="transparent" placeholder="Border Color" class="color-input" style="flex: 1;">
+            <input type="text" id="edit-link-li-border-radius" placeholder="Border Radius" style="flex: 1;">
+          </div>
+          <input type="text" id="edit-link-border-radius" placeholder="Inner Radius">
+          </div>
+          <input type="text" id="edit-link-title" placeholder="Tooltip">
+          <div class="reminder-summary-card">
+            <div>
+              <strong>Reminder</strong>
+              <div id="edit-link-reminder-summary" class="reminder-summary-text">No reminder set.</div>
+            </div>
+            <button type="button" id="edit-link-reminder-button">Reminder Settings</button>
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Reminder Popup -->
+    <div id="reminder-popup" class="popup-container hidden">
+      <div class="Menu reminder-menu">
+        <div class="popup-header">
+          <h3>Reminder Settings</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="reminder-form">
+          <label><input type="checkbox" id="reminder-enabled"> Enable reminder</label>
+          <div class="reminder-grid">
+            <div>
+              <label for="reminder-mode">Reminder Type</label>
+              <select id="reminder-mode">
+                <option value="interval">Custom duration</option>
+                <option value="datetime">Specific date & time</option>
+              </select>
+            </div>
+            <div>
+              <label for="reminder-frequency">Repeat</label>
+              <select id="reminder-frequency">
+                <option value="one_time">One time</option>
+                <option value="continuous">Continuous</option>
+              </select>
+            </div>
+          </div>
+          <div id="reminder-interval-fields" class="reminder-section">
+            <label for="reminder-interval-days">Duration</label>
+            <input type="text" id="reminder-interval-days" placeholder="7d 8h 99m">
+            <div class="reminder-hint">Use any mix of `d`, `h`, and `m`, like `25d`, `66h`, or `35m`.</div>
+          </div>
+          <div id="reminder-datetime-fields" class="reminder-section hidden">
+            <label for="reminder-datetime">Choose date & time</label>
+            <input type="datetime-local" id="reminder-datetime">
+            <div class="reminder-hint">Specific date reminders are treated as one-time alerts.</div>
+          </div>
+          <div id="reminder-status" class="reminder-status">No reminder set.</div>
+          <div class="reminder-actions">
+            <button type="button" id="reminder-reset-due">Mark as done / reset</button>
+            <button type="submit">Apply Reminder</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Group Popup -->
+    <div id="group-popup" class="popup-container hidden">
+      <div class="group_type_box expanded">
+        <div class="popup-header">
+          <h3>Group Items</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <div class="popup-content-inner"></div>
+      </div>
+    </div>
+
+    <!-- Sidebar Button Popups -->
+    <div id="add-sidebar-button-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <h3>Add Sidebar Button</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="add-sidebar-button-form">
+          <input type="text" id="sidebar-button-name" placeholder="Name" required>
+          <input type="url" id="sidebar-button-url" placeholder="URL" required>
+          <select id="sidebar-button-display-type">
+            <option value="icon">Icon</option>
+            <option value="image">Image</option>
+            <option value="svg">SVG</option>
+          </select>
+          <input type="text" id="sidebar-button-icon" placeholder="Icon Class">
+          <div id="sidebar-button-img-src-container" style="display: none; align-items: center; gap: 5px; width: 100%;">
+            <input type="url" id="sidebar-button-img-src" placeholder="Image URL" style="flex: 1;">
+            <label style="display: flex; align-items: center; gap: 4px; color: #ccc; font-size: 11px; cursor: pointer; user-select: none;" title="Enable thumbnail refresh in Settings">
+              <input type="checkbox" id="sidebar-button-thumbnail-refresh-enabled"> Refresh
+            </label>
+            <button type="button" class="reload-icon-btn" onclick="reloadSidebarIcon('sidebar-button-url', 'sidebar-button-img-src')" title="Reload Icon">🔄</button>
+          </div>
+          <textarea id="sidebar-button-svg-code" placeholder="SVG Code" style="display:none;"></textarea>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="sidebar-button-text-color" placeholder="Text Color" class="color-input">
+            <input type="text" id="sidebar-button-bg-color" placeholder="BG Color" class="color-input">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="sidebar-button-hover-color" placeholder="Hover Color" class="color-input">
+            <input type="text" id="sidebar-button-border-color" placeholder="Border Color" class="color-input">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="sidebar-button-border-radius" placeholder="Border Radius">
+            <input type="text" id="sidebar-button-font-size" placeholder="Font Size">
+          </div>
+          <div class="option-chip-row">
+            <label class="option-chip" title="YouTube Tracking">
+              <input type="checkbox" id="sidebar-button-youtube-tracking" aria-label="YouTube Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M10 15l5.19-3L10 9v6m11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 .6-.03 1.29-.1 2.09-.06.8-.15 1.43-.28 1.9-.13.47-.36.85-.66 1.13-.3.28-.73.48-1.28.62-.55.13-1.4.24-2.55.33-1.15.08-2.27.12-3.36.12s-2.21-.04-3.36-.12c-1.15-.09-2-.2-2.55-.33-.55-.14-.98-.34-1.28-.62-.3-.28-.53-.66-.66-1.13-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-.6.03-1.29.1-2.09.06-.8.15-1.43.28-1.9.13-.47.36-.85.66-1.13.3-.28.73-.48 1.28-.62.55-.13 1.4-.24 2.55-.33C7.96 5.86 9.08 5.82 10.17 5.82s2.21.04 3.36.12c1.15.09 2 .2 2.55.33.55.14.98.34 1.28.62.3.28.53.66.66 1.13z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Click Tracking">
+              <input type="checkbox" id="sidebar-button-click-tracking" aria-label="Click Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5v5.2l3.6 2.1-1 1.7-4.6-2.7V7h2z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="sidebar-button-notification">
+              Has Notification Badge
+            </label>
+          </div>
+          <div id="add-notification-settings" style="display: none; flex-direction: column; gap: 6px;">
+            <input type="text" id="sidebar-button-notification-api" placeholder="/api/tv-notifications">
+            <input type="text" id="sidebar-button-mark-seen-api" placeholder="/api/mark-all-tv-seen">
+          </div>
+          <button type="submit">Add</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="edit-sidebar-button-popup" class="popup-container hidden">
+      <div class="Menu">
+        <div class="popup-header">
+          <h3>Edit Sidebar Button</h3>
+          <span class="close-button">&times;</span>
+        </div>
+        <form id="edit-sidebar-button-form">
+          <input type="hidden" id="edit-sidebar-button-id">
+          <input type="text" id="edit-sidebar-button-name" placeholder="Name" required>
+          <input type="url" id="edit-sidebar-button-url" placeholder="URL" required>
+          <select id="edit-sidebar-button-display-type">
+            <option value="icon">Icon</option>
+            <option value="image">Image</option>
+            <option value="svg">SVG</option>
+          </select>
+          <input type="text" id="edit-sidebar-button-icon" placeholder="Icon Class">
+          <div id="edit-sidebar-button-img-src-container" style="display: none; align-items: center; gap: 5px; width: 100%;">
+            <input type="url" id="edit-sidebar-button-img-src" placeholder="Image URL" style="flex: 1;">
+            <label style="display: flex; align-items: center; gap: 4px; color: #ccc; font-size: 11px; cursor: pointer; user-select: none;" title="Enable thumbnail refresh in Settings">
+              <input type="checkbox" id="edit-sidebar-button-thumbnail-refresh-enabled"> Refresh
+            </label>
+            <button type="button" class="reload-icon-btn" onclick="reloadSidebarIcon('edit-sidebar-button-url', 'edit-sidebar-button-img-src')" title="Reload Icon">🔄</button>
+          </div>
+          <textarea id="edit-sidebar-button-svg-code" placeholder="SVG Code" style="display:none;"></textarea>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-sidebar-button-text-color" placeholder="Text Color" class="color-input">
+            <input type="text" id="edit-sidebar-button-bg-color" placeholder="BG Color" class="color-input">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-sidebar-button-hover-color" placeholder="Hover Color" class="color-input">
+            <input type="text" id="edit-sidebar-button-border-color" placeholder="Border Color" class="color-input">
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <input type="text" id="edit-sidebar-button-border-radius" placeholder="Border Radius">
+            <input type="text" id="edit-sidebar-button-font-size" placeholder="Font Size">
+          </div>
+          <div class="option-chip-row">
+            <label class="option-chip" title="YouTube Tracking">
+              <input type="checkbox" id="edit-sidebar-button-youtube-tracking" aria-label="YouTube Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M10 15l5.19-3L10 9v6m11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 .6-.03 1.29-.1 2.09-.06.8-.15 1.43-.28 1.9-.13.47-.36.85-.66 1.13-.3.28-.73.48-1.28.62-.55.13-1.4.24-2.55.33-1.15.08-2.27.12-3.36.12s-2.21-.04-3.36-.12c-1.15-.09-2-.2-2.55-.33-.55-.14-.98-.34-1.28-.62-.3-.28-.53-.66-.66-1.13-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-.6.03-1.29.1-2.09.06-.8.15-1.43.28-1.9.13-.47.36-.85.66-1.13.3-.28.73-.48 1.28-.62.55-.13 1.4-.24 2.55-.33C7.96 5.86 9.08 5.82 10.17 5.82s2.21.04 3.36.12c1.15.09 2 .2 2.55.33.55.14.98.34 1.28.62.3.28.53.66.66 1.13z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+            <label class="option-chip" title="Click Tracking">
+              <input type="checkbox" id="edit-sidebar-button-click-tracking" aria-label="Click Tracking">
+              <span class="option-chip-body">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 5v5.2l3.6 2.1-1 1.7-4.6-2.7V7h2z" fill="currentColor"></path>
+                </svg>
+              </span>
+            </label>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="checkbox" id="edit-sidebar-button-notification">
+              Has Notification Badge
+            </label>
+          </div>
+          <div id="edit-notification-settings" style="display: none; flex-direction: column; gap: 6px;">
+            <input type="text" id="edit-sidebar-button-notification-api" placeholder="/api/tv-notifications">
+            <input type="text" id="edit-sidebar-button-mark-seen-api" placeholder="/api/mark-all-tv-seen">
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Note Edit Modal -->
+  <div id="note-edit-popup" class="popup-container hidden">
+    <div class="Menu">
+      <div class="popup-header">
+        <h3>Edit Note</h3>
+        <span class="close-button">&times;</span>
+      </div>
+      <textarea id="note-edit-textarea" placeholder="Write a note..." style="width:100%;box-sizing:border-box;min-height:100px;resize:vertical;"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button type="button" id="note-edit-save">Save</button>
+        <button type="button" id="note-edit-clear" style="background:#555;border-color:#555;">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Group Popup -->
+  <div id="group_type_box-popup" class="popup-container hidden">
+    <div class="group_type_box expanded">
+      <div class="popup-header">
+        <h3>Group Items</h3>
+        <button type="button" class="group-popup-icon-button group-popup-add-btn" onclick="addItemToOpenGroup(event)" title="Add an item to this group" aria-label="Add an item to this group" hidden></button>
+        <button type="button" class="close-button group-popup-icon-button" aria-label="Close group popup">
+        </button>
+      </div>
+      <div class="popup-content-inner" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
+    </div>
+  </div>
+
+  <div id="context-menu" class="context-menu hidden"></div>
+  <div id="copy-notification" class="copy-notification"></div>
+
+  <!-- Load regular scripts first -->
+  <script src="context-menu.js?v=4"></script>
+  <script src="links-handler.js?v=4"></script>
+  <script src="sidebar-handler.js?v=4"></script>
+
+  <!-- Then load app.js as module which will initialize everything -->
+  <script type="module" src="app.js?v=5"></script>
+
+
+
+  <!-- Close button handlers - must run after DOM is loaded -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      console.log('🔧 Setting up close button handlers...');
+
+      // Close popups with X button
+      document.querySelectorAll('.close-button').forEach(btn => {
+        console.log('✅ Found close button:', btn);
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const popup = btn.closest('.popup-container');
+          if (popup) {
+            popup.classList.add('hidden');
+            console.log('✅ Closed popup');
+          }
+        });
+      });
+
+      // Close popup when clicking outside (on the backdrop)
+      document.querySelectorAll('.popup-container').forEach(popup => {
+        popup.addEventListener('click', (e) => {
+          if (e.target === popup) {
+            popup.classList.add('hidden');
+            console.log('✅ Closed popup by clicking outside');
+          }
+        });
+      });
+
+      console.log('✅ Close button handlers set up!');
+
+      // Show/hide group password input based on checkbox
+      const pwdCheckbox = document.getElementById('edit-group-password-protect');
+      const pwdInput = document.getElementById('edit-group-password-value');
+      if (pwdCheckbox && pwdInput) {
+        pwdCheckbox.addEventListener('change', async () => {
+          if (!pwdCheckbox.checked) {
+            const attempt = await window.promptPassword('Enter master password to remove protection:');
+            if (attempt === null || attempt !== '182358') {
+              if (attempt !== null) window.showNotification('Incorrect master password', 'error');
+              pwdCheckbox.checked = true; // revert
+              return;
+            }
+          }
+          pwdInput.style.display = pwdCheckbox.checked ? 'block' : 'none';
+        });
+      }
+    });
+  </script>
+
+  <!-- Color Preview Functionality -->
+  <script>
+    // Function to apply color preview to input fields
+    function applyColorPreview(input) {
+      const value = input.value.trim();
+      console.log('🎨 Applying color preview to:', input.id || input.placeholder, 'Value:', value);
+
+      if (value) {
+        if (value.toLowerCase() === 'transparent') {
+          input.style.setProperty('background-color', '#2d2d2d', 'important');
+          input.style.setProperty('color', '#fff', 'important');
+          input.style.setProperty('border', '1px solid #555', 'important');
+          return;
+        }
+        // Check if it's a valid color (hex, rgb, named color, etc.)
+        const tempDiv = document.createElement('div');
+        tempDiv.style.color = value;
+        if (tempDiv.style.color || value.match(/^#[0-9A-Fa-f]{3,6}$/)) {
+          input.style.setProperty('background-color', value, 'important');
+          // Determine text color based on background brightness
+          const brightness = getBrightness(value);
+          input.style.setProperty('color', brightness > 128 ? '#000000' : '#ffffff', 'important');
+          input.style.setProperty('border', '2px solid ' + value, 'important');
+          console.log('✅ Color applied:', value, 'Brightness:', brightness);
+        } else {
+          // Reset if invalid color
+          input.style.setProperty('background-color', '#2d2d2d', 'important');
+          input.style.setProperty('color', '#fff', 'important');
+          input.style.setProperty('border', '1px solid #555', 'important');
+          console.log('❌ Invalid color, reset');
+        }
+      } else {
+        // Reset if empty
+        input.style.setProperty('background-color', '#2d2d2d', 'important');
+        input.style.setProperty('color', '#fff', 'important');
+        input.style.setProperty('border', '1px solid #555', 'important');
+      }
+    }
+
+    // Function to calculate brightness of a color
+    function getBrightness(color) {
+      let r, g, b;
+
+      if (color.startsWith('#')) {
+        // Hex color
+        const hex = color.slice(1);
+        if (hex.length === 3) {
+          r = parseInt(hex[0] + hex[0], 16);
+          g = parseInt(hex[1] + hex[1], 16);
+          b = parseInt(hex[2] + hex[2], 16);
+        } else {
+          r = parseInt(hex.slice(0, 2), 16);
+          g = parseInt(hex.slice(2, 4), 16);
+          b = parseInt(hex.slice(4, 6), 16);
+        }
+      } else {
+        // For other color formats, use a temporary element
+        const tempDiv = document.createElement('div');
+        tempDiv.style.color = color;
+        document.body.appendChild(tempDiv);
+        const computedColor = window.getComputedStyle(tempDiv).color;
+        document.body.removeChild(tempDiv);
+
+        const match = computedColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+        if (match) {
+          r = parseInt(match[1]);
+          g = parseInt(match[2]);
+          b = parseInt(match[3]);
+        } else {
+          return 128; // Default to medium brightness
+        }
+      }
+
+      // Calculate brightness using luminance formula
+      return (r * 299 + g * 587 + b * 114) / 1000;
+    }
+
+    // Function to check if an input field is color-related
+    function isColorField(input) {
+      // Check if it has the color-input class (most reliable)
+      if (input.classList.contains('color-input')) {
+        return true;
+      }
+      // Fallback: check placeholder and id
+      return input.type === 'text' && (
+        input.placeholder.toLowerCase().includes('color') ||
+        input.id.toLowerCase().includes('color') ||
+        (input.name && input.name.toLowerCase().includes('color'))
+      );
+    }
+
+    var myhomeColorPicker = null;
+    var myhomeColorPickerTarget = null;
+
+    function getPickerHexColor(value) {
+      if (!value || value.trim().toLowerCase() === 'transparent') return '#000000';
+      var probe = document.createElement('span');
+      probe.style.color = value.trim();
+      document.body.appendChild(probe);
+      var rgb = window.getComputedStyle(probe).color;
+      probe.remove();
+      var channels = rgb.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+      if (!channels) return '#000000';
+      return '#' + channels.slice(1, 4).map(function(channel) {
+        return Number(channel).toString(16).padStart(2, '0');
+      }).join('');
+    }
+
+    function openColorFieldPicker(input, anchor) {
+      if (!myhomeColorPicker) {
+        myhomeColorPicker = document.createElement('input');
+        myhomeColorPicker.type = 'color';
+        myhomeColorPicker.tabIndex = -1;
+        myhomeColorPicker.setAttribute('aria-hidden', 'true');
+        Object.assign(myhomeColorPicker.style, {
+          position: 'fixed', left: '0', top: '0', width: '1px', height: '1px',
+          padding: '0', border: '0', opacity: '0', pointerEvents: 'none', zIndex: '-1'
+        });
+        myhomeColorPicker.addEventListener('input', function() {
+          if (!myhomeColorPickerTarget || !myhomeColorPickerTarget.isConnected) return;
+          myhomeColorPickerTarget.value = myhomeColorPicker.value;
+          myhomeColorPickerTarget.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        myhomeColorPicker.addEventListener('change', function() {
+          if (myhomeColorPickerTarget && myhomeColorPickerTarget.isConnected) {
+            myhomeColorPickerTarget.focus({ preventScroll: true });
+          }
+        });
+        document.body.appendChild(myhomeColorPicker);
+      }
+
+      myhomeColorPickerTarget = input;
+      myhomeColorPicker.value = getPickerHexColor(input.value);
+      var anchorRect = anchor.getBoundingClientRect();
+      myhomeColorPicker.style.left = Math.round(anchorRect.right - 24) + 'px';
+      myhomeColorPicker.style.top = Math.round(anchorRect.bottom) + 'px';
+      input.focus({ preventScroll: true });
+      try {
+        if (typeof myhomeColorPicker.showPicker === 'function') myhomeColorPicker.showPicker();
+        else myhomeColorPicker.click();
+      } catch (error) {
+        myhomeColorPicker.click();
+      }
+    }
+
+    function positionColorPickerButton(input, button) {
+      var parent = input.parentElement;
+      if (!parent) return;
+      if (window.getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+      var parentRect = parent.getBoundingClientRect();
+      var inputRect = input.getBoundingClientRect();
+      button.style.left = Math.round(inputRect.right - parentRect.left - 28) + 'px';
+      button.style.top = Math.round(inputRect.top - parentRect.top + (inputRect.height - 24) / 2) + 'px';
+    }
+
+    function colorFieldRole(input) {
+      var descriptor = ((input.id || '') + ' ' + (input.placeholder || '')).toLowerCase();
+      if (descriptor.includes('hover')) return { label: 'Hover color', icon: '<path d="M4 3.5 19.5 12l-6.2 1.1-3.1 5.4L4 3.5Z"/><path d="m13.3 13.1 4.1 5.1"/>' };
+      if (descriptor.includes('border')) return { label: 'Border color', icon: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7 7h10v10H7z"/>' };
+      if (descriptor.includes('item bg') || descriptor.includes('li-bg')) return { label: 'Item background color', icon: '<rect x="3.5" y="7" width="13" height="13" rx="2"/><path d="M8 4h9a3 3 0 0 1 3 3v9"/><path d="M5 15c2-2 4 2 6 0s4-1 5 0v3H5z" fill="currentColor" stroke="none"/>' };
+      if (descriptor.includes('background') || descriptor.includes('bg')) return { label: 'Background color', icon: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M5 15c3-4 5 3 8-1s5 0 6 1v4H5z" fill="currentColor" stroke="none"/>' };
+      if (descriptor.includes('text') || descriptor.includes('font') || descriptor.includes('color')) return { label: 'Foreground color', icon: '<path d="m7 19 5-14 5 14M9 14h6"/>' };
+      return { label: 'Color', icon: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12h.01M12 8.5h.01M15.5 12h.01M12 15.5h.01" stroke-width="2.5"/>' };
+    }
+
+    function addColorRoleIcon(input) {
+      if (input._colorRoleIcon) {
+        positionColorRoleIcon(input, input._colorRoleIcon);
+        return;
+      }
+      var parent = input.parentElement;
+      if (!parent) return;
+      var role = colorFieldRole(input);
+      var icon = document.createElement('span');
+      icon.className = 'color-field-role-icon';
+      icon.title = role.label;
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + role.icon + '</svg>';
+      parent.appendChild(icon);
+      input._colorRoleIcon = icon;
+      positionColorRoleIcon(input, icon);
+    }
+
+    function positionColorRoleIcon(input, icon) {
+      var parent = input.parentElement;
+      if (!parent) return;
+      if (window.getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+      var parentRect = parent.getBoundingClientRect();
+      var inputRect = input.getBoundingClientRect();
+      icon.style.left = Math.round(inputRect.left - parentRect.left + 8) + 'px';
+      icon.style.top = Math.round(inputRect.top - parentRect.top + (inputRect.height - 18) / 2) + 'px';
+    }
+
+    function addColorPickerButton(input) {
+      if (input._colorPickerButton) {
+        positionColorPickerButton(input, input._colorPickerButton);
+        return;
+      }
+      var parent = input.parentElement;
+      if (!parent) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'color-picker-trigger';
+      button.title = 'Choose a color';
+      button.setAttribute('aria-label', 'Choose a color for ' + (input.getAttribute('aria-label') || input.placeholder || input.name || 'this field'));
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 1.8-4.2 1 1 0 0 1 .7-1.8H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9ZM7.5 13a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm2-4.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" fill="currentColor"/></svg>';
+      button.addEventListener('click', function(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        openColorFieldPicker(input, button);
+      });
+      parent.appendChild(button);
+      input._colorPickerButton = button;
+      positionColorPickerButton(input, button);
+    }
+
+    // Function to apply color preview to all color fields in a container
+    function applyColorPreviewToContainer(container) {
+      const inputs = [];
+      if (container.matches && container.matches('input[type="text"]')) inputs.push(container);
+      inputs.push.apply(inputs, container.querySelectorAll('input[type="text"]'));
+      console.log('🔍 Checking', inputs.length, 'text inputs for color fields');
+
+      inputs.forEach(input => {
+        if (isColorField(input)) {
+          console.log('✅ Found color field:', input.id || input.placeholder);
+          input.classList.add('color-input');
+          input.style.paddingLeft = '32px';
+          input.style.paddingRight = '34px';
+          input.title = 'Type a color value or click the palette button to choose one';
+          addColorRoleIcon(input);
+          addColorPickerButton(input);
+          applyColorPreview(input);
+
+          // Add event listeners if not already added
+          if (!input.hasAttribute('data-color-preview-enabled')) {
+            input.setAttribute('data-color-preview-enabled', 'true');
+
+            input.addEventListener('input', function () {
+              applyColorPreview(this);
+            });
+
+            input.addEventListener('change', function () {
+              applyColorPreview(this);
+            });
+
+            input.addEventListener('blur', function () {
+              applyColorPreview(this);
+            });
+
+            input.addEventListener('focus', function () {
+              applyColorPreview(this);
+            });
+          }
+        }
+      });
+    }
+
+    // Apply color preview on page load
+    document.addEventListener('DOMContentLoaded', function () {
+      console.log('🚀 Color preview system initialized');
+      applyColorPreviewToContainer(document);
+      window.addEventListener('resize', function() {
+        document.querySelectorAll('input.color-input').forEach(function(input) {
+          if (input._colorPickerButton) positionColorPickerButton(input, input._colorPickerButton);
+          if (input._colorRoleIcon) positionColorRoleIcon(input, input._colorRoleIcon);
+        });
+      });
+
+      // Use MutationObserver to detect when popups are opened and fields are populated
+      const observer = new MutationObserver(function (mutations) {
+        mutations.forEach(function (mutation) {
+          // Check for added nodes (popups opening)
+          mutation.addedNodes.forEach(function (node) {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+              console.log('👀 New element added, checking for color fields');
+              applyColorPreviewToContainer(node);
+            }
+          });
+
+          // Check for attribute changes (value changes)
+          if (mutation.type === 'attributes' && mutation.attributeName === 'value') {
+            const target = mutation.target;
+            if (isColorField(target)) {
+              applyColorPreview(target);
+            }
+          }
+        });
+      });
+
+      // Start observing the document for changes
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['value']
+      });
+
+      // Also listen for popup visibility changes
+      const popups = document.querySelectorAll('.popup-container');
+      popups.forEach(popup => {
+        const observer2 = new MutationObserver(function (mutations) {
+          mutations.forEach(function (mutation) {
+            if (mutation.attributeName === 'class') {
+              const isVisible = !popup.classList.contains('hidden');
+              if (isVisible) {
+                console.log('📦 Popup opened, applying color preview');
+                setTimeout(() => applyColorPreviewToContainer(popup), 100);
+              }
+            }
+          });
+        });
+
+        observer2.observe(popup, { attributes: true, attributeFilter: ['class'] });
+      });
+    });
+  </script>
+
+
+
+  <!-- Custom Password Modal -->
+  <div id="pwd-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;align-items:center;justify-content:center;">
+    <div style="background:#2d2d2d;border:1px solid #e53935;border-radius:6px;padding:20px;min-width:280px;box-shadow:0 4px 16px rgba(0,0,0,0.6);">
+      <div id="pwd-modal-msg" style="color:#ccc;margin-bottom:12px;"></div>
+      <input type="password" id="pwd-modal-input" placeholder="Password" style="width:100%;box-sizing:border-box;padding:8px;background:#1a1a1a;border:1px solid #555;color:#fff;border-radius:4px;font-size:14px;">
+      <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end;">
+        <button id="pwd-modal-cancel" style="padding:6px 14px;background:#444;border:none;color:#fff;border-radius:4px;cursor:pointer;">Cancel</button>
+        <button id="pwd-modal-ok" style="padding:6px 14px;background:#e53935;border:none;color:#fff;border-radius:4px;cursor:pointer;">OK</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.promptPassword = function(message) {
+      return new Promise(function(resolve) {
+        var modal = document.getElementById('pwd-modal');
+        var input = document.getElementById('pwd-modal-input');
+        var msg = document.getElementById('pwd-modal-msg');
+        msg.textContent = message;
+        input.value = '';
+        modal.style.display = 'flex';
+        setTimeout(function() { input.focus(); }, 50);
+        function done(val) {
+          modal.style.display = 'none';
+          document.getElementById('pwd-modal-ok').onclick = null;
+          document.getElementById('pwd-modal-cancel').onclick = null;
+          input.onkeydown = null;
+          resolve(val);
+        }
+        document.getElementById('pwd-modal-ok').onclick = function() { done(input.value); };
+        document.getElementById('pwd-modal-cancel').onclick = function() { done(null); };
+        input.onkeydown = function(e) { if (e.key === 'Enter') done(input.value); if (e.key === 'Escape') done(null); };
+      });
+    };
+  </script>
+
+  <!-- App Settings -->
+  <script>
+    (function() {
+      var SETTINGS_KEY = 'myhome-settings';
+      function loadSettings() {
+        try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch(e) { return {}; }
+      }
+      function saveSettings(s) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
+      function normalizeAutoFitPercent(value, fallback) {
+        var parsed = parseFloat(value);
+        return Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : fallback;
+      }
+
+      function writeSettingsToForm(s) {
+        var defaults = window.getAutoFitScaleSettings ? window.getAutoFitScaleSettings() : { minPercent: 70, maxPercent: 135, defaultPercent: 100 };
+        document.getElementById('setting-auto-fit-scale-min').value = normalizeAutoFitPercent(s.autoFitScaleMinPercent, defaults.minPercent);
+        document.getElementById('setting-auto-fit-scale-max').value = normalizeAutoFitPercent(s.autoFitScaleMaxPercent, defaults.maxPercent);
+        document.getElementById('setting-auto-fit-scale-default').value = normalizeAutoFitPercent(s.autoFitScaleDefaultPercent, defaults.defaultPercent);
+        document.getElementById('setting-hide-group-names').checked = !!s.hideGroupNames;
+        document.getElementById('setting-open-same-tab').checked = !!s.openSameTab;
+        document.getElementById('setting-site-lock-enabled').checked = s.siteLockEnabled !== false;
+        var savedSiteLockDays = Number(s.siteLockDays);
+        document.getElementById('setting-site-lock-days').value = Number.isFinite(savedSiteLockDays) ? Math.max(0, Math.min(30, Math.round(savedSiteLockDays))) : 3;
+        document.body.classList.toggle('hide-group-names', !!s.hideGroupNames);
+      }
+
+      async function syncSettingsFromServer() {
+        var localSettings = loadSettings();
+        if (!window.convexQuery) {
+          writeSettingsToForm(localSettings);
+          return;
+        }
+        try {
+          var remote = await window.convexQuery('functions:getAppSettings', {});
+          var merged = remote ? Object.assign({}, localSettings, remote) : localSettings;
+          saveSettings(merged);
+          writeSettingsToForm(merged);
+        } catch (error) {
+          console.warn('Could not load settings from server:', error);
+          writeSettingsToForm(localSettings);
+        }
+      }
+
+      function saveAutoFitDefaultsForNewItems() {
+        var minPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-min').value, 70);
+        var maxPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-max').value, 135);
+        var defaultPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-default').value, 100);
+        if (maxPercent <= minPercent) maxPercent = minPercent + 1;
+        defaultPercent = Math.min(maxPercent, Math.max(minPercent, defaultPercent));
+
+        document.getElementById('setting-auto-fit-scale-min').value = minPercent;
+        document.getElementById('setting-auto-fit-scale-max').value = maxPercent;
+        document.getElementById('setting-auto-fit-scale-default').value = defaultPercent;
+
+        var s = loadSettings();
+        s.autoFitScaleMinPercent = minPercent;
+        s.autoFitScaleMaxPercent = maxPercent;
+        s.autoFitScaleDefaultPercent = defaultPercent;
+        saveSettings(s);
+
+        if (window.refreshAutoFitScaleControls) {
+          window.refreshAutoFitScaleControls({ resetAddToDefault: true });
+        }
+        if (window.convexMutation) {
+          window.convexMutation('functions:upsertAppSettings', {
+            key: 'global',
+            autoFitScaleMinPercent: minPercent,
+            autoFitScaleMaxPercent: maxPercent,
+            autoFitScaleDefaultPercent: defaultPercent,
+          }).catch(function(error) {
+            console.warn('Could not sync Auto Fit defaults:', error);
+          });
+        }
+      }
+
+      window.applySettings = async function() {
+        var s = loadSettings();
+        var hideNames = document.getElementById('setting-hide-group-names').checked;
+        var minPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-min').value, 70);
+        var maxPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-max').value, 135);
+        var defaultPercent = normalizeAutoFitPercent(document.getElementById('setting-auto-fit-scale-default').value, 100);
+        if (maxPercent <= minPercent) maxPercent = minPercent + 1;
+        defaultPercent = Math.min(maxPercent, Math.max(minPercent, defaultPercent));
+        s.hideGroupNames = hideNames;
+        s.openSameTab = document.getElementById('setting-open-same-tab').checked;
+        s.siteLockEnabled = document.getElementById('setting-site-lock-enabled').checked;
+        var siteLockDaysInput = document.getElementById('setting-site-lock-days').value.trim();
+        var parsedSiteLockDays = siteLockDaysInput === '' ? NaN : Number(siteLockDaysInput);
+        s.siteLockDays = Number.isFinite(parsedSiteLockDays) ? Math.max(0, Math.min(30, Math.round(parsedSiteLockDays))) : 3;
+        s.autoFitScaleMinPercent = minPercent;
+        s.autoFitScaleMaxPercent = maxPercent;
+        s.autoFitScaleDefaultPercent = defaultPercent;
+        saveSettings(s);
+        // Toggle CSS class on body
+        document.body.classList.toggle('hide-group-names', hideNames);
+        try {
+          if (window.convexMutation) {
+            await window.convexMutation('functions:upsertAppSettings', {
+              key: 'global',
+              hideGroupNames: hideNames,
+              openSameTab: document.getElementById('setting-open-same-tab').checked,
+              autoFitScaleMinPercent: minPercent,
+              autoFitScaleMaxPercent: maxPercent,
+              autoFitScaleDefaultPercent: defaultPercent,
+            });
+            await window.convexMutation('functions:updateAllLinksAutoFitScale', {
+              li_auto_fit_scale: defaultPercent / 100,
+            });
+            if (typeof window.loadLinks === 'function') {
+              await window.loadLinks();
+            }
+          }
+        } catch (error) {
+          console.error('Could not save settings to server:', error);
+          window.showNotification('Saved locally, but failed to sync settings to other devices.', 'error');
+        }
+        if (window.refreshAutoFitScaleControls) {
+          window.refreshAutoFitScaleControls({ resetAddToDefault: true });
+        }
+      };
+
+      // Init on load
+      document.addEventListener('DOMContentLoaded', async function() {
+        writeSettingsToForm(loadSettings());
+        if (window.convexClient) {
+          await syncSettingsFromServer();
+        }
+        ['setting-auto-fit-scale-min', 'setting-auto-fit-scale-default', 'setting-auto-fit-scale-max'].forEach(function(id) {
+          document.getElementById(id).addEventListener('change', saveAutoFitDefaultsForNewItems);
+        });
+      });
+      document.addEventListener('convexClientReady', function() {
+        syncSettingsFromServer();
+      });
+    })();
+  </script>
+
+  <!-- Format Painter -->
+  <script>
+    window.formatPainter = (function() {
+      var FIELDS = ['color','background-color','li-bg-color','li-hover-color','li-border-color','li-border-radius','border-radius','font-family','font-size','width','height','li-width','li-height'];
+      var saved = JSON.parse(localStorage.getItem('lastUsedStyles') || '{}');
+      function getForm() { return document.getElementById('edit-link-form'); }
+      return {
+        capture: function() {
+          var form = getForm(); if (!form) return;
+          var styles = {};
+          form.querySelectorAll('input[id]').forEach(function(input) {
+            var key = input.id.replace('edit-link-', '');
+            if (FIELDS.indexOf(key) !== -1 && input.value) styles[key] = input.value;
+          });
+          if (!Object.keys(styles).length) { window.showNotification('No style fields filled in.', 'info'); return; }
+          saved = styles; localStorage.setItem('lastUsedStyles', JSON.stringify(saved));
+          window.showNotification('Format copied! (' + Object.keys(styles).length + ' fields)', 'success');
+        },
+        paste: function() {
+          var form = getForm(); if (!form) return;
+          if (!Object.keys(saved).length) { window.showNotification('Nothing copied yet. Click 📋 first.', 'info'); return; }
+          form.querySelectorAll('input[id]').forEach(function(input) {
+            var key = input.id.replace('edit-link-', '');
+            if (saved[key] !== undefined) {
+              input.value = saved[key];
+              if (input.classList.contains('color-input') && typeof applyColorPreview === 'function') applyColorPreview(input);
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          });
+          window.showNotification('Format pasted!', 'success');
+        }
+      };
+    })();
+  </script>
+</body>
+
+</html>
