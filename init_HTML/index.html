@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <title>Windows 11 Fresh Setup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --panel-raised: #1c232d;
+      --line: #303945;
+      --text: #e6edf3;
+      --muted: #9aa7b5;
+      --accent: #70b7ff;
+      --green: #3fb950;
+      --code: #0a0f14;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 50% -20%, #1d3550 0, transparent 52%), var(--bg);
+      color: var(--text);
+      font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .shell { width: min(1060px, calc(100% - 32px)); margin: 0 auto; padding: 42px 0 80px; }
+    header { padding: 8px 0 30px; }
+    .eyebrow { color: var(--accent); font-size: .76rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: 8px 0 4px; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.12; letter-spacing: -.045em; }
+    .subtitle { margin: 10px 0 0; color: var(--muted); max-width: 640px; }
+    .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+    .progress { color: var(--muted); font-size: .88rem; }
+    .progress strong { color: var(--text); }
+    .bar { width: 150px; height: 7px; border-radius: 99px; background: #26303b; overflow: hidden; }
+    .bar span { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s ease; }
+    button { font: inherit; }
+    .quiet-button {
+      border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px;
+      background: var(--panel); color: var(--muted); cursor: pointer;
+    }
+    .quiet-button:hover { color: var(--text); border-color: #69798a; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 24px; }
+    nav a { color: var(--muted); text-decoration: none; border: 1px solid var(--line); background: #111820; border-radius: 99px; padding: 5px 11px; font-size: .84rem; }
+    nav a:hover { color: var(--text); border-color: #69798a; }
+    section { scroll-margin-top: 18px; margin: 0 0 18px; padding: 23px; border: 1px solid var(--line); border-radius: 13px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 8px 28px #0002; }
+    .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 15px; }
+    h2 { margin: 0; font-size: 1.22rem; letter-spacing: -.015em; }
+    .section-note { color: var(--muted); font-size: .84rem; }
+    .items { display: grid; gap: 8px; }
+    .item { display: flex; align-items: flex-start; gap: 11px; padding: 8px 10px; border-radius: 8px; }
+    .item:hover { background: #ffffff06; }
+    .item input { accent-color: var(--green); margin: 5px 0 0; width: 16px; height: 16px; flex: 0 0 auto; cursor: pointer; }
+    .item label { cursor: pointer; flex: 1; }
+    .item.done label { color: #81909f; text-decoration: line-through; text-decoration-color: #657383; }
+    .detail { color: var(--muted); font-size: .9rem; }
+    .tag { display: inline-block; margin-left: 6px; color: #9acbff; background: #19324a; border-radius: 4px; padding: 0 6px; font-size: .72rem; vertical-align: 1px; }
+    .code-row { display: flex; gap: 10px; align-items: stretch; margin: 8px 0 8px 27px; }
+    code { color: #d2e4f5; font: .9rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .codebox { flex: 1; min-width: 0; padding: 11px 13px; border: 1px solid #26313d; border-radius: 8px; background: var(--code); }
+    .copy {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px; align-self: flex-start;
+      min-height: 38px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px;
+      color: var(--muted); background: var(--panel-raised); cursor: pointer; white-space: nowrap; font-size: .82rem;
+    }
+    .copy:hover { color: var(--text); border-color: #718195; }
+    .copy svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .copy.copied { color: #7ee787; border-color: #28643a; }
+    ol.steps { margin: 0; padding-left: 25px; }
+    ol.steps li { padding: 4px 0 4px 4px; }
+    ol.steps li::marker { color: var(--accent); font-weight: 700; }
+    .subgroup { margin: 15px 0 7px; color: #b7c4d1; font-size: .93rem; font-weight: 700; }
+    .callout { margin-top: 14px; padding: 11px 13px; border-left: 3px solid #d29922; border-radius: 5px; background: #d2992212; color: #c5b998; font-size: .88rem; }
+    footer { padding: 13px 3px; color: #758291; font-size: .8rem; }
+    @media (max-width: 600px) {
+      .shell { width: min(100% - 20px, 1060px); padding-top: 26px; }
+      section { padding: 17px 13px; }
+      .section-head { display: block; }
+      .section-note { display: block; margin-top: 3px; }
+      .code-row { margin-left: 0; }
+      .copy { padding-inline: 8px; }
+      .copy .copy-label { display: none; }
+    }
+    /* Refined dashboard layout */
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --panel: #fff;
+      --panel-raised: #f7f9fc;
+      --line: #e3e8ef;
+      --text: #172334;
+      --muted: #687789;
+      --accent: #245fcb;
+      --green: #18864b;
+      --code: #f5f7fa;
+    }
+    body {
+      background: #f4f6f9;
+      color: var(--text);
+      font: 15px/1.6 "Roboto", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+    .shell {
+      width: min(1180px, calc(100% - 56px));
+      padding: 48px 0 64px;
+      display: grid;
+      grid-template-columns: 205px minmax(0, 1fr);
+      column-gap: 42px;
+      align-items: start;
+    }
+    header { grid-column: 2; grid-row: 1; padding: 0 0 26px; }
+    .eyebrow { color: #315fae; font-size: .7rem; letter-spacing: .14em; }
+    h1 { margin: 7px 0 8px; font-family: "Roboto", "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: clamp(2rem, 4vw, 2.7rem); font-weight: 700; letter-spacing: -.035em; color: #142236; }
+    .subtitle { margin: 0; max-width: 650px; color: #647387; font-size: 1rem; }
+    .toolbar {
+      margin-top: 22px; padding: 12px 15px; max-width: 560px; gap: 12px;
+      border: 1px solid #e1e7ef; border-radius: 10px; background: #fff;
+      box-shadow: 0 2px 7px #19304d08;
+    }
+    .bar { width: 120px; height: 6px; background: #e8edf3; }
+    .bar span { background: #2f8d5a; }
+    .progress { color: #738196; font-size: .83rem; }
+    .progress strong { color: #29394e; }
+    .quiet-button { margin-left: auto; border-color: transparent; background: transparent; color: #738196; font-size: .8rem; }
+    .quiet-button:hover { color: #a33b3b; border-color: #f0dddd; background: #fff8f8; }
+    nav {
+      grid-column: 1; grid-row: 1 / span 20; position: sticky; top: 24px; align-self: start;
+      display: grid; gap: 5px; padding: 9px 0 0; border-right: 1px solid #e0e6ed;
+    }
+    nav::before { content: "YOUR CHECKLIST"; padding: 0 12px 9px; color: #98a3b1; font-size: .67rem; font-weight: 750; letter-spacing: .13em; }
+    nav a {
+      display: block; margin-right: 13px; padding: 9px 12px; border: 0; border-radius: 7px;
+      background: transparent; color: #66758a; font-size: .87rem; font-weight: 550;
+      transition: background .15s ease, color .15s ease;
+    }
+    nav a:hover { color: #244d91; background: #e9eff9; }
+    section {
+      grid-column: 2; scroll-margin-top: 20px; margin: 0 0 14px; padding: 21px 23px 19px;
+      border: 1px solid #e3e8ef; border-radius: 11px; background: #fff;
+      box-shadow: 0 2px 7px #19304d08;
+    }
+    .section-head { align-items: center; gap: 11px; margin-bottom: 12px; }
+    h2 { color: #1b2b40; font-size: 1.06rem; font-weight: 700; }
+    .section-head::before {
+      content: ""; width: 4px; height: 19px; flex: 0 0 4px; border-radius: 5px; background: #4780d7;
+    }
+    .section-note { margin-left: auto; color: #8b97a6; font-size: .78rem; }
+    .items { gap: 3px; }
+    .item { align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 6px; color: #354458; }
+    .item:hover { background: #f7f9fc; }
+    .item input { width: 15px; height: 15px; margin-top: 4px; accent-color: #24764a; }
+    .item label { line-height: 1.5; }
+    .item strong { color: #1c2e44; font-weight: 650; }
+    .item.done label { color: #8b98a7; }
+    .code-row { align-items: center; gap: 7px; margin: 4px 0 9px 33px; }
+    .codebox { padding: 8px 11px; border-color: #e7ebf0; border-radius: 6px; background: #f7f9fb; }
+    code { color: #354b67; font-size: .83rem; }
+    .copy {
+      min-height: 34px; align-self: center; gap: 5px; padding: 6px 9px;
+      border-color: #e1e6ec; border-radius: 6px; color: #687789; background: #fff; font-size: .77rem;
+      transition: background .15s ease, border-color .15s ease, color .15s ease;
+    }
+    .copy:hover { color: #245fcb; border-color: #b7cae9; background: #f5f8fe; }
+    .copy svg { width: 14px; height: 14px; }
+    .copy.copied { color: #187744; border-color: #b5ddc4; background: #f2fbf5; }
+    ol.steps { color: #354458; }
+    ol.steps li { padding: 3px 0 3px 4px; }
+    ol.steps li::marker { color: #4777bd; }
+    .subgroup { margin: 13px 0 5px 33px; color: #475b75; font-size: .82rem; letter-spacing: .01em; }
+    .callout { margin: 12px 0 0 33px; padding: 9px 12px; border: 1px solid #f1e2bd; border-left: 3px solid #d19a35; border-radius: 6px; background: #fffbf2; color: #78633d; font-size: .82rem; }
+    footer { grid-column: 2; padding: 8px 2px; color: #97a1ad; font-size: .77rem; }
+    :focus-visible { outline: 3px solid #8bb5f5; outline-offset: 2px; }
+    @media (max-width: 760px) {
+      .shell { width: min(100% - 28px, 620px); display: flex; flex-direction: column; gap: 0; padding-top: 26px; }
+      header, nav, section, footer { width: 100%; }
+      header { padding-bottom: 17px; }
+      nav { position: static; display: flex; overflow-x: auto; flex-wrap: nowrap; gap: 5px; border: 0; padding: 0 0 16px; }
+      nav::before { display: none; }
+      nav a { flex: 0 0 auto; margin: 0; padding: 7px 10px; border: 1px solid #e1e6ec; background: #fff; font-size: .8rem; }
+      section { padding: 17px 14px 15px; }
+      .section-head { flex-wrap: wrap; }
+      .section-note { margin-left: 0; width: 100%; padding-left: 15px; }
+      .toolbar { max-width: none; gap: 9px; }
+      .bar { width: 76px; }
+      .code-row { margin-left: 0; }
+      .subgroup, .callout { margin-left: 0; }
+    }
+    @media (max-width: 420px) {
+      .shell { width: calc(100% - 20px); }
+      .toolbar { padding: 10px; }
+      .bar { width: 54px; }
+      .quiet-button { padding-inline: 5px; }
+      .copy { width: 36px; padding: 6px; }
+      .copy .copy-label { display: none; }
+      code { font-size: .77rem; }
+    }
+    body[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #090c11;
+      --panel: #111720;
+      --panel-raised: #171f2a;
+      --line: #26313e;
+      --text: #e4eaf2;
+      --muted: #9aa8b8;
+      --accent: #79aaf4;
+      --green: #50b879;
+      --code: #0c1118;
+      background: #090c11;
+      color: #e4eaf2;
+    }
+    body[data-theme="dark"] h1 { color: #f0f4fa; }
+    body[data-theme="dark"] .subtitle { color: #9aa8b8; }
+    body[data-theme="dark"] .eyebrow { color: #8cb6ff; }
+    body[data-theme="dark"] .toolbar { border-color: #26313e; background: #111720; box-shadow: 0 2px 8px #0003; }
+    body[data-theme="dark"] .bar { background: #26313e; }
+    body[data-theme="dark"] .progress, body[data-theme="dark"] .quiet-button { color: #9aa8b8; }
+    body[data-theme="dark"] .progress strong { color: #e4eaf2; }
+    body[data-theme="dark"] nav { border-color: #26313e; }
+    body[data-theme="dark"] nav::before { color: #718096; }
+    body[data-theme="dark"] nav a { color: #a6b3c2; }
+    body[data-theme="dark"] nav a:hover { color: #c7dcff; background: #182437; }
+    body[data-theme="dark"] section { border-color: #26313e; background: #111720; box-shadow: 0 3px 12px #0003; }
+    body[data-theme="dark"] h2 { color: #e8eef6; }
+    body[data-theme="dark"] .section-note { color: #8795a7; }
+    body[data-theme="dark"] .item { color: #c3ceda; }
+    body[data-theme="dark"] .item:hover { background: #ffffff08; }
+    body[data-theme="dark"] .item strong { color: #e1e9f3; }
+    body[data-theme="dark"] .item.done label { color: #798797; }
+    body[data-theme="dark"] .item a { color: #8cb6ff; }
+    body[data-theme="dark"] code { color: #c5d7ee; }
+    body[data-theme="dark"] .codebox { border-color: #293545; background: #0c1118; }
+    body[data-theme="dark"] .copy { border-color: #303c4b; color: #a6b3c2; background: #171f2a; }
+    body[data-theme="dark"] .copy:hover { color: #b6d2ff; border-color: #49658a; background: #1b2a40; }
+    body[data-theme="dark"] .copy.copied { color: #83d69f; border-color: #315b40; background: #122319; }
+    body[data-theme="dark"] ol.steps { color: #c3ceda; }
+    body[data-theme="dark"] ol.steps li::marker { color: #8cb6ff; }
+    body[data-theme="dark"] .subgroup { color: #b4c2d3; }
+    body[data-theme="dark"] .callout { border-color: #544522; border-left-color: #d19a35; background: #211b0f; color: #d0bd91; }
+    body[data-theme="dark"] footer { color: #758397; }
+    body[data-theme="dark"] .quiet-button:hover { color: #ffaaaa; border-color: #563535; background: #201515; }
+    @media (max-width: 760px) {
+      body[data-theme="dark"] nav a { border-color: #26313e; background: #111720; }
+    }
+    /* Icon led navigation and clearer controls */
+    nav { gap: 7px; padding-top: 12px; }
+    nav a { display: flex; align-items: center; gap: 11px; min-height: 43px; margin-right: 14px; padding: 9px 12px; border: 1px solid transparent; }
+    nav a svg { width: 17px; height: 17px; flex: 0 0 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .88; }
+    nav a[aria-current="location"] { color: #bdd5ff; background: #19283d; border-color: #273d5a; }
+    body[data-theme="light"] nav a[aria-current="location"] { color: #244d91; background: #e9eff9; border-color: #d8e4f5; }
+    body[data-theme="dark"] nav a:hover { border-color: #293d58; }
+    body[data-theme="light"] nav a:hover { border-color: #dae4f0; }
+    .section-head { position: relative; min-height: 39px; margin: -4px -4px 14px; padding: 4px 4px 12px; border-bottom: 1px solid #293442; }
+    body[data-theme="light"] .section-head { border-color: #edf0f4; }
+    .section-head::before { display: none; }
+    .section-icon { width: 34px; height: 34px; display: grid; place-items: center; flex: 0 0 34px; border: 1px solid #334b6b; border-radius: 9px; background: #1a2b43; color: #93baff; }
+    body[data-theme="light"] .section-icon { border-color: #d7e3f4; background: #edf4ff; color: #3769b5; }
+    .section-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    h2 { font-family: "Inter", "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 1.07rem; font-weight: 650; letter-spacing: -.015em; }
+    .section-note { font-size: .75rem; }
+    section { border-radius: 12px; transition: border-color .18s ease, transform .18s ease; }
+    body[data-theme="dark"] section:hover { border-color: #35465c; }
+    .toolbar { border-radius: 12px; }
+    .quiet-button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 10px; border: 1px solid #303c4b; border-radius: 7px; background: #171f2a; color: #bac6d4; font-size: .77rem; }
+    #themeButton { margin-left: auto; }
+    #resetButton { margin-left: 0; }
+    body[data-theme="light"] .quiet-button { border-color: #e1e6ec; background: #fff; color: #687789; }
+    .quiet-button:hover { border-color: #49658a; background: #1b2a40; color: #d5e4fb; }
+    body[data-theme="light"] .quiet-button:hover { border-color: #b7cae9; background: #f5f8fe; color: #245fcb; }
+    .quiet-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    body[data-theme="dark"] .theme-sun, body[data-theme="light"] .theme-moon { display: block; }
+    body[data-theme="dark"] .theme-moon, body[data-theme="light"] .theme-sun { display: none; }
+    .copy { min-width: 70px; min-height: 35px; padding: 6px 10px; border-radius: 7px; font-weight: 600; }
+    .copy svg { width: 15px; height: 15px; }
+    .copy:active, .quiet-button:active { transform: translateY(1px); }
+    body[data-theme="dark"] .codebox { box-shadow: inset 3px 0 #304a6c; }
+    body[data-theme="light"] .codebox { box-shadow: inset 3px 0 #c6d8f2; }
+    .callout { display: flex; align-items: flex-start; gap: 9px; }
+    .callout::before { content: ""; width: 16px; height: 16px; flex: 0 0 16px; margin-top: 1px; background: currentColor; opacity: .8; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4m0-4h.01'/%3E%3C/svg%3E") center/contain no-repeat; }
+    @media (max-width: 760px) {
+      nav { padding: 0 0 15px; }
+      nav a { gap: 7px; min-height: 36px; }
+      nav a svg { width: 15px; height: 15px; flex-basis: 15px; }
+      .section-head { margin-inline: 0; }
+    }
+    @media (max-width: 420px) {
+      .quiet-button { min-width: 34px; padding-inline: 8px; }
+      #resetButton { font-size: 0; }
+      #resetButton::after { content: "Reset"; font-size: .77rem; }
+      .copy { min-width: 36px; }
+    }
+    .toolbar {
+      position: fixed; z-index: 50; top: 14px; right: 18px;
+      display: flex; width: max-content; max-width: calc(100vw - 28px); margin: 0; padding: 7px 9px;
+      gap: 8px; border: 1px solid #303c4b; border-radius: 11px; background: #111720ed;
+      box-shadow: 0 8px 30px #0005; backdrop-filter: blur(14px);
+    }
+    body[data-theme="light"] .toolbar { border-color: #dfe5ed; background: #ffffffed; box-shadow: 0 8px 28px #2035521f; }
+    .toolbar .bar { width: 74px; }
+    .toolbar .progress { min-width: 45px; text-align: center; font-size: .74rem; }
+    .toolbar .quiet-button { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; }
+    .toolbar .quiet-button svg { width: 16px; height: 16px; }
+    .toolbar #themeLabel { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 760px) {
+      .toolbar { top: 9px; right: 10px; gap: 6px; padding: 6px; }
+      .toolbar .bar { width: 52px; }
+      .shell { padding-top: 62px; }
+    }
+    /* One section at a time, with edge navigation */
+    .shell {
+      display: flex; flex-direction: column; justify-content: center;
+      align-items: stretch;
+      width: min(940px, calc(100% - 100px)); min-height: 100vh; min-height: 100svh;
+      padding: 78px 0 30px; box-sizing: border-box;
+    }
+    header { padding-bottom: 23px; }
+    header .toolbar { padding: 7px 9px; }
+    nav { display: none; }
+    section { min-height: 300px; animation: card-in .22s ease both; }
+    section[hidden] { display: none !important; }
+    @keyframes card-in { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    .card-arrow {
+      position: fixed; z-index: 40; top: 50%; translate: 0 -50%; width: 42px; height: 68px;
+      display: grid; place-items: center; padding: 0; border: 0; border-radius: 0;
+      color: #8c9aab; background: transparent; box-shadow: none; cursor: pointer;
+      transition: color .15s ease, transform .15s ease;
+    }
+    .card-arrow:hover { color: #edf4ff; transform: scale(1.08); }
+    .card-arrow:disabled { opacity: .24; cursor: default; transform: none; }
+    .card-arrow svg { width: 30px; height: 48px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    #previousSection { left: max(12px, calc((100vw - 940px) / 2 - 58px)); }
+    #nextSection { right: max(12px, calc((100vw - 940px) / 2 - 58px)); }
+    body[data-theme="light"] .card-arrow { color: #77869a; }
+    body[data-theme="light"] .card-arrow:hover { color: #245fcb; }
+    @media (max-width: 760px) {
+      .shell { width: calc(100% - 110px); padding: 82px 0 24px; }
+      .card-arrow { width: 38px; height: 54px; }
+      #previousSection { left: 7px; }
+      #nextSection { right: 7px; }
+      section { min-height: 0; }
+    }
+    @media (max-width: 420px) {
+      .shell { width: calc(100% - 110px); }
+      .card-arrow { width: 36px; height: 48px; }
+      #previousSection { left: 6px; }
+      #nextSection { right: 6px; }
+      .toolbar .bar { width: 42px; }
+    }
+    @media (max-height: 680px) {
+      .shell { justify-content: flex-start; }
+    }
+    header.compact { height: 0; margin: 0; padding: 0; }
+    header.compact .intro-copy { display: none; }
+    .intro-copy h1 { text-align: center; }
+    /* Colorful section identity with readable light and dark palettes */
+    #initial { --section-accent: #0785a8; }
+    #developer { --section-accent: #7652bf; }
+    #apps { --section-accent: #bd6818; }
+    #n8n { --section-accent: #078b80; }
+    #media { --section-accent: #bd4965; }
+    #preferences { --section-accent: #3865be; }
+    h1 {
+      font-family: Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif;
+      font-size: clamp(2rem, 3.8vw, 2.55rem); font-weight: 400; line-height: 1.12; letter-spacing: .015em; text-transform: uppercase;
+      background: linear-gradient(100deg, #176ac2 5%, #8b4ec3 52%, #d34f73 96%);
+      background-clip: text; -webkit-background-clip: text; color: transparent;
+    }
+    h2 { font-family: "Roboto", "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: 700; letter-spacing: -.025em; color: var(--section-accent); }
+    .item label, code { font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; letter-spacing: -.025em; }
+    .item label { font-size: .82rem; }
+    code { font-size: .82rem; }
+    section {
+      border-top: 3px solid var(--section-accent);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--section-accent) 7%, #fff), #fff 58%);
+    }
+    .section-head { border-bottom-color: color-mix(in srgb, var(--section-accent) 24%, #edf0f4); }
+    .section-icon {
+      border-color: color-mix(in srgb, var(--section-accent) 32%, #fff);
+      background: color-mix(in srgb, var(--section-accent) 11%, #fff);
+      color: var(--section-accent);
+    }
+    .item input { margin-top: 2px; accent-color: var(--section-accent); }
+    body[data-theme="dark"] h1 { color: transparent; }
+    body[data-theme="dark"] h2 { color: var(--section-accent); }
+    body[data-theme="dark"] #initial { --section-accent: #5bc8e4; }
+    body[data-theme="dark"] #developer { --section-accent: #b198f2; }
+    body[data-theme="dark"] #apps { --section-accent: #f0aa60; }
+    body[data-theme="dark"] #n8n { --section-accent: #61d4c6; }
+    body[data-theme="dark"] #media { --section-accent: #f08da4; }
+    body[data-theme="dark"] #preferences { --section-accent: #8eb4ff; }
+    body[data-theme="dark"] section {
+      border-top-color: var(--section-accent);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--section-accent) 10%, #111720), #111720 62%);
+    }
+    body[data-theme="dark"] .section-head { border-bottom-color: color-mix(in srgb, var(--section-accent) 25%, #26313e); }
+    body[data-theme="dark"] .section-icon {
+      border-color: color-mix(in srgb, var(--section-accent) 34%, #111720);
+      background: color-mix(in srgb, var(--section-accent) 14%, #111720);
+      color: var(--section-accent);
+    }
+    nav {
+      display: flex; align-items: center; gap: 7px; width: 100%; margin: 0 0 14px; padding: 8px;
+      overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin;
+      border: 1px solid #e3e8ef; border-radius: 12px; background: #ffffffd9;
+      box-shadow: 0 3px 12px #2035520d;
+    }
+    nav::before { display: none; }
+    nav a {
+      --tab-accent: #3865be;
+      flex: 1 1 0; justify-content: center; gap: 7px; min-width: 0; min-height: 42px; margin: 0; padding: 8px 8px;
+      border: 1px solid transparent; border-radius: 8px; color: #526176; background: transparent;
+      font-family: "Roboto", Helvetica, Arial, sans-serif; font-size: .78rem; font-weight: 700; line-height: 1.25; text-align: center; transition: color .15s ease, background .15s ease, border-color .15s ease;
+    }
+    nav a:nth-of-type(1) { --tab-accent: #0785a8; }
+    nav a:nth-of-type(2) { --tab-accent: #7652bf; }
+    nav a:nth-of-type(3) { --tab-accent: #bd6818; }
+    nav a:nth-of-type(4) { --tab-accent: #078b80; }
+    nav a:nth-of-type(5) { --tab-accent: #bd4965; }
+    nav a:nth-of-type(6) { --tab-accent: #3865be; }
+    nav a[aria-current="location"] { color: var(--tab-accent); border-color: color-mix(in srgb, var(--tab-accent) 24%, white); background: color-mix(in srgb, var(--tab-accent) 10%, white); }
+    nav a:hover { color: var(--tab-accent); border-color: color-mix(in srgb, var(--tab-accent) 22%, white); background: color-mix(in srgb, var(--tab-accent) 7%, white); }
+    nav a svg { width: 16px; height: 16px; flex: 0 0 16px; }
+    body[data-theme="dark"] nav { border-color: #26313e; background: #111720ed; box-shadow: 0 3px 12px #0003; }
+    body[data-theme="dark"] nav::before { color: #8391a3; }
+    body[data-theme="dark"] nav a { color: #a6b3c2; }
+    body[data-theme="dark"] nav a[aria-current="location"] { color: var(--tab-accent); border-color: color-mix(in srgb, var(--tab-accent) 30%, #111720); background: color-mix(in srgb, var(--tab-accent) 15%, #111720); }
+    body[data-theme="dark"] nav a:hover { color: var(--tab-accent); border-color: color-mix(in srgb, var(--tab-accent) 32%, #111720); background: color-mix(in srgb, var(--tab-accent) 12%, #111720); }
+    @media (max-width: 760px) {
+      nav { gap: 5px; padding: 6px; }
+      nav::before { display: none; }
+      nav a { flex: 0 0 auto; min-height: 38px; padding: 7px 9px; white-space: nowrap; }
+    }
+    /* Keep the card centered, with a separate section picker in the left margin. */
+    .shell {
+      display: flex; flex-direction: column; justify-content: center; align-items: stretch;
+      width: min(940px, calc(100% - 100px)); min-height: 100vh; min-height: 100svh; padding: 78px 0 30px;
+    }
+    header { padding-bottom: 23px; }
+    nav {
+      position: fixed; z-index: 30; left: max(12px, calc((100vw - 940px) / 2 - 288px)); top: 50%; translate: 0 -50%;
+      display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 210px;
+      max-height: calc(100svh - 36px); overflow-x: hidden; overflow-y: auto; margin: 0; padding: 8px;
+    }
+    nav a { flex: 0 0 auto; width: 100%; justify-content: flex-start; min-height: 42px; text-align: left; white-space: normal; }
+    section { min-height: 340px; border-radius: 0; }
+    section:hover { border-top-color: var(--section-accent); }
+    body[data-theme="dark"] section:hover { border-top-color: var(--section-accent); }
+    .card-arrow {
+      position: fixed; z-index: 40; top: 50%; translate: 0 -50%; width: 42px; height: 68px;
+      display: grid; place-items: center; padding: 0; border: 0; border-radius: 0;
+      color: #8c9aab; background: transparent; box-shadow: none; cursor: pointer;
+      transition: color .15s ease, transform .15s ease;
+    }
+    .card-arrow svg { width: 30px; height: 48px; }
+    #previousSection { left: max(12px, calc((100vw - 940px) / 2 - 58px)); }
+    #nextSection { right: max(12px, calc((100vw - 940px) / 2 - 58px)); }
+    body[data-theme="light"] .card-arrow { color: #77869a; }
+    body[data-theme="light"] .card-arrow:hover { color: #245fcb; }
+    .card-arrow:hover { transform: scale(1.08); }
+    .card-arrow:disabled { opacity: .24; cursor: default; transform: none; }
+    body[data-theme="dark"] .card-arrow { color: #8c9aab; }
+    @media (max-width: 1320px) {
+      nav {
+        position: static; translate: none; flex-direction: row; align-items: center; gap: 5px;
+        width: 100%; max-height: none; overflow-x: auto; overflow-y: hidden; margin: 0 0 14px; padding: 6px;
+      }
+      nav a { flex: 0 0 auto; width: auto; min-height: 38px; padding: 7px 9px; white-space: nowrap; }
+    }
+    @media (max-width: 760px) {
+      .shell { width: calc(100% - 110px); padding: 82px 0 24px; }
+      nav { position: sticky; top: 8px; z-index: 30; }
+      .card-arrow { width: 38px; height: 54px; }
+      #previousSection { left: 7px; }
+      #nextSection { right: 7px; }
+      section { min-height: 0; }
+    }
+    @media (max-width: 420px) {
+      .shell { width: calc(100% - 110px); }
+      .card-arrow { width: 36px; height: 48px; }
+      #previousSection { left: 6px; }
+      #nextSection { right: 6px; }
+    }
+  </style>
+</head>
+<body data-theme="dark">
+  <main class="shell">
+    <header>
+      <div class="toolbar" aria-label="Checklist progress">
+        <div class="bar" aria-hidden="true"><span id="progressBar"></span></div>
+        <div class="progress"><strong id="progressCount">0/0</strong></div>
+        <button class="quiet-button" id="themeButton" type="button" aria-label="Switch to light theme"><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13A8.5 8.5 0 0 1 11 3.1 8.5 8.5 0 1 0 20.9 13Z"></path></svg><span id="themeLabel">Light theme</span></button>
+        <button class="quiet-button" id="resetButton" type="button" aria-label="Reset checklist" title="Reset checklist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l3 2"></path></svg></button>
+      </div>
+    </header>
+
+    <button class="card-arrow" id="previousSection" type="button" aria-label="Previous section" title="Previous section"><svg viewBox="0 0 24 48" aria-hidden="true"><path d="m17 8-10 16 10 16"></path></svg></button>
+    <button class="card-arrow" id="nextSection" type="button" aria-label="Next section" title="Next section"><svg viewBox="0 0 24 48" aria-hidden="true"><path d="m7 8 10 16-10 16"></path></svg></button>
+
+    <nav aria-label="Jump to section">
+      <a href="#initial"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8m-4-4v4"></path></svg><span>WIN-11</span></a>
+      <a href="#developer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 17-5-5 5-5m8 10 5-5-5-5m-2-7-4 24"></path></svg><span>Developer setup</span></a>
+      <a href="#apps"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg><span>Apps &amp; devices</span></a>
+      <a href="#android"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9h10v9H7zM5 10l-2 5m16-5 2 5M8 6 6 3m10 3 2-3M9 12h.01M15 12h.01M9 18v3m6-3v3"></path><path d="M7 9a5 5 0 0 1 10 0"></path></svg><span>Android build</span></a>
+      <a href="#n8n"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-12h-8l0-8Z"></path></svg><span>n8n installation</span></a>
+      <a href="#media"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg><span>Media stack</span></a>
+      <a href="#preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h9m4 0h3"></path><circle cx="13" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="15" cy="18" r="2"></circle></svg><span>Preferences</span></a>
+    </nav>
+
+    <section id="initial">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8m-4-4v4"></path></svg></span><h2>WIN-11</h2><span class="section-note">During first-run setup</span></div>
+      <div class="item"><input type="checkbox" id="item-oobe"><label for="item-oobe">Complete first-run setup: create a local account, name the PC <strong>win6970</strong>, and create the user <strong>nahid</strong>.</label></div>
+      <div class="code-row"><div class="codebox"><code>start ms-cxh:localonly</code></div><button class="copy" type="button" data-copy="start ms-cxh:localonly" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+    </section>
+
+    <section id="developer">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 17-5-5 5-5m8 10 5-5-5-5m-2-7-4 24"></path></svg></span><h2>Developer setup</h2><span class="section-note">Shell, package managers, runtimes</span></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-policy"><label for="item-policy">Set the current-user PowerShell execution policy for local scripts.</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>Set-ExecutionPolicy RemoteSigned -Scope CurrentUser</code></div><button class="copy" type="button" data-copy="Set-ExecutionPolicy RemoteSigned -Scope CurrentUser" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-winget"><label for="item-winget">Refresh the existing WinGet sources. Add a source only if a tool specifically requires one.</label></div>
+        <div class="code-row"><div class="codebox"><code>winget source update</code></div><button class="copy" type="button" data-copy="winget source update" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+        <div class="item"><input type="checkbox" id="item-scoop"><label for="item-scoop">Set up Scoop with UniGet; install Git from Scoop's <strong>main</strong> bucket.</label></div>
+        <div class="item"><input type="checkbox" id="item-python"><label for="item-python">Install Python <strong>3.12</strong> and PowerShell, then install uv.</label></div>
+        <div class="code-row"><div class="codebox"><code>pip install uv</code></div><button class="copy" type="button" data-copy="pip install uv" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      </div>
+    </section>
+
+    <section id="apps">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></span><h2>Apps &amp; devices</h2><span class="section-note">Install only the tools you use</span></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-store"><label for="item-store">Update Microsoft Store apps, then install UniGet from the Store.</label></div>
+        <div class="item"><input type="checkbox" id="item-tools"><label for="item-tools">Set up the shell tools: install <strong>fzf</strong>, <strong>bat</strong>, <strong>oh-my-posh</strong>, and its JetBrains Mono font.</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>oh-my-posh.exe font install jetbrainsmono</code></div><button class="copy" type="button" data-copy="oh-my-posh.exe font install jetbrainsmono" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-browser"><label for="item-browser">Install Helium and add the Bitwarden extension.</label></div>
+      </div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-bangla"><label for="item-bangla">Install Vrinda: <a href="https://raw.githubusercontent.com/tazihad/bangla-fonts/main/vrinda.ttf" target="_blank" rel="noopener">download vrinda.ttf</a>, open it and choose <strong>Install</strong>, then restart the PC.</label></div>
+        <div class="item"><input type="checkbox" id="item-projects"><label for="item-projects">Restore <strong>ms1 + db</strong> and create any required <code>mklink</code> links.</label></div>
+      </div>
+    </section>
+
+    <section id="android">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9h10v9H7zM5 10l-2 5m16-5 2 5M8 6 6 3m10 3 2-3M9 12h.01M15 12h.01M9 18v3m6-3v3"></path><path d="M7 9a5 5 0 0 1 10 0"></path></svg></span><h2>Android build</h2><span class="section-note">Install the CLI and generate a project</span></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-android"><label for="item-android">Install the Android CLI with WinGet.</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>winget install -e --id Google.AndroidCLI</code></div><button class="copy" type="button" data-copy="winget install -e --id Google.AndroidCLI" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-android-project"><label for="item-android-project">Generate an empty Android activity project (change the name, application ID, namespace, minimum SDK, and output path as needed).</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>android create empty-activity --name="My App" --application-id=com.example.myapp --namespace=com.example.myapp --min-sdk=24 --output=./my-app</code></div><button class="copy" type="button" data-copy="android create empty-activity --name=&quot;My App&quot; --application-id=com.example.myapp --namespace=com.example.myapp --min-sdk=24 --output=./my-app" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-android-build"><label for="item-android-build">From the generated project directory, build the debug APK.</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>.\gradlew.bat :app:assembleDebug</code></div><button class="copy" type="button" data-copy=".\gradlew.bat :app:assembleDebug" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+    </section>
+
+    <section id="n8n">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-12h-8l0-8Z"></path></svg></span><h2>n8n installation</h2><span class="section-note">Local Windows setup</span></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-n8n-node"><label for="item-n8n-node">Use Node.js <strong>20.19–24.x</strong> for n8n; Node 26 is outside n8n's supported range. With Scoop, install and activate Node.js LTS, then confirm the active version is <strong>v24.x</strong>. <a href="https://docs.n8n.io/hosting/installation/npm/" target="_blank" rel="noreferrer">n8n requirements ↗</a></label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>scoop install nodejs-lts<br>scoop reset nodejs-lts<br>node --version</code></div><button class="copy" type="button" data-copy="scoop install nodejs-lts&#10;scoop reset nodejs-lts&#10;node --version" aria-label="Copy commands"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-n8n-install"><label for="item-n8n-install">Install n8n globally, start it, then open <strong>http://localhost:5678</strong> and complete the owner setup. <a href="https://docs.n8n.io/hosting/installation/npm/" target="_blank" rel="noreferrer">Official n8n npm guide ↗</a></label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>npm install -g n8n</code></div><button class="copy" type="button" data-copy="npm install -g n8n" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="code-row"><div class="codebox"><code>n8n</code></div><button class="copy" type="button" data-copy="n8n" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="subgroup" style="margin-left:0">If n8n reports SQLite is missing</div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-n8n-sqlite"><label for="item-n8n-sqlite">That message can mean SQLite's native binding is missing. Run the checks from n8n's own install folder; installing SQLite in <code>C:\Users\nahid</code> or globally does not repair n8n's copy. Approve its install script, rebuild under Node 24, then verify the module loads.</label></div>
+      </div>
+      <div class="code-row"><div class="codebox"><code>Set-Location 'C:\Users\nahid\scoop\persist\nodejs\bin\node_modules\n8n'<br>npm install-scripts approve sqlite3<br>npm rebuild sqlite3<br>node -e "try { const s = require('sqlite3'); console.log('SQLite loaded:', s.VERSION) } catch (e) { console.error(e); process.exitCode = 1 }"</code></div><button class="copy" type="button" data-copy="Set-Location 'C:\Users\nahid\scoop\persist\nodejs\bin\node_modules\n8n'&#10;npm install-scripts approve sqlite3&#10;npm rebuild sqlite3&#10;node -e &quot;try { const s = require('sqlite3'); console.log('SQLite loaded:', s.VERSION) } catch (e) { console.error(e); process.exitCode = 1 }&quot;" aria-label="Copy commands"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-n8n-sqlite-verify"><label for="item-n8n-sqlite-verify">If the check prints <strong>SQLite loaded</strong>, start n8n again. If rebuilding still fails, copy the full error and verify <code>node --version</code> is still v24.x.</label></div>
+      </div>
+    </section>
+
+    <section id="media">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg></span><h2>Media stack</h2><span class="section-note">Sonarr · Radarr · Prowlarr · qBittorrent</span></div>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-qbit-test"><label for="item-qbit-test">Configure qBittorrent to stop seeding at ratio <strong>0</strong>, connect it to Prowlarr, and confirm the test connection succeeds.</label></div>
+        <div class="item"><input type="checkbox" id="item-media-test"><label for="item-media-test">Test the download client and indexer connections in each app after setup.</label></div>
+      </div>
+    </section>
+
+    <section id="preferences">
+      <div class="section-head"><span class="section-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h9m4 0h3"></path><circle cx="13" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="15" cy="18" r="2"></circle></svg></span><h2>Preferences &amp; final checks</h2><span class="section-note">Restore your daily workflow</span></div>
+      <div class="subgroup" style="margin-left:0">System restore points</div>
+      <div class="item"><input type="checkbox" id="item-restore-points"><label for="item-restore-points">Turn off restore points for the Windows drive: open <code>systempropertiesprotection.exe</code>, select the drive → Configure → Disable system protection. <a href="https://support.microsoft.com/en-us/windows/experience/backup-recovery/system-protection" target="_blank" rel="noreferrer">Microsoft guide ↗</a></label></div>
+      <div class="subgroup" style="margin-left:0">Remove File Explorer grouping</div>
+      <ol class="steps">
+        <li>Open a folder and choose <strong>Sort → Group by → None</strong>.</li>
+        <li>Open <strong>… → Options → View → Apply to Folders</strong>, confirm, then select OK.</li>
+      </ol>
+      <div class="items">
+        <div class="item"><input type="checkbox" id="item-explorer"><label for="item-explorer">Apply the grouping preference to all folders.</label></div>
+        <div class="item"><input type="checkbox" id="item-final-backup"><label for="item-final-backup">Sign in to the apps you use, restore browser bookmarks/password manager access, and confirm your important files are present.</label></div>
+      </div>
+      <div class="subgroup" style="margin-left:0">AI command-line tools (optional)</div>
+      <div class="code-row"><div class="codebox"><code>irm https://antigravity.google/cli/install.ps1 | iex</code></div><button class="copy" type="button" data-copy="irm https://antigravity.google/cli/install.ps1 | iex" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="code-row"><div class="codebox"><code>npm install -g @openai/codex</code></div><button class="copy" type="button" data-copy="npm install -g @openai/codex" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="code-row"><div class="codebox"><code>irm 'https://cli.kiro.dev/install.ps1' | iex</code></div><button class="copy" type="button" data-copy="irm 'https://cli.kiro.dev/install.ps1' | iex" aria-label="Copy command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span class="copy-label">Copy</span></button></div>
+      <div class="callout">PowerShell install commands execute downloaded scripts. Use them only if you intend to install that tool.</div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const storageKey = 'win11-fresh-setup-checklist-v1';
+      const themeKey = 'win11-fresh-setup-theme';
+      const themeButton = document.getElementById('themeButton');
+      const themeLabel = document.getElementById('themeLabel');
+      const boxes = [...document.querySelectorAll('input[type="checkbox"]')];
+      const progressCount = document.getElementById('progressCount');
+      const progressBar = document.getElementById('progressBar');
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { saved = {}; }
+      let savedTheme = 'dark';
+      try { savedTheme = localStorage.getItem(themeKey) || 'dark'; } catch { /* Use dark by default. */ }
+      if (savedTheme !== 'light' && savedTheme !== 'dark') savedTheme = 'dark';
+
+      function applyTheme(theme) {
+        document.body.dataset.theme = theme;
+        const next = theme === 'dark' ? 'light' : 'dark';
+        themeLabel.textContent = `${next[0].toUpperCase()}${next.slice(1)} theme`;
+        themeButton.setAttribute('aria-label', `Switch to ${next} theme`);
+        try { localStorage.setItem(themeKey, theme); } catch { /* Theme still works for this page view. */ }
+      }
+      applyTheme(savedTheme);
+      themeButton.addEventListener('click', () => applyTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+      function updateProgress() {
+        const complete = boxes.filter(box => box.checked).length;
+        progressCount.textContent = `${complete}/${boxes.length}`;
+        progressBar.style.width = `${boxes.length ? complete / boxes.length * 100 : 0}%`;
+        boxes.forEach(box => box.closest('.item')?.classList.toggle('done', box.checked));
+        try { localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(boxes.map(box => [box.id, box.checked])))); } catch { /* Storage may be disabled. */ }
+      }
+      boxes.forEach(box => {
+        box.checked = saved[box.id] === true;
+        box.addEventListener('change', updateProgress);
+      });
+      updateProgress();
+
+      const sections = [...document.querySelectorAll('main > section')];
+      const sectionLinks = [...document.querySelectorAll('nav a')];
+      let activeSection = 0;
+      const previousButton = document.getElementById('previousSection');
+      const nextButton = document.getElementById('nextSection');
+      const sectionNav = document.querySelector('nav');
+      function alignControlsToCard() {
+        const card = sections[activeSection];
+        if (!card) return;
+        const bounds = card.getBoundingClientRect();
+        const center = Math.max(40, Math.min(window.innerHeight - 40, bounds.top + bounds.height / 2));
+        previousButton.style.top = `${center}px`;
+        nextButton.style.top = `${center}px`;
+        if (window.matchMedia('(min-width: 1321px)').matches) {
+          const top = Math.max(18, Math.min(center - sectionNav.getBoundingClientRect().height / 2, window.innerHeight - sectionNav.getBoundingClientRect().height - 18));
+          sectionNav.style.top = `${top}px`;
+          sectionNav.style.translate = 'none';
+        } else {
+          sectionNav.style.removeProperty('top');
+          sectionNav.style.removeProperty('translate');
+        }
+      }
+      function showSection(index) {
+        activeSection = Math.max(0, Math.min(index, sections.length - 1));
+        document.querySelector('header').classList.toggle('compact', activeSection !== 0);
+        sections.forEach((section, i) => {
+          section.hidden = i !== activeSection;
+          if (i === activeSection) section.classList.remove('card-in');
+        });
+        sectionLinks.forEach((link, i) => {
+          if (i === activeSection) {
+            link.setAttribute('aria-current', 'location');
+            const nav = link.closest('nav');
+            const linkBounds = link.getBoundingClientRect();
+            const navBounds = nav.getBoundingClientRect();
+            if (window.matchMedia('(max-width: 1320px)').matches) {
+              nav.scrollTo({ left: nav.scrollLeft + linkBounds.left - navBounds.left - nav.clientWidth / 2 + link.clientWidth / 2, behavior: 'smooth' });
+            } else {
+              nav.scrollTo({ top: nav.scrollTop + linkBounds.top - navBounds.top - nav.clientHeight / 2 + link.clientHeight / 2, behavior: 'smooth' });
+            }
+          } else {
+            link.removeAttribute('aria-current');
+          }
+        });
+        previousButton.disabled = activeSection === 0;
+        nextButton.disabled = activeSection === sections.length - 1;
+        alignControlsToCard();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      window.addEventListener('resize', alignControlsToCard);
+      window.addEventListener('scroll', alignControlsToCard, { passive: true });
+      previousButton.addEventListener('click', () => showSection(activeSection - 1));
+      nextButton.addEventListener('click', () => showSection(activeSection + 1));
+      sectionLinks.forEach((link, index) => link.addEventListener('click', event => {
+        event.preventDefault();
+        showSection(index);
+      }));
+      document.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest('input, button, a, textarea, select')) return;
+        if (event.key === 'ArrowLeft') showSection(activeSection - 1);
+        if (event.key === 'ArrowRight') showSection(activeSection + 1);
+      });
+      showSection(0);
+
+      document.getElementById('resetButton').addEventListener('click', () => {
+        boxes.forEach(box => { box.checked = false; });
+        updateProgress();
+      });
+
+      document.querySelectorAll('.copy').forEach(button => {
+        button.addEventListener('click', async () => {
+          const original = button.innerHTML;
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy);
+            button.classList.add('copied');
+            button.querySelector('.copy-label').textContent = 'Copied';
+            button.setAttribute('aria-label', 'Copied to clipboard');
+            window.setTimeout(() => {
+              button.innerHTML = original;
+              button.classList.remove('copied');
+              button.setAttribute('aria-label', 'Copy command');
+            }, 1400);
+          } catch {
+            button.querySelector('.copy-label').textContent = 'Copy failed';
+            window.setTimeout(() => { button.innerHTML = original; }, 1400);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
