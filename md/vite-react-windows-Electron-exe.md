@@ -90,6 +90,61 @@ export default defineConfig({
 
 Without `base: './'`, a packaged app can open to a blank window because asset URLs beginning with `/` resolve incorrectly under `file://`.
 
+## Show Nerd Font icons reliably
+
+Nerd Font icons are private-use Unicode characters. A character such as `` (U+F00D) or `` (U+E690) only displays as an icon when the selected font contains that exact glyph. Otherwise Chromium shows an empty box. Setting a font name in CSS is not enough: the font must be installed on the computer running the app, or bundled with the app.
+
+For a packaged app, bundle the patched Nerd Font file so rendering does not depend on fonts installed on the developer's PC. For example, copy the regular TTF from the installed Nerd Font distribution into this project:
+
+```text
+src/
+  assets/
+    fonts/
+      JetBrainsMonoNerdFont-Regular.ttf
+  style.css
+```
+
+Declare it in the stylesheet. Because the URL is relative to `src/style.css`, Vite includes the font in `dist` and rewrites the URL for the production build:
+
+```css
+@font-face {
+  font-family: "App Nerd Icons";
+  src: url("./assets/fonts/JetBrainsMonoNerdFont-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
+.icon-font {
+  font-family: "App Nerd Icons", sans-serif;
+  font-weight: 400;
+  line-height: 1;
+}
+```
+
+Use the intended codepoints explicitly in React and give icon-only buttons accessible names:
+
+```jsx
+<button type="button" aria-label="Font settings" title="Font settings">
+  <span className="icon-font" aria-hidden="true">{"\uE690"}</span>
+</button>
+
+<button type="button" aria-label="Close window" title="Close">
+  <span className="icon-font" aria-hidden="true">{"\uF00D"}</span>
+</button>
+```
+
+When icons still appear as boxes, check these items:
+
+- Confirm the copied file is a **Nerd Font patched font**, not the regular JetBrains Mono font. The standard font does not contain Nerd Font's icon glyphs.
+- Confirm the CSS `font-family` in DevTools is the `@font-face` name and that the font request succeeds. Check the built `dist` folder contains the emitted font file.
+- Confirm the selected Nerd Font variant includes the requested codepoints. Nerd Font glyph mappings are codepoint-specific; changing the glyph character or font version can change what is shown.
+- Use a relative asset URL from the source stylesheet, keep Vite's `base: './'`, and rebuild the web assets before packaging. A leading `/fonts/...` URL can fail when Electron loads the app from `file://`.
+- Do not rely only on a font installed on the development PC. The packaged app may run under another Windows account or on a PC without that font.
+- Include the font's license and notices when redistributing its files, and bundle only the font weights the UI uses.
+
+`document.fonts.check('16px "App Nerd Icons"')` can help confirm that the face loaded in the page, but it does not guarantee that a particular private-use codepoint exists in that font. Verify each icon visually in the packaged app.
+
 ## Create the Electron main process
 
 The main process creates and retains the desktop window. It loads Vite during development and the built page in production:
