@@ -3568,7 +3568,15 @@ async function reloadLinkIcon(containerId, imgUrlInputId) {
     return;
   }
 
-  await fetchAndSetIcon(url, imgUrlInputId);
+  const fetchedTitle = await fetchAndSetIcon(url, imgUrlInputId);
+
+  // If called from the edit-link popup, also refresh Name and Tooltip fields
+  if (containerId === 'edit-urls-container' && fetchedTitle) {
+    const nameEl  = document.getElementById('edit-link-name');
+    const titleEl = document.getElementById('edit-link-title');
+    if (nameEl)  nameEl.value  = fetchedTitle;
+    if (titleEl) titleEl.value = fetchedTitle;
+  }
 }
 
 // Reload sidebar button icon from URL
@@ -3583,15 +3591,15 @@ async function reloadSidebarIcon(urlInputId, imgUrlInputId) {
   await fetchAndSetIcon(url, imgUrlInputId);
 }
 
-// Shared logic to fetch and set icon
+// Shared logic to fetch and set icon; returns the page title if one was fetched
 async function fetchAndSetIcon(url, imgUrlInputId) {
   const btn = document.querySelector(`.reload-icon-btn[onclick*="${imgUrlInputId}"]`);
+  let fetchedTitle = null;
   try {
     if (btn) btn.textContent = '⏳';
 
     const urlObj = new URL(url);
     const domain = urlObj.hostname.replace('www.', '');
-    let faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
 
     let foundSpecificIcon = false;
     let iconToSet = null;
@@ -3602,15 +3610,18 @@ async function fetchAndSetIcon(url, imgUrlInputId) {
         iconToSet = result.channelIcon;
         foundSpecificIcon = true;
       }
+      if (result.title) {
+        fetchedTitle = result.title;
+      }
     } catch (error) {
       console.warn('Could not fetch icon from backend:', error);
     }
 
     // Always provide a fallback icon if no specific one is found
     if (!foundSpecificIcon) {
-      const urlObj = new URL(url);
-      const domain = urlObj.hostname.replace('www.', '');
-      iconToSet = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+      const urlObj2 = new URL(url);
+      const domain2 = urlObj2.hostname.replace('www.', '');
+      iconToSet = `https://www.google.com/s2/favicons?domain=${domain2}&sz=64`;
     }
 
     const input = document.getElementById(imgUrlInputId);
@@ -3630,6 +3641,7 @@ async function fetchAndSetIcon(url, imgUrlInputId) {
   } finally {
     if (btn) btn.textContent = '🔄';
   }
+  return fetchedTitle;
 }
 
 // Make them global so onclick works

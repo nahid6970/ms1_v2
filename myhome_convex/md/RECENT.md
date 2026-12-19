@@ -3,6 +3,19 @@ All sessions recorded here — no archiving, full history in one place.
 
 ---
 
+## [2026-12-07] - Reload Icon Also Refreshes Name and Tooltip in Edit Link Popup
+
+**What We Accomplished:**
+- When editing a link, changing the URL and clicking the 🔄 reload icon button now also updates `#edit-link-name` and `#edit-link-title` with the fetched page title.
+- `fetchAndSetIcon` now returns the fetched `title` from the `fetchPageTitle` action result.
+- `reloadLinkIcon` captures that return value and, when called from `edit-urls-container`, writes it to both the Name and Tooltip fields.
+- The add-link reload button and sidebar reload buttons are unaffected.
+
+**Files Modified:**
+- `links-handler.js` - `fetchAndSetIcon` returns `fetchedTitle`; `reloadLinkIcon` updates name/title fields when in edit popup context.
+
+---
+
 ## [2026-12-06] - Add Inline Color Picker Controls
 
 **What We Accomplished:**
