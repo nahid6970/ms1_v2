@@ -145,6 +145,17 @@ When icons still appear as boxes, check these items:
 
 `document.fonts.check('16px "App Nerd Icons"')` can help confirm that the face loaded in the page, but it does not guarantee that a particular private-use codepoint exists in that font. Verify each icon visually in the packaged app.
 
+## Gemini Live window and Nerd Font controls
+
+The Gemini Live Windows app removes the native Windows border and title bar with `frame: false` in `gemini-live-app/electron/main.cjs`. Its React header supplies the drag area and close control. The header uses `-webkit-app-region: drag`; buttons and other interactive controls use `no-drag`. Keep the window resizable and the BrowserWindow reference alive.
+
+The app uses Nerd Font private-use glyphs for its header controls in `gemini-live-app/src/main.jsx`:
+
+- Settings icon: U+E690 (`&#xE690;`).
+- Close icon: U+F00D (`&#xF00D;`).
+
+These glyphs are rendered using the app's selected conversation font. The font must contain those Nerd Font codepoints or the icons can appear as missing-glyph boxes. Icon-only buttons retain accessible labels and tooltips. The general font-bundling guidance above applies if the app needs identical icons on machines without a matching installed font.
+
 ## Create the Electron main process
 
 The main process creates and retains the desktop window. It loads Vite during development and the built page in production:
