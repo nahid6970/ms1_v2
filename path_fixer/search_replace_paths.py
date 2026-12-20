@@ -238,13 +238,22 @@ class SearchReplaceWorker(QThread):
                                     self.progress.emit(f"📄 Found in filename: {file_path}")
                                     break
                         
-                        # Check if file extension matches for content search
-                        if not self.file_extensions or any(filename.endswith(ext) for ext in self.file_extensions):
+                        # An empty extension list means scan all text files. This
+                        # includes new framework extensions without needing an update.
+                        extension_matches = not self.file_extensions or any(
+                            filename.lower().endswith(ext.lower())
+                            for ext in self.file_extensions
+                        )
+                        if extension_matches:
                             self.progress.emit(f"Scanning: {file_path}")
                             try:
-                                # Read file content
-                                with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                                    content = f.read()
+                                # Read bytes first so arbitrary binary files are not
+                                # decoded and accidentally rewritten as text.
+                                with open(file_path, 'rb') as f:
+                                    raw_content = f.read()
+                                if b'\x00' in raw_content:
+                                    continue
+                                content = raw_content.decode('utf-8', errors='ignore')
                                 
                                 results['files_processed'] += 1
                                 

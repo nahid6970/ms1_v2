@@ -2,23 +2,9 @@
 # The extensions and ignore lists below are loaded into the UI fields
 # on startup. You can still edit the values in the GUI afterwards.
 
-# File extensions to scan (leave empty list [] to scan all files)
-extensions:
-  - ".py"
-  - ".json"
-  - ".ps1"
-  - ".md"
-  - ".bat"
-  - ".txt"
-  - ".ini"
-  - ".cfg"
-  - ".conf"
-  - ".yaml"
-  - ".yml"
-  - ".xml"
-  - ".sh"
-  - ".cmd"
-  - ".ahk"
+# File extensions to scan (leave empty to scan all text files, including
+# framework and scripting formats added in the future). Binary files are skipped.
+extensions: []
 
 # Folder names to skip while walking the directory tree
 ignore:
@@ -32,6 +18,21 @@ ignore:
   - "build"
   - "dist"
   - "out"
+  - "coverage"
+  - ".next"
+  - ".nuxt"
+  - ".svelte-kit"
+  - ".astro"
+  - ".angular"
+  - ".turbo"
+  - ".cache"
+  - ".parcel-cache"
+  - ".vite"
+  - ".webpack"
+  - ".rollup.cache"
+  - ".gradle"
+  - ".serverless"
+  - ".vercel"
   - "bin"
   - "obj"
   - ".idea"
