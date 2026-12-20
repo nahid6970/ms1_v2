@@ -80,3 +80,10 @@
 **Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
+
+## [2026-12-20] Live mode Send/Retry wake fix and streaming label shimmer
+**What We Accomplished:** Fixed Live/Voice mode dropping assistant replies when sending a typed message or retrying while in **Wake** mode by setting `wakeArmedRef.current = true` and clearing `pendingTranscriptRef.current` in `send()` and `dispatchPrompt()`. Replaced the pulsing `.streaming-dot` next to `Gemini` with a seamless left-to-right green shimmer animation (`.streaming-label`, `background-size: 200% 100%`, `labelshimmer 1.8s linear infinite` from `200% 0` to `0% 0`) clipped directly to the `Gemini` label text while streaming.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
