@@ -108,3 +108,10 @@
 **Files Modified:** `gemini-live-app/server.js`, `md/RECENT.md`, `md/FEATURES.md`.
 
 **Build:** Verified syntax with `node --check gemini-live-app/server.js` (passed). Close `Gemini Live.exe` and run `npm run build:app` once to package the updated `server.js`; future updates to `model_usage_counts` are read live on connect/send.
+
+## [2026-12-21] Composer reliability and mini-mode typing performance
+**What We Accomplished:** Updated the composer placeholder to show the selected model; fixed end-wake-to-input staging so Send and Enter use the staged transcript; restored textarea resizing when external drafts change; moved normal keystrokes to native uncontrolled textarea updates to avoid rerendering the whole chat on each key; and constrained mini-mode long drafts to a scrollable 80px textarea while keeping mini window height in sync.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/AI_CONTEXT.md`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`.
+
+**Build:** Not run for these composer changes. Run `npm run build:web` in `gemini-live-app/` to verify the renderer; run `npm run build:app` after closing the packaged app to update the executable.

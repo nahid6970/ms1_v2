@@ -29,3 +29,9 @@
 
 ## [2026-12-19] CLI/Text auto-scroll stopped partway on tall replies
 **Problem:** After a long CLI/Text reply arrived, the chat sometimes stopped partway down instead of scrolling to the bottom. **Cause:** Checking only `scrollHeight - scrollTop - clientHeight < 120` flipped `shouldAutoScrollRef` to `false` when a tall `textReply` jumped `scrollHeight` or when `toolStatus` resized `.chat`. **Fix:** Tracked `lastScrollTopRef` so auto-scroll only disables when the user actually scrolls up (`el.scrollTop < lastScrollTopRef.current - 2`), ran scroll in `useEffect([messages, toolStatus])`, and used double `requestAnimationFrame` + a `120ms` follow-up. **Files:** `gemini-live-app/src/main.jsx`.
+
+## [2026-12-21] Composer model label, end-wake draft, and typing responsiveness
+**Problem:** The composer placeholder always said “Message Gemini”; recovered end-wake speech could appear in the textarea but Send read a stale ref; fast typing lagged as every keystroke rerendered the entire chat; and the textarea resize observer watched the `value` attribute, which does not change for normal textarea edits. **Fix:** Show the selected model in the placeholder; synchronize the end-wake draft into both the DOM draft ref and React draft state; use native textarea input updates for ordinary typing and reserve React state updates for external draft changes (history/end-wake); resize after draft or mini-mode changes. The end-wake-to-input option deliberately stages recovered text for review and manual send. **Files:** `gemini-live-app/src/main.jsx`.
+
+## [2026-12-21] Mini-mode long draft clipping
+**Problem:** A long draft made the compact window awkward and could crowd the send/mic controls. **Fix:** Cap the mini textarea at `80px`, allow internal vertical scrolling, and recalculate mini window height as the draft changes. Full mode retains its `160px` cap. **Files:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`.
