@@ -1899,6 +1899,29 @@ def inspect_image_file(filepath: Path) -> tuple[str, Optional[Dict[str, Any]]]:
         return f"Error inspecting image: {exc}", None
 
 
+def _ensure_dpi_awareness() -> None:
+    """Enable per-monitor DPI awareness on Windows so screenshots, UIA rects, and mouse coords match."""
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def _get_virtual_screen_origin() -> tuple[int, int]:
+    """Return (left, top) origin of the virtual desktop (non-zero when secondary monitors are left/above)."""
+    try:
+        import ctypes
+        _ensure_dpi_awareness()
+        user32 = ctypes.windll.user32
+        return int(user32.GetSystemMetrics(76)), int(user32.GetSystemMetrics(77))
+    except Exception:
+        return 0, 0
+
+
 SCREENSHOTS_DIR = Path(__file__).parent / "screenshots"
 
 
@@ -1906,6 +1929,7 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
     """Captures a screenshot with optional UI element annotations for easier click targeting."""
     try:
         from PIL import ImageGrab, ImageDraw, ImageFont
+        _ensure_dpi_awareness()
         SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
         if save_path and save_path.strip():
             target_p = Path(save_path.strip())
@@ -1914,39 +1938,66 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
             target_p = SCREENSHOTS_DIR / f"screenshot_{stamp}.png"
 
         target_p.parent.mkdir(parents=True, exist_ok=True)
+        origin_x, origin_y = _get_virtual_screen_origin()
         img = ImageGrab.grab(all_screens=True)
         
         elements_info = []
         if annotate:
             try:
+                draw = ImageDraw.Draw(img)
+                try:
+                    font = ImageFont.truetype("arial.ttf", 14)
+                    small_font = ImageFont.truetype("arial.ttf", 11)
+                except Exception:
+                    font = ImageFont.load_default()
+                    small_font = font
+
+                # Draw pixel coordinate grid & edge rulers so vision models read exact pixels (not 0-1000)
+                grid_step = 100
+                for gx in range(0, img.width, 50):
+                    if gx % grid_step == 0:
+                        draw.line([(gx, 0), (gx, img.height)], fill=(0, 255, 255), width=1)
+                        label = str(origin_x + gx)
+                        draw.rectangle([gx + 2, 2, gx + 42, 16], fill=(0, 0, 0))
+                        draw.text((gx + 4, 2), label, fill=(0, 255, 255), font=small_font)
+                        # Also repeat X labels near the bottom so they're easy to read anywhere
+                        draw.rectangle([gx + 2, img.height - 18, gx + 42, img.height - 2], fill=(0, 0, 0))
+                        draw.text((gx + 4, img.height - 16), label, fill=(0, 255, 255), font=small_font)
+                    else:
+                        # Subtle 50px dashed line for accurate midpoint reading
+                        for dy in range(0, img.height, 20):
+                            draw.line([(gx, dy), (gx, min(dy + 6, img.height))], fill=(0, 180, 180), width=1)
+                for gy in range(50, img.height, 50):
+                    if gy % grid_step == 0:
+                        draw.line([(0, gy), (img.width, gy)], fill=(0, 255, 255), width=1)
+                        label = str(origin_y + gy)
+                        draw.rectangle([2, gy + 2, 42, gy + 16], fill=(0, 0, 0))
+                        draw.text((4, gy + 2), label, fill=(0, 255, 255), font=small_font)
+                    else:
+                        for dx in range(0, img.width, 20):
+                            draw.line([(dx, gy), (min(dx + 6, img.width), gy)], fill=(0, 180, 180), width=1)
+
                 # Detect UI elements using Windows UI Automation
                 elements = detect_ui_elements()
                 if elements:
-                    # Create annotated version
-                    draw = ImageDraw.Draw(img)
-                    try:
-                        font = ImageFont.truetype("arial.ttf", 14)
-                        small_font = ImageFont.truetype("arial.ttf", 11)
-                    except Exception:
-                        font = ImageFont.load_default()
-                        small_font = font
-                    
                     for idx, elem in enumerate(elements, 1):
                         x, y, w, h = elem['rect']
+                        # Convert screen coordinates to screenshot image coordinates
+                        ix, iy = x - origin_x, y - origin_y
                         label = f"[{idx}]"
                         
                         # Draw bounding box
-                        draw.rectangle([x, y, x + w, y + h], outline='#00FF00', width=2)
+                        draw.rectangle([ix, iy, ix + w, iy + h], outline='#00FF00', width=2)
                         
                         # Draw label with background
                         try:
-                            bbox = draw.textbbox((x, y - 18), label, font=font)
+                            bbox = draw.textbbox((ix, iy - 18), label, font=font)
                         except Exception:
-                            bbox = (x, y - 18, x + 30, y)
+                            bbox = (ix, iy - 18, ix + 30, iy)
                         draw.rectangle([bbox[0]-2, bbox[1]-2, bbox[2]+2, bbox[3]+2], fill='#00FF00')
-                        draw.text((x, y - 18), label, fill='black', font=font)
+                        draw.text((ix, iy - 18), label, fill='black', font=font)
                         
-                        # Add element info
+                        # Add element info (keep real screen coordinates for clicking)
                         elem_desc = f"[{idx}] {elem['type']}"
                         if elem.get('name'):
                             elem_desc += f" '{elem['name']}'"
@@ -1958,7 +2009,13 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
         
         img.save(str(target_p))
         
-        result = f"Screenshot captured: {target_p} (Resolution: {img.width}x{img.height})."
+        origin_note = f", Virtual origin: ({origin_x}, {origin_y})" if (origin_x or origin_y) else ""
+        result = f"Screenshot captured: {target_p} (Resolution: {img.width}x{img.height}{origin_note})."
+        if annotate:
+            result += (
+                f"\nIMPORTANT: Use exact screen PIXEL coordinates (0..{img.width} x 0..{img.height}, "
+                "read from the cyan pixel grid/ruler on the image), NOT normalized 0-1000 coordinates."
+            )
         if elements_info:
             result += f"\n\nDetected UI Elements ({len(elements_info)} items):\n" + "\n".join(elements_info[:20])
             if len(elements_info) > 20:
@@ -2060,6 +2117,7 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
 def os_get_cursor_pos() -> tuple[int, int]:
     try:
         import ctypes
+        _ensure_dpi_awareness()
         class POINT(ctypes.Structure):
             _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
         pt = POINT()
@@ -2072,6 +2130,7 @@ def os_get_cursor_pos() -> tuple[int, int]:
 def os_set_cursor_pos(x: int, y: int) -> None:
     try:
         import ctypes
+        _ensure_dpi_awareness()
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
     except Exception:
         pass
@@ -2208,6 +2267,8 @@ def os_find_text_on_screen(search_text: str) -> str:
             return "Error: pytesseract not installed. Install with: pip install pytesseract. Also install Tesseract-OCR from: https://github.com/UB-Mannheim/tesseract/wiki"
         
         # Take screenshot
+        _ensure_dpi_awareness()
+        origin_x, origin_y = _get_virtual_screen_origin()
         img = ImageGrab.grab(all_screens=True)
         
         # Perform OCR with bounding box data
@@ -2227,12 +2288,12 @@ def os_find_text_on_screen(search_text: str) -> str:
                 x, y, w, h = data['left'][i], data['top'][i], data['width'][i], data['height'][i]
                 conf = data['conf'][i]
                 if conf > 30:  # Filter low confidence
-                    center_x = x + w // 2
-                    center_y = y + h // 2
+                    center_x = origin_x + x + w // 2
+                    center_y = origin_y + y + h // 2
                     matches.append({
                         'text': text,
                         'position': (center_x, center_y),
-                        'bounds': (x, y, w, h),
+                        'bounds': (origin_x + x, origin_y + y, w, h),
                         'confidence': conf
                     })
         
