@@ -1,176 +1,176 @@
-[
-  {
-    "name": "read_file",
-    "category": "Inspection & File System",
-    "rating": "Best (Essential)",
-    "description": "Read a local file and return its text content (UTF-8). Truncates at 12000 chars. Returns error if path is a directory or doesn't exist."
-  },
-  {
-    "name": "write_file",
-    "category": "Code Modifications",
-    "rating": "Use with caution (Overwrites)",
-    "description": "Write content to a file, creating parent dirs if needed. OVERWRITES the entire file. High token cost because the AI must output the full file content. Best for creating new files only."
-  },
-  {
-    "name": "replace_file",
-    "category": "Code Modifications",
-    "rating": "Use with caution (Overwrites full file)",
-    "description": "Alias for write_file. Replaces the ENTIRE file content. Same high token cost. Avoid for partial edits."
-  },
-  {
-    "name": "delete_file",
-    "category": "Inspection & File System",
-    "rating": "Destructive",
-    "description": "Delete a file or recursively delete a directory (uses shutil.rmtree for dirs). Irreversible."
-  },
-  {
-    "name": "list_directory",
-    "category": "Inspection & File System",
-    "rating": "Best (Safe)",
-    "description": "List directory contents sorted (dirs first, then files). Shows file sizes and dir markers. Read-only, no side effects."
-  },
-  {
-    "name": "get_system_info",
-    "category": "Inspection & File System",
-    "rating": "Best (Safe)",
-    "description": "Returns OS platform, Python version, and current working directory. Read-only."
-  },
-  {
-    "name": "search_file",
-    "category": "Inspection & File System",
-    "rating": "Best (Safe)",
-    "description": "Case-insensitive text search within a file or directory. Returns matching lines with file:line format. Supports recursive search and max_results limit (default 20). Read-only."
-  },
-  {
-    "name": "search_web",
-    "category": "Inspection & File System",
-    "rating": "Safe",
-    "description": "Web search using DuckDuckGo HTML scraping. No API key needed. Returns top results with titles and URLs. Fallback search option."
-  },
-  {
-    "name": "search_tavily",
-    "category": "Inspection & File System",
-    "rating": "Safe",
-    "description": "Web search using Tavily API. Requires saved API keys in api_accounts.lock. Tries multiple accounts with failover. Higher quality results than search_web."
-  },
-  {
-    "name": "inspect_image",
-    "category": "Inspection & File System",
-    "rating": "Best (Multimodal Vision)",
-    "description": "Inspect and load a local image file (PNG, JPG, WEBP, GIF, BMP) so Gemini can see and analyze its visual content in full resolution."
-  },
-  {
-    "name": "fuzzy_apply_patch",
-    "category": "Code Modifications",
-    "rating": "Best for multi-file changes (Resilient)",
-    "description": "Apply a unified diff patch with fuzzy matching. If exact line numbers drift, it searches ±50 lines around the expected position for the context. Also tries normalized matching (strips trailing whitespace, normalizes CRLF/LF). Supports multi-file patches, new file creation, and file deletion. Most resilient patch tool."
-  },
-  {
-    "name": "smart_replace_block",
-    "category": "Code Modifications",
-    "rating": "Best for targeted edits (High accuracy)",
-    "description": "Find-and-replace a text block in a file with 3-tier matching: (1) exact string match, (2) normalized line endings (CRLF vs LF), (3) trailing whitespace stripped per line. Supports occurrence param for nth match. Best for single-file targeted replacements where you know the old text."
-  },
-  {
-    "name": "verify_file_content",
-    "category": "Code Modifications",
-    "rating": "Best for post-edit verification",
-    "description": "Verify that a file contains expected_text and/or does not contain unexpected_text after making edits to confirm changes were successfully applied."
-  },
-  {
-    "name": "save_memory",
-    "category": "Memory & Context",
-    "rating": "Best (Persistent)",
-    "description": "Save basic facts to main memory or organize specific topic memories into dedicated sub-memory files/folders inside 'memory/' directory. DO NOT use save_memory for skills; skills must be saved using write_file into the CLI skills directory 'C:/@delta/ms1/tools/terminal_tui/gemini_terminal_cli/skills/<skill_name>.md'."
-  },
-  {
-    "name": "read_memory",
-    "category": "Memory & Context",
-    "rating": "Best (Safe)",
-    "description": "Read main memory index or inspect deep topic sub-memory files/folders by path."
-  },
-  {
-    "name": "list_memories",
-    "category": "Memory & Context",
-    "rating": "Best (Safe)",
-    "description": "List the full directory structure of all saved memories and sub-memory files."
-  },
-  {
-    "name": "delete_memory",
-    "category": "Memory & Context",
-    "rating": "Good (Cleanup)",
-    "description": "Delete a specific memory key or an entire sub-memory topic file/folder."
-  },
-  {
-    "name": "replace_lines",
-    "category": "Code Modifications",
-    "rating": "Best for exact line ranges (Low token)",
-    "description": "Replace a 1-indexed line range [start_line, end_line] with new text. Very token-efficient because the AI only outputs the replacement text, not context. Requires accurate line numbers. Best when you know exact line numbers from read_file output."
-  },
-  {
-    "name": "replace_block",
-    "category": "Code Modifications",
-    "rating": "Good (Requires exact text match)",
-    "description": "Basic find-and-replace of a text block. Requires EXACT string match (including whitespace, line endings). No fallback if match fails. Superseded by smart_replace_block which has fuzzy fallbacks. Keep off unless you need strict matching."
-  },
-  {
-    "name": "apply_patch",
-    "category": "Code Modifications",
-    "rating": "Strict (Fails on small line drifts)",
-    "description": "Apply a strict unified diff patch. Context lines must match EXACTLY at the specified line numbers. No fuzzy search, no normalization. Fails if AI-generated line numbers drift even by 1 line. Superseded by fuzzy_apply_patch. Keep off."
-  },
-  {
-    "name": "insert_after",
-    "category": "Code Modifications",
-    "rating": "Good (Targeted insertion)",
-    "description": "Insert text immediately after an exact anchor string. Supports occurrence param for nth match. Good for adding new code after a known marker (e.g. after a function signature or import block). Requires exact anchor match."
-  },
-  {
-    "name": "delete_block",
-    "category": "Code Modifications",
-    "rating": "Good (Targeted removal)",
-    "description": "Delete an exact text block from a file. Supports occurrence param for nth match. Internally uses find-and-replace with empty replacement. Requires exact string match."
-  },
-  {
-    "name": "run_shell_command",
-    "category": "Execution & Shell",
-    "rating": "Powerful (Command execution)",
-    "description": "Run a command through the host platform shell via subprocess. On Android Termux, use POSIX sh syntax by default; use bash -lc only for Bash-specific syntax when Bash is installed. Captures stdout and stderr with a configurable timeout."
-  },
-  {
-    "name": "run_powershell",
-    "category": "Execution & Shell",
-    "rating": "Best for Windows inspection & tests",
-    "description": "Run a PowerShell command via powershell.exe. Available on hosts where PowerShell is installed, usually Windows; do not assume it is available in Android Termux. Captures stdout and stderr."
-  },
-  {
-    "name": "request_follow_up",
-    "category": "Control Flow",
-    "rating": "Safe",
-    "description": "Request another AI turn for multi-step work. The AI calls this when it needs more turns to complete a task. Returns a reason string. No side effects."
-  },
-  {
-    "name": "take_screenshot",
-    "category": "OS & GUI Automation",
-    "rating": "Best (Enhanced Visual Perception)",
-    "description": "Capture an annotated screenshot showing clickable UI elements with numbered green labels [1], [2], etc. This makes it easy to identify and click targets without manually finding pixel coordinates."
-  },
-  {
-    "name": "mouse_click",
-    "category": "OS & GUI Automation",
-    "rating": "Interactive (Direct OS Control)",
-    "description": "Click the mouse at target (x, y) coordinates or at current position. Supports left, right, middle, double click, and modifiers (ctrl, shift, alt, win). Use mouse_click_element instead when possible for easier targeting."
-  },
-  {
-    "name": "mouse_click_element",
-    "category": "OS & GUI Automation",
-    "rating": "Best (Smart Element Targeting)",
-    "description": "Click a UI element by its numbered ID from an annotated screenshot (e.g., element_id=1) or by searching for text in UI elements (e.g., search_text='OK'). Much easier than manually specifying coordinates."
-  },
-  {
-    "name": "find_text_on_screen",
-    "category": "OS & GUI Automation",
-    "rating": "Good (OCR Text Detection)",
+[
+  {
+    "name": "read_file",
+    "category": "Inspection & File System",
+    "rating": "Best (Essential)",
+    "description": "Read a local file and return its text content (UTF-8). Truncates at 12000 chars. Returns error if path is a directory or doesn't exist."
+  },
+  {
+    "name": "write_file",
+    "category": "Code Modifications",
+    "rating": "Use with caution (Overwrites)",
+    "description": "Write content to a file, creating parent dirs if needed. OVERWRITES the entire file. High token cost because the AI must output the full file content. Best for creating new files only."
+  },
+  {
+    "name": "replace_file",
+    "category": "Code Modifications",
+    "rating": "Use with caution (Overwrites full file)",
+    "description": "Alias for write_file. Replaces the ENTIRE file content. Same high token cost. Avoid for partial edits."
+  },
+  {
+    "name": "delete_file",
+    "category": "Inspection & File System",
+    "rating": "Destructive",
+    "description": "Delete a file or recursively delete a directory (uses shutil.rmtree for dirs). Irreversible."
+  },
+  {
+    "name": "list_directory",
+    "category": "Inspection & File System",
+    "rating": "Best (Safe)",
+    "description": "List directory contents sorted (dirs first, then files). Shows file sizes and dir markers. Read-only, no side effects."
+  },
+  {
+    "name": "get_system_info",
+    "category": "Inspection & File System",
+    "rating": "Best (Safe)",
+    "description": "Returns OS platform, Python version, and current working directory. Read-only."
+  },
+  {
+    "name": "search_file",
+    "category": "Inspection & File System",
+    "rating": "Best (Safe)",
+    "description": "Case-insensitive text search within a file or directory. Returns matching lines with file:line format. Supports recursive search and max_results limit (default 20). Read-only."
+  },
+  {
+    "name": "search_web",
+    "category": "Inspection & File System",
+    "rating": "Safe",
+    "description": "Web search using DuckDuckGo HTML scraping. No API key needed. Returns top results with titles and URLs. Fallback search option."
+  },
+  {
+    "name": "search_tavily",
+    "category": "Inspection & File System",
+    "rating": "Safe",
+    "description": "Web search using Tavily API. Requires saved API keys in api_accounts.lock. Tries multiple accounts with failover. Higher quality results than search_web."
+  },
+  {
+    "name": "inspect_image",
+    "category": "Inspection & File System",
+    "rating": "Best (Multimodal Vision)",
+    "description": "Inspect and load a local image file (PNG, JPG, WEBP, GIF, BMP) so Gemini can see and analyze its visual content in full resolution."
+  },
+  {
+    "name": "fuzzy_apply_patch",
+    "category": "Code Modifications",
+    "rating": "Best for multi-file changes (Resilient)",
+    "description": "Apply a unified diff patch with fuzzy matching. If exact line numbers drift, it searches ±50 lines around the expected position for the context. Also tries normalized matching (strips trailing whitespace, normalizes CRLF/LF). Supports multi-file patches, new file creation, and file deletion. Most resilient patch tool."
+  },
+  {
+    "name": "smart_replace_block",
+    "category": "Code Modifications",
+    "rating": "Best for targeted edits (High accuracy)",
+    "description": "Find-and-replace a text block in a file with 3-tier matching: (1) exact string match, (2) normalized line endings (CRLF vs LF), (3) trailing whitespace stripped per line. Supports occurrence param for nth match. Best for single-file targeted replacements where you know the old text."
+  },
+  {
+    "name": "verify_file_content",
+    "category": "Code Modifications",
+    "rating": "Best for post-edit verification",
+    "description": "Verify that a file contains expected_text and/or does not contain unexpected_text after making edits to confirm changes were successfully applied."
+  },
+  {
+    "name": "save_memory",
+    "category": "Memory & Context",
+    "rating": "Best (Persistent)",
+    "description": "Save basic facts to main memory or organize specific topic memories into dedicated sub-memory files/folders inside 'memory/' directory. DO NOT use save_memory for skills; skills must be saved using write_file into the CLI skills directory 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli/skills/<skill_name>.md'."
+  },
+  {
+    "name": "read_memory",
+    "category": "Memory & Context",
+    "rating": "Best (Safe)",
+    "description": "Read main memory index or inspect deep topic sub-memory files/folders by path."
+  },
+  {
+    "name": "list_memories",
+    "category": "Memory & Context",
+    "rating": "Best (Safe)",
+    "description": "List the full directory structure of all saved memories and sub-memory files."
+  },
+  {
+    "name": "delete_memory",
+    "category": "Memory & Context",
+    "rating": "Good (Cleanup)",
+    "description": "Delete a specific memory key or an entire sub-memory topic file/folder."
+  },
+  {
+    "name": "replace_lines",
+    "category": "Code Modifications",
+    "rating": "Best for exact line ranges (Low token)",
+    "description": "Replace a 1-indexed line range [start_line, end_line] with new text. Very token-efficient because the AI only outputs the replacement text, not context. Requires accurate line numbers. Best when you know exact line numbers from read_file output."
+  },
+  {
+    "name": "replace_block",
+    "category": "Code Modifications",
+    "rating": "Good (Requires exact text match)",
+    "description": "Basic find-and-replace of a text block. Requires EXACT string match (including whitespace, line endings). No fallback if match fails. Superseded by smart_replace_block which has fuzzy fallbacks. Keep off unless you need strict matching."
+  },
+  {
+    "name": "apply_patch",
+    "category": "Code Modifications",
+    "rating": "Strict (Fails on small line drifts)",
+    "description": "Apply a strict unified diff patch. Context lines must match EXACTLY at the specified line numbers. No fuzzy search, no normalization. Fails if AI-generated line numbers drift even by 1 line. Superseded by fuzzy_apply_patch. Keep off."
+  },
+  {
+    "name": "insert_after",
+    "category": "Code Modifications",
+    "rating": "Good (Targeted insertion)",
+    "description": "Insert text immediately after an exact anchor string. Supports occurrence param for nth match. Good for adding new code after a known marker (e.g. after a function signature or import block). Requires exact anchor match."
+  },
+  {
+    "name": "delete_block",
+    "category": "Code Modifications",
+    "rating": "Good (Targeted removal)",
+    "description": "Delete an exact text block from a file. Supports occurrence param for nth match. Internally uses find-and-replace with empty replacement. Requires exact string match."
+  },
+  {
+    "name": "run_shell_command",
+    "category": "Execution & Shell",
+    "rating": "Powerful (Command execution)",
+    "description": "Run a command through the host platform shell via subprocess. On Android Termux, use POSIX sh syntax by default; use bash -lc only for Bash-specific syntax when Bash is installed. Captures stdout and stderr with a configurable timeout."
+  },
+  {
+    "name": "run_powershell",
+    "category": "Execution & Shell",
+    "rating": "Best for Windows inspection & tests",
+    "description": "Run a PowerShell command via powershell.exe. Available on hosts where PowerShell is installed, usually Windows; do not assume it is available in Android Termux. Captures stdout and stderr."
+  },
+  {
+    "name": "request_follow_up",
+    "category": "Control Flow",
+    "rating": "Safe",
+    "description": "Request another AI turn for multi-step work. The AI calls this when it needs more turns to complete a task. Returns a reason string. No side effects."
+  },
+  {
+    "name": "take_screenshot",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Enhanced Visual Perception)",
+    "description": "Capture an annotated screenshot showing clickable UI elements with numbered green labels [1], [2], etc. This makes it easy to identify and click targets without manually finding pixel coordinates."
+  },
+  {
+    "name": "mouse_click",
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Direct OS Control)",
+    "description": "Click the mouse at target (x, y) coordinates or at current position. Supports left, right, middle, double click, and modifiers (ctrl, shift, alt, win). Use mouse_click_element instead when possible for easier targeting."
+  },
+  {
+    "name": "mouse_click_element",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Smart Element Targeting)",
+    "description": "Click a UI element by its numbered ID from an annotated screenshot (e.g., element_id=1) or by searching for text in UI elements (e.g., search_text='OK'). Much easier than manually specifying coordinates."
+  },
+  {
+    "name": "find_text_on_screen",
+    "category": "OS & GUI Automation",
+    "rating": "Good (OCR Text Detection)",
     "description": "Find text on screen using OCR and return its coordinates. Requires pytesseract and Tesseract-OCR to be installed. Useful for clicking text that isn't detected as a UI element."
   },
   {
@@ -184,15 +184,15 @@
     "category": "OS & GUI Automation",
     "rating": "Safe",
     "description": "Move the mouse cursor directly to (x, y) coordinates on the screen without clicking."
-  },
-  {
-    "name": "mouse_drag",
-    "category": "OS & GUI Automation",
-    "rating": "Interactive (Drag & Drop)",
-    "description": "Click and drag from (x1, y1) to (x2, y2) with smooth interpolation."
-  },
-  {
-    "name": "keyboard_type",
+  },
+  {
+    "name": "mouse_drag",
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Drag & Drop)",
+    "description": "Click and drag from (x1, y1) to (x2, y2) with smooth interpolation."
+  },
+  {
+    "name": "keyboard_type",
     "category": "OS & GUI Automation",
     "rating": "Interactive (Unicode Input)",
     "description": "Type a string of characters into the currently focused window or field using Windows SendInput. IMPORTANT: Click the target text field FIRST to ensure it's focused before typing. Supports all Unicode characters with configurable delay between keystrokes."
