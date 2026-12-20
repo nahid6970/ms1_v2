@@ -7,6 +7,7 @@ Gemini CLI is a Python command-line application for using Gemini models. The rep
 - `skills/`: skill and instruction documents used by the application.
 - `pi/`: Pi integration setup.
 - `md/`: development documentation and feature guides.
+- `model_prefs.json`: stores CLI preferences and `model_usage_counts`; **Gemini Live (`statusbar/gemini-live-app/server.js`) depends on `model_usage_counts` directly** to populate its CLI model dropdown live. Keep that key and object shape intact when editing `model_prefs.json`.
 
 ## Important invariants
 - Keep the CLI's existing command-line and interactive workflows compatible when changing behavior.

@@ -6,7 +6,8 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 - **Connection:** Direct Python subprocess spawn from `C:\Users\nahid\delta\ms1\statusbar\gemini-live-app\server.js`.
 - **Hardcoded paths (with env var overrides):**
-  - Model catalog: `C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json` (`GEMINI_CLI_MODELS_PATH`)
+  - Model list (primary): `C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json` → `model_usage_counts` (`GEMINI_CLI_MODEL_PREFS_PATH`), read live on connect/send and sorted by usage count descending. **Do not rename or change the `model_usage_counts` structure without updating `gemini-live-app/server.js`.**
+  - Model catalog (fallback): `C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json` (`GEMINI_CLI_MODELS_PATH`)
   - CLI script: `C:/Users/nahid/delta/ms1/Gemini_CLI/gemini_cli.py` (`GEMINI_CLI_SCRIPT`)
   - Default fallback project root: `C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli` (overridden by `cli_project_root` in `gemini_live_config.json`)
 - **Config location (packaged app):** `gemini-live-app/electron/main.cjs` resolves `gemini_live_config.json` relative to itself (`../../../../../../gemini_live_config.json`, or `GEMINI_LIVE_CONFIG_PATH`).
