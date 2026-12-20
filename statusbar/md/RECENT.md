@@ -66,3 +66,10 @@
 **Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/UI_UX.md`, `md/RECENT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/`; run `npm run build:app` (after closing `Gemini Live.exe`) to package.
+
+## [2026-12-20] End wake word, pre-wake buffer, and scrollable Settings panel
+**What We Accomplished:** Added a rolling pre-wake transcript buffer (`pendingTranscriptRef`) for **Wake** mode so forgotten wake words can be recovered with a separate **End wake word**. Added Settings controls for **End wake word (optional)** (`#end-wake-word-input`, `gemini-end-wake-word`), **Pre-wake buffer (seconds)** (`#wake-buffer-seconds-input`, default `60`, range `5`–`300`, `gemini-wake-buffer-seconds`), and **Send end wake word to input field** (`#end-wake-to-input-toggle`, `gemini-end-wake-to-input`) to place recovered speech in `#message-input` for editing instead of auto-sending. Hidden default number input spinner arrows on `#wake-buffer-seconds-input` and made the Settings panel (`.font-picker`) scrollable (`max-height: calc(100vh - 68px); overflow-y: auto;`) with thin dark scrollbars.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`, `md/FEATURES.md`, `md/AI_CONTEXT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.

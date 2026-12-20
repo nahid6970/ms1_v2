@@ -29,7 +29,7 @@
 - CLI mode stores its transcript in `%APPDATA%/Gemini Live/cli-session.json`, passes only the latest user turn into the resumed CLI session, and preserves tool exchanges. Its project folder is configurable from Settings.
 - CLI Settings can suppress CLI desktop notifications and memory tools. The CLI also supports app integration flags `--raw-output`, `--no-notify`, and `--no-memory`.
 - The CLI bridge sends tool activity and process failures to the UI. App-managed CLI tools handle basic system status and local time; other tasks run through the full CLI tool loop.
-- Microphone modes: **Continuous**, **Pause after reply**, and **Wake with “Gemini.”** The chosen mode persists across launches.
+- Microphone modes: **Continuous**, **Pause after reply**, and **Wake with ï¿½Gemini.ï¿½** The chosen mode persists across launches. In Wake mode, Settings also provides an optional **End wake word**, a configurable **Pre-wake buffer (seconds)** (5â€“300s, default 60s), and a **Send end wake word to input field** toggle.
 
 ## Markdown rendering
 `src/Markdown.jsx` renders headings, emphasis, lists, code, links, pipe tables, and horizontal rules as React elements. CLI app integration requests raw Markdown so terminal table formatting does not reach the renderer. Keep output escaped; do not use `dangerouslySetInnerHTML`.
