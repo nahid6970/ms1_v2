@@ -103,6 +103,12 @@ PI_SETTINGS_FILE = PI_AGENT_DIR / "settings.json"
 PI_FAILOVER_PROVIDER = "google-failover"
 PI_FAILOVER_BASE_URL = "http://127.0.0.1:8765/v1beta"
 PI_FAILOVER_API_KEY = "pi-local-secret"
+CODEX_MODEL_PREFIX = "codex:"
+CODEX_MODELS_CACHE_FILE = Path.home() / ".codex" / "models_cache.json"
+CODEX_MCP_SERVER_SCRIPT = Path(__file__).with_name("codex_mcp_server.py")
+CODEX_MCP_SERVER_NAME = "gemini_cli_tools"
+CODEX_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_CODEX_REASONING_EFFORT = "medium"
 
 DEFAULT_SYSTEM = (
     "You are a terminal coding and OS automation assistant. "
@@ -1159,6 +1165,7 @@ if Completer is not None:
             ("/reset", "Clear conversation history"),
             ("/summ", "Summarize and condense conversation to reduce tokens"),
             ("/mm", "Open model picker / switch model"),
+            ("/codex", "Show Codex CLI status, set reasoning effort, or reset thread"),
             ("/test", "Test all models and hide failures"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
@@ -1925,6 +1932,31 @@ def _get_virtual_screen_origin() -> tuple[int, int]:
 SCREENSHOTS_DIR = Path(__file__).parent / "screenshots"
 
 
+SCREENSHOT_ELEMENTS_CACHE_FILE = Path(__file__).parent / "screenshots" / ".last_elements.json"
+
+
+def _save_screenshot_elements_cache(elements: List[Dict[str, Any]]) -> None:
+    try:
+        SCREENSHOT_ELEMENTS_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SCREENSHOT_ELEMENTS_CACHE_FILE.write_text(
+            json.dumps(elements, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def _load_screenshot_elements_cache() -> List[Dict[str, Any]]:
+    try:
+        if SCREENSHOT_ELEMENTS_CACHE_FILE.exists():
+            data = json.loads(SCREENSHOT_ELEMENTS_CACHE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
 def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -> str:
     """Captures a screenshot with optional UI element annotations for easier click targeting."""
     try:
@@ -1979,6 +2011,7 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
 
                 # Detect UI elements using Windows UI Automation
                 elements = detect_ui_elements()
+                _save_screenshot_elements_cache(elements)
                 if elements:
                     for idx, elem in enumerate(elements, 1):
                         x, y, w, h = elem['rect']
@@ -2276,10 +2309,9 @@ def os_mouse_click(x: Optional[int] = None, y: Optional[int] = None, button: str
 def os_mouse_click_element(element_id: Optional[int] = None, search_text: Optional[str] = None, button: str = "left") -> str:
     """Click a UI element by ID from annotated screenshot or by searching for text."""
     try:
-        elements = detect_ui_elements()
-        
         if element_id is not None:
-            # Click by element ID
+            # Prefer exact elements captured by the last annotated screenshot so [N] never drifts.
+            elements = _load_screenshot_elements_cache() or detect_ui_elements()
             idx = int(element_id) - 1
             if 0 <= idx < len(elements):
                 elem = elements[idx]
@@ -2290,8 +2322,10 @@ def os_mouse_click_element(element_id: Optional[int] = None, search_text: Option
                 return f"Clicked element [{element_id}] {elem['type']} '{elem.get('name', '')}' at ({center_x}, {center_y}). {result}"
             else:
                 return f"Error: Element ID {element_id} not found. Available: 1-{len(elements)}"
-        
-        elif search_text:
+
+        elements = detect_ui_elements()
+
+        if search_text:
             # Search for element by text
             search_lower = search_text.lower()
             matches = []
@@ -4601,6 +4635,329 @@ class GeminiUpstreamError(RuntimeError):
         super().__init__(str(message))
 
 
+def is_codex_model(model_name_value: str) -> bool:
+    return str(model_name_value or "").removeprefix("models/").lower().startswith(CODEX_MODEL_PREFIX)
+
+
+def strip_codex_model_prefix(model_name_value: str) -> str:
+    raw = str(model_name_value or "").removeprefix("models/")
+    if raw.lower().startswith(CODEX_MODEL_PREFIX):
+        return raw[len(CODEX_MODEL_PREFIX):]
+    return raw
+
+
+def find_codex_binary() -> Optional[str]:
+    import shutil
+
+    found = shutil.which("codex")
+    if found:
+        return found
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.cmd",
+        Path.home() / "AppData" / "Local" / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.exe",
+        Path.home() / "AppData" / "Local" / "Programs" / "OpenAI" / "Codex" / "bin" / "codex",
+    ]
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def get_codex_version(codex_bin: Optional[str] = None) -> str:
+    binary = codex_bin or find_codex_binary()
+    if not binary:
+        return "not found"
+    try:
+        proc = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        out = (proc.stdout or proc.stderr or "").strip()
+        return out.splitlines()[0] if out else "unknown"
+    except Exception as exc:
+        return f"error: {exc}"
+
+
+def list_codex_models() -> List[Dict[str, Any]]:
+    """Discover Codex CLI models from local models_cache.json if Codex is installed."""
+    if not find_codex_binary():
+        return []
+    models: List[Dict[str, Any]] = []
+    if CODEX_MODELS_CACHE_FILE.exists():
+        try:
+            raw = json.loads(CODEX_MODELS_CACHE_FILE.read_text(encoding="utf-8"))
+            items = raw.get("models", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+            visible: List[Dict[str, Any]] = []
+            fallback: List[Dict[str, Any]] = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                slug = str(item.get("slug") or item.get("id") or "").strip()
+                if not slug:
+                    continue
+                display = str(item.get("display_name") or item.get("name") or slug).strip()
+                entry = {
+                    "name": f"models/{CODEX_MODEL_PREFIX}{slug}",
+                    "displayName": f"{display} (Codex)",
+                    "_provider": "codex",
+                    "_codex_slug": slug,
+                }
+                fallback.append(entry)
+                if str(item.get("visibility") or "").lower() == "list":
+                    visible.append(entry)
+            models = visible or fallback
+        except Exception:
+            models = []
+    if not models:
+        for slug, display in (("gpt-6-luna", "GPT-6-Luna"), ("gpt-5.6-luna", "GPT-5.6-Luna")):
+            models.append(
+                {
+                    "name": f"models/{CODEX_MODEL_PREFIX}{slug}",
+                    "displayName": f"{display} (Codex)",
+                    "_provider": "codex",
+                    "_codex_slug": slug,
+                }
+            )
+    models.sort(key=lambda m: str(m.get("_codex_slug") or m.get("name") or "").lower())
+    return models
+
+
+def _build_codex_mcp_config_args(
+    cwd: Path,
+    *,
+    no_memory: bool = False,
+    enable_mcp: bool = True,
+) -> List[str]:
+    if not enable_mcp or not CODEX_MCP_SERVER_SCRIPT.exists():
+        return []
+    py_exe = sys.executable
+    script_path = str(CODEX_MCP_SERVER_SCRIPT.resolve())
+    prefix = f"mcp_servers.{CODEX_MCP_SERVER_NAME}"
+    env_parts = [f"GEMINI_CLI_PROJECT_ROOT = {json.dumps(str(cwd.resolve()))}"]
+    if no_memory:
+        env_parts.append('CODEX_MCP_NO_MEMORY = "1"')
+    env_toml = "{" + ", ".join(env_parts) + "}"
+    return [
+        "-c", f"{prefix}.command={json.dumps(py_exe)}",
+        "-c", f"{prefix}.args=[{json.dumps(script_path)}]",
+        "-c", f"{prefix}.env={env_toml}",
+    ]
+
+
+class CodexExecClient:
+    """Runs Codex CLI via `codex exec --json` with dangerous full-access and MCP tools."""
+
+    def __init__(self, codex_bin: Optional[str] = None) -> None:
+        self.codex_bin = codex_bin or find_codex_binary()
+
+    def run_turn(
+        self,
+        *,
+        model: str,
+        prompt: str,
+        cwd: Path,
+        system_instruction: Optional[str] = None,
+        thread_id: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
+        enable_mcp: bool = True,
+        no_memory: bool = False,
+        raw_output: bool = False,
+        on_event: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        import tempfile
+
+        if not self.codex_bin:
+            raise RuntimeError("Codex CLI binary ('codex') was not found on PATH or standard install locations.")
+
+        slug = strip_codex_model_prefix(model)
+        eff = str(reasoning_effort or "").strip().lower()
+        tmp_fd, tmp_last_path = tempfile.mkstemp(prefix="codex_last_", suffix=".txt")
+        os.close(tmp_fd)
+        last_msg_file = Path(tmp_last_path)
+
+        try:
+            cmd: List[str] = [self.codex_bin, "exec"]
+            if thread_id:
+                cmd.append("resume")
+            cmd.extend([
+                "--json",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "--skip-git-repo-check",
+                "-m", slug,
+                "-o", str(last_msg_file),
+            ])
+            if not thread_id:
+                cmd.extend(["-C", str(cwd)])
+            if eff in CODEX_REASONING_EFFORTS:
+                cmd.extend(["-c", f"model_reasoning_effort={json.dumps(eff)}"])
+            cmd.extend(
+                _build_codex_mcp_config_args(
+                    cwd,
+                    no_memory=no_memory,
+                    enable_mcp=enable_mcp,
+                )
+            )
+            if thread_id:
+                cmd.extend([thread_id, "-"])
+            else:
+                cmd.append("-")
+
+            # On the first turn of a Codex thread, include system guidance + MCP hint.
+            full_prompt = prompt
+            if not thread_id and system_instruction and system_instruction.strip():
+                mcp_note = ""
+                if enable_mcp and CODEX_MCP_SERVER_SCRIPT.exists():
+                    mcp_note = (
+                        f"\n\n[MCP TOOLS AVAILABLE via {CODEX_MCP_SERVER_NAME}]\n"
+                        "You have access to Gemini CLI's desktop, vision, browser, and memory tools "
+                        "through MCP (`take_screenshot`, `inspect_image`, `mouse_click_element`, "
+                        "`mouse_click`, `click_input_field`, `find_text_on_screen`, `mouse_move`, "
+                        "`mouse_drag`, `keyboard_type`, `keyboard_hotkey`, `mouse_scroll`, "
+                        "`check_agent_browser`, `browser_open`, `browser_inspect_form`, "
+                        "`browser_snapshot`, `browser_type`, `browser_click`, `browser_select`, "
+                        "`browser_get_text`, `browser_wait`, `save_memory`, `read_memory`, "
+                        "`list_memories`, `delete_memory`, `search_web`). "
+                        "When you call `take_screenshot` or `inspect_image`, the image is returned "
+                        "directly in the MCP tool response for visual inspection."
+                    )
+                full_prompt = (
+                    f"[SYSTEM INSTRUCTIONS]\n{system_instruction.strip()}{mcp_note}\n\n"
+                    f"[USER REQUEST]\n{prompt}"
+                )
+
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(cwd),
+                env=env,
+            )
+
+            try:
+                assert proc.stdin is not None
+                proc.stdin.write(full_prompt)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+
+            captured_thread_id: Optional[str] = thread_id
+            last_agent_message = ""
+            total_tokens: Optional[int] = None
+            stream_errors: List[str] = []
+
+            assert proc.stdout is not None
+            try:
+                for raw_line in proc.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+
+                    evt_type = str(event.get("type") or "")
+                    if event.get("thread_id"):
+                        captured_thread_id = str(event["thread_id"])
+                    if evt_type == "error":
+                        msg = str(event.get("message") or event.get("error") or "").strip()
+                        if msg:
+                            stream_errors.append(msg)
+                    elif evt_type == "turn.failed":
+                        err_obj = event.get("error") or {}
+                        msg = str(err_obj.get("message") if isinstance(err_obj, dict) else err_obj).strip()
+                        if msg:
+                            stream_errors.append(msg)
+                    elif evt_type == "turn.completed":
+                        usage = event.get("usage")
+                        if isinstance(usage, dict):
+                            in_tok = int(usage.get("input_tokens") or 0)
+                            out_tok = int(usage.get("output_tokens") or 0)
+                            if in_tok or out_tok:
+                                total_tokens = in_tok + out_tok
+                    elif evt_type in {"item.started", "item.completed"}:
+                        item = event.get("item")
+                        if not isinstance(item, dict):
+                            continue
+                        item_type = str(item.get("type") or "")
+                        if item_type == "agent_message" and evt_type == "item.completed":
+                            text_val = str(item.get("text") or "").strip()
+                            if text_val:
+                                last_agent_message = text_val
+                        elif on_event and not raw_output:
+                            if item_type == "mcp_tool_call" and evt_type == "item.started":
+                                srv = str(item.get("server") or "mcp")
+                                tname = str(item.get("tool") or "tool")
+                                on_event(f"[codex mcp] {srv}.{tname}")
+                            elif item_type == "command_execution" and evt_type == "item.started":
+                                ctext = str(item.get("command") or "").strip().replace("\n", " ")
+                                if ctext:
+                                    on_event(f"[codex cmd] {ctext[:120]}")
+            except KeyboardInterrupt:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                raise
+
+            stderr_text = ""
+            if proc.stderr is not None:
+                try:
+                    stderr_text = proc.stderr.read().strip()
+                except Exception:
+                    stderr_text = ""
+            return_code = proc.wait()
+
+            final_text = ""
+            if last_msg_file.exists():
+                try:
+                    file_text = last_msg_file.read_text(encoding="utf-8", errors="replace").strip()
+                    if file_text:
+                        final_text = file_text
+                except Exception:
+                    pass
+            if not final_text:
+                final_text = last_agent_message
+
+            if return_code != 0 and not final_text:
+                detail = "; ".join(stream_errors) or stderr_text or f"exit code {return_code}"
+                raise RuntimeError(f"Codex exec failed ({detail[:500]})")
+            if not final_text and stream_errors:
+                raise RuntimeError(f"Codex exec failed ({'; '.join(stream_errors)[:500]})")
+
+            return {
+                "thread_id": captured_thread_id,
+                "text": final_text,
+                "tokens": total_tokens,
+                "errors": stream_errors,
+            }
+        finally:
+            try:
+                if last_msg_file.exists():
+                    last_msg_file.unlink()
+            except Exception:
+                pass
+
+
 def proxy_log(message: str, account: Optional[str] = None, model: Optional[str] = None) -> None:
     """Write proxy diagnostics without credentials or request contents."""
     timestamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -5514,6 +5871,7 @@ def default_model_prefs() -> Dict[str, Any]:
         "gui_line_height": 140,
         "device_mode": "pc",
         "ssh_devices": {},
+        "codex_reasoning_effort": DEFAULT_CODEX_REASONING_EFFORT,
     }
 
 
@@ -5582,6 +5940,11 @@ def load_model_prefs() -> Dict[str, Any]:
             "gui_line_height": int(data.get("gui_line_height") or 140),
             "device_mode": str(data.get("device_mode") or "pc").lower(),
             "ssh_devices": normalize_ssh_devices(data.get("ssh_devices", {})),
+            "codex_reasoning_effort": (
+                str(data.get("codex_reasoning_effort") or DEFAULT_CODEX_REASONING_EFFORT).lower()
+                if str(data.get("codex_reasoning_effort") or DEFAULT_CODEX_REASONING_EFFORT).lower() in CODEX_REASONING_EFFORTS
+                else DEFAULT_CODEX_REASONING_EFFORT
+            ),
         })
         return prefs
     except Exception:
@@ -5623,6 +5986,7 @@ def save_model_prefs(
     gui_line_height: int = 140,
     device_mode: str = "pc",
     ssh_devices: Optional[Dict[str, Dict[str, str]]] = None,
+    codex_reasoning_effort: str = DEFAULT_CODEX_REASONING_EFFORT,
 ) -> str:
     account_model_prefs = serialize_model_prefs(hidden_models, speed_tags, model_usage_counts, failover_uses)
     api_accounts = {
@@ -5649,6 +6013,11 @@ def save_model_prefs(
         "gui_line_height": int(gui_line_height),
         "device_mode": device_mode,
         "ssh_devices": normalize_ssh_devices(ssh_devices or {}),
+        "codex_reasoning_effort": (
+            str(codex_reasoning_effort).lower()
+            if str(codex_reasoning_effort).lower() in CODEX_REASONING_EFFORTS
+            else DEFAULT_CODEX_REASONING_EFFORT
+        ),
     }
     MODEL_PREFS_FILE.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return f"Saved model preferences to {MODEL_PREFS_FILE}"
@@ -6110,8 +6479,13 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
     failed = 0
     print()
     title("Testing Models")
+    skipped_codex = 0
     for model in models:
         name = model_name(model)
+        if is_codex_model(name):
+            skipped_codex += 1
+            print(f"- {short_model_name(model)} [{name}] ... SKIP (Codex CLI model)")
+            continue
         print(f"- {short_model_name(model)} [{name}] ... ", end="", flush=True)
         started = time.perf_counter()
         try:
@@ -6132,7 +6506,7 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
             failed_models.append(name)
             print(f"FAIL [{speed_tag}] ({exc})")
     print()
-    info(f"Test summary: {passed} passed, {failed} failed.")
+    info(f"Test summary: {passed} passed, {failed} failed" + (f", {skipped_codex} Codex skipped." if skipped_codex else "."))
     test_all_models.last_speed_tags = speed_tags
     test_all_models.last_passed_models = passed_models
     return failed_models
@@ -6395,6 +6769,8 @@ def model_name(model: Dict[str, Any]) -> str:
 
 def short_model_name(model: Dict[str, Any]) -> str:
     name = model_name(model)
+    if is_codex_model(name):
+        return f"codex {strip_codex_model_prefix(name).replace('-', ' ')}"
     short = name
     for prefix in ("gemini-", "gemma-"):
         if short.startswith(prefix):
@@ -6409,6 +6785,8 @@ def short_model_name(model: Dict[str, Any]) -> str:
 
 def short_model_label(model_name_value: str) -> str:
     short = str(model_name_value or "")
+    if is_codex_model(short):
+        return f"codex {strip_codex_model_prefix(short).replace('-', ' ')}"
     for prefix in ("gemini-", "gemma-"):
         if short.startswith(prefix):
             short = short[len(prefix):]
@@ -6423,6 +6801,8 @@ def short_model_label(model_name_value: str) -> str:
 def model_group(model: Dict[str, Any]) -> str:
     name = model_name(model).lower()
     display_name = str(model.get("displayName") or "").lower()
+    if is_codex_model(name) or model.get("_provider") == "codex":
+        return "Codex"
     if "preview" in name or "preview" in display_name:
         return "Preview"
     if "latest" in name or "latest" in display_name:
@@ -6437,6 +6817,8 @@ def model_group(model: Dict[str, Any]) -> str:
 def model_is_recommended(model: Dict[str, Any]) -> bool:
     name = model_name(model).lower()
     display_name = str(model.get("displayName") or "").lower()
+    if is_codex_model(name) or model.get("_provider") == "codex":
+        return True
     if not name.startswith("gemini-"):
         return False
     blocked = (
@@ -6615,7 +6997,7 @@ def sync_pi_failover_models(passed_models: List[Dict[str, Any]]) -> str:
         synced: List[Dict[str, Any]] = []
         for source in passed_models:
             model_id = model_name(source)
-            if not model_id:
+            if not model_id or is_codex_model(model_id):
                 continue
             synced.append({
                 "id": model_id,
@@ -6691,6 +7073,7 @@ def print_help() -> None:
               /reset                Clear conversation history
               /summ                 Summarize & compress conversation into compact context
               /mm                   Open the model picker
+              /codex                Codex CLI status, reasoning effort, or thread reset
               /test                 Test all models and hide failures
               /testapi              Test saved API accounts with the selected model
               /api                  Open the API account picker
@@ -7276,6 +7659,7 @@ def main() -> int:
     parser.add_argument("--proxy-key", default=None, help="Local key required by proxy clients")
     parser.add_argument("--no-notify", action="store_true", help="Disable desktop notifications")
     parser.add_argument("--no-memory", action="store_true", help="Disable memory tools for this run")
+    parser.add_argument("--reasoning-effort", choices=list(CODEX_REASONING_EFFORTS), default=None, help="Reasoning effort for Codex CLI models")
     args = parser.parse_args()
     global NOTIFICATIONS_ENABLED
     NOTIFICATIONS_ENABLED = not args.no_notify
@@ -7305,6 +7689,11 @@ def main() -> int:
     device_mode = detect_terminal_environment()
     ACTIVE_DEVICE_MODE = device_mode
     ssh_devices: Dict[str, Dict[str, str]] = normalize_ssh_devices(model_prefs.get("ssh_devices", {}))
+    codex_reasoning_effort = str(args.reasoning_effort or model_prefs.get("codex_reasoning_effort") or DEFAULT_CODEX_REASONING_EFFORT).lower()
+    if codex_reasoning_effort not in CODEX_REASONING_EFFORTS:
+        codex_reasoning_effort = DEFAULT_CODEX_REASONING_EFFORT
+    codex_client = CodexExecClient()
+    codex_thread_id: Optional[str] = None
     last_assistant_response_text = ""
     last_assistant_raw_markdown = ""
     last_turn_tokens: Optional[int] = None
@@ -7468,14 +7857,14 @@ def main() -> int:
         elif not args.prompt:
             args.prompt = " ".join(args.startup_args)
 
-    if not api_key:
+    if not api_key and not is_codex_model(active_model):
         accounts = ensure_api_accounts_loaded()
         if accounts:
             chosen_name = saved_last_api_account if saved_last_api_account in accounts else first_api_account_name(accounts)
             if chosen_name:
                 switch_api_account(chosen_name, accounts[chosen_name])
 
-    if not api_key:
+    if not api_key and not is_codex_model(active_model):
         error("Missing Gemini API key. Use /api to add one, or pass --api-key / GEMINI_API_KEY.")
         return 1
 
@@ -7499,6 +7888,7 @@ def main() -> int:
             "disabled_tools": sorted(disabled_tools),
             "contents": contents,
             "tool_loop_limit": tool_loop_limit,
+            "codex_thread_id": codex_thread_id,
         }
         save_transcript(current_session_path, state)
 
@@ -7541,6 +7931,7 @@ def main() -> int:
                     except Exception as exc:
                         warn(f"Could not cd to project root '{new_cwd}': {exc}")
             contents = list(t_data.get("contents", []))
+            codex_thread_id = str(t_data.get("codex_thread_id") or "") or None
             tool_loop_limit = int(t_data.get("tool_loop_limit", tool_loop_limit) or tool_loop_limit)
             loaded_disabled_tools = t_data.get("disabled_tools")
             if isinstance(loaded_disabled_tools, list):
@@ -7555,6 +7946,7 @@ def main() -> int:
         client.model = loaded.get("model", client.model)
         cwd = resolve_path(loaded.get("project_root", str(cwd)), Path.cwd())
         contents = list(loaded.get("contents", []))
+        codex_thread_id = str(loaded.get("codex_thread_id") or "") or None
         tool_loop_limit = int(loaded.get("tool_loop_limit", tool_loop_limit) or tool_loop_limit)
         loaded_disabled_tools = loaded.get("disabled_tools")
         if isinstance(loaded_disabled_tools, list):
@@ -7574,11 +7966,16 @@ def main() -> int:
 
     def refresh_model_cache() -> List[Dict[str, Any]]:
         nonlocal model_cache
-        try:
-            model_cache = list_chat_models(client)
-        except Exception as exc:
-            warn(f"Could not load model list: {exc}")
-            model_cache = []
+        combined: List[Dict[str, Any]] = []
+        if client.api_key:
+            try:
+                combined.extend(list_chat_models(client))
+            except Exception as exc:
+                warn(f"Could not load Gemini model list: {exc}")
+        codex_models = list_codex_models()
+        if codex_models:
+            combined.extend(codex_models)
+        model_cache = combined
         return model_cache
 
     def print_model_list(show_all: bool = False) -> None:
@@ -7604,7 +8001,7 @@ def main() -> int:
             print(line)
         if show_all:
             index = 1
-            for group in ("Stable", "Aliases", "Preview", "Gemma", "Image"):
+            for group in ("Codex", "Stable", "Aliases", "Preview", "Gemma", "Image"):
                 grouped_models = [m for m in shown_models if model_group(m) == group]
                 if not grouped_models:
                     continue
@@ -7703,6 +8100,7 @@ def main() -> int:
             gui_line_height,
             device_mode,
             ssh_devices,
+            codex_reasoning_effort,
         )
 
     def add_or_edit_ssh_device(existing_name: str = "") -> None:
@@ -7883,7 +8281,53 @@ def main() -> int:
         return False
 
     def run_turn(user_text: str) -> None:
-        nonlocal contents
+        nonlocal contents, codex_thread_id, last_turn_tokens, last_assistant_response_text, last_assistant_raw_markdown
+        if is_codex_model(client.model):
+            expanded_prompt = expand_at_file_prompt(user_text, cwd)
+            contents.append(make_user_content(user_text))
+            eff_system = get_effective_system_instruction(system_instruction, disabled_tools, ssh_devices)
+            try:
+                result = codex_client.run_turn(
+                    model=client.model,
+                    prompt=expanded_prompt,
+                    cwd=cwd,
+                    system_instruction=eff_system,
+                    thread_id=codex_thread_id,
+                    reasoning_effort=codex_reasoning_effort,
+                    enable_mcp=not args.no_tools,
+                    no_memory=args.no_memory,
+                    raw_output=args.raw_output,
+                    on_event=info,
+                )
+                record_model_usage(client.model)
+                if result.get("thread_id"):
+                    codex_thread_id = str(result["thread_id"])
+                if result.get("tokens"):
+                    last_turn_tokens = int(result["tokens"])
+                raw_txt = str(result.get("text") or "").strip()
+                rendered = render_markdown_text(raw_txt) if raw_txt else ""
+                if raw_txt:
+                    last_assistant_raw_markdown = raw_txt
+                    last_assistant_response_text = rendered
+                    print()
+                    if args.raw_output:
+                        print("\n__APP_RESPONSE_BEGIN__")
+                        print(raw_txt)
+                        print("__APP_RESPONSE_END__\n")
+                    else:
+                        print(rendered)
+                    print()
+                    contents.append({"role": "model", "parts": [{"text": raw_txt}]})
+            except KeyboardInterrupt:
+                print()
+                warn("Interrupted by user.")
+            except RuntimeError as exc:
+                error(str(exc))
+            finally:
+                auto_save_session()
+                write_notification()
+            return
+
         contents.append(make_user_content_from_input(user_text, cwd))
         failed_accounts: Set[str] = set()
 
@@ -7901,7 +8345,6 @@ def main() -> int:
                     record_model_usage(client.model)
                     usage = response.get("usageMetadata", {})
                     if isinstance(usage, dict) and "totalTokenCount" in usage:
-                        nonlocal last_turn_tokens
                         last_turn_tokens = int(usage["totalTokenCount"])
                 except RuntimeError as exc:
                     msg = str(exc).strip()
@@ -7931,7 +8374,6 @@ def main() -> int:
                 raw_txt = extract_model_raw_text(parts)
                 text = render_model_parts(parts)
                 if text:
-                    nonlocal last_assistant_response_text, last_assistant_raw_markdown
                     last_assistant_response_text = text
                     last_assistant_raw_markdown = raw_txt
                     print()
@@ -7974,7 +8416,9 @@ def main() -> int:
 
                     # Automatically attach screenshot image to turn so Gemini instantly sees the screen
                     if name == "take_screenshot":
-                        match = re.search(r"Screenshot captured:\s*([^\s(]+)", result)
+                        match = re.search(r"Screenshot captured:\s*(.+?)\s*\(Resolution:", result)
+                        if not match:
+                            match = re.search(r"Screenshot captured:\s*([^\s(]+)", result)
                         if match:
                             sc_file = Path(match.group(1).strip())
                             if sc_file.exists():
@@ -8332,10 +8776,14 @@ def main() -> int:
                     continue
                 if command == "/reset":
                     contents = []
+                    codex_thread_id = None
                     last_turn_tokens = None
                     info("Conversation cleared.")
                     continue
                 if command in {"/summ", "/summarize", "/compact"}:
+                    if is_codex_model(client.model):
+                        warn("Codex CLI manages its own thread context. Use /reset or /codex reset to start a fresh thread.")
+                        continue
                     if not contents:
                         warn("No conversation history to summarize.")
                         continue
@@ -8515,7 +8963,33 @@ def main() -> int:
                             info(f"Model set to {client.model}")
                             persist_selection()
                     continue
+                if command == "/codex":
+                    sub_parts = remainder.split(maxsplit=1)
+                    sub = sub_parts[0].lower() if sub_parts else "status"
+                    sub_arg = sub_parts[1].strip().lower() if len(sub_parts) > 1 else ""
+                    if sub == "reset":
+                        codex_thread_id = None
+                        info("Codex thread reset. Next Codex turn will start a fresh thread.")
+                    elif sub == "effort":
+                        if sub_arg in CODEX_REASONING_EFFORTS:
+                            codex_reasoning_effort = sub_arg
+                            persist_selection()
+                            info(f"Codex reasoning effort set to: {codex_reasoning_effort}")
+                        else:
+                            warn(f"Usage: /codex effort <{'|'.join(CODEX_REASONING_EFFORTS)}> (current: {codex_reasoning_effort})")
+                    else:
+                        bin_path = codex_client.codex_bin or find_codex_binary()
+                        info(f"Codex binary: {bin_path or 'not found'}")
+                        info(f"Codex version: {get_codex_version(bin_path)}")
+                        info(f"Reasoning effort: {codex_reasoning_effort}")
+                        info(f"MCP bridge: {CODEX_MCP_SERVER_SCRIPT} ({'ready' if CODEX_MCP_SERVER_SCRIPT.exists() else 'missing'})")
+                        info(f"Active thread ID: {codex_thread_id or '(new on next turn)'}")
+                        info("Mode: --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check")
+                    continue
                 if command == "/testapi":
+                    if is_codex_model(client.model):
+                        warn("Currently on a Codex CLI model. Switch to a Gemini model with /mm before running /testapi.")
+                        continue
                     accounts = ensure_api_accounts_loaded()
                     print(f"Testing API accounts with selected model: {client.model}")
                     if not accounts:
@@ -8840,6 +9314,7 @@ def main() -> int:
                                 except Exception as exc:
                                     warn(f"Could not cd to project root '{new_cwd}': {exc}")
                         contents = list(t_data.get("contents", []))
+                        codex_thread_id = str(t_data.get("codex_thread_id") or "") or None
                         tool_loop_limit = int(t_data.get("tool_loop_limit", tool_loop_limit) or tool_loop_limit)
                         loaded_disabled_tools = t_data.get("disabled_tools")
                         if isinstance(loaded_disabled_tools, list):
@@ -8862,14 +9337,16 @@ def main() -> int:
                                 total_chars += len(json.dumps(part["functionResponse"]))
 
                     actual_tokens = None
-                    if contents and api_key:
+                    if contents and api_key and not is_codex_model(client.model):
                         try:
                             actual_tokens = client.count_tokens(contents, system_instruction=eff_sys)
                         except Exception:
                             actual_tokens = None
 
                     est_tokens = total_chars // 4
-                    if actual_tokens is not None and actual_tokens > 0:
+                    if is_codex_model(client.model) and last_turn_tokens:
+                        info(f"Last Codex turn tokens ({client.model}): {last_turn_tokens:,} tokens (thread: {codex_thread_id or 'none'})")
+                    elif actual_tokens is not None and actual_tokens > 0:
                         info(f"Conversation tokens ({client.model}): {actual_tokens:,} tokens ({total_chars:,} chars across {len(contents)} messages)")
                     else:
                         info(f"Estimated conversation tokens (~4 chars/token): ~{est_tokens:,} tokens ({total_chars:,} chars across {len(contents)} messages)")
@@ -8944,6 +9421,7 @@ def main() -> int:
                             "disabled_tools": sorted(disabled_tools),
                             "contents": contents,
                             "tool_loop_limit": tool_loop_limit,
+                            "codex_thread_id": codex_thread_id,
                         }
                         print(save_transcript(transcript_path, state))
                     else:
@@ -8962,6 +9440,7 @@ def main() -> int:
                         elif "tools_enabled" in loaded and not bool(loaded.get("tools_enabled")):
                             disabled_tools = set(all_tool_names)
                         contents = list(loaded.get("contents", []))
+                        codex_thread_id = str(loaded.get("codex_thread_id") or "") or None
                         info(f"Loaded transcript from {transcript_path}")
                     else:
                         warn("Usage: /load <file>")
@@ -8981,6 +9460,7 @@ def main() -> int:
             "disabled_tools": sorted(disabled_tools),
             "contents": contents,
             "tool_loop_limit": tool_loop_limit,
+            "codex_thread_id": codex_thread_id,
         }
         print(save_transcript(transcript_path, state))
 
