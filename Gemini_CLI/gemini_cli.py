@@ -2017,10 +2017,11 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
                 "read from the cyan pixel grid/ruler on the image), NOT normalized 0-1000 coordinates."
             )
         if elements_info:
-            result += f"\n\nDetected UI Elements ({len(elements_info)} items):\n" + "\n".join(elements_info[:20])
-            if len(elements_info) > 20:
-                result += f"\n... and {len(elements_info) - 20} more elements"
-            result += "\n\nTo click an element, use: mouse_click_element(element_id=N) or mouse_click(x, y)"
+            shown = min(len(elements_info), 80)
+            result += f"\n\nDetected UI Elements ({len(elements_info)} items):\n" + "\n".join(elements_info[:shown])
+            if len(elements_info) > shown:
+                result += f"\n... and {len(elements_info) - shown} more elements"
+            result += "\n\nPREFERRED: Use mouse_click_element(element_id=N) or mouse_click_element(search_text='name') for EXACT clicks. Only use mouse_click(x, y) if the target is not listed."
         else:
             result += " Gemini can inspect it via inspect_image."
         
@@ -2030,7 +2031,71 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
 
 
 def detect_ui_elements() -> List[Dict[str, Any]]:
-    """Detect clickable UI elements using Windows UI Automation API."""
+    """Detect clickable UI elements (including Desktop icons) using Windows UI Automation API."""
+    _ensure_dpi_awareness()
+    elements: List[Dict[str, Any]] = []
+
+    # 1. Primary: uiautomation (fast, exact bounding boxes for desktop icons + active window controls)
+    try:
+        import uiautomation as auto
+
+        # Desktop icons (SysListView32)
+        try:
+            desktop = auto.Control(searchDepth=2, ClassName='SysListView32', Name='Desktop')
+            if not desktop.Exists(0.5, 0.1):
+                desktop = auto.PaneControl(Name='Program Manager').ListControl(ClassName='SysListView32')
+            if desktop.Exists(0.5, 0.1):
+                for icon in desktop.GetChildren():
+                    try:
+                        name = (icon.Name or "").strip()
+                        r = icon.BoundingRectangle
+                        w, h = r.width(), r.height()
+                        if name and w > 0 and h > 0:
+                            elements.append({
+                                'type': 'DesktopIcon',
+                                'name': name,
+                                'rect': (int(r.left), int(r.top), int(w), int(h)),
+                            })
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        # Active foreground window interactive controls
+        try:
+            fg = auto.GetForegroundControl()
+            if fg and fg.Exists(0.3, 0.05):
+                interactive_types = {
+                    'ButtonControl', 'ListItemControl', 'MenuItemControl',
+                    'TabItemControl', 'HyperlinkControl', 'EditControl',
+                    'ComboBoxControl', 'CheckBoxControl', 'RadioButtonControl',
+                }
+                count = 0
+                for ctrl, _depth in auto.WalkControl(fg, maxDepth=4):
+                    if count >= 40:
+                        break
+                    try:
+                        if ctrl.ControlTypeName in interactive_types:
+                            name = (ctrl.Name or "").strip()
+                            r = ctrl.BoundingRectangle
+                            w, h = r.width(), r.height()
+                            if name and w > 5 and h > 5:
+                                elements.append({
+                                    'type': ctrl.ControlTypeName.replace('Control', ''),
+                                    'name': name,
+                                    'rect': (int(r.left), int(r.top), int(w), int(h)),
+                                })
+                                count += 1
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        if elements:
+            return elements[:150]
+    except Exception:
+        pass
+
     try:
         import ctypes
         from ctypes import POINTER, byref, c_int
