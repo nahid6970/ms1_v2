@@ -1,0 +1,26 @@
+# Log files
+ai_usage.json
+app.log
+*.log
+
+# Python cache and compiled files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Local IDE configs
+.vscode/
+.idea/
+
+# Local workspace specific files (moved to backup)
+projects.json
+Project_data/
+tui_config.json
+tui_runtime_state.json
+agent_session_index_cache.json
+
+# Temporary/backup files
+*.bak
+*.swp
+~*

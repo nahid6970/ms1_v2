@@ -1,0 +1,505 @@
+# Terminal TUI - Multi-Workspace Terminal Dashboard
+
+## Applying Code Changes
+
+The Flask server serves the frontend template, so browser-side changes in `templates/index.html` take effect after a browser refresh. Python backend changes require restarting the Flask process. When a change includes both backend and frontend work, restart the app and then refresh the browser. State the required action at the end of the user-facing completion response; for session-only or data-only changes, name the needed action or say no restart is needed.
+
+A web-based terminal dashboard application that provides multiple persistent PowerShell workspace sessions with advanced git integration, customizable UI, and mobile-friendly controls.
+
+## Architecture Overview
+
+**Stack:**
+- **Backend**: Python Flask + Flask-SocketIO
+- **Frontend**: Vanilla JavaScript + Xterm.js
+- **Terminal**: WinPTY for Windows PowerShell spawning; `ptyprocess`-backed PTYs with bash/sh on Termux
+- **Real-time**: Socket.IO for bidirectional terminal I/O
+- **Storage**: JSON file-based config + localStorage for UI state; config cache reloads when the file changes on disk
+
+**Core Components:**
+1. `app.py` - Flask server with REST API and WebSocket handlers
+2. `templates/index.html` - Single-page app with terminal UI
+3. WinPTY on Windows or the POSIX PTY adapter on Termux - Creates persistent shell sessions per workspace
+4. Custom PowerShell profiles per workspace on Windows (stored in `Project_data/`)
+
+---
+
+## Key Features
+
+### 1. Workspace Management
+- **Multiple workspaces**: Each workspace = a project folder + persistent terminal session
+- **Add Workspace folder picker**: Press Tab in the Local Directory Path field to open a local drive/folder browser. It lists child directories, selects the current folder, supports creating a child folder, and stores bookmarked directory paths in browser localStorage for quick navigation. Backend routes: `GET /api/local/directories` and `POST /api/local/directories/create`.
+- **Custom PowerShell profiles**: Each workspace has its own profile.ps1 with:
+  - Custom prompt showing workspace name
+  - `cd` command defaults to project root
+  - Project-specific aliases and environment variables
+  - Per-project command history
+- **Categories**: Group workspaces by category
+- **Platform-specific paths**: A workspace can store a Windows path and an Android path. Termux resolves relative Android paths from `$HOME`, uses the Android path at runtime, and preserves the Windows path in the shared config.
+- **Pin/unpin**: Keep important workspaces at the top
+- **Drag-to-reorder**: Custom ordering persists in `projects.json`
+- **Workspace filters**: A synchronized connected three-icon control filters the sidebar and workspace dropdown; the All layers, GitHub, and Rclone SVG icons are directly clickable. GitHub uses saved `gitRemote` URLs containing `github.com`, and Rclone uses a saved destination.
+- **Git initialization remote**: `POST /api/project/<project>/git/init` persists its configured GitHub URL to the workspace's `gitRemote` field as well as adding it to the local Git repository. The frontend refreshes project data and the Customize Workspace remote input after initialization.
+- **GitHub Projects manager**: The second child of `#subprocess-monitor` contains a GitHub button. Its modal has icon-only AI Commit and Check all header actions, each with an accessible label and hover title. AI Commit checks all projects, finds those with uncommitted files, generates editable messages through `/api/project/<project>/git/suggest-commit`, and opens a batch review popup. Popup actions use `/api/project/<project>/git/commit` to commit and push individually or sequentially for all reviewed projects. The modal also provides Select, Pull (`git pull --ff-only origin`), Fetch (`git fetch --prune origin`), and Clone (when the configured folder is missing or empty) per row. Checked rows with local or remote changes are highlighted. Check all compares `origin/<branch>` with `HEAD` and reports workspace-scoped changed-file and line counts. Settings → Project Checks stores separate per-batch concurrency controls, auto-check intervals, enabled flags, and two independent notification toggles (**Desktop notifications** and **Tray icon notification**) for GitHub and Rclone in `tui_config.json`. Flask runs scheduled checks and sends the enabled notification types after completed batches find changes, so the settings work while the browser page is closed as long as Flask is running in the signed-in Windows session. Latest background check results stay in Flask memory and update the manager badges when the page polls; they reset if Flask restarts. The settings page displays a live minute/second countdown from the server scheduler. Concurrency defaults to one; zero checks all eligible projects concurrently. The GitHub manual override can check all projects concurrently on demand while scheduled GitHub checks continue using the configured concurrency. `GET /api/projects` includes `pathExists` and `pathIsEmpty`; the existing `/api/project/<project>/git/sync-remote` route accepts an `action` value.
+
+### 1.1 Rclone Workspace Sync
+- Frontend builds `rclone check` and directional `rclone sync` commands for the active workspace and starts them in a new terminal tab.
+- The subprocess monitor includes a separate Rclone Projects modal listing workspaces with saved destinations. Opening it does not run checks or syncs. Its header Check difference action checks all eligible workspaces, and Sync all runs their SRC → DST syncs sequentially with overall project, byte, and average-speed progress. Clicking another row's SRC → DST while a sync runs appends that project to the same queue. Project cards show each sync's queued, active, completed, or failed state, its individual progress bar, and recent file events. Starting a sync clears and persists any previous difference result; successful syncs run a fresh check, and automatic check results are persisted for reloads. Each row can also be checked individually or selected into the terminal. `POST /api/project/<project>/rclone/check` runs `rclone check --fast-list --size-only -v` with the saved exclude list and returns complete categorized file details; a searchable popup in the modal displays the full result when the card preview is truncated. `POST /api/project/<project>/rclone/sync-stream` runs the saved directional sync and streams newline-delimited JSON output, including one-second stats, to the modal.
+- The centered Rclone modal sizes to its contents, grows when the ignore suggestion preview appears, and keeps the action footer visible while the content area scrolls. On small Android viewports, its fields scroll within the modal; when no workspace is active or settings fail to load, it clears stale values and displays a status message.
+- The header button reflects the active workspace's saved destination. Its configured foreground and background colors support presets and custom colors stored in browser local storage.
+- Pressing Tab in the destination field opens a combined local/Rclone folder browser. Local browsing uses the filesystem; remote browsing lists only configured Rclone remotes through `GET /api/rclone/destination-directories`.
+- Project-specific destination, flags (including `--drive-acknowledge-abuse`), transfer count, and ignorelist path are stored with workspace settings; enabled flags are added to the corresponding Rclone sync command.
+- Per-workspace `androidSource` and `androidPullOnly` values are stored with Rclone settings. Termux returns the configured Android source to the form even when the path is invalid; actual sync resolves to that source only when it exists, otherwise it falls back to the workspace Android path. Pull-only mode blocks source-to-destination sync on POSIX.
+- In the Rclone Projects modal, a pull-only Termux workspace keeps the same sync icon but colors it orange and binds it to destination-to-source sync. Other workspaces keep the green source-to-destination action.
+- When a Termux sync reads from or writes to Android shared storage, the command uses Rclone's local encoding for characters that Android rejects in filenames.
+- The AI ignore suggester calls `GET /api/project/<project>/rclone/scan` to collect a bounded directory inventory and then `POST /api/project/<project>/rclone/suggest-ignore` to call Gemini with the selected model.
+- The Git modal's AI `.gitignore` suggester scans all workspace paths locally (skipping `.git` internals and not following symlinks), sends a bounded inventory plus any existing root `.gitignore` to Gemini, and opens an editable proposal. The prompt requires concise, evidence-based rules rather than generic ecosystem templates. `POST /api/project/<project>/git/suggest-ignore` generates it; `POST /api/project/<project>/git/gitignore` saves the reviewed file atomically at the workspace root and invalidates cached Git status.
+- The Git modal Rescue panel uses `GET/POST /api/project/<project>/git/rescue` to inspect repository health and perform confirmed config/index/lock repairs. If Git cannot parse `.git/config`, repository detection falls back to locating `.git` directly so the status modal and rescue route remain available. Invalid config is backed up before safe defaults are written; a NUL-corrupt `FETCH_HEAD` is backed up and removed. Index rebuild backs up the damaged index and refuses to run during active Git processes or interrupted operations; lock files are moved into `.git/git-ref-rescue-backups` only when no Git process is active.
+- The scanner records directory paths and immediate file/subfolder counts at all depths, plus a bounded extension and top-level filename summary. It prunes known heavy and hidden directories, and sends at most 500 directory records rather than individual file paths.
+- Suggested bare glob patterns are previewed and saved through the project file-overwrite route. An absolute configured path outside the workspace is redirected to `<workspace>/ignorelist.txt`.
+
+### 2. Terminal Features
+- **Split panes**: Multiple terminal panes per workspace
+- **Layouts**: Save/restore split layouts (default tabs, vertical, horizontal, quad)
+- **Font customization**: Per-workspace font family and size
+- **Theme customization**: Per-workspace terminal colors + workspace card colors
+- **Search in terminal**: Ctrl+F to search terminal output
+- **Copy/paste**: Ctrl+C copies selected terminal text; Ctrl+C with no selection remains the terminal interrupt; Ctrl+V and Shift+Insert paste clipboard text into the active pane
+- **Refresh recovery**: Terminal sessions retain up to 500,000 characters server-side and xterm panes restore up to 20,000 scrollback rows after browser reconnects.
+- **Paste de-duplication**: Ctrl+V is handled by one capture-phase paste listener before xterm.js; Shift+Insert uses the explicit clipboard API path.
+
+### 2.1 Global Keyboard Shortcuts
+- **F1**: Open the Quick Open palette. Capture-phase handling keeps it available while xterm has focus.
+- **AGENT toolbar action**: Opens a newest-first searchable list of saved Codex, Pi, Kiro CLI, and Antigravity CLI sessions scoped to the active workspace. Resume commands use full-access options: Codex `codex --dangerously-bypass-approvals-and-sandbox resume <id>`, Pi `pi --approve --session <path>`, Kiro `kiro-cli chat --trust-all-tools --resume-id <id>`, and Antigravity `agy --dangerously-skip-permissions --conversation <id>`. Rename stores a Terminal TUI display-title override in the ignored local `tui_runtime_state.json`; handoff copies saved AGY user requests plus readable summary details, and delete removes its summary row, conversation database, and per-conversation brain folder.
+- **AI quota indicators and profiles**: Codex, Kiro, and Antigravity icons with remaining percentages appear in the subprocess monitor. Settings → AI Usage & Accounts manages Codex and Kiro profiles and named Antigravity ACP profile homes. Each named ACP account has an isolated `GEMINI_HOME` and file-backed OAuth token profile; the selected account supplies quota and account-email data. Antigravity sign-in uses ACP v1 `authenticate` with `oauth-personal`; sign-out sends ACP v1 `logout` for only that profile and leaves the other profiles intact. The ACP profiles are separate from `agy`; no background ACP process remains after authentication.
+- **Quota reset session warm-up**: The background usage monitor tracks weekly/monthly quota windows for Codex profiles, named Antigravity ACP profiles, and the default `agy` CLI account. It starts full windows on first observation, then watches for usage returning to full and applies a persisted local cooldown because Antigravity can report moving reset times for unused quotas. Snapshots and warm-up statuses are stored in the ignored local `tui_runtime_state.json`; the enable/disable preference remains in `tui_config.json`. Named Antigravity profiles warm up through `agy_acp_server.exe` (`session/new` → `session/set_config_option` → `session/prompt`) using each profile's isolated `acp_token.json`, because `agy.exe --print` ignores `GEMINI_HOME`/`AGY_ACP_FORCE_FILE_STORAGE=1` and always uses the system keyring login. Only Gemini models are targeted (Claude was removed since it is no longer listed), preserving returned model order so the newest model listed first is picked with `low` → `flash` → `medium` → other tier preference. The default `agy` CLI account still uses `agy --print --disable-slash-commands`. Codex 5-hour windows are skipped. Settings → AI Usage & Accounts can disable this behavior.
+- **F5**: Refresh the current page. Capture-phase handling prevents xterm/browser focus from swallowing the shortcut.
+- **Ctrl+F**: Open terminal output search when a terminal pane is focused.
+- **Arrow Up/Down + Enter**: Navigate and select items in the F1 palette.
+
+### 3. Mobile Controls (Right Side Buttons)
+Buttons appear on the right side of each terminal pane:
+- **× (top)**: Close pane
+- **ESC**: Send escape key
+- **^C**: Send Ctrl+C (interrupt)
+- **▲**: Scroll up
+- **▼**: Scroll down
+- **◀**: Move cursor left
+- **▶**: Move cursor right
+- **+ (green)**: Add custom buttons
+- **[Custom buttons]**: User-defined shortcuts (Tab, Enter, etc.)
+
+Custom buttons:
+- Click + to open modal
+- Enter label and escape sequence (e.g., `\t` for Tab)
+- Saved per project in localStorage
+- Auto-restored on workspace load
+
+### 4. Git Integration
+Click git info badge in status bar to open Git modal:
+
+**Main Features:**
+- View changed files (staged/unstaged/untracked)
+- Show per-file working-copy sizes and binary hints, plus the selected-file size total in the changed-files header
+- Stage all changes: `git add -A` (includes moved files)
+- Commit with message
+- Auto-push after commit option
+- Discard all uncommitted changes button
+
+**Past Commits (collapsible section):**
+- Toggle with › arrow to expand/collapse
+- Shows last 10 commits (hash, time, message)
+- **Rename** (✏️): Only on HEAD commit - amends commit message
+- **Push** (⬆): Only on HEAD commit - pushes to remote
+- **Checkout** (⏱): On older commits - time-travel to that commit
+  - Puts you in detached HEAD state
+  - Shows warning banner with "Return to latest" button
+- **Return to latest** (↩): Returns to branch HEAD from detached state
+
+**Backend Routes:**
+- `GET /api/project/<project>/git/files` - Changed files
+- `POST /api/project/<project>/git/commit` - Commit + push
+- `GET /api/project/<project>/git/commits` - Last 10 commits
+- `GET /api/project/<project>/git/diff?from=<ref>&to=<ref>` - Compare refs, scoped to the workspace folder
+- `POST /api/project/<project>/git/commit/rename` - Amend HEAD commit
+- `POST /api/project/<project>/git/checkout` - Checkout commit
+- `POST /api/project/<project>/git/return-branch` - Return to branch
+- `POST /api/project/<project>/git/push` - Push to remote
+- `POST /api/project/<project>/git/restore-folder` - Restore the workspace folder's staged and working files to a commit snapshot
+- `POST /api/project/<project>/git/discard` - Discard all changes (`git restore` + `git clean`)
+
+### 5. Bookmarks
+- Save frequently used commands per workspace
+- Mark as global to show in all workspaces
+- Reorder by dragging
+- Edit command, name, window title
+- Quick execute from dropdown
+
+### 6. Status Monitor
+Shows for active workspace:
+- CPU usage (all PTY processes)
+- Memory usage (RSS)
+- Active pane count
+- Git info: branch, modifications, staged/unstaged, insertions/deletions
+
+### 7. Scratchpad
+- Floating notepad for quick notes
+- Auto-saved to localStorage
+- Draggable
+- Markdown preview
+
+---
+
+## File Structure
+
+```
+C:\Users\nahid\delta\ms1\Terminal_TUI\
+├── app.py                          # Flask server
+├── templates/
+│   └── index.html                  # Single-page frontend
+├── static/
+│   └── favicon.png
+├── app.log                         # Server logs
+└── Project_data/                   # Auto-created per workspace
+    └── <workspace_name>/
+        ├── profile.ps1             # Custom PowerShell profile
+        └── history.txt             # PowerShell command history
+
+C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\
+├── projects.json                   # Workspace config (name, path, theme, bookmarks, etc.)
+└── Project_data/                   # Per-workspace data (same as above)
+```
+
+---
+
+## Codex Profile Management
+
+Terminal TUI manages which Codex account is active through a separate PowerShell profile script:
+- **Profile script location:** `~/.terminal_tui/codex_profile.ps1`
+- **Main profile imports it:** User adds `. "$env:USERPROFILE\.terminal_tui\codex_profile.ps1"` to their PowerShell profile once
+- **Backend route:** `POST /api/codex/set-profile` accepts `accountId` and updates the separate script
+- **Auto-creation:** Script is created if missing; directory is created with `os.makedirs(..., exist_ok=True)`
+- **Safe import:** Profile import is guarded with `Test-Path` check to prevent errors if file is deleted
+- **Frontend behavior:** First-time setup shows a modal with copy-paste instructions for adding the import line to `$PROFILE`
+- **Persistence:** The separate script contains only `$env:CODEX_HOME = '<path>'` and is auto-managed by Terminal TUI
+
+This design keeps the user's main PowerShell profile clean while allowing Terminal TUI to manage Codex accounts centrally.
+
+## Configuration Files
+
+### projects.json
+Stores all workspace metadata:
+```json
+[
+  {
+    "name": "MyProject",
+    "path": "C:\\path\\to\\project",
+    "gitRemote": "https://github.com/user/repo.git",
+    "category": "Work",
+    "pinned": false,
+    "theme": {
+      "background": "#000000",
+      "foreground": "#d1d5db",
+      "cursor": "#3b82f6",
+      "scrollbarColor": "#475569",
+      "scrollbarIdleColor": "#2d3748"
+    },
+    "cardTheme": {
+      "bgColor": "#161c26",
+      "textColor": "#f1f5f9",
+      "pathColor": "#94a3b8",
+      "accentColor": "#2563eb"
+    },
+    "bookmarks": [
+      {
+        "command": "npm run dev",
+        "global": false,
+        "name": "Dev Server",
+        "windowTitle": "",
+        "color": "#D1D5DB",
+        "iconSvg": "<svg viewBox=\"0 0 24 24\">…</svg>",
+        "iconHoverMap": {
+          "#3B82F6": "#22C55E"
+        }
+      }
+    ]
+  }
+]
+```
+
+Terminal pane IDs and the active tab are stored in browser `localStorage`, not `projects.json`. A browser refresh reconnects to those terminal sessions. The Reset All Sessions action clears the saved tab state along with the sessions.
+
+### profile.ps1 (per workspace)
+```powershell
+# System-managed section (auto-generated)
+$global:PROJECT_ROOT_PATH = "C:\path\to\project"
+Import-Module PSReadLine -ErrorAction SilentlyContinue
+Set-PSReadLineOption -HistorySavePath "C:\path\to\history.txt"
+
+function cd { ... }
+function prompt { ... }
+
+# User customization section
+# Add your custom aliases, functions, environment variables below:
+# Set-Alias ll Get-ChildItem
+```
+
+---
+
+## API Endpoints
+
+### Projects
+- `GET /api/projects` - List all workspaces
+- `POST /api/projects` - Add new workspace
+- `POST /api/projects/<project>/duplicate` - Copy workspace files/settings into the next numbered sibling
+- `DELETE /api/projects/<project>` - Delete workspace
+- `POST /api/projects/customize` - Update workspace settings
+- `POST /api/projects/<project>/pin` - Update only the workspace's pinned state
+- `POST /api/project/<project>/git/sync-remote` - Clone saved remote into a missing workspace folder or fetch origin refs in an existing repository
+- `POST /api/projects/reorder` - Reorder workspace list
+- `POST /api/projects/<project>/layout` - Save split layout
+
+### Bookmarks
+- `POST /api/projects/<project>/bookmarks` - Add bookmark
+- `DELETE /api/projects/<project>/bookmarks/<index>` - Delete bookmark
+- `POST /api/projects/<project>/bookmarks/<index>/global` - Toggle global
+- `POST /api/projects/<project>/bookmarks/<index>/edit` - Edit bookmark
+- `GET /api/bookmarks/orphaned` - List unassigned global bookmarks
+- `POST /api/bookmarks/orphaned/<index>/assign` - Assign an unowned bookmark to a workspace
+
+Global bookmarks remain owned by a workspace until that workspace entry is deleted. Deleting the owner moves its global bookmarks into the top-level `orphaned_bookmarks` config list. The bookmark dropdown shows these entries dimmed and lets the user assign one to a workspace; assignment creates a global bookmark there. A one-time migration also recovers command roots with saved subcommands when no workspace still owns the root bookmark.
+
+### Sessions
+- `POST /api/session/<project>` - Start/connect terminal session
+- `GET /api/agent/sessions?project=<workspace>` - List saved Codex, Pi, Kiro CLI, and Antigravity CLI conversations using single-pass parsing (`_parse_agent_session_file_once`), `os.scandir()`, nested-root deduplication, and the ignored local `agent_session_index_cache.json` cache (keyed by `[st_mtime_ns, st_size]` with cached `normCwd`), including rough readable-text token estimates where available
+- `GET /api/agent/session-context?project=<workspace>&agent=<agent>&sessionId=<id>&sessionPath=<path>` - Build editable context from a saved native session after validating its workspace and agent storage path
+- `POST /api/agent/handoffs` - Link the source session ID and native transcript path in a short prompt, then create a linked native session in the target agent
+- `DELETE /api/agent/session` - Permanently remove one validated native session file (and Kiro's transcript companion), then update linked conversation state
+- `POST /api/session/<project>/stop` - Kill terminal session
+- `GET /api/session/<project>/stats` - CPU/memory/git stats
+- `POST /api/sessions/reset` - Kill all sessions + reset layouts
+
+### Git (see section 4 above)
+- `GET /api/project/<project>/git/rescue` - Inspect branch/HEAD, config/index health, lock files, interrupted operations, working-tree state, and `git fsck`
+- `POST /api/project/<project>/git/rescue` - Perform confirmed `restore-config`, `rebuild-index`, or `move-locks` rescue action
+
+### Files
+- `GET /api/project/<project>/files` - List directory contents
+- `GET /api/project/<project>/file-content` - Read file content (1 MB limit)
+- `POST /api/project/<project>/file-write` - Create a new file (errors if exists)
+- `POST /api/project/<project>/file-overwrite` - Write file (create or overwrite)
+- `POST /api/project/<project>/file-delete` - Delete file or folder
+- `POST /api/project/<project>/paste-clipboard` - Paste files from Windows clipboard
+- `POST /api/project/<project>/merge-apply` - Parse and apply `@@FILE/@@MODE/@@END` AI response blocks
+- `POST /api/images/temp` - Upload temporary image
+
+### Misc
+- `GET /api/fonts` - List system fonts
+- `POST /api/open-explorer` - Open path in Windows Explorer
+- `POST /api/open-t3code` - Launch or focus T3 Code and open a registered workspace with its CLI
+- `POST /api/open-in-app` - Open a registered workspace in **T3 Code**, **Antigravity**, **Kiro**, or **Codex** (`t3code`, `antigravity`, `kiro`, `codex`; `chatgpt` accepted as an alias for `codex`)
+- `POST /shutdown` - Shutdown server
+
+---
+
+## Code Merger (Status Bar Feature)
+
+A self-contained AI prompt-prep and response-apply workflow built into the status bar popover.
+
+### Entry point
+Click the cyan `⇅` button (`#code-merger-btn`) in `#subprocess-monitor`.
+
+### PREP flow
+1. `cmLoadFiles()` — recursively fetches files via `/api/project/<project>/files`, filters through `_cmExcludePatterns` via `cmIsExcluded()`, auto-checks text/code extensions.
+2. User checks/unchecks files, optionally adds exclusion patterns, writes a task description.
+3. `cmGeneratePrompt()` — fetches each checked file's content via `/api/project/<project>/file-content`, assembles the `@@FILE/@@MODE/@@END` format guide + task + file blocks into `_cmPromptText`.
+4. Copy to clipboard via `cmCopyPrompt()`.
+
+### MERGE flow
+1. User pastes AI response into `#cm-response-input`.
+2. `cmParseResponse()` — client-side parse to preview blocks (no writes).
+3. `cmApplyResponse()` — POSTs `{ response, backup }` to `/api/project/<project>/merge-apply`.
+4. Backend parses blocks, applies changes with optional `.bak` backups, returns `[{file, status, mode, message}]`.
+5. Results rendered as `✅`/`❌` rows with error detail.
+
+### Exclusion pattern matching (`cmIsExcluded`)
+- `folder/` → matches any path segment equal to `folder`
+- `*.ext` → extension match
+- otherwise → substring match on full relative path
+
+---
+
+## WebSocket Handlers (namespace /pty)
+
+```javascript
+// Client → Server
+socket.emit('join-session', { project, paneId, useRealDirName })
+socket.emit('pty-input', { project, paneId, data })
+socket.emit('resize', { project, paneId, cols, rows })
+
+// Server → Client
+socket.on('pty-output', { data })
+socket.on('pty-output', { eof: true })
+socket.on('session-ready', { name, paneId, path })
+```
+
+---
+
+## LocalStorage Keys
+
+Per-workspace:
+- `custom-btns-<project>` - Custom terminal button shortcuts
+- `scratchpad-<project>` - Scratchpad content
+
+Global:
+- `terminal-font-family` - Font choice
+- `terminal-font-size` - Font size
+- `use-real-dir-prompt` - Use real dir name in prompt
+- `workspaces-order` - Custom workspace order
+
+---
+
+## Running the App
+
+**Requirements:**
+- Python 3.x
+- Flask, Flask-SocketIO, winpty
+- Windows (for WinPTY)
+
+**Start:**
+```bash
+python app.py
+```
+
+**Access:**
+- Local: http://127.0.0.1:5577/
+- Network: http://<local_ip>:5577/
+
+**Config:**
+- Set `TERMINAL_TUI_DEBUG=1` env var to enable debug mode
+
+---
+
+## Code Style & Patterns
+
+### Backend (app.py)
+- Flask routes follow RESTful patterns
+- All git commands run in `git_root` (repo root) with `pathspec` for workspace subfolder
+- `creationflags=0x08000000` on Windows to hide console windows
+- Error handling returns JSON with `{"error": "message"}`
+
+### Frontend (index.html)
+- No build step - pure vanilla JS
+- Xterm.js for terminal rendering
+- Socket.IO for real-time communication
+- All modals use `.modal-overlay` + `.modal-content` classes
+- Mobile controls use absolute positioning with `right: 6px`
+- CSS custom properties for theming (`var(--bg-main)`, etc.)
+
+### Terminal Sessions
+- Each session = TerminalSession instance in `active_sessions` dict
+- Key format: `<project>` (main pane) or `<project>::<pane-id>` (split panes)
+- PTY process spawns PowerShell with custom profile
+- Background thread reads PTY output and broadcasts via Socket.IO
+- Session cleanup on disconnect/close
+
+---
+
+## Common Workflows
+
+### Adding a New Workspace
+1. Click + in sidebar
+2. Enter name + folder path
+3. Creates entry in projects.json
+4. Creates profile.ps1 in Project_data/<name>/
+5. Click workspace card to spawn terminal
+
+### Duplicating a Workspace
+1. Select a workspace and use the duplicate icon beside the workspace controls.
+2. The backend copies files into the next available numbered sibling folder (`name-2`, `name-3`, …), omitting `.git`, virtual environments, dependency folders, caches, and common build output.
+3. A separate workspace is registered with the source category, theme, and bookmarks; its terminal layout starts fresh.
+4. The new workspace is selected and gets a new per-workspace profile when its terminal starts.
+
+### Customizing Workspace
+1. Right-click workspace card → Customize
+2. Change name, path, category, theme, card colors
+3. Pin to top if desired
+4. Name/path changes kill active session (clean restart)
+
+### Using Git Integration
+1. Click git badge in status bar
+2. Review changed files
+3. Write commit message
+4. Check "Stage all changes" (uses `git add -A`)
+5. Check "Push after commit" if desired
+6. Click Commit button
+7. Expand "Past Commits ›" to manage history
+
+### Adding Custom Mobile Buttons
+1. Click green + button on terminal right side
+2. Enter label (e.g., "Tab")
+3. Enter key code (e.g., `\t`)
+4. Click Add Button
+5. New button appears below + button
+6. Saved in localStorage per project
+
+---
+
+## Troubleshooting
+
+**Terminal not connecting:**
+- Check if PowerShell is in PATH
+- Check app.log for PTY errors
+- Verify workspace path exists
+
+**Git commands fail:**
+- Ensure workspace folder is inside a git repo
+- Check git is in PATH
+- Run `git rev-parse --show-toplevel` in workspace folder manually
+
+**Layout not saving:**
+- Check projects.json is writable
+- Verify `POST /api/projects/<project>/layout` succeeds
+
+**Custom buttons not restoring:**
+- Check localStorage quota
+- Verify key format: `custom-btns-<project_name>`
+- Check console for errors
+
+---
+
+## Recent Changes (2026-07-03)
+
+1. **Git add -A**: Changed from `git add .` to `git add -A` to handle moved files
+2. **Past commits section**: Added collapsible section with last 10 commits
+3. **Commit rename**: Only HEAD commit can be renamed (git commit --amend)
+4. **Checkout commits**: Time-travel to any past commit with detached HEAD warning
+5. **Discard changes**: Added button to run `git restore` + `git clean`
+6. **Mobile controls**: Added ESC, Ctrl+C, ← →, and + buttons
+7. **Custom buttons**: Modal to add user-defined shortcuts per project
+8. **UI polish**: Compact git modal, single-line commit rows, chevron toggle arrow
+
+---
+
+## Future Enhancements
+
+- [ ] Multi-user support (auth)
+- [ ] Remote SSH connections
+- [ ] Terminal tabs within panes
+- [ ] More git operations (stash, branch switching, merge)
+- [ ] File explorer sidebar
+- [ ] Code editor integration
+- [ ] Theme marketplace
+- [ ] Export/import workspace configs
+- [ ] Linux/Mac support (replace WinPTY with node-pty)
+
+---
+
+## License & Credits
+
+**Author**: Built with Kiro AI assistance  
+**Created**: 2026  
+**Dependencies**:
+- [Xterm.js](https://xtermjs.org/) - Terminal emulator
+- [Flask](https://flask.palletsprojects.com/) - Python web framework
+- [Socket.IO](https://socket.io/) - Real-time communication
+- [WinPTY](https://github.com/rprichard/winpty) - Windows PTY wrapper
