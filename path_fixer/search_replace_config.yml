@@ -31,6 +31,8 @@ ignore:
   - ".webpack"
   - ".rollup.cache"
   - ".gradle"
+  - ".externalNativeBuild"
+  - ".cxx"
   - ".serverless"
   - ".vercel"
   - "bin"
