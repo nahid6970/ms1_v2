@@ -25,7 +25,7 @@
 
 ## Conversation modes, models, and microphone behavior
 - **Voice** uses the selected voice-capable Gemini Live model. **Text** uses the selected Gemini text model. **CLI** runs the local Gemini CLI with its tool loop and persistent conversation transcript. The last selected mode is restored on startup.
-- Voice, Text, and CLI model selectors are independent. Text models use the app catalog; CLI models are read from `Gemini_CLI/pi/models.json`; Live voice models include Gemini 4 Live, Gemini 3.8 Live, and Gemini 2.5 Flash Native Audio.
+- Voice, Text, and CLI model selectors are independent. Text models use the app catalog; CLI models are read from `Gemini_CLI/model_prefs.json` (`model_usage_counts`, sorted by usage descending) with `Gemini_CLI/pi/models.json` as fallback; Live voice models include Gemini 4 Live, Gemini 3.8 Live, and Gemini 2.5 Flash Native Audio.
 - CLI mode stores its transcript in `%APPDATA%/Gemini Live/cli-session.json`, passes only the latest user turn into the resumed CLI session, and preserves tool exchanges. Its project folder is configurable from Settings.
 - CLI Settings can suppress CLI desktop notifications and memory tools. The CLI also supports app integration flags `--raw-output`, `--no-notify`, and `--no-memory`.
 - The CLI bridge sends tool activity and process failures to the UI. App-managed CLI tools handle basic system status and local time; other tasks run through the full CLI tool loop.

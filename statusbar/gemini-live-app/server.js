@@ -9,7 +9,24 @@ import os from 'node:os';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cfgPath = process.env.GEMINI_LIVE_CONFIG_PATH || path.resolve(process.cwd(), '..', 'gemini_live_config.json');
-const cliModelsPath = process.env.GEMINI_CLI_MODELS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json';
+const cliModelsPath = process.env.GEMINI_CLI_MODELS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json';
+const cliModelPrefsPath = process.env.GEMINI_CLI_MODEL_PREFS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json';
+function loadCliModels() {
+  try {
+    const prefs = JSON.parse(fs.readFileSync(cliModelPrefsPath, 'utf8'));
+    const usage = prefs.model_usage_counts || {};
+    const ids = Object.keys(usage).filter(id => typeof id === 'string' && id.trim());
+    if (ids.length) {
+      ids.sort((a, b) => (Number(usage[b]) || 0) - (Number(usage[a]) || 0));
+      return ids.map(id => ({ id, name: id }));
+    }
+  } catch {}
+  try {
+    const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
+    const models = catalog.providers?.['google-failover']?.models || [];
+    return models.filter(model => typeof model.id === 'string').map(({ id, name }) => ({ id, name: name || id }));
+  } catch { return []; }
+}
 const server = http.createServer((req, res) => {
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -51,11 +68,7 @@ wss.on('connection', async (client, request) => {
     const settings = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     send({ type: 'cliProjectRoot', path: settings.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli' });
     send({ type: 'cliOptions', noNotify: Boolean(settings.cli_no_notify), noMemory: Boolean(settings.cli_no_memory) });
-    try {
-      const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
-      const models = catalog.providers?.['google-failover']?.models || [];
-      send({ type: 'cliModels', models: models.filter(model => typeof model.id === 'string').map(({ id, name }) => ({ id, name: name || id })) });
-    } catch { send({ type: 'cliModels', models: [] }); }
+    send({ type: 'cliModels', models: loadCliModels() });
     client.on('message', async raw => {
       try {
         const message = JSON.parse(raw);
@@ -84,8 +97,7 @@ wss.on('connection', async (client, request) => {
         }
         else if (message.type === 'cliModel') {
           const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-          const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
-          const availableModels = catalog.providers?.['google-failover']?.models || [];
+          const availableModels = loadCliModels();
           const model = availableModels.some(item => item.id === message.model) ? message.model : (availableModels[0]?.id || 'gemini-3.5-flash-lite');
           const lastPrompt = (Array.isArray(message.messages) ? message.messages : []).filter(item => item?.role === 'user').at(-1)?.text || '';
           const conversation = lastPrompt;
