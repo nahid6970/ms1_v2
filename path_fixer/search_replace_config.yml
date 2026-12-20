@@ -63,3 +63,4 @@ ignore:
   - ".vs"
   - ".mypy_cache"
   - ".pytest_cache"
+  - ".snap"
