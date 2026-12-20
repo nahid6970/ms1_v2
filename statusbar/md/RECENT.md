@@ -94,3 +94,10 @@
 **Files Modified:** `gemini-live-app/electron/main.cjs`, `gemini-live-app/electron/preload.cjs`, `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
+
+## [2026-12-20] Fix escaped currency `\$` collision in Markdown/KaTeX math
+**What We Accomplished:** Fixed broken/red LaTeX math rendering when responses contain escaped currency signs (`\$`, e.g., `$\text{Total Pay} = \$720 + \$162 = \mathbf{\$882}$`). Added `escapeDollarInMath()` in `gemini-live-app/src/Markdown.jsx` to replace `\$` with `\char36 ` inside math spans (`$$$...$$$`, `$$...$$`, `$...$`, `\(...\)`, `\[...\]`) before `remark-math` parses delimiters, and updated the inline math matcher in `formatAssistantMath()` so it does not split on escaped `\$`.
+
+**Files Modified:** `gemini-live-app/src/Markdown.jsx`, `md/RECENT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
