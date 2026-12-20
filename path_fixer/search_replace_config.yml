@@ -9,6 +9,7 @@ extensions: []
 # File extensions to always skip during content search/replace
 exclude_extensions:
   - ".snap"
+  - ".log"
 
 # Folder names to skip while walking the directory tree
 ignore:
