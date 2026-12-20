@@ -6548,9 +6548,13 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
                 "model not found", "not found for api version", "not supported",
                 "unsupported model", "model does not exist", "unknown model",
             )
-            if any(marker in lowered_error for marker in unsupported_markers):
+            retryable_markers = GeminiFailoverRouter.RETRYABLE_MARKERS
+            is_retryable_failure = any(marker in lowered_error for marker in retryable_markers)
+            if not is_retryable_failure:
                 hide_candidates.append(name)
-            print(f"FAIL [{speed_tag}] ({error_text})")
+                print(f"FAIL [{speed_tag}] ({error_text})")
+            else:
+                print(f"FAIL [{speed_tag}] [kept visible: temporary/account error] ({error_text})")
     print()
     info(f"Test summary: {passed} passed, {failed} failed" + (f", {skipped_codex} Codex skipped." if skipped_codex else "."))
     test_all_models.last_speed_tags = speed_tags
