@@ -6,16 +6,28 @@ import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 
+function escapeDollarInMath(formula) {
+  return formula.replace(/\\\$/g, '\\char36 ');
+}
+
 function formatAssistantMath(text) {
-  let value = String(text || '').replace(/\$\$\$([\s\S]*?)\$\$\$/g, '$$$1$$');
+  let value = String(text || '').replace(/\$\$\$([\s\S]*?)\$\$\$/g, (_, formula) => `$${escapeDollarInMath(formula.trim())}$`);
   // Convert display delimiters to inline math delimiters. This also works inside
   // Markdown table cells, where adding block-level lines would break the table.
-  value = value.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => `$${formula.trim()}$`);
-  const mathOrCode = /(\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`]*`)/g;
+  value = value.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => `$${escapeDollarInMath(formula.trim())}$`);
+  const mathOrCode = /(`[^`]*`|\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|(?<!\\)\$(?:\\.|[^$\\\n])+(?<!\\)\$)/g;
   const commands = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt|times|div|cdot)\b/g;
   const fractions = /\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}/g;
   return value.split(mathOrCode).map((part, i) => {
-    if (i % 2) return part;
+    if (i % 2) {
+      if (part.startsWith('$') && part.endsWith('$') && part.length >= 2) {
+        return `$${escapeDollarInMath(part.slice(1, -1))}$`;
+      }
+      if (part.startsWith('\\(') || part.startsWith('\\[')) {
+        return escapeDollarInMath(part);
+      }
+      return part;
+    }
     return part.split('\n').map(line => {
       const match = commands.exec(line); commands.lastIndex = 0;
       if (match && !line.includes('$')) {
