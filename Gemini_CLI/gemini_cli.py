@@ -2061,7 +2061,7 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-        # Active foreground window interactive controls
+        # Active foreground window interactive controls (deep walk to reach HTML/browser elements)
         try:
             fg = auto.GetForegroundControl()
             if fg and fg.Exists(0.3, 0.05):
@@ -2069,10 +2069,11 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
                     'ButtonControl', 'ListItemControl', 'MenuItemControl',
                     'TabItemControl', 'HyperlinkControl', 'EditControl',
                     'ComboBoxControl', 'CheckBoxControl', 'RadioButtonControl',
+                    'SplitButtonControl', 'TreeItemControl',
                 }
                 count = 0
-                for ctrl, _depth in auto.WalkControl(fg, maxDepth=4):
-                    if count >= 40:
+                for ctrl, _depth in auto.WalkControl(fg, maxDepth=14):
+                    if count >= 80:
                         break
                     try:
                         if ctrl.ControlTypeName in interactive_types:
@@ -2092,7 +2093,7 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
             pass
 
         if elements:
-            return elements[:150]
+            return elements[:180]
     except Exception:
         pass
 
@@ -2300,6 +2301,26 @@ def os_mouse_click_element(element_id: Optional[int] = None, search_text: Option
                     matches.append((idx, elem))
             
             if not matches:
+                # Deep UIA fallback search on active foreground window (for HTML/browser controls)
+                try:
+                    import uiautomation as auto
+                    fg = auto.GetForegroundControl()
+                    if fg and fg.Exists(0.3, 0.05):
+                        for ctrl, _depth in auto.WalkControl(fg, maxDepth=20):
+                            try:
+                                name = (ctrl.Name or "").strip()
+                                if name and search_lower in name.lower():
+                                    r = ctrl.BoundingRectangle
+                                    w, h = r.width(), r.height()
+                                    if w > 5 and h > 5:
+                                        cx = int(r.left + w // 2)
+                                        cy = int(r.top + h // 2)
+                                        res = os_mouse_click(cx, cy, button)
+                                        return f"{res}\nClicked deep UIA element {ctrl.ControlTypeName.replace('Control', '')} '{name}'"
+                            except Exception:
+                                continue
+                except Exception:
+                    pass
                 return f"Error: No UI element found containing text '{search_text}'. Try take_screenshot() to see available elements."
             
             # Click first match
