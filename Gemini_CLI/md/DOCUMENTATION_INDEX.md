@@ -10,6 +10,7 @@
 - [Browser automation guide](BROWSER_AUTOMATION_GUIDE.md)
 - [Usage tracking guide](USAGE_TRACKING_GUIDE.md)
 - [Integrations](INTEGRATIONS.md)
+- [Codex CLI models and MCP tools](INTEGRATIONS.md#4-codex-cli-models-and-gemini-cli-mcp-tools)
 - [Screenshot feature](screenshot_feature.md)
 - [System instruction](system_instruction.md)
 

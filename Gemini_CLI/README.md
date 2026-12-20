@@ -223,7 +223,9 @@ The CLI can route `codex:*` models (discovered from `~/.codex/models_cache.json`
 - **Reasoning effort:** use `--reasoning-effort <low|medium|high|xhigh|max>`, `/effort [level]`, or `/codex effort [level]`. Running `/effort` with no argument opens an interactive picker and saves `codex_reasoning_effort` in `model_prefs.json`.
 - **Thread continuity:** `codex_thread_id` is saved in transcript JSON (`/save`, `/load`, `--load-transcript`, `--save-transcript`, `/resume`). Use `/reset` or `/codex reset` to start a fresh Codex thread.
 - **MCP tool bridge (`codex_mcp_server.py`):** automatically attached per run as `gemini_cli_tools`, exposing 27 non-overlapping CLI tools (screenshot, vision, GUI automation, browser automation, memory, `get_system_info`, web search). Set `CODEX_MCP_ALL_TOOLS=1` to also expose overlapping file/shell tools.
+- **No persistent MCP registration:** the CLI passes the local MCP server configuration to each Codex run. Keep `codex_mcp_server.py` next to `gemini_cli.py`.
 - **Image vision & element cache:** `take_screenshot` and `inspect_image` return MCP `image` content blocks directly to Codex. `os_take_screenshot()` caches detected UI elements in `screenshots/.last_elements.json` so `mouse_click_element(element_id=N)` clicks the exact labeled element from the last screenshot.
+- **Full access:** Codex runs with `--dangerously-bypass-approvals-and-sandbox`, so it can run commands and use exposed tools with the current user's access. Only use this mode with trusted prompts and projects.
 - **Pi failover isolation:** `/test` skips `codex:*` models and `sync_pi_failover_models()` keeps Pi's `google-failover` catalog Gemini-only.
 
 ## Notes

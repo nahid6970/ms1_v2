@@ -27,7 +27,19 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 - `gemini_cli.py` resolves `model_prefs.json` and `api_accounts.lock` **relative to its own script location** (`Path(__file__).with_name(...)`), so they move cleanly with the `Gemini_CLI` folder.
 
-## 4. What Breaks If You Move Projects
+## 4. Codex CLI models and Gemini CLI MCP tools
+
+- **Connection:** `gemini_cli.py` starts the local `codex` executable for each Codex turn using `codex exec --json`. Codex uses its own local authentication and configuration under `~/.codex`; Gemini API credentials are not used for Codex model requests.
+- **Model discovery:** Codex model IDs are read from `~/.codex/models_cache.json` and shown in the `/mm` picker with the `codex:` prefix. Keep Codex installed and available on `PATH` or in a standard install location.
+- **MCP tools:** Each Codex run gets a temporary `gemini_cli_tools` stdio MCP server configuration pointing at this repo's `codex_mcp_server.py`. No persistent `codex mcp add` registration is needed. The server exposes the CLI's desktop, screenshot/vision, browser, memory, and web-search tools; screenshot and image inspection results include image content for Codex.
+- **Tool selection:** Tools disabled in `model_prefs.json` remain unavailable through MCP. The default MCP set avoids duplicating Codex's native file and shell tools. Set `CODEX_MCP_ALL_TOOLS=1` in the environment to expose those overlapping tools too. Set `CODEX_MCP_NO_MEMORY=1` to suppress memory tools.
+- **Reasoning and thread state:** `/effort` and `/codex effort` set the Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, or `max`). The preference is stored in `model_prefs.json`; `codex_thread_id` is stored in transcript files and can be cleared with `/codex reset`.
+- **Security:** Codex runs with `--dangerously-bypass-approvals-and-sandbox`, as requested for desktop automation. This gives Codex and its MCP tools unrestricted access under the current user account. Use this mode only for prompts and projects you trust.
+- **Gemini/Pi isolation:** Codex model IDs are skipped by Gemini `/test` and are not added to Pi's `google-failover` catalog. Codex calls still update `model_usage_counts`, which Gemini Live reads for its CLI model picker.
+
+Moving the repository does not require a separate Codex MCP registration update because the server path is derived from `gemini_cli.py`. Keep `gemini_cli.py` and `codex_mcp_server.py` together.
+
+## 5. What Breaks If You Move Projects
 
 | Moved folder | Impact | What to update |
 | --- | --- | --- |
