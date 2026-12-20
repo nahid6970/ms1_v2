@@ -87,3 +87,10 @@
 **Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
+
+## [2026-12-20] Mini mode, header pin toggle, and composer prompt history
+**What We Accomplished:** Added **Mini mode** (`#mini-mode-toggle` after Settings) with `window:setMiniMode` and `window:setMiniHeight` Electron IPC handlers so the window shrinks to show only the mode switch, optional CLI/tool status, text box, send button, and mic button; auto-fits window height by summing `shellRef` children `offsetHeight` (clamped `82px`–`260px`) when multi-line text or `#tool-loading-status` appears. Moved **Always on top** out of Settings into a header pin toggle button (`#always-on-top-button`) right before Settings (visible in both full and mini modes). Added **ArrowUp / ArrowDown** prompt history navigation in `#message-input` to recall past user messages in the current conversation and restore the unsent draft.
+
+**Files Modified:** `gemini-live-app/electron/main.cjs`, `gemini-live-app/electron/preload.cjs`, `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
