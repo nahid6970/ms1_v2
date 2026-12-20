@@ -102,10 +102,10 @@
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
 
-## [2026-12-20] Fix escaped `\(...\)` and `\[...\]` math delimiters
-**What We Accomplished:** Fixed math rendering for LaTeX `\(...\)` and `\[...\]` delimiters by normalizing them to standard `$...$` inline math spans in `formatAssistantMath()` (`gemini-live-app/src/Markdown.jsx`).
+## [2026-12-20] Fix textarea typing lag and model name header
+**What We Accomplished:** Completely eliminated typing lag in the message textarea by switching from React-state binding (`setDraft`) on every keystroke to uncontrolled high-performance `inputDraftRef` syncing during `onInput`, while preserving ArrowUp/ArrowDown prompt history and clean clearing on send. Updated assistant message headers to display the active model name used (e.g. `gemini-4-helium`, `gemini-3.5-flash-lite`, `gemini-4-live`) instead of static `Gemini`.
 
-**Files Modified:** `gemini-live-app/src/Markdown.jsx`, `md/RECENT.md`.
+**Files Modified:** `gemini-live-app/src/main.jsx`, `md/RECENT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
 
