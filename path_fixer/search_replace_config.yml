@@ -6,6 +6,10 @@
 # framework and scripting formats added in the future). Binary files are skipped.
 extensions: []
 
+# File extensions to always skip during content search/replace
+exclude_extensions:
+  - ".snap"
+
 # Folder names to skip while walking the directory tree
 ignore:
   - ".git"
@@ -63,4 +67,3 @@ ignore:
   - ".vs"
   - ".mypy_cache"
   - ".pytest_cache"
-  - ".snap"

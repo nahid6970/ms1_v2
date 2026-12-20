@@ -149,13 +149,14 @@ class SearchReplaceWorker(QThread):
     finished = pyqtSignal(dict)
     match_found = pyqtSignal(str, str, int)  # file_path, match_type, count
 
-    def __init__(self, folder_paths, search_text, replace_text, file_extensions, ignore_folders=None, preview_only=False, search_in_paths=True):
+    def __init__(self, folder_paths, search_text, replace_text, file_extensions, ignore_folders=None, exclude_extensions=None, preview_only=False, search_in_paths=True):
         super().__init__()
         self.folder_paths = folder_paths  # Now a list of paths
         self.search_text = search_text
         self.replace_text = replace_text
         self.file_extensions = file_extensions
         self.ignore_folders = ignore_folders or []
+        self.exclude_extensions = [ext.lower() for ext in (exclude_extensions or [])]
         self.preview_only = preview_only
         self.search_in_paths = search_in_paths
         
@@ -228,6 +229,9 @@ class SearchReplaceWorker(QThread):
                     
                     for filename in files:
                         file_path = os.path.join(root, filename)
+
+                        if any(filename.lower().endswith(ext) for ext in self.exclude_extensions):
+                            continue
                         
                         # Check if search text appears in filename
                         if self.search_in_paths:
@@ -672,12 +676,14 @@ class SearchReplacePaths(QMainWindow):
         """Load extensions and ignore lists from YAML config file into attributes"""
         self.file_extensions = []
         self.ignore_folders = []
+        self.exclude_extensions = []
         try:
             if os.path.exists(self.yml_file):
                 with open(self.yml_file, 'r', encoding='utf-8') as f:
                     yml_config = yaml.safe_load(f)
                 self.file_extensions = yml_config.get("extensions", []) or []
                 self.ignore_folders = yml_config.get("ignore", []) or []
+                self.exclude_extensions = yml_config.get("exclude_extensions", []) or []
                 self.yaml_info_label.setText(
                     f"{len(self.file_extensions)} extensions · {len(self.ignore_folders)} ignored folders"
                 )
@@ -785,7 +791,7 @@ class SearchReplacePaths(QMainWindow):
         
         # Start worker thread in preview mode
         search_in_paths = self.search_paths_checkbox.isChecked()
-        self.worker = SearchReplaceWorker(valid_paths, search_text, "", file_extensions, ignore_folders=ignore_folders, preview_only=True, search_in_paths=search_in_paths)
+        self.worker = SearchReplaceWorker(valid_paths, search_text, "", file_extensions, ignore_folders=ignore_folders, exclude_extensions=self.exclude_extensions, preview_only=True, search_in_paths=search_in_paths)
         self.worker.progress.connect(self.on_progress)
         self.worker.match_found.connect(self.on_match_found)
         self.worker.finished.connect(self.on_preview_finished)
@@ -859,7 +865,7 @@ class SearchReplacePaths(QMainWindow):
         
         # Start worker thread
         search_in_paths = self.search_paths_checkbox.isChecked()
-        self.worker = SearchReplaceWorker(valid_paths, search_text, replace_text, file_extensions, ignore_folders=ignore_folders, preview_only=False, search_in_paths=search_in_paths)
+        self.worker = SearchReplaceWorker(valid_paths, search_text, replace_text, file_extensions, ignore_folders=ignore_folders, exclude_extensions=self.exclude_extensions, preview_only=False, search_in_paths=search_in_paths)
         self.worker.progress.connect(self.on_progress)
         self.worker.match_found.connect(self.on_match_found)
         self.worker.finished.connect(self.on_finished)
