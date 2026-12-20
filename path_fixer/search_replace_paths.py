@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QLabel, QLineEdit, QPushButton, 
                              QFileDialog, QMessageBox, QTextEdit, QGroupBox,
                              QProgressBar, QCheckBox, QListWidget, QListWidgetItem,
-                             QSplitter, QMenu, QDialog, QTabWidget)
+                             QSplitter, QMenu, QDialog, QTabWidget, QDialogButtonBox)
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QFont, QIcon
 from html import escape
@@ -396,6 +396,32 @@ class SearchReplacePaths(QMainWindow):
                 background-color: {CP_ORANGE}; 
                 color: {CP_BG};
             }}
+
+            QPushButton#FilterButton {{
+                background-color: {CP_PANEL};
+                border: 1px solid {CP_CYAN};
+                color: {CP_CYAN};
+                padding: 12px 12px;
+                min-width: 0;
+                font-weight: bold;
+            }}
+            QPushButton#FilterButton:hover {{
+                background-color: {CP_CYAN};
+                color: {CP_BG};
+            }}
+
+            QPushButton#DangerButton {{
+                background-color: {CP_PANEL};
+                border: 2px solid {CP_RED};
+                color: {CP_RED};
+                padding: 12px 24px;
+                font-size: 11pt;
+                font-weight: bold;
+            }}
+            QPushButton#DangerButton:hover {{
+                background-color: {CP_RED};
+                color: {CP_BG};
+            }}
             
             QGroupBox {{
                 border: 1px solid {CP_DIM}; 
@@ -600,9 +626,15 @@ class SearchReplacePaths(QMainWindow):
         self.preview_btn.setObjectName("AccentButton")
         self.preview_btn.clicked.connect(self.preview_matches)
         button_layout.addWidget(self.preview_btn)
+
+        self.extensions_btn = QPushButton("EXTENSION_FILTERS")
+        self.extensions_btn.setObjectName("FilterButton")
+        self.extensions_btn.setFixedHeight(46)
+        self.extensions_btn.clicked.connect(self.show_matched_extensions)
+        button_layout.addWidget(self.extensions_btn)
         
         self.execute_btn = QPushButton("EXECUTE_REPLACE")
-        self.execute_btn.setObjectName("AccentButton")
+        self.execute_btn.setObjectName("DangerButton")
         self.execute_btn.clicked.connect(self.execute_replace)
         button_layout.addWidget(self.execute_btn)
         
@@ -885,6 +917,60 @@ class SearchReplacePaths(QMainWindow):
         
         item = QListWidgetItem(item_text)
         self.matches_list.addItem(item)
+
+    def show_matched_extensions(self):
+        counts = {}
+        for file_path, match_type, _count in self.matches:
+            if match_type == "CONTENT":
+                ext = os.path.splitext(file_path)[1].lower() or "(no extension)"
+                counts[ext] = counts.get(ext, 0) + 1
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Matched file extensions")
+        dialog.resize(440, 360)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Select extensions to exclude from future content searches:"))
+        items = QListWidget()
+        for ext, count in sorted(counts.items()):
+            item = QListWidgetItem(f"{ext} — {count} matched file(s)")
+            item.setData(Qt.ItemDataRole.UserRole, ext)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            items.addItem(item)
+        layout.addWidget(items)
+        if not counts:
+            layout.addWidget(QLabel("No content-matched extensions in the current results. Run preview first."))
+
+        buttons = QDialogButtonBox()
+        session_btn = buttons.addButton("Exclude for session", QDialogButtonBox.ButtonRole.ActionRole)
+        save_btn = buttons.addButton("Save exclusions to YAML", QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.addButton(QDialogButtonBox.StandardButton.Close)
+        def apply_exclusions(persist):
+            selected = [items.item(i).data(Qt.ItemDataRole.UserRole)
+                        for i in range(items.count())
+                        if items.item(i).checkState() == Qt.CheckState.Checked]
+            if not selected:
+                QMessageBox.information(dialog, "No extensions selected", "Check at least one extension first.")
+                return
+            self.exclude_extensions = list(dict.fromkeys(
+                [e.lower() for e in self.exclude_extensions] + selected
+            ))
+            if persist:
+                try:
+                    with open(self.yml_file, "r", encoding="utf-8") as f:
+                        config = yaml.safe_load(f) or {}
+                    config["exclude_extensions"] = self.exclude_extensions
+                    with open(self.yml_file, "w", encoding="utf-8") as f:
+                        yaml.safe_dump(config, f, sort_keys=False, allow_unicode=True)
+                except Exception as error:
+                    QMessageBox.warning(dialog, "YAML save failed", str(error))
+                    return
+            dialog.accept()
+        session_btn.clicked.connect(lambda: apply_exclusions(False))
+        save_btn.clicked.connect(lambda: apply_exclusions(True))
+        layout.addWidget(buttons)
+        buttons.rejected.connect(dialog.reject)
+        dialog.exec()
     
     def on_progress(self, message):
         """Handle progress updates from worker thread"""
