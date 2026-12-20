@@ -73,3 +73,10 @@
 **Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`, `md/FEATURES.md`, `md/AI_CONTEXT.md`.
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
+
+## [2026-12-20] Auto-growing message composer textarea
+**What We Accomplished:** Converted `#message-input` from a single-line `<input>` to an auto-growing `<textarea>` (`rows={1}`) that expands vertically with `draft` length up to `160px` before scrolling internally. `Enter` submits the message and `Shift+Enter` inserts a newline. Updated `footer form` to `height: auto; min-height: 46px; align-items: flex-end;` so the send and mic buttons stay bottom-aligned as the composer grows.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
