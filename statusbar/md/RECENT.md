@@ -1,0 +1,68 @@
+# Recent Development Log
+
+## [2026-12-18] Gemini Live desktop app and project docs
+**What We Accomplished:** Electron-packaged Vite/React app; local Gemini bridge; MyPyGUI launcher; mic/transcript/audio UI; frameless window; custom controls; frequency-reactive mic indicator; reusable project docs.
+
+**Files Modified:** `mypygui_qt.py`, `.gitignore`, `gemini-live-app/`, `md/`, root `recent.md`.
+
+**Known Issues:** Verify Live API, model access, microphone, and playback on target device after audio changes.
+
+*Next: Keep docs aligned with implementation; rebuild app after source changes.*
+
+## [2026-12-19] Text mode, model selection, and Markdown
+**What We Accomplished:** Added a Voice/Text switch. Text mode keeps Gemini Live speech transcription and uses the selected text model for written answers. Added text-model choices and Markdown rendering for formatted responses, tables, and separators.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `src/Markdown.jsx`, `src/style.css`, `server.js`, local config, and `md/FEATURES.md` / `md/AI_CONTEXT.md`.
+
+**Build:** Run `npm run build:app` from `gemini-live-app/`; output is under `release/win-unpacked/`.
+
+
+## [2026-12-19] Gemini CLI mode
+**What We Accomplished:** Added a CLI mode that sends typed messages and Gemini Live transcripts through the local Gemini CLI failover proxy. Proxy settings are stored in the ignored local config.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `server.js`, `gemini_live_config.json`, and feature/context/UI docs.
+
+**Build:** From `gemini-live-app/`, run `npm run build:app` after closing the packaged app.
+
+
+## [2026-12-19] CLI continuity, tools, controls, and Live model selection
+**What We Accomplished:** Added full CLI tool-loop execution from CLI mode, persistent CLI transcript continuation, separate Text/CLI/Live model selectors, project-folder selection, CLI notification and memory flags, visible CLI activity/errors, app-managed system-status/time tools, raw Markdown responses, mode persistence, and three microphone modes. Added UTF-8 output for Unicode CLI responses.
+
+**Files Modified:** `gemini-live-app/src/`, `server.js`, `electron/main.cjs`, `electron/preload.cjs`, local ignored config, and `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py`.
+
+**Build:** `npm run build:app` from `gemini-live-app/`; successful builds output `release/win-unpacked/`.
+
+## [2026-12-19] Markdown rendering, spacing, and UTF-8 UI fixes
+**What We Accomplished:** Resolved literal `<br>` / `` `<br>` `` rendering in tables and lists via a `remarkBrTags` AST plugin (keeping raw HTML disabled and fenced code blocks untouched). Fixed excessive Markdown vertical spacing by resetting `white-space: normal` on `.markdown-content` and tuning compact margins (`h1`–`h6` at `18px 0 6px`, tables at `10px 0`, `p`/`ul`/`ol` at `0 0 6px`, `li` at `2px 0`). Fixed 12 mojibake UTF-8 strings in `src/main.jsx` (`✳`, `…`, `·`, `−`, `✓`).
+
+**Files Modified:** `gemini-live-app/src/Markdown.jsx`, `gemini-live-app/src/style.css`, `gemini-live-app/src/main.jsx`, `md/gemini-live-markdown-rendering-issue.md`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`.
+
+**Build:** Rebuilt successfully with `npm run build:app` to `release/win-unpacked/Gemini Live.exe`.
+
+## [2026-12-19] Chat UX upgrades, Settings controls, and wake-word fix
+**What We Accomplished:** Wired `.md-table-wrap` horizontal scrolling for Markdown tables; added SVG copy-icon buttons on fenced code blocks and below assistant messages (`.message-footer`); added response generation duration badges (`ms`/`s`/`m s`), pulsing streaming dot, and inline Retry on error messages; added `#clear-chat-button` and `localStorage` chat history persistence (`gemini-chat-history`, max 100 messages); fixed smart auto-scroll for voice mode (re-arms on spoken user transcripts, uses `requestAnimationFrame` after reflow, `120px` threshold); added **Always on top** Electron IPC toggle and **Custom wake word** input; fixed wake-word gating (disarmed on launch/switch, Unicode-aware boundary regex); grouped all Settings checkboxes inside `#settings-toggles`.
+
+**Files Modified:** `gemini-live-app/src/Markdown.jsx`, `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `gemini-live-app/electron/main.cjs`, `gemini-live-app/electron/preload.cjs`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`, `md/UI_UX.md`.
+
+**Build:** Rebuilt successfully with `npm run build:app` to `release/win-unpacked/Gemini Live.exe`.
+
+## [2026-12-19] Pinned loading status and CLI/Text auto-scroll fix
+**What We Accomplished:** Moved `#tool-loading-status` out of the scrollable `#conversation-view` container to sit directly above the composer footer (`flex: none`, `role="status"`, `aria-live="polite"`) so it stays visible regardless of conversation length. Fixed CLI/Text auto-scroll by tracking `lastScrollTopRef` so tall non-streaming `textReply` insertions no longer falsely disable auto-scroll, splitting scroll into its own `useEffect([messages, toolStatus])`, and following up with double `requestAnimationFrame` + a `120ms` timer.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`, `md/UI_UX.md`.
+
+**Build:** Rebuilt successfully with `npm run build:app` to `release/win-unpacked/Gemini Live.exe`.
+
+## [2026-12-19] Gemini CLI proxy usage tracking & integrations doc
+**What We Accomplished:** Added thread-safe, atomic `record_proxy_model_usage()` inside `GeminiFailoverRouter` (`generate()` and `open_stream()`) so Pi AI agent requests via `--proxy` increment `model_usage_counts` in `model_prefs.json` alongside Gemini Live CLI mode. Documented how Gemini Live and Pi connect to `Gemini_CLI` and the impact of moving project folders in `C:\Users\nahid\delta\ms1\Gemini_CLI\INTEGRATIONS.md`.
+
+**Files Modified:** `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py`, `C:\Users\nahid\delta\ms1\Gemini_CLI\INTEGRATIONS.md`, `C:\Users\nahid\delta\ms1\Gemini_CLI\recent.md`, `C:\Users\nahid\delta\ms1\Gemini_CLI\DOCUMENTATION_INDEX.md`, `md/RECENT.md`.
+
+**Notes:** Restart any running `gemini_cli.py --proxy` process to pick up proxy usage tracking. No `Gemini Live.exe` rebuild required.
+
+## [2026-12-20] Multi-conversation overflow menu and inline rename
+**What We Accomplished:** Replaced the header trash/clear button (`#clear-chat-button`) with a Conversations overflow button (`#conversations-button`). Opening `#conversations-dialog` lets users start a new conversation (`#new-conversation-button`), switch between saved conversations, rename them inline (`Enter`/blur to save, `Escape` to cancel), and delete them. Persisted conversations in `localStorage` (`gemini-conversations`, `gemini-active-conversation-id`) with automatic migration from legacy `gemini-chat-history`.
+
+**Files Modified:** `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/UI_UX.md`, `md/RECENT.md`.
+
+**Build:** Verified with `npm run build:web` in `gemini-live-app/`; run `npm run build:app` (after closing `Gemini Live.exe`) to package.

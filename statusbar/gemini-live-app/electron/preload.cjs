@@ -1,0 +1,1 @@
+const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{close:()=>ipcRenderer.send('window:close'),setAlwaysOnTop:value=>ipcRenderer.send('window:setAlwaysOnTop',!!value),listFonts:()=>ipcRenderer.invoke('fonts:list'),pickDirectory:()=>ipcRenderer.invoke('directory:pick')});

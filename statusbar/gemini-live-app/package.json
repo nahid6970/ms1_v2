@@ -1,0 +1,57 @@
+{
+  "name": "gemini-live-conversation",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.js",
+    "server": "node server.js",
+    "vite": "vite --host 127.0.0.1",
+    "server-and-vite": "concurrently -k \"npm:server\" \"npm:vite\"",
+    "desktop": "concurrently -k \"npm:dev\" \"npm:electron\"",
+    "electron": "electron .",
+    "build:web": "vite build",
+    "build:app": "npm run build:web && electron-builder --win dir"
+  },
+  "dependencies": {
+    "@google/genai": "^3.11.1",
+    "@vitejs/plugin-react": "latest",
+    "concurrently": "^9.2.1",
+    "katex": "^0.19.1",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-breaks": "^4.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "vite": "latest",
+    "ws": "^8.18.3"
+  },
+  "main": "electron/main.cjs",
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.delta.geminilive",
+    "productName": "Gemini Live",
+    "asar": false,
+    "files": [
+      "electron/**/*",
+      "dist/**/*",
+      "package.json",
+      "server.js",
+      "node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "Gemini-Live-${version}.${ext}"
+    }
+  }
+}

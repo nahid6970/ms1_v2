@@ -1,0 +1,6 @@
+gemini_live_config.json
+gemini-live-app/node_modules/
+gemini-live-app/dist/
+gemini-live-app/release/
+gemini-live-app/.vite/
+gemini-live-app/.env*

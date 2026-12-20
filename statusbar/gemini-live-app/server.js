@@ -1,0 +1,143 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cfgPath = process.env.GEMINI_LIVE_CONFIG_PATH || path.resolve(process.cwd(), '..', 'gemini_live_config.json');
+const cliModelsPath = process.env.GEMINI_CLI_MODELS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json';
+const server = http.createServer((req, res) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"service":"gemini-live-bridge"}');
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+const wss = new WebSocketServer({ server, path: '/live' });
+wss.on('connection', async (client, request) => {
+  let session;
+  let ai;
+  const requestedModel = new URL(request.url, 'http://127.0.0.1').searchParams.get('model');
+  const liveModel = ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-latest'].includes(requestedModel) ? requestedModel : null;
+  const send = value => client.readyState === WebSocket.OPEN && client.send(JSON.stringify(value));
+  try {
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (!cfg.api_key) throw new Error('API key missing in Gemini Live settings.');
+    ai = new GoogleGenAI({ apiKey: cfg.api_key, httpOptions: { apiVersion: 'v1beta' } });
+    session = await ai.live.connect({
+      model: liveModel || cfg.model || 'gemini-4-live',
+      config: {
+        responseModalities: ['AUDIO'], inputAudioTranscription: {}, outputAudioTranscription: {},
+        systemInstruction: 'Be a concise helpful voice assistant. Understand English and Bangla and reply naturally in the language the user speaks.'
+      },
+      callbacks: {
+        onmessage: message => {
+          const content = message.serverContent;
+          if (content?.inputTranscription?.text) send({ type: 'transcript', role: 'user', text: content.inputTranscription.text });
+          if (content?.outputTranscription?.text) send({ type: 'transcript', role: 'assistant', text: content.outputTranscription.text });
+          for (const part of content?.modelTurn?.parts || []) if (part.inlineData?.data) send({ type: 'audio', data: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000' });
+          if (content?.turnComplete) send({ type: 'turnComplete' });
+        },
+        onerror: error => send({ type: 'error', message: error.message || String(error) })
+      }
+    });
+    send({ type: 'status', status: 'Connected · Ready' });
+    const settings = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    send({ type: 'cliProjectRoot', path: settings.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli' });
+    send({ type: 'cliOptions', noNotify: Boolean(settings.cli_no_notify), noMemory: Boolean(settings.cli_no_memory) });
+    try {
+      const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
+      const models = catalog.providers?.['google-failover']?.models || [];
+      send({ type: 'cliModels', models: models.filter(model => typeof model.id === 'string').map(({ id, name }) => ({ id, name: name || id })) });
+    } catch { send({ type: 'cliModels', models: [] }); }
+    client.on('message', async raw => {
+      try {
+        const message = JSON.parse(raw);
+        if (message.type === 'setCliOptions') { const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); config.cli_no_notify = Boolean(message.noNotify); config.cli_no_memory = Boolean(message.noMemory); fs.writeFileSync(cfgPath, JSON.stringify(config, null, 2) + '\n', 'utf8'); send({ type: 'cliOptions', noNotify: config.cli_no_notify, noMemory: config.cli_no_memory }); }
+        else if (message.type === 'setCliProjectRoot') {
+          const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+          if (typeof message.path !== 'string' || !path.isAbsolute(message.path)) throw new Error('Choose a valid absolute project folder.');
+          config.cli_project_root = message.path;
+          fs.writeFileSync(cfgPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
+          send({ type: 'cliProjectRoot', path: config.cli_project_root });
+        }
+        else if (message.type === 'audio') session.sendRealtimeInput({ audio: { data: message.data, mimeType: 'audio/pcm;rate=16000' } });
+        else if (message.type === 'text') session.sendRealtimeInput({ text: message.text });
+        else if (message.type === 'textModel') {
+          const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+          const history = (Array.isArray(message.messages) ? message.messages : []).slice(-24)
+            .filter(item => typeof item?.text === 'string' && ['user', 'assistant'].includes(item.role))
+            .map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.text }] }));
+          if (!history.length || history.at(-1).role !== 'user') throw new Error('A user message is required.');
+          const result = await ai.models.generateContent({
+            model: ['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.1-flash-lite','gemini-3.8-flash'].includes(message.model) ? message.model : (cfg.text_model || 'gemini-3.5-flash-lite'),
+            contents: history,
+            config: { systemInstruction: 'Be a concise, helpful assistant. Understand English and Bangla and reply naturally in the language the user uses.' }
+          });
+          send({ type: 'textReply', text: result.text || '' });
+        }
+        else if (message.type === 'cliModel') {
+          const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+          const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
+          const availableModels = catalog.providers?.['google-failover']?.models || [];
+          const model = availableModels.some(item => item.id === message.model) ? message.model : (availableModels[0]?.id || 'gemini-3.5-flash-lite');
+          const lastPrompt = (Array.isArray(message.messages) ? message.messages : []).filter(item => item?.role === 'user').at(-1)?.text || '';
+          const conversation = lastPrompt;
+          if (!conversation) throw new Error('A user message is required.');
+          if (/\b(system|pc|computer|device)\b.{0,30}\b(status|health|specs?|information|info)\b|\b(check|show|get)\b.{0,20}\b(system|pc|computer)\b/i.test(lastPrompt)) {
+            send({ type: 'toolStatus', status: 'running', name: 'Checking system status…' });
+            const report = `**System status**\n\n- **Computer:** ${os.hostname()}\n- **Operating system:** ${os.type()} ${os.release()} (${os.arch()})\n- **Processors:** ${os.cpus().length}\n- **Memory:** ${(os.freemem() / 1024 ** 3).toFixed(1)} GB free of ${(os.totalmem() / 1024 ** 3).toFixed(1)} GB\n- **Uptime:** ${(os.uptime() / 3600).toFixed(1)} hours`;
+            send({ type: 'toolStatus', status: 'done', name: 'System status ready' });
+            send({ type: 'textReply', text: report });
+            return;
+          }
+          if (/\b(local )?time\b|\bwhat time is it\b/i.test(lastPrompt)) {
+            send({ type: 'toolStatus', status: 'running', name: 'Checking local time…' });
+            send({ type: 'toolStatus', status: 'done', name: 'Local time ready' });
+            send({ type: 'textReply', text: `Local time: ${new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' }).format(new Date())}` });
+            return;
+          }
+          if (!cfg.cli_api_password) throw new Error('Gemini CLI account password is missing from local settings.');
+          const script = process.env.GEMINI_CLI_SCRIPT || 'C:/Users/nahid/delta/ms1/Gemini_CLI/gemini_cli.py';
+          send({ type: 'toolStatus', status: 'running', name: 'Starting Gemini CLI…' });
+          const sessionPath = path.join(process.env.APPDATA || os.homedir(), 'Gemini Live', 'cli-session.json');
+          fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+          const sessionArgs = fs.existsSync(sessionPath) ? ['--load-transcript', sessionPath] : [];
+          const pythonExe = process.env.PYTHON_EXECUTABLE || 'python';
+          const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', conversation];
+          console.log(`[CLI DEBUG] Spawning: ${pythonExe} ${args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ')}`);
+          console.log(`[CLI DEBUG] Model: ${model}, Conversation: ${conversation.substring(0, 50)}...`);
+          const child = spawn(pythonExe, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+          let output = '', errors = '';
+          child.stdout.on('data', chunk => { const text = chunk.toString(); output += text; for (const line of text.split(/\r?\n/)) if (/tool|running|searching|reading|writing|screenshot|command/i.test(line)) send({ type: 'toolStatus', status: 'running', name: line.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 100) || 'Gemini CLI is working…' }); });
+          child.stderr.on('data', chunk => { errors += chunk.toString(); });
+          child.on('error', error => { console.log(`[CLI DEBUG] Error: ${error.message}`); send({ type: 'error', message: `Could not start Gemini CLI: ${error.message}` }); });
+          child.on('close', code => {
+            console.log(`[CLI DEBUG] Exit code: ${code}`);
+            console.log(`[CLI DEBUG] STDOUT (${output.length} chars): ${output.substring(0, 300)}`);
+            console.log(`[CLI DEBUG] STDERR (${errors.length} chars): ${errors.substring(0, 300)}`);
+            send({ type: 'toolStatus', status: 'done', name: '' });
+            if (code !== 0) { send({ type: 'cliFailed', message: (errors || output).replace(/\x1b\[[0-9;]*m/g, '').trim().slice(-1200) || `Gemini CLI exited with code ${code}.` }); return; }
+            const clean = output.replace(/\x1b\[[0-9;]*m/g, '').trim();
+            const responses = [...clean.matchAll(/__APP_RESPONSE_BEGIN__\s*([\s\S]*?)\s*__APP_RESPONSE_END__/g)];
+            send({ type: 'textReply', text: responses.at(-1)?.[1]?.trim() || clean || 'Gemini CLI finished without a text response.' });
+          });
+        }
+      } catch (error) {
+        send({ type: 'error', message: error.message || String(error) });
+      }
+    });
+  } catch (error) {
+    send({ type: 'error', message: error.message || String(error) });
+  }
+  client.on('close', () => { try { session?.close(); } catch {} });
+});
+server.listen(18765, '127.0.0.1', () => console.log('Gemini bridge listening at 127.0.0.1:18765'));
+
+
