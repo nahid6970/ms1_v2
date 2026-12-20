@@ -6,6 +6,7 @@ Gemini CLI is a Python command-line application for using Gemini models and loca
 - `gemini_cli.py`: main CLI implementation (includes `CodexExecClient` for `codex:*` models).
 - `codex_mcp_server.py`: pure-stdlib stdio MCP server (`gemini_cli_tools`) exposing desktop, screenshot/vision, browser, memory, and search tools to Codex CLI.
 - Codex MCP server configuration is injected for each `codex exec` invocation; it does not require a persistent `codex mcp add` entry. Codex runs with `--dangerously-bypass-approvals-and-sandbox` to support the requested desktop automation.
+- When started directly on a Codex model, Gemini account loading is deferred until `/mm` or `/test`. `/test` checks Gemini models with up to five concurrent requests, skips Codex models, hides every failed Gemini model from `/mm`, and restores passing models.
 - `skills/`: skill and instruction documents used by the application.
 - `pi/`: Pi integration setup.
 - `md/`: development documentation and feature guides.

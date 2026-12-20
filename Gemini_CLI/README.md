@@ -117,7 +117,7 @@ python .\gemini_terminal_cli\gemini_cli.py /system .\system_instruction.md
 - `/mm` - open the model picker (includes Gemini models and discovered `codex:*` models)
 - `/codex` - show Codex CLI status, set reasoning effort, or reset thread (`status`, `effort [level]`, `reset`)
 - `/effort [level]` - pick or set Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) interactively or directly
-- `/test` - test all Gemini models and hide only models reported unsupported (skips `codex:*`; loads a saved Gemini account if needed)
+- `/test` - test Gemini models five at a time and hide failures from `/mm` (skips `codex:*`; loads a saved Gemini account if needed)
 - `/testapi` - test every saved API account with the currently selected model
 - `/addapi` - add a named API key
 - `/loadapi` - load the first saved API account, or a named one
@@ -227,6 +227,7 @@ The CLI can route `codex:*` models (discovered from `~/.codex/models_cache.json`
 - **Image vision & element cache:** `take_screenshot` and `inspect_image` return MCP `image` content blocks directly to Codex. `os_take_screenshot()` caches detected UI elements in `screenshots/.last_elements.json` so `mouse_click_element(element_id=N)` clicks the exact labeled element from the last screenshot.
 - **Full access:** Codex runs with `--dangerously-bypass-approvals-and-sandbox`, so it can run commands and use exposed tools with the current user's access. Only use this mode with trusted prompts and projects.
 - **Pi failover isolation:** `/test` skips `codex:*` models and `sync_pi_failover_models()` keeps Pi's `google-failover` catalog Gemini-only.
+- **Model testing:** `/test` checks up to five Gemini models concurrently. Every failed model is added to `hidden_models` and removed from `/mm`; passing models are restored. Quota and account failures also count as failures and are hidden.
 
 ## Notes
 

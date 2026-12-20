@@ -6509,6 +6509,8 @@ def pick_tool_interactive(disabled_tools: Set[str], title_text: str = "Manage To
 
 
 def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[str]:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     speed_tags: Dict[str, str] = {}
     failed_models: List[str] = []
     passed_models: List[str] = []
@@ -6518,43 +6520,50 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
     print()
     title("Testing Models")
     skipped_codex = 0
+    gemini_models: List[Dict[str, Any]] = []
     for model in models:
         name = model_name(model)
         if is_codex_model(name):
             skipped_codex += 1
             print(f"- {short_model_name(model)} [{name}] ... SKIP (Codex CLI model)")
             continue
-        print(f"- {short_model_name(model)} [{name}] ... ", end="", flush=True)
+        gemini_models.append(model)
+
+    def run_test(model: Dict[str, Any]) -> Dict[str, Any]:
+        name = model_name(model)
         started = time.perf_counter()
         try:
             result = test_model(client, name, temperature=0.0)
             if normalize_text(result).strip() != "OK":
                 raise RuntimeError(f"Unexpected response: {result}")
-            elapsed = time.perf_counter() - started
-            speed_tag = classify_test_speed(elapsed)
-            speed_tags[name] = speed_tag
+            return {"name": name, "ok": True, "result": result, "elapsed": time.perf_counter() - started}
+        except Exception as exc:
+            return {"name": name, "ok": False, "error": str(exc), "elapsed": time.perf_counter() - started}
+
+    print(f"Checking {len(gemini_models)} Gemini models with up to 5 requests at once...")
+    results: Dict[str, Dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="gemini-model-test") as pool:
+        futures = {pool.submit(run_test, model): model_name(model) for model in gemini_models}
+        for future in as_completed(futures):
+            result = future.result()
+            results[result["name"]] = result
+
+    for model in gemini_models:
+        name = model_name(model)
+        result = results[name]
+        speed_tag = classify_test_speed(float(result["elapsed"]))
+        speed_tags[name] = speed_tag
+        if result["ok"]:
             passed += 1
             passed_models.append(name)
-            print(f"OK [{speed_tag}] ({result[:60]})")
-        except Exception as exc:
-            elapsed = time.perf_counter() - started
-            speed_tag = classify_test_speed(elapsed)
-            speed_tags[name] = speed_tag
-            failed += 1
-            failed_models.append(name)
-            error_text = str(exc)
-            lowered_error = error_text.lower()
-            unsupported_markers = (
-                "model not found", "not found for api version", "not supported",
-                "unsupported model", "model does not exist", "unknown model",
-            )
-            retryable_markers = GeminiFailoverRouter.RETRYABLE_MARKERS
-            is_retryable_failure = any(marker in lowered_error for marker in retryable_markers)
-            if not is_retryable_failure:
-                hide_candidates.append(name)
-                print(f"FAIL [{speed_tag}] ({error_text})")
-            else:
-                print(f"FAIL [{speed_tag}] [kept visible: temporary/account error] ({error_text})")
+            print(f"- {short_model_name(model)} [{name}] ... OK [{speed_tag}] ({str(result['result'])[:60]})")
+            continue
+        failed += 1
+        failed_models.append(name)
+        error_text = str(result["error"])
+        lowered_error = error_text.lower()
+        hide_candidates.append(name)
+        print(f"- {short_model_name(model)} [{name}] ... FAIL [{speed_tag}] ({error_text})")
     print()
     info(f"Test summary: {passed} passed, {failed} failed" + (f", {skipped_codex} Codex skipped." if skipped_codex else "."))
     test_all_models.last_speed_tags = speed_tags
@@ -8996,8 +9005,6 @@ def main() -> int:
                             hidden_models = [m for m in hidden_models if m not in passed_set]
                         hide_candidates = list(getattr(test_all_models, "last_hide_candidates", []))
                         hide_candidate_set = set(hide_candidates)
-                        # Quota, authentication, and service failures say nothing about
-                        # whether a model exists. Keep those models visible in /mm.
                         keep_visible = set(failed_models) - hide_candidate_set
                         hidden_models = [m for m in hidden_models if m not in keep_visible]
                         hidden_set = set(hidden_models)

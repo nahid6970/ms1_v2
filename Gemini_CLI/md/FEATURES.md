@@ -22,6 +22,11 @@ The detailed documents below are preserved as the source of feature behavior and
 **Description:** Runs local `codex:*` models via `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`, with model discovery from `~/.codex/models_cache.json`, transcript `codex_thread_id` persistence, `/codex` and `/effort` commands (with autocomplete and interactive picker), and a stdio MCP server exposing 27 non-overlapping CLI tools with MCP `image` return blocks for `take_screenshot`/`inspect_image` and cached element IDs (`screenshots/.last_elements.json`).
 **Documentation:** [README](../README.md), [Integrations](INTEGRATIONS.md), [AI context](AI_CONTEXT.md).
 
+## Gemini model testing and visibility
+**Status:** Implemented
+**Description:** `/test` loads the saved Gemini account if needed, checks up to five Gemini models concurrently, skips Codex models, hides failures from `/mm`, and restores models that pass.
+**Documentation:** [README model testing notes](../README.md#commands-inside-the-repl), [Integrations](INTEGRATIONS.md).
+
 ## Integrations
 **Status:** Documented
 **Description:** Connections to Gemini Live, Pi, and Codex CLI.
