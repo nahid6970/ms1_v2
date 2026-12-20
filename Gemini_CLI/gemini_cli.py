@@ -1166,6 +1166,7 @@ if Completer is not None:
             ("/summ", "Summarize and condense conversation to reduce tokens"),
             ("/mm", "Open model picker / switch model"),
             ("/codex", "Show Codex CLI status, set reasoning effort, or reset thread"),
+            ("/effort", "Pick or set Codex reasoning effort (low/medium/high/xhigh/max)"),
             ("/test", "Test all models and hide failures"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
@@ -1295,6 +1296,42 @@ if Completer is not None:
                                 display=display_name,
                                 display_meta=meta,
                             )
+                        return
+                    if cmd_lower == "/effort":
+                        effort_choices = [
+                            ("low", "Fastest, minimal reasoning"),
+                            ("medium", "Balanced speed and reasoning (default)"),
+                            ("high", "Deeper reasoning for harder tasks"),
+                            ("xhigh", "Extra-high reasoning depth"),
+                            ("max", "Maximum reasoning effort"),
+                        ]
+                        for eff, desc in effort_choices:
+                            if not arg_part or arg_part.lower() in eff:
+                                yield Completion(eff, start_position=-len(arg_part), display=eff, display_meta=desc)
+                        return
+                    if cmd_lower == "/codex":
+                        arg_lower = arg_part.lower()
+                        if arg_lower.startswith("effort "):
+                            eff_part = arg_part[7:].strip().lower()
+                            effort_choices = [
+                                ("low", "Fastest, minimal reasoning"),
+                                ("medium", "Balanced speed and reasoning (default)"),
+                                ("high", "Deeper reasoning for harder tasks"),
+                                ("xhigh", "Extra-high reasoning depth"),
+                                ("max", "Maximum reasoning effort"),
+                            ]
+                            for eff, desc in effort_choices:
+                                if not eff_part or eff_part in eff:
+                                    yield Completion(eff, start_position=-len(arg_part[7:]), display=eff, display_meta=desc)
+                            return
+                        sub_choices = [
+                            ("status", "Show Codex CLI binary, version, effort, and thread ID"),
+                            ("effort", "Pick or set reasoning effort (low/medium/high/xhigh/max)"),
+                            ("reset", "Start a fresh Codex thread on next turn"),
+                        ]
+                        for sc, desc in sub_choices:
+                            if not arg_part or arg_lower in sc:
+                                yield Completion(sc, start_position=-len(arg_part), display=sc, display_meta=desc)
                         return
                     if cmd_lower == "/alias":
                         # Suggest existing aliases or subcommands
@@ -7074,6 +7111,7 @@ def print_help() -> None:
               /summ                 Summarize & compress conversation into compact context
               /mm                   Open the model picker
               /codex                Codex CLI status, reasoning effort, or thread reset
+              /effort [level]       Pick or set Codex reasoning effort (low/medium/high/xhigh/max)
               /test                 Test all models and hide failures
               /testapi              Test saved API accounts with the selected model
               /api                  Open the API account picker
@@ -8963,7 +9001,53 @@ def main() -> int:
                             info(f"Model set to {client.model}")
                             persist_selection()
                     continue
-                if command == "/codex":
+                if command in {"/codex", "/effort"}:
+                    def _pick_or_set_codex_effort(raw_level: str) -> None:
+                        nonlocal codex_reasoning_effort
+                        level = raw_level.strip().lower()
+                        if level:
+                            if level in CODEX_REASONING_EFFORTS:
+                                codex_reasoning_effort = level
+                                persist_selection()
+                                info(f"Codex reasoning effort set to: {codex_reasoning_effort}")
+                            else:
+                                warn(f"Usage: /effort <{'|'.join(CODEX_REASONING_EFFORTS)}> (current: {codex_reasoning_effort})")
+                            return
+                        effort_items = [
+                            {"id": "low", "desc": "Fastest, minimal reasoning"},
+                            {"id": "medium", "desc": "Balanced speed and reasoning (default)"},
+                            {"id": "high", "desc": "Deeper reasoning for harder tasks"},
+                            {"id": "xhigh", "desc": "Extra-high reasoning depth"},
+                            {"id": "max", "desc": "Maximum reasoning effort"},
+                        ]
+                        def _render_effort(item: Dict[str, Any], _idx: int, selected: bool = False) -> str:
+                            eid = item["id"]
+                            active = "*" if eid == codex_reasoning_effort else " "
+                            marker = ">" if selected else " "
+                            row = f"{marker} {active} {eid:<8}  {item['desc']}"
+                            if selected:
+                                return _ansi_wrap(row, "48;5;24;97")
+                            if eid == codex_reasoning_effort:
+                                return _ansi_wrap(row, "32")
+                            return row
+                        chosen_eff = interactive_select(
+                            title_text="Select Codex Reasoning Effort",
+                            items=effort_items,
+                            render_item=_render_effort,
+                            header_lines=["    Effort    Description"],
+                            dynamic_footer=None,
+                            footer_lines=[f"  Current: {codex_reasoning_effort} | Up/Down to choose, Enter to save, Esc/Q to cancel."],
+                            instructions="",
+                        )
+                        if chosen_eff:
+                            codex_reasoning_effort = chosen_eff["id"]
+                            persist_selection()
+                            info(f"Codex reasoning effort set to: {codex_reasoning_effort}")
+
+                    if command == "/effort":
+                        _pick_or_set_codex_effort(remainder)
+                        continue
+
                     sub_parts = remainder.split(maxsplit=1)
                     sub = sub_parts[0].lower() if sub_parts else "status"
                     sub_arg = sub_parts[1].strip().lower() if len(sub_parts) > 1 else ""
@@ -8971,12 +9055,7 @@ def main() -> int:
                         codex_thread_id = None
                         info("Codex thread reset. Next Codex turn will start a fresh thread.")
                     elif sub == "effort":
-                        if sub_arg in CODEX_REASONING_EFFORTS:
-                            codex_reasoning_effort = sub_arg
-                            persist_selection()
-                            info(f"Codex reasoning effort set to: {codex_reasoning_effort}")
-                        else:
-                            warn(f"Usage: /codex effort <{'|'.join(CODEX_REASONING_EFFORTS)}> (current: {codex_reasoning_effort})")
+                        _pick_or_set_codex_effort(sub_arg)
                     else:
                         bin_path = codex_client.codex_bin or find_codex_binary()
                         info(f"Codex binary: {bin_path or 'not found'}")

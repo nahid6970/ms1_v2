@@ -114,8 +114,10 @@ python .\gemini_terminal_cli\gemini_cli.py /system .\system_instruction.md
 - `/exit` - quit
 - `/reset` - clear conversation
 - `/summ` - summarize & condense conversation into a structured briefing to reduce token usage for subsequent turns
-- `/mm` - open the model picker
-- `/test` - test all models and auto-hide failures
+- `/mm` - open the model picker (includes Gemini models and discovered `codex:*` models)
+- `/codex` - show Codex CLI status, set reasoning effort, or reset thread (`status`, `effort [level]`, `reset`)
+- `/effort [level]` - pick or set Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) interactively or directly
+- `/test` - test all Gemini models and auto-hide failures (skips `codex:*`)
 - `/testapi` - test every saved API account with the currently selected model
 - `/addapi` - add a named API key
 - `/loadapi` - load the first saved API account, or a named one
@@ -212,6 +214,17 @@ Keep disabled:
 ### Tool State (on/off)
 
 Disabled tools are stored in `model_prefs.json` under the `disabled_tools` array. Only disabled tool names are listed; if a tool is absent from the array, it's enabled. You can edit this manually or use `/tool` in the REPL.
+
+### Codex CLI integration & MCP tool bridge
+
+The CLI can route `codex:*` models (discovered from `~/.codex/models_cache.json`) through the local `codex` binary using `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`.
+
+- **Select a model:** run `/mm` and pick a model under the **Codex** group (e.g., `codex:gpt-6-luna`), or pass `--model codex:gpt-6-luna` on the command line (no Gemini API key required).
+- **Reasoning effort:** use `--reasoning-effort <low|medium|high|xhigh|max>`, `/effort [level]`, or `/codex effort [level]`. Running `/effort` with no argument opens an interactive picker and saves `codex_reasoning_effort` in `model_prefs.json`.
+- **Thread continuity:** `codex_thread_id` is saved in transcript JSON (`/save`, `/load`, `--load-transcript`, `--save-transcript`, `/resume`). Use `/reset` or `/codex reset` to start a fresh Codex thread.
+- **MCP tool bridge (`codex_mcp_server.py`):** automatically attached per run as `gemini_cli_tools`, exposing 27 non-overlapping CLI tools (screenshot, vision, GUI automation, browser automation, memory, `get_system_info`, web search). Set `CODEX_MCP_ALL_TOOLS=1` to also expose overlapping file/shell tools.
+- **Image vision & element cache:** `take_screenshot` and `inspect_image` return MCP `image` content blocks directly to Codex. `os_take_screenshot()` caches detected UI elements in `screenshots/.last_elements.json` so `mouse_click_element(element_id=N)` clicks the exact labeled element from the last screenshot.
+- **Pi failover isolation:** `/test` skips `codex:*` models and `sync_pi_failover_models()` keeps Pi's `google-failover` catalog Gemini-only.
 
 ## Notes
 
