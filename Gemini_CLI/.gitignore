@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+transcripts/
+session*.json
+.env
+api_accounts.json
+model_prefs.json
+prompt_history.txt
+*.png

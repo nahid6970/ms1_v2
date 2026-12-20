@@ -1,0 +1,33 @@
+QUICK START: Filling Web Forms
+
+The click_input_field() tool is now working!
+
+TELL YOUR AI:
+===============
+
+"Use click_input_field() to fill this form. For example:
+
+click_input_field(label_text='Applicant')
+keyboard_type(text='John Doe')
+
+click_input_field(label_text='Father')  
+keyboard_type(text='James Doe')
+
+click_input_field(label_text='Mother')
+keyboard_type(text='Jane Doe')
+
+Use partial label text - 'Applicant' instead of full 'Applicant's Name'
+Default offset is 50px which works for most web forms."
+
+THAT'S IT!
+==========
+
+The tool finds the label using OCR and clicks 50px to the right.
+Perfect for web browser forms!
+
+If clicks are still off:
+- Try offset_x=100 for wider forms
+- Try offset_x=30 for compact forms
+
+Example:
+click_input_field(label_text='Name', offset_x=100)

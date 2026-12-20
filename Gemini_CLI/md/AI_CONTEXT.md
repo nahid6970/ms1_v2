@@ -1,0 +1,18 @@
+# AI Context
+
+Gemini CLI is a Python command-line application for using Gemini models. The repository also documents browser automation, usage tracking, Gemini Live, and Pi integrations.
+
+## Entry points and supporting areas
+- `gemini_cli.py`: main CLI implementation.
+- `skills/`: skill and instruction documents used by the application.
+- `pi/`: Pi integration setup.
+- `md/`: development documentation and feature guides.
+
+## Important invariants
+- Keep the CLI's existing command-line and interactive workflows compatible when changing behavior.
+- Treat credentials and local configuration as sensitive; do not copy secrets into docs.
+- Browser automation guidance should describe the current implementation, and distinguish DOM/accessibility selectors from coordinate-based desktop automation.
+- Keep durable project context here concise; put session history in `RECENT.md`.
+
+## Workflow
+Read `dev.md` and the relevant topic guide before changing a feature. Document resolved defects in `PROBLEMS_AND_FIXES.md` and development sessions in `RECENT.md`.

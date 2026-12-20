@@ -1,0 +1,54 @@
+{
+  "summary": "Main memory index and core basic memories",
+  "basic_memories": {
+    "location": {
+      "content": "Dhaka, Bangladesh",
+      "updated_at": "2026-08-11-06:32:37.141226"
+    },
+    "hobby": {
+      "content": "Coding with AI",
+      "updated_at": "2026-08-11-06:33:14.705327"
+    },
+    "user_name": {
+      "content": "Nahid Ahmed",
+      "updated_at": "2026-08-11-06:38:08.777146"
+    },
+    "bitwarden_port_conflict": {
+      "content": "Bitwarden was previously using port 1455, which caused conflicts with other login platforms and development tools. If login issues occur, check for port 1455 conflicts.",
+      "updated_at": "2026-08-11-13:19:11.563770"
+    },
+    "user_email": {
+      "content": "nahid6970@gmail.com",
+      "updated_at": "2026-08-12-02:18:00.704297"
+    },
+    "syncoria_training": {
+      "content": "Trainee at Syncoria. Learning Odoo 19 for functional/ERP training. Trainer: Sadeka (sadeka@syncoria.com), contact/coordinator: Sheikh Faiyaz.",
+      "updated_at": "2026-08-12-02:18:02.416838"
+    },
+    "github_repo_ms1": {
+      "content": "nahid6970/ms1",
+      "updated_at": "2026-08-12-02:18:03.968943"
+    },
+    "user_designation": {
+      "content": "Business Analyst",
+      "updated_at": "2026-08-12-02:18:45.283155"
+    },
+    "youtube_subtitle_download_command": {
+      "content": "Command to download only English subtitles (.srt) for a YouTube playlist or video without downloading video/audio:\n\n```powershell\nyt-dlp --write-sub --write-auto-sub --sub-lang \"en,en-orig,en-US,en-GB\" --sub-format srt --convert-subs srt --skip-download -o \"%(playlist_index)02d - %(title)s.%(ext)s\" \"<PLAYLIST_OR_VIDEO_URL>\"\n```\n\nKey flags:\n- `--write-sub`: Downloads human-made English subtitles if available.\n- `--write-auto-sub`: Falls back to YouTube's auto-generated English subtitles if manual ones are missing.\n- `--sub-lang \"en,en-orig,en-US,en-GB\"`: Downloads English subtitle tracks.\n- `--sub-format srt --convert-subs srt`: Formats/converts subtitles to standard `.srt`.\n- `--skip-download`: Skips downloading the video and audio streams.\n- `-o \"%(playlist_index)02d - %(title)s.%(ext)s\"`: Formats the filenames with leading zero playlist numbering and video title.",
+      "updated_at": "2026-08-17-14:15:11.754291"
+    },
+    "dob_and_age_limit": {
+      "content": "Date of birth: 1999-01-01. Eligible for jobs up to 32 years old.",
+      "updated_at": "2026-09-09-09:17:41.954728"
+    },
+    "assistant_name": {
+      "content": "User named assistant Jason",
+      "updated_at": "2026-10-13-19:47:34.740888"
+    },
+    "current_movie_topic": {
+      "content": "Discussion about the movie 'Street Fight'.",
+      "updated_at": "2026-12-19-11:29:25.370286"
+    }
+  },
+  "sub_memories": {}
+}
