@@ -68,17 +68,18 @@ Instead of manually specifying pixel coordinates, you can now:
 ## Technical Details
 
 ### UI Element Detection
-- Uses Windows UI Automation API when available
-- Fallback to pywinauto if comtypes isn't available
-- Final fallback to Win32 API window enumeration
-- Detects: Windows, Buttons, Text fields, Menus, etc.
-- Returns up to 50 elements (prioritizes visible, enabled elements)
+- Uses `uiautomation` (Windows UI Automation API) as the primary backend with per-monitor DPI awareness (`_ensure_dpi_awareness()`)
+- Detects all visible **Desktop icons** (`SysListView32`) with exact physical pixel bounding boxes
+- Walks the active foreground window up to `maxDepth=14` (up to 80 interactive controls, including `Button`, `ListItem`, `MenuItem`, `TabItem`, `Hyperlink`, `Edit`, `ComboBox`, `CheckBox`, `RadioButton`, `SplitButton`, `TreeItem`)
+- When `mouse_click_element(search_text=...)` doesn't find a match in the initial list, performs a deep UIA fallback search (`maxDepth=20`) on the active foreground window (useful for HTML/browser controls)
+- Fallback to pywinauto if `uiautomation` isn't available, then Win32 API window enumeration
 
 ### Annotation Rendering
+- Cyan 100px major / 50px dashed minor pixel coordinate grid with top/bottom X-axis and left Y-axis ruler labels (offset by virtual desktop origin)
 - Green bounding boxes (`#00FF00`) around each element
 - Numbered labels with green background for visibility
 - Labels positioned above the element
-- Font: Arial 14pt for labels, 11pt for details
+- Font: Arial 14pt for labels, 11pt for details and ruler ticks
 
 ### Element Information
 Each detected element includes:

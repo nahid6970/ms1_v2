@@ -241,3 +241,10 @@ Possible enhancements:
 - Element similarity matching
 - Voice command integration
 - Multi-monitor support improvements
+
+## Recent Updates (2026-12-20)
+
+- **DPI Awareness & Virtual Screen Origin** (`e84d85e`): Added `_ensure_dpi_awareness()` and `_get_virtual_screen_origin()` so screenshots, UIA bounding boxes, and `SetCursorPos` share the same physical pixel space (including multi-monitor offsets).
+- **Pixel Coordinate Grid Overlay** (`e84d85e`): Added cyan 100px major / 50px dashed minor grid lines with top/bottom X and left Y ruler labels on annotated screenshots, plus an explicit prompt note to use real pixel coordinates (not 0–1000 normalized).
+- **`uiautomation` Backend & Desktop Icons** (`54d48c9`): Installed `uiautomation` (`comtypes`-backed) and updated `detect_ui_elements()` to detect all Desktop icons (`SysListView32`) and foreground window controls, increasing the screenshot listing up to 80 elements.
+- **Deep UIA Search Fallback** (`b65f752`): Increased foreground window `WalkControl` depth to `maxDepth=14` (up to 80 controls, adding `SplitButtonControl` and `TreeItemControl`) and added a `maxDepth=20` fallback search in `os_mouse_click_element(search_text=...)` for nested HTML/browser controls.
