@@ -117,7 +117,7 @@ python .\gemini_terminal_cli\gemini_cli.py /system .\system_instruction.md
 - `/mm` - open the model picker (includes Gemini models and discovered `codex:*` models)
 - `/codex` - show Codex CLI status, set reasoning effort, or reset thread (`status`, `effort [level]`, `reset`)
 - `/effort [level]` - pick or set Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) interactively or directly
-- `/test` - test all Gemini models and auto-hide failures (skips `codex:*`)
+- `/test` - test all Gemini models and hide only models reported unsupported (skips `codex:*`; loads a saved Gemini account if needed)
 - `/testapi` - test every saved API account with the currently selected model
 - `/addapi` - add a named API key
 - `/loadapi` - load the first saved API account, or a named one

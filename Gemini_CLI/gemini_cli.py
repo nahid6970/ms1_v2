@@ -1167,7 +1167,7 @@ if Completer is not None:
             ("/mm", "Open model picker / switch model"),
             ("/codex", "Show Codex CLI status, set reasoning effort, or reset thread"),
             ("/effort", "Pick or set Codex reasoning effort (low/medium/high/xhigh/max)"),
-            ("/test", "Test all models and hide failures"),
+            ("/test", "Test Gemini models; hide only unsupported models"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
             ("/settings", "Open interactive CLI settings"),
@@ -6512,6 +6512,7 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
     speed_tags: Dict[str, str] = {}
     failed_models: List[str] = []
     passed_models: List[str] = []
+    hide_candidates: List[str] = []
     passed = 0
     failed = 0
     print()
@@ -6541,11 +6542,20 @@ def test_all_models(client: GeminiClient, models: List[Dict[str, Any]]) -> List[
             speed_tags[name] = speed_tag
             failed += 1
             failed_models.append(name)
-            print(f"FAIL [{speed_tag}] ({exc})")
+            error_text = str(exc)
+            lowered_error = error_text.lower()
+            unsupported_markers = (
+                "model not found", "not found for api version", "not supported",
+                "unsupported model", "model does not exist", "unknown model",
+            )
+            if any(marker in lowered_error for marker in unsupported_markers):
+                hide_candidates.append(name)
+            print(f"FAIL [{speed_tag}] ({error_text})")
     print()
     info(f"Test summary: {passed} passed, {failed} failed" + (f", {skipped_codex} Codex skipped." if skipped_codex else "."))
     test_all_models.last_speed_tags = speed_tags
     test_all_models.last_passed_models = passed_models
+    test_all_models.last_hide_candidates = hide_candidates
     return failed_models
 
 
@@ -7112,7 +7122,7 @@ def print_help() -> None:
               /mm                   Open the model picker
               /codex                Codex CLI status, reasoning effort, or thread reset
               /effort [level]       Pick or set Codex reasoning effort (low/medium/high/xhigh/max)
-              /test                 Test all models and hide failures
+              /test                 Test Gemini models; hide only unsupported models
               /testapi              Test saved API accounts with the selected model
               /api                  Open the API account picker
               /device               Show detected terminal OS and input mode
@@ -8949,9 +8959,26 @@ def main() -> int:
                         model_usage_counts.update(fresh_prefs.get("model_usage_counts", {}))
                     except Exception:
                         pass  # If reload fails, continue with cached values
+                    # A session started directly on Codex intentionally skips Gemini
+                    # account loading at startup. Load the saved account lazily when
+                    # the user asks for the shared Gemini/Codex picker or Gemini tests.
+                    if not client.api_key:
+                        accounts = ensure_api_accounts_loaded()
+                        if accounts:
+                            account_name = (
+                                saved_last_api_account
+                                if saved_last_api_account in accounts
+                                else first_api_account_name(accounts)
+                            )
+                            if account_name:
+                                switch_api_account(account_name, accounts[account_name])
+                                client.api_key = api_key
                     if not model_cache:
                         refresh_model_cache()
                     if command == "/test" or remainder.lower() in {"test", "test all"}:
+                        if not client.api_key:
+                            warn("Gemini models cannot be tested until a Gemini API account is loaded. Use /api to load one.")
+                            continue
                         failed_models = test_all_models(client, model_cache)
                         speed_tags.update(getattr(test_all_models, "last_speed_tags", {}))
                         passed_models = list(getattr(test_all_models, "last_passed_models", []))
@@ -8963,15 +8990,23 @@ def main() -> int:
                         unhidden_count = sum(1 for m in hidden_models if m in passed_set)
                         if unhidden_count:
                             hidden_models = [m for m in hidden_models if m not in passed_set]
+                        hide_candidates = list(getattr(test_all_models, "last_hide_candidates", []))
+                        hide_candidate_set = set(hide_candidates)
+                        # Quota, authentication, and service failures say nothing about
+                        # whether a model exists. Keep those models visible in /mm.
+                        keep_visible = set(failed_models) - hide_candidate_set
+                        hidden_models = [m for m in hidden_models if m not in keep_visible]
                         hidden_set = set(hidden_models)
-                        new_hidden = [m for m in failed_models if m not in hidden_set]
+                        new_hidden = [m for m in hide_candidates if m not in hidden_set]
                         if new_hidden:
                             hidden_models.extend(new_hidden)
                         persist_selection()
                         if unhidden_count:
                             info(f"Restored {unhidden_count} passing model(s).")
                         if new_hidden:
-                            info(f"Auto-hidden {len(new_hidden)} failed model(s).")
+                            info(f"Auto-hidden {len(new_hidden)} unsupported model(s).")
+                        if keep_visible:
+                            info(f"Kept {len(keep_visible)} model(s) visible because failures may be temporary or account-related.")
                         continue
                     if remainder:
                         chosen = choose_model_from_list(model_cache, remainder)
