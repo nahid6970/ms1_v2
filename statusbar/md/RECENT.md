@@ -102,12 +102,12 @@
 
 **Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
 
-## [2026-12-20] CLI model dropdown reads from `model_prefs.json`
-**What We Accomplished:** Updated `gemini-live-app/server.js` (`loadCliModels()`) to populate and validate the CLI model dropdown from `C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json` using `model_usage_counts` (sorted highest usage first), with `Gemini_CLI/pi/models.json` (`providers['google-failover'].models`) kept as a fallback. Overridable via `GEMINI_CLI_MODEL_PREFS_PATH`.
+## [2026-12-20] Fix escaped `\(...\)` and `\[...\]` math delimiters
+**What We Accomplished:** Fixed math rendering for LaTeX `\(...\)` and `\[...\]` delimiters by normalizing them to standard `$...$` inline math spans in `formatAssistantMath()` (`gemini-live-app/src/Markdown.jsx`).
 
-**Files Modified:** `gemini-live-app/server.js`, `md/RECENT.md`, `md/FEATURES.md`.
+**Files Modified:** `gemini-live-app/src/Markdown.jsx`, `md/RECENT.md`.
 
-**Build:** Verified syntax with `node --check gemini-live-app/server.js` (passed). Close `Gemini Live.exe` and run `npm run build:app` once to package the updated `server.js`; future updates to `model_usage_counts` are read live on connect/send.
+**Build:** Verified with `npm run build:web` in `gemini-live-app/` (passed). Close `Gemini Live.exe` and run `npm run build:app` to update the packaged app.
 
 ## [2026-12-21] Composer reliability and mini-mode typing performance
 **What We Accomplished:** Updated the composer placeholder to show the selected model; fixed end-wake-to-input staging so Send and Enter use the staged transcript; restored textarea resizing when external drafts change; moved normal keystrokes to native uncontrolled textarea updates to avoid rerendering the whole chat on each key; and constrained mini-mode long drafts to a scrollable 80px textarea while keeping mini window height in sync.
