@@ -1,43 +1,65 @@
-# DeskDive Windows Setup & Troubleshooting Notes
+# DeskDive Windows Setup, MCP & Rebuild Guide
 
-## Environment
-- **DeskDive version:** `0.4.1`
+Complete reference for reinstalling, configuring, fixing, and connecting DeskDive after a fresh Windows setup.
+
+## Key Paths
 - **Binary:** `C:\Users\nahid\AppData\Local\DeskDive\bin\deskdive.exe`
 - **Config:** `C:\Users\nahid\.config\deskdive\deskdive.toml`
 - **Credentials:** `C:\Users\nahid\.config\deskdive\env` (`GEMINI_API_KEY`)
 - **Daemon log:** `C:\Users\nahid\.config\deskdive\run\daemon.log`
+- **Codex MCP config:** `C:\Users\nahid\.codex\config.toml`
+- **DeskDive version tested:** `0.4.1`
 
 ---
 
-## Issues Found
+## 1. Fresh PC Install & User `PATH`
 
-### 1. Stale daemon stuck in `terminated`
-- `deskdive run --text-only --prompt "Describe the active window."` failed with:
-  ```
-  Stopped
-  DeskDive: Action blocked by session state (Terminated)
-  ```
-- `deskdive session reset` reported success, but left the daemon in `state: "terminated"` with `active_route: null`.
-- `deskdive daemon restart` does not exist in `deskdive 0.4.1`.
-- **Fix:** Use `deskdive session resume` to leave `terminated`/`paused`, or restart cleanly with `deskdive daemon stop` followed by `deskdive daemon start`.
+Install DeskDive:
+```powershell
+irm https://raw.githubusercontent.com/lymvista/DeskDive/main/scripts/install.ps1 | iex
+```
 
-### 2. `gemini-live` routing conflicted with `--text-only`
-- The original config routed both `speech` and `brain` to `gemini-live`.
-- On a fresh start, the daemon immediately entered `listening` (voice mode) and held the control lock.
-- Running `deskdive run --text-only --prompt "..."` then failed with `Command cancelled` or `Control busy (owned by Voice)`.
-- **Fix:** Set `speech = "disabled"` and route `brain` to an HTTP provider for text-only use (keeping `[providers.gemini-live]` defined for optional voice use later).
+Add the install directory to your persistent Windows User `PATH`:
+```powershell
+$dir = "$env:LOCALAPPDATA\DeskDive\bin"
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$parts = @()
+if ($userPath) { $parts = $userPath -split ";" | Where-Object { $_ -ne "" } }
+if ($parts -notcontains $dir) {
+  [Environment]::SetEnvironmentVariable("Path", (($parts + $dir) -join ";"), "User")
+  Write-Output "Added to User PATH: $dir"
+}
+```
 
-### 3. `gemini-2.5-flash` deprecated on the API key
-- Calling `generateContent` with `gemini-2.5-flash` returned HTTP `404`:
-  > `This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite...`
-- Checking the available models endpoint confirmed `gemini-4-live` and `gemini-3.5-flash-lite` are available on the key.
-- **Fix:** Configured `[providers.gemini_http]` with `model = "gemini-3.5-flash-lite"`.
+Open a **new** terminal window, then verify:
+```powershell
+deskdive doctor
+```
 
 ---
 
-## Final Configuration (`C:\Users\nahid\.config\deskdive\deskdive.toml`)
+## 2. Store Credentials
+
+Save `GEMINI_API_KEY` (never put secrets in `deskdive.toml`):
+```powershell
+# Preferred: stores in ~/.config/deskdive/env
+$env:GEMINI_API_KEY | deskdive credential set GEMINI_API_KEY
+
+# Verify key name is stored (values are never printed)
+deskdive credential list --json
+```
+
+---
+
+## 3. Configure `deskdive.toml` (Text-Only + Optional Voice)
+
+Edit `C:\Users\nahid\.config\deskdive\deskdive.toml`:
 
 ```toml
+version = 1
+
+[providers]
+
 [providers.gemini-live]
 kind = "gemini-live"
 
@@ -52,53 +74,146 @@ brain = "gemini_http"
 decide = "local"
 motor = "direct"
 verify = "os"
+
+[control]
+execution_mode = "standard"
+pacing = "standard"
 ```
+
+### Why this config?
+- **`speech = "disabled"` + `brain = "gemini_http"`** prevents `gemini-live` from claiming voice mode and blocking `--text-only` runs.
+- **`model = "gemini-3.5-flash-lite"`** avoids the HTTP `404` on `gemini-2.5-flash` (deprecated for new users on the API key).
+- **`[providers.gemini-live]`** is kept defined in case you want to switch back to voice later.
 
 ---
 
-## Added DeskDive to User `PATH`
+## 4. Connect MCP (Codex & Other Hosts)
 
-Persisted `C:\Users\nahid\AppData\Local\DeskDive\bin` in the Windows User `Path` environment variable:
-
+### Standalone Codex CLI
 ```powershell
-$dir = "C:\Users\nahid\AppData\Local\DeskDive\bin"
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$parts = @()
-if ($userPath) { $parts = $userPath -split ";" | Where-Object { $_ -ne "" } }
-if ($parts -notcontains $dir) {
-  [Environment]::SetEnvironmentVariable("Path", (($parts + $dir) -join ";"), "User")
-}
+deskdive connect codex
 ```
 
-Open a new terminal window for `deskdive` to be available automatically.
+This adds the following to `C:\Users\nahid\.codex\config.toml`:
+```toml
+[mcp_servers.deskdive]
+command = 'C:\Users\nahid\AppData\Local\DeskDive\bin\deskdive.exe'
+args = ["mcp"]
+```
+
+Other supported hosts:
+```powershell
+deskdive connect claude-code
+deskdive connect opencode
+deskdive connect cursor
+
+# Remove registration
+deskdive disconnect codex
+```
+
+### How to navigate with Codex vs. `deskdive run`
+These are **two separate modes**:
+
+| Mode | Which model thinks/navigates | How to use |
+| --- | --- | --- |
+| **`deskdive run` / `deskdive ui`** | `brain` from `deskdive.toml` (`gemini-3.5-flash-lite`) | `deskdive run --text-only --prompt "..."` |
+| **Codex via MCP** | **Codex** (calls `desktop_observe` & `desktop_act` directly; does **not** use Gemini) | Open a new `codex` session (or pick `codex:*` in `Gemini_CLI`) and ask it to use DeskDive to observe/control the screen |
+
+> DeskDive cannot call your ChatGPT/Codex CLI subscription directly as a `brain` inside `deskdive run` (that would require `OPENAI_API_KEY` + an `openai`/`openai-compat` provider in `deskdive.toml`).
+
+### Inside `Gemini_CLI`
+- **Codex models (`codex:*` via `/mm`):** already wired in `gemini_cli.py`. Unless `--no-tools` is passed, it automatically attaches:
+  - `gemini_cli_tools` (`codex_mcp_server.py`)
+  - `deskdive` (`deskdive.exe mcp` — `desktop_observe`, `desktop_act`)
+- **Gemini models in `Gemini_CLI`:** not yet wired to DeskDive MCP (they currently use the built-in Python GUI/vision tools).
 
 ---
 
-## Verification
+## 5. Common Issues & Fixes
 
-- Verified `gemini-http` + `gemini-3.5-flash-lite` + `speech = "disabled"` with:
+### `Action blocked by session state (Terminated)`
+- `deskdive session reset` can report success while leaving `state: "terminated"` and `active_route: null`.
+- `deskdive daemon restart` does **not** exist in `0.4.1`.
+- **Fix:**
   ```powershell
-  deskdive run --text-only --headless --prompt "Describe the active window in one short sentence."
+  deskdive session resume
+  # or restart the daemon cleanly:
+  deskdive daemon stop
+  deskdive daemon start
   ```
-  Result: `Ready`, exit code `0`, HTTP round-trip logged in `daemon.log` (`request_ms=2356`).
-- Verified `C:\Users\nahid\AppData\Local\DeskDive\bin` is persisted in User `Path`.
-- Started the daemon against the updated config (`active_route: "gemini_http/gemini-3.5-flash-lite"`, `state: "ready"`).
+
+### `Command cancelled` or `Control busy (owned by Voice)`
+- Happens when both `speech` and `brain` are routed to `gemini-live` and you run `--text-only`, because the daemon enters `listening` mode on startup.
+- **Fix:** Set `speech = "disabled"` and `brain = "gemini_http"` in `deskdive.toml`, then `deskdive daemon stop` and `deskdive daemon start`.
+
+### `Command failed` with HTTP `404` on Gemini
+- `gemini-2.5-flash` is deprecated for new users on the API key.
+- **Fix:** Use `model = "gemini-3.5-flash-lite"` under `[providers.gemini_http]`.
+
+### Session auto-pauses (`"state": "paused"`)
+- Physical mouse/keyboard movement triggers DeskDive's takeover safety pause.
+- **Fix:**
+  ```powershell
+  deskdive session resume
+  ```
+
+### Codex doesn't see DeskDive MCP tools
+- Start a **new** Codex session after running `deskdive connect codex`.
+- Verify `[mcp_servers.deskdive]` is present in `C:\Users\nahid\.codex\config.toml`.
+- Verify `deskdive mcp --print-config` works and `deskdive` is on `PATH`.
 
 ---
 
-## Quick Usage
+## 6. Useful Commands
 
+### Daily Use
 ```powershell
-# Run a text-only prompt (open a new terminal after the PATH change)
 deskdive run --text-only --prompt "Describe the active window."
-
-# If physical mouse/keyboard input auto-pauses the session
-deskdive session resume
-
-# Check daemon and session state
-deskdive session status --json
-
-# Restart the daemon cleanly (there is no `daemon restart`)
-deskdive daemon stop
-deskdive daemon start
+deskdive run --text-only --headless --prompt "Describe the active window."
+deskdive ui
+deskdive doctor
+deskdive doctor --json
 ```
+
+### Daemon & Session Management
+```powershell
+deskdive daemon start
+deskdive daemon stop
+deskdive daemon status --json
+deskdive daemon logs --json
+
+deskdive session status --json
+deskdive session resume
+deskdive session pause
+deskdive session stop
+deskdive session reset
+```
+
+### Providers, Config & Credentials
+```powershell
+deskdive config show --json
+deskdive provider list --json
+deskdive provider test gemini-live --json
+deskdive credential list --json
+```
+
+### MCP, Recording & History
+```powershell
+deskdive mcp --print-config
+deskdive mcp --headless
+deskdive connect codex
+deskdive disconnect codex
+deskdive record --help
+deskdive history --json
+deskdive usage --json
+```
+
+---
+
+## 7. Quick Rebuild Verification Checklist
+1. `deskdive doctor` → all checks `[ok]`
+2. `deskdive credential list --json` → contains `GEMINI_API_KEY`
+3. `deskdive daemon start` → `deskdive session status --json` shows `state: "ready"` and `active_route: "gemini_http/gemini-3.5-flash-lite"`
+4. `deskdive run --text-only --headless --prompt "Describe the active window in one short sentence."` → exits `0`
+5. `deskdive connect codex` → `[mcp_servers.deskdive]` appears in `C:\Users\nahid\.codex\config.toml`
+6. Open a new Codex session (or `Gemini_CLI` with a `codex:*` model) and confirm it can call `desktop_observe`
