@@ -19,7 +19,7 @@ The detailed documents below are preserved as the source of feature behavior and
 
 ## Codex CLI & MCP tool bridge
 **Status:** Implemented (`gemini_cli.py`, `codex_mcp_server.py`)
-**Description:** Runs local `codex:*` models via `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`, with model discovery from `~/.codex/models_cache.json`, transcript `codex_thread_id` persistence, `/codex` and `/effort` commands (with autocomplete and interactive picker), and a stdio MCP server exposing 27 non-overlapping CLI tools with MCP `image` return blocks for `take_screenshot`/`inspect_image` and cached element IDs (`screenshots/.last_elements.json`).
+**Description:** Runs local `codex:*` models via `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`, with model discovery from `~/.codex/models_cache.json`, transcript `codex_thread_id` persistence, `/codex` and `/effort` commands (with autocomplete and interactive picker), and a stdio MCP server exposing 36 non-overlapping CLI tools (including `double_click*`, `right_click*`, `list_windows`/`focus_window`, `get_clipboard`/`set_clipboard`, `wait_ms`, `keyboard_type` `clear_first`/`press_enter`, and `@ref`-aware `browser_*` descriptions) with MCP `image` return blocks for `take_screenshot`/`inspect_image` and cached element IDs (`screenshots/.last_elements.json`).
 **Documentation:** [README](../README.md), [Integrations](INTEGRATIONS.md), [AI context](AI_CONTEXT.md).
 
 ## Gemini model testing and visibility

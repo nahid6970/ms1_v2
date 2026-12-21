@@ -5,6 +5,15 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-20] - Automation tool improvements (`right_click`, window/clipboard/wait, `@ref` docs)
+**What We Accomplished:**
+- Added `right_click(x, y)` and `right_click_element(element_id=... or search_text=...)` alongside `double_click`/`double_click_element`.
+- Added `clear_first` and `press_enter` optional flags to `keyboard_type`.
+- Added `list_windows(filter_text="")`, `focus_window(title_query)`, `get_clipboard()`, `set_clipboard(text)`, and `wait_ms(ms)` (all exposed automatically via `codex_mcp_server.py`, now 36 tools).
+- Updated `browser_click`, `browser_type`, `browser_select`, `browser_get_text`, `browser_wait`, and `browser_snapshot` descriptions in `gemini_cli.py` to document `@ref` selectors.
+- Verified with `py_compile`, `git diff --check`, and an MCP stdio probe (`tools/list`, `wait_ms`, `list_windows`).
+**Files Modified:** `gemini_cli.py`, `README.md`, `md/FEATURES.md`, `md/recent.md`.
+
 ## [2026-12-20] - Codex CLI integration, MCP bridge, and `/effort` picker
 **What We Accomplished:**
 - Added `CodexExecClient` and `codex:*` model discovery in `gemini_cli.py` using `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`.

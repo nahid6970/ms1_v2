@@ -2777,6 +2777,143 @@ def os_mouse_scroll(amount: int) -> str:
         return f"Error scrolling mouse: {exc}"
 
 
+def os_list_windows(filter_text: str = "") -> str:
+    """List visible top-level Windows application windows."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        windows: List[str] = []
+        needle = filter_text.strip().lower()
+
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+        def _enum_cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title_text = buf.value.strip()
+            if not title_text:
+                return True
+            if needle and needle not in title_text.lower():
+                return True
+            pid = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            windows.append(f"[{len(windows) + 1}] hwnd={hwnd} pid={pid.value} title='{title_text}'")
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+        if not windows:
+            return f"No visible windows found{f' matching {filter_text!r}' if needle else ''}."
+        return f"Visible Windows ({len(windows)}):\n" + "\n".join(windows)
+    except Exception as exc:
+        return f"Error listing windows: {exc}"
+
+
+def os_focus_window(title_query: str) -> str:
+    """Bring a visible top-level window matching title_query to the foreground."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        needle = title_query.strip().lower()
+        if not needle:
+            return "Error: title_query is required."
+
+        user32 = ctypes.windll.user32
+        matches: List[tuple[int, str]] = []
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+        def _enum_cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title_text = buf.value.strip()
+            if title_text and needle in title_text.lower():
+                matches.append((int(hwnd), title_text))
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+        if not matches:
+            return f"Error: no visible window matching '{title_query}'."
+
+        hwnd, matched_title = matches[0]
+        SW_RESTORE = 9
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        return f"Focused window '{matched_title}' (hwnd={hwnd})."
+    except Exception as exc:
+        return f"Error focusing window: {exc}"
+
+
+def os_get_clipboard() -> str:
+    """Read plain text from the system clipboard on Windows."""
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip()
+            return f"Error reading clipboard: {err or f'exit code {proc.returncode}'}"
+        text = proc.stdout
+        if text.endswith("\r\n"):
+            text = text[:-2]
+        elif text.endswith("\n"):
+            text = text[:-1]
+        if not text:
+            return "Clipboard is empty."
+        return text
+    except Exception as exc:
+        return f"Error reading clipboard: {exc}"
+
+
+def os_set_clipboard(text: str) -> str:
+    """Write Unicode text to the system clipboard on Windows."""
+    try:
+        proc = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+            ],
+            input=text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip()
+            return f"Error setting clipboard: {err or f'exit code {proc.returncode}'}"
+        return f"Copied {len(text)} character(s) to clipboard."
+    except Exception as exc:
+        return f"Error setting clipboard: {exc}"
+
+
+def os_wait_ms(ms: int) -> str:
+    """Pause execution for the requested number of milliseconds (clamped 0..30000)."""
+    clamped = max(0, min(30000, int(ms)))
+    time.sleep(clamped / 1000.0)
+    return f"Waited {clamped} ms."
+
+
 def check_agent_browser() -> str:
     """Check if agent-browser command is available on the system."""
     try:
@@ -4053,6 +4190,18 @@ FUNCTIONS = {
             "required": ["x", "y"],
         },
     },
+    "right_click": {
+        "name": "right_click",
+        "description": "Right-click at the supplied screen coordinates to open a context menu. Always performs a right mouse button click.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "x": {"type": "INTEGER", "description": "Target screen X coordinate."},
+                "y": {"type": "INTEGER", "description": "Target screen Y coordinate."},
+            },
+            "required": ["x", "y"],
+        },
+    },
     "mouse_move": {
         "name": "mouse_move",
         "description": "Move the mouse cursor to specific (x, y) pixel coordinates on screen.",
@@ -4082,12 +4231,14 @@ FUNCTIONS = {
     },
     "keyboard_type": {
         "name": "keyboard_type",
-        "description": "Type a string of text into the active focused window or input field. Ensure the target field is focused first (click it if needed).",
+        "description": "Type a string of text into the active focused window or input field. Ensure the target field is focused first (click it if needed). Optionally clear existing text first (Ctrl+A + Backspace) and/or press Enter afterwards.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "text": {"type": "STRING", "description": "The exact text string to type."},
                 "delay_ms": {"type": "INTEGER", "description": "Optional delay in milliseconds between keystrokes (default: 20ms, range: 10-200ms)."},
+                "clear_first": {"type": "BOOLEAN", "description": "If true, send Ctrl+A then Backspace before typing (default: false)."},
+                "press_enter": {"type": "BOOLEAN", "description": "If true, press Enter after typing (default: false)."},
             },
             "required": ["text"],
         },
@@ -4137,6 +4288,65 @@ FUNCTIONS = {
             },
         },
     },
+    "right_click_element": {
+        "name": "right_click_element",
+        "description": "Right-click a UI element by its ID from the last annotated screenshot or by matching visible text to open its context menu.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "element_id": {"type": "INTEGER", "description": "Number shown on the most recent annotated screenshot."},
+                "search_text": {"type": "STRING", "description": "Visible element text to locate and right-click."},
+            },
+        },
+    },
+    "list_windows": {
+        "name": "list_windows",
+        "description": "List visible top-level Windows application windows with their titles, HWND, and PID. Useful before calling focus_window.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "filter_text": {"type": "STRING", "description": "Optional case-insensitive substring to filter window titles."},
+            },
+        },
+    },
+    "focus_window": {
+        "name": "focus_window",
+        "description": "Restore (if minimized) and bring a visible Windows application window matching title_query to the foreground.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "title_query": {"type": "STRING", "description": "Case-insensitive substring of the target window title."},
+            },
+            "required": ["title_query"],
+        },
+    },
+    "get_clipboard": {
+        "name": "get_clipboard",
+        "description": "Read plain text from the Windows clipboard.",
+        "parameters": {"type": "OBJECT", "properties": {}},
+    },
+    "set_clipboard": {
+        "name": "set_clipboard",
+        "description": "Write Unicode text to the Windows clipboard (fast lossless alternative to keyboard_type for long text, URLs, or Unicode like Bangla; follow with keyboard_hotkey('ctrl+v')).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "text": {"type": "STRING", "description": "Exact Unicode text to copy to the clipboard."},
+            },
+            "required": ["text"],
+        },
+    },
+    "wait_ms": {
+        "name": "wait_ms",
+        "description": "Wait for a short duration in milliseconds (0-30000) so an app or UI animation finishes rendering before the next screenshot or action.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "ms": {"type": "INTEGER", "description": "Milliseconds to wait (0-30000)."},
+            },
+            "required": ["ms"],
+        },
+    },
     "find_text_on_screen": {
         "name": "find_text_on_screen",
         "description": "Find text on screen using OCR. Requires pytesseract and Tesseract-OCR to be installed. Returns coordinates of text locations.",
@@ -4179,22 +4389,22 @@ FUNCTIONS = {
     },
     "browser_click": {
         "name": "browser_click",
-        "description": "Click element in agent-browser by CSS selector. Examples: 'input[name=\"email\"]', '#submit-button', '.login-btn'",
+        "description": "Click element in agent-browser by CSS selector OR accessibility @ref from browser_snapshot(). Examples: '#submit-button', 'input[name=\"email\"]', '@e1234'.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "selector": {"type": "STRING", "description": "CSS selector for element"}
+                "selector": {"type": "STRING", "description": "CSS selector or @ref from browser_snapshot() (e.g. '@e1234')."}
             },
             "required": ["selector"]
         }
     },
     "browser_type": {
         "name": "browser_type",
-        "description": "Type text into input field in agent-browser by CSS selector",
+        "description": "Type text into input field in agent-browser by CSS selector OR accessibility @ref from browser_snapshot(). Examples: '[name=\"email\"]', '@e2339'.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "selector": {"type": "STRING", "description": "CSS selector for input field"},
+                "selector": {"type": "STRING", "description": "CSS selector or @ref from browser_snapshot() (e.g. '@e2339')."},
                 "text": {"type": "STRING", "description": "Text to type"}
             },
             "required": ["selector", "text"]
@@ -4202,11 +4412,11 @@ FUNCTIONS = {
     },
     "browser_select": {
         "name": "browser_select",
-        "description": "Select option from dropdown in agent-browser by CSS selector",
+        "description": "Select option from dropdown in agent-browser by CSS selector OR accessibility @ref from browser_snapshot(). Examples: '[name=\"country\"]', '@e5678'.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "selector": {"type": "STRING", "description": "CSS selector for select element"},
+                "selector": {"type": "STRING", "description": "CSS selector or @ref from browser_snapshot() (e.g. '@e5678')."},
                 "value": {"type": "STRING", "description": "Option value or visible text to select"}
             },
             "required": ["selector", "value"]
@@ -4214,22 +4424,22 @@ FUNCTIONS = {
     },
     "browser_get_text": {
         "name": "browser_get_text",
-        "description": "Get text content from element in agent-browser by CSS selector",
+        "description": "Get text content from element in agent-browser by CSS selector OR accessibility @ref from browser_snapshot().",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "selector": {"type": "STRING", "description": "CSS selector for element"}
+                "selector": {"type": "STRING", "description": "CSS selector or @ref from browser_snapshot()."}
             },
             "required": ["selector"]
         }
     },
     "browser_wait": {
         "name": "browser_wait",
-        "description": "Wait for element to appear in agent-browser by CSS selector",
+        "description": "Wait for element to appear in agent-browser by CSS selector OR accessibility @ref.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "selector": {"type": "STRING", "description": "CSS selector to wait for"},
+                "selector": {"type": "STRING", "description": "CSS selector or @ref to wait for"},
                 "timeout": {"type": "INTEGER", "description": "Seconds to wait (default: 10)"}
             },
             "required": ["selector"]
@@ -4237,7 +4447,7 @@ FUNCTIONS = {
     },
     "browser_snapshot": {
         "name": "browser_snapshot",
-        "description": "Get HTML snapshot of current page in agent-browser. Use this to inspect page structure and find correct CSS selectors when other browser commands fail.",
+        "description": "Get accessibility tree snapshot of current page in agent-browser with @ref values (like @e2339). Use these @refs as selectors in browser_click/browser_type/browser_select when elements lack name/id attributes.",
         "parameters": {"type": "OBJECT", "properties": {}}
     },
     "browser_inspect_form": {
@@ -4362,6 +4572,8 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         return os_mouse_click(int(x) if x is not None else None, int(y) if y is not None else None, button=button, modifiers=modifiers)
     if name == "double_click":
         return os_mouse_click(int(args["x"]), int(args["y"]), button="double")
+    if name == "right_click":
+        return os_mouse_click(int(args["x"]), int(args["y"]), button="right")
     if name == "mouse_click_element":
         element_id = args.get("element_id")
         search_text = args.get("search_text")
@@ -4375,6 +4587,24 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
             str(search_text) if search_text else None,
             button="double",
         )
+    if name == "right_click_element":
+        element_id = args.get("element_id")
+        search_text = args.get("search_text")
+        return os_mouse_click_element(
+            int(element_id) if element_id is not None else None,
+            str(search_text) if search_text else None,
+            button="right",
+        )
+    if name == "list_windows":
+        return os_list_windows(str(args.get("filter_text", "")))
+    if name == "focus_window":
+        return os_focus_window(str(args.get("title_query", "")))
+    if name == "get_clipboard":
+        return os_get_clipboard()
+    if name == "set_clipboard":
+        return os_set_clipboard(str(args.get("text", "")))
+    if name == "wait_ms":
+        return os_wait_ms(int(args.get("ms", 0)))
     if name == "find_text_on_screen":
         search_text = str(args.get("search_text", ""))
         return os_find_text_on_screen(search_text)
@@ -4424,7 +4654,18 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
     if name == "keyboard_type":
         text = str(args.get("text", ""))
         delay_ms = int(args.get("delay_ms", 20))
-        return os_keyboard_type(text, delay_ms)
+        clear_first = bool(args.get("clear_first", False))
+        press_enter = bool(args.get("press_enter", False))
+        parts: List[str] = []
+        if clear_first:
+            parts.append(os_keyboard_hotkey("ctrl+a"))
+            parts.append(os_keyboard_hotkey("backspace"))
+            time.sleep(0.05)
+        parts.append(os_keyboard_type(text, delay_ms))
+        if press_enter:
+            time.sleep(0.05)
+            parts.append(os_keyboard_hotkey("enter"))
+        return " | ".join(parts)
     if name == "keyboard_hotkey":
         hotkey = str(args.get("hotkey", ""))
         return os_keyboard_hotkey(hotkey)
