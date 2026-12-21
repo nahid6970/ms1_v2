@@ -1635,29 +1635,24 @@ function App() {
       onPaste={handlePaste}
     >
       <header>
-        <div className="brand">
-          <span className="spark">✳</span>
-          <b>Gemini Live</b>
-          <span className="pill">{mode === 'voice' ? 'LIVE' : mode === 'cli' ? 'CLI' : 'TEXT'}</span>
-          {persona !== 'default' && (
-            <button
-              type="button"
-              className="persona-pill"
-              title="Active persona — click to change"
-              onClick={() => {
-                setConvMenuOpen(false);
-                openFontSettings();
-              }}
-            >
-              {(PERSONA_PRESETS.find(p => p.id === persona) || {}).label || persona}
-            </button>
-          )}
-        </div>
         <div id="conversation-mode-switch" className="mode-switch" role="group" aria-label="Conversation mode">
           <button id="mode-voice" type="button" className={mode === 'voice' ? 'selected' : ''} onClick={() => setMode('voice')}>Voice</button>
           <button id="mode-text" type="button" className={mode === 'text' ? 'selected' : ''} onClick={() => setMode('text')}>Text</button>
           <button id="mode-cli" type="button" className={mode === 'cli' ? 'selected' : ''} onClick={() => setMode('cli')}>CLI</button>
         </div>
+        {persona !== 'default' && (
+          <button
+            type="button"
+            className="persona-pill"
+            title="Active persona — click to change"
+            onClick={() => {
+              setConvMenuOpen(false);
+              openFontSettings();
+            }}
+          >
+            {(PERSONA_PRESETS.find(p => p.id === persona) || {}).label || persona}
+          </button>
+        )}
         <div className="window-actions">
           <button
             id="conversations-button"
