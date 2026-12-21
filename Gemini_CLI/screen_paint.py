@@ -12,12 +12,14 @@ Features:
 from __future__ import annotations
 
 import datetime as dt
+import json
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import (
     QColor,
     QCursor,
@@ -110,6 +112,131 @@ class ScreenPaintOverlay(QWidget):
 
         self._build_toolbar()
         self._bind_shortcuts()
+
+        # Live IPC command queue so AI agents (Gemini/Codex) can draw directly on screen.
+        self.cmd_file = self.save_dir / ".paint_commands.jsonl"
+        self.pid_file = self.save_dir / ".paint_overlay.pid"
+        self._cmd_offset = 0
+        self._init_ipc()
+        self._ipc_timer = QTimer(self)
+        self._ipc_timer.timeout.connect(self._poll_commands)
+        self._ipc_timer.start(80)
+
+    def _init_ipc(self) -> None:
+        try:
+            self.save_dir.mkdir(parents=True, exist_ok=True)
+            self.pid_file.write_text(str(os.getpid()), encoding="utf-8")
+            if self.cmd_file.exists():
+                self._cmd_offset = self.cmd_file.stat().st_size
+        except Exception:
+            pass
+
+    def closeEvent(self, event) -> None:
+        try:
+            if self.pid_file.exists() and self.pid_file.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                self.pid_file.unlink()
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+    def _poll_commands(self) -> None:
+        try:
+            if not self.cmd_file.exists():
+                self._cmd_offset = 0
+                return
+            size = self.cmd_file.stat().st_size
+            if size < self._cmd_offset:
+                self._cmd_offset = 0
+            if size == self._cmd_offset:
+                return
+            with self.cmd_file.open("r", encoding="utf-8", errors="replace") as fh:
+                fh.seek(self._cmd_offset)
+                chunk = fh.read()
+                self._cmd_offset = fh.tell()
+            for raw in chunk.splitlines():
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    cmd = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(cmd, dict):
+                    self._apply_remote_command(cmd)
+        except Exception:
+            pass
+
+    def _apply_remote_command(self, cmd: Dict) -> None:
+        action = str(cmd.get("action") or cmd.get("tool") or "").lower().strip()
+        if action == "clear":
+            self.clear_canvas()
+            return
+        if action == "undo":
+            self.undo()
+            return
+        if action == "redo":
+            self.redo()
+            return
+        if action == "save":
+            self.save_snapshot()
+            return
+        if action == "close":
+            self.close()
+            return
+
+        color = str(cmd.get("color") or self.color.name())
+        width = max(1, min(40, int(cmd.get("width") or self.brush_width)))
+        ox, oy = self.x(), self.y()
+
+        if action in {"line", "arrow", "rect", "ellipse"}:
+            x1 = float(cmd.get("x1", 0)) - ox
+            y1 = float(cmd.get("y1", 0)) - oy
+            x2 = float(cmd.get("x2", 0)) - ox
+            y2 = float(cmd.get("y2", 0)) - oy
+            stroke = {
+                "tool": action,
+                "color": color,
+                "width": width,
+                "start": QPointF(x1, y1),
+                "end": QPointF(x2, y2),
+            }
+        elif action == "text":
+            x = float(cmd.get("x", cmd.get("x1", 100))) - ox
+            y = float(cmd.get("y", cmd.get("y1", 100))) - oy
+            text_val = str(cmd.get("text") or "").strip()
+            if not text_val:
+                return
+            stroke = {
+                "tool": "text",
+                "color": color,
+                "width": width,
+                "start": QPointF(x, y),
+                "text": text_val,
+            }
+        elif action in {"pen", "pencil", "marker", "path", "eraser"}:
+            pts = cmd.get("points") or []
+            if not isinstance(pts, list) or len(pts) < 2:
+                return
+            path = QPainterPath(QPointF(float(pts[0][0]) - ox, float(pts[0][1]) - oy))
+            for pt in pts[1:]:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    path.lineTo(QPointF(float(pt[0]) - ox, float(pt[1]) - oy))
+            tool_id = "pen" if action == "path" else action
+            stroke = {
+                "tool": tool_id,
+                "color": color,
+                "width": width,
+                "path": path,
+            }
+        else:
+            return
+
+        self.strokes.append(stroke)
+        self.redo_stack.clear()
+        painter = QPainter(self.canvas)
+        self._draw_stroke(painter, stroke)
+        painter.end()
+        self.update()
 
     def _build_toolbar(self) -> None:
         self.toolbar = QWidget(self)

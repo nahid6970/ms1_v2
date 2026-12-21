@@ -2915,12 +2915,37 @@ def os_wait_ms(ms: int) -> str:
     return f"Waited {clamped} ms."
 
 
+def _paint_overlay_running() -> bool:
+    pid_file = SCREENSHOTS_DIR / ".paint_overlay.pid"
+    if not pid_file.exists():
+        return False
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            proc = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            return str(pid) in (proc.stdout or "")
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
 def os_launch_screen_paint() -> str:
     """Launch the transparent PyQt6 screen paint overlay in a detached process."""
+    if _paint_overlay_running():
+        return "Screen Paint overlay is already running (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save)."
     script_path = Path(__file__).with_name("screen_paint.py")
     if not script_path.exists():
         return f"Error: {script_path.name} not found."
     try:
+        SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
         subprocess.Popen(
             [sys.executable, str(script_path), str(SCREENSHOTS_DIR)],
             stdout=subprocess.DEVNULL,
@@ -2930,6 +2955,79 @@ def os_launch_screen_paint() -> str:
         return "Launched Screen Paint overlay (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save, Tab hide toolbar, Scroll width)."
     except Exception as exc:
         return f"Error launching Screen Paint overlay: {exc}"
+
+
+def _send_paint_command(cmd: Dict[str, Any], auto_launch: bool = True) -> str:
+    was_running = _paint_overlay_running()
+    if not was_running:
+        if not auto_launch:
+            return "Error: Screen Paint overlay is not running. Call screen_paint first."
+        launch_msg = os_launch_screen_paint()
+        if launch_msg.startswith("Error"):
+            return launch_msg
+        # Give the overlay a moment to initialize its IPC timer before appending.
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            if _paint_overlay_running():
+                break
+            time.sleep(0.1)
+        time.sleep(0.15)
+    try:
+        SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+        cmd_file = SCREENSHOTS_DIR / ".paint_commands.jsonl"
+        with cmd_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(cmd, ensure_ascii=False) + "\n")
+        return f"Sent paint command: {cmd.get('action') or cmd.get('tool')}" + ("" if was_running else " (launched overlay)")
+    except Exception as exc:
+        return f"Error sending paint command: {exc}"
+
+
+def os_screen_paint_draw(
+    tool: str,
+    color: str = "#FF3B30",
+    width: int = 4,
+    x1: Optional[float] = None,
+    y1: Optional[float] = None,
+    x2: Optional[float] = None,
+    y2: Optional[float] = None,
+    x: Optional[float] = None,
+    y: Optional[float] = None,
+    text: str = "",
+    points: Optional[List[Any]] = None,
+) -> str:
+    t = str(tool or "").strip().lower()
+    if t not in {"pen", "pencil", "marker", "line", "arrow", "rect", "ellipse", "text", "eraser"}:
+        return "Error: tool must be one of pen, pencil, marker, line, arrow, rect, ellipse, text, eraser."
+    payload: Dict[str, Any] = {
+        "action": t,
+        "color": str(color or "#FF3B30"),
+        "width": max(1, min(40, int(width or 4))),
+    }
+    if t in {"pen", "pencil", "marker", "eraser"}:
+        if not isinstance(points, list) or len(points) < 2:
+            return f"Error: tool '{t}' requires points as a list of at least two [x, y] pairs."
+        payload["points"] = points
+    elif t == "text":
+        if not str(text or "").strip():
+            return "Error: tool 'text' requires non-empty text."
+        payload["x"] = float(x if x is not None else (x1 if x1 is not None else 100))
+        payload["y"] = float(y if y is not None else (y1 if y1 is not None else 100))
+        payload["text"] = str(text)
+    else:
+        if None in (x1, y1, x2, y2):
+            return f"Error: tool '{t}' requires x1, y1, x2, y2 coordinates."
+        payload["x1"] = float(x1)
+        payload["y1"] = float(y1)
+        payload["x2"] = float(x2)
+        payload["y2"] = float(y2)
+    return _send_paint_command(payload, auto_launch=True)
+
+
+def os_screen_paint_control(action: str) -> str:
+    a = str(action or "").strip().lower()
+    if a not in {"clear", "undo", "redo", "save", "close"}:
+        return "Error: action must be one of clear, undo, redo, save, close."
+    return _send_paint_command({"action": a}, auto_launch=False)
 
 
 def check_agent_browser() -> str:
@@ -4367,8 +4465,44 @@ FUNCTIONS = {
     },
     "screen_paint": {
         "name": "screen_paint",
-        "description": "Launch a transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser, colors, width slider, undo/redo, save PNG).",
+        "description": "Launch the transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser, colors, width slider, undo/redo, save PNG). Call screen_paint_draw to actually draw shapes/strokes/text on the screen.",
         "parameters": {"type": "OBJECT", "properties": {}},
+    },
+    "screen_paint_draw": {
+        "name": "screen_paint_draw",
+        "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches it if not open). Supports pen, pencil, marker, eraser (with points=[[x,y],...]), line/arrow/rect/ellipse (with x1,y1,x2,y2), and text (with x,y,text).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "tool": {"type": "STRING", "description": "One of: pen, pencil, marker, line, arrow, rect, ellipse, text, eraser."},
+                "color": {"type": "STRING", "description": "Hex color like '#FF3B30', '#00D1FF', '#30D158', '#FFD60A' (default: '#FF3B30')."},
+                "width": {"type": "INTEGER", "description": "Stroke width 1-40 (default: 4)."},
+                "x1": {"type": "NUMBER", "description": "Start X for line/arrow/rect/ellipse."},
+                "y1": {"type": "NUMBER", "description": "Start Y for line/arrow/rect/ellipse."},
+                "x2": {"type": "NUMBER", "description": "End X for line/arrow/rect/ellipse."},
+                "y2": {"type": "NUMBER", "description": "End Y for line/arrow/rect/ellipse."},
+                "x": {"type": "NUMBER", "description": "X coordinate for text."},
+                "y": {"type": "NUMBER", "description": "Y coordinate for text."},
+                "text": {"type": "STRING", "description": "Text string to draw when tool='text'."},
+                "points": {
+                    "type": "ARRAY",
+                    "description": "List of [x, y] coordinate pairs for pen/pencil/marker/eraser.",
+                    "items": {"type": "ARRAY", "items": {"type": "NUMBER"}},
+                },
+            },
+            "required": ["tool"],
+        },
+    },
+    "screen_paint_control": {
+        "name": "screen_paint_control",
+        "description": "Control the open Screen Paint overlay: clear, undo, redo, save (saves annotated screenshot PNG), or close.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "One of: clear, undo, redo, save, close."},
+            },
+            "required": ["action"],
+        },
     },
     "find_text_on_screen": {
         "name": "find_text_on_screen",
@@ -4630,6 +4764,22 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         return os_wait_ms(int(args.get("ms", 0)))
     if name == "screen_paint":
         return os_launch_screen_paint()
+    if name == "screen_paint_draw":
+        return os_screen_paint_draw(
+            tool=str(args.get("tool", "")),
+            color=str(args.get("color", "#FF3B30")),
+            width=int(args.get("width", 4) or 4),
+            x1=args.get("x1"),
+            y1=args.get("y1"),
+            x2=args.get("x2"),
+            y2=args.get("y2"),
+            x=args.get("x"),
+            y=args.get("y"),
+            text=str(args.get("text", "")),
+            points=args.get("points"),
+        )
+    if name == "screen_paint_control":
+        return os_screen_paint_control(str(args.get("action", "")))
     if name == "find_text_on_screen":
         search_text = str(args.get("search_text", ""))
         return os_find_text_on_screen(search_text)
@@ -5150,14 +5300,18 @@ class CodexExecClient:
                 if enable_mcp and CODEX_MCP_SERVER_SCRIPT.exists():
                     mcp_note = (
                         f"\n\n[MCP TOOLS AVAILABLE via {CODEX_MCP_SERVER_NAME}]\n"
-                        "You have access to Gemini CLI's desktop, vision, browser, and memory tools "
+                        "You have access to Gemini CLI's desktop, vision, browser, screen-paint, and memory tools "
                         "through MCP (`take_screenshot`, `inspect_image`, `mouse_click_element`, "
+                        "`double_click`, `double_click_element`, `right_click`, `right_click_element`, "
                         "`mouse_click`, `click_input_field`, `find_text_on_screen`, `mouse_move`, "
                         "`mouse_drag`, `keyboard_type`, `keyboard_hotkey`, `mouse_scroll`, "
+                        "`list_windows`, `focus_window`, `get_clipboard`, `set_clipboard`, `wait_ms`, "
+                        "`screen_paint`, `screen_paint_draw`, `screen_paint_control`, "
                         "`check_agent_browser`, `browser_open`, `browser_inspect_form`, "
                         "`browser_snapshot`, `browser_type`, `browser_click`, `browser_select`, "
                         "`browser_get_text`, `browser_wait`, `save_memory`, `read_memory`, "
                         "`list_memories`, `delete_memory`, `search_web`). "
+                        "When asked to paint/draw/annotate on the screen, use `screen_paint_draw` (it auto-launches the overlay) and `screen_paint_control` to clear/undo/redo/save/close. "
                         "When you call `take_screenshot` or `inspect_image`, the image is returned "
                         "directly in the MCP tool response for visual inspection."
                     )
