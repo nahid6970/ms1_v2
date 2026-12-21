@@ -33,6 +33,16 @@ function saveAttachmentTemp(att) {
   }
   return filePath;
 }
+const cliSessionsDir = path.join(process.env.APPDATA || os.homedir(), 'Gemini Live', 'cli-sessions');
+
+function sanitizeSessionId(id) {
+  const clean = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  return clean.slice(0, 64) || 'default';
+}
+
+function cliSessionPathFor(id) {
+  return path.join(cliSessionsDir, `${sanitizeSessionId(id)}.json`);
+}
 const cliModelPrefsPath = process.env.GEMINI_CLI_MODEL_PREFS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json';
 function loadCliModels() {
   try {
@@ -231,6 +241,20 @@ wss.on('connection', async (client, request) => {
 
         }
 
+        else if (message.type === 'deleteCliSession') {
+          if (typeof message.sessionId === 'string' && message.sessionId.trim()) {
+            const target = cliSessionPathFor(message.sessionId);
+            try {
+              if (fs.existsSync(target)) {
+                fs.unlinkSync(target);
+                console.log(`[CLI] Deleted session: ${path.basename(target)}`);
+              }
+            } catch (err) {
+              console.error(`[CLI] Failed to delete session: ${err.message}`);
+            }
+          }
+        }
+
         else if (message.type === 'cliModel') {
 
           const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
@@ -241,7 +265,25 @@ wss.on('connection', async (client, request) => {
 
           const attachments = Array.isArray(message.attachments) ? message.attachments : [];
 
-          let lastPrompt = (Array.isArray(message.messages) ? message.messages : []).filter(item => item?.role === 'user').at(-1)?.text || '';
+          const rawMessages = Array.isArray(message.messages) ? message.messages : [];
+
+          let lastUserIdx = -1;
+
+          for (let i = rawMessages.length - 1; i >= 0; i--) {
+
+            if (rawMessages[i]?.role === 'user') {
+
+              lastUserIdx = i;
+
+              break;
+
+            }
+
+          }
+
+          const rawUserText = lastUserIdx >= 0 ? (rawMessages[lastUserIdx]?.text || '') : '';
+
+          let lastPrompt = rawUserText;
 
           if (attachments.length) {
 
@@ -281,11 +323,35 @@ wss.on('connection', async (client, request) => {
 
           }
 
-          const conversation = lastPrompt;
+          let priorContext = '';
 
-          if (!conversation) throw new Error('A user message is required.');
+          if (message.resetSession && lastUserIdx > 0) {
 
-          if (!attachments.length && /\b(system|pc|computer|device)\b.{0,30}\b(status|health|specs?|information|info)\b|\b(check|show|get)\b.{0,20}\b(system|pc|computer)\b/i.test(lastPrompt)) {
+            const prior = rawMessages
+
+              .slice(0, lastUserIdx)
+
+              .filter(item => typeof item?.text === 'string' && item.text.trim() && ['user', 'assistant'].includes(item.role))
+
+              .map(item => `${item.role === 'user' ? 'User' : 'Assistant'}: ${item.text.trim()}`);
+
+            let joined = prior.join('\n\n');
+
+            if (joined.length > 12000) joined = joined.slice(-12000);
+
+            if (joined) {
+
+              priorContext = `[Previous conversation context]\n${joined}\n\n[Current user message]\n`;
+
+            }
+
+          }
+
+          const conversation = priorContext + lastPrompt;
+
+          if (!lastPrompt) throw new Error('A user message is required.');
+
+          if (!attachments.length && /\b(system|pc|computer|device)\b.{0,30}\b(status|health|specs?|information|info)\b|\b(check|show|get)\b.{0,20}\b(system|pc|computer)\b/i.test(rawUserText)) {
 
             send({ type: 'toolStatus', status: 'running', name: 'Checking system status…' });
 
@@ -299,7 +365,7 @@ wss.on('connection', async (client, request) => {
 
           }
 
-          if (!attachments.length && /\b(local )?time\b|\bwhat time is it\b/i.test(lastPrompt)) {
+          if (!attachments.length && /\b(local )?time\b|\bwhat time is it\b/i.test(rawUserText)) {
 
             send({ type: 'toolStatus', status: 'running', name: 'Checking local time…' });
 
@@ -314,8 +380,11 @@ wss.on('connection', async (client, request) => {
           if (!cfg.cli_api_password) throw new Error('Gemini CLI account password is missing from local settings.');
           const script = process.env.GEMINI_CLI_SCRIPT || 'C:/Users/nahid/delta/ms1/Gemini_CLI/gemini_cli.py';
           send({ type: 'toolStatus', status: 'running', name: 'Starting Gemini CLI…' });
-          const sessionPath = path.join(process.env.APPDATA || os.homedir(), 'Gemini Live', 'cli-session.json');
+          const sessionPath = cliSessionPathFor(message.sessionId);
           fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+          if (message.resetSession) {
+            try { if (fs.existsSync(sessionPath)) fs.unlinkSync(sessionPath); } catch {}
+          }
           const sessionArgs = fs.existsSync(sessionPath) ? ['--load-transcript', sessionPath] : [];
           const pythonExe = process.env.PYTHON_EXECUTABLE || 'python';
           const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', conversation];

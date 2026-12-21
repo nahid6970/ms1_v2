@@ -519,6 +519,7 @@ function App() {
   const shouldAutoScrollRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const messagesRef = useRef(messages);
+  const activeConvIdRef = useRef(activeConvId);
   const promptHistIdxRef = useRef(-1);
   const promptDraftRef = useRef('');
   const requestStartRef = useRef(0);
@@ -545,6 +546,13 @@ function App() {
     let total = 0;
     for (const child of el.children) total += child.offsetHeight;
     window.electronAPI?.setMiniHeight?.(total);
+  }, []);
+  const ensureActiveConvId = useCallback(() => {
+    if (activeConvIdRef.current) return activeConvIdRef.current;
+    const id = makeId();
+    activeConvIdRef.current = id;
+    setActiveConvId(id);
+    return id;
   }, []);
 
   const resizeComposer = useCallback(
@@ -895,6 +903,7 @@ function App() {
     setCopiedIdx(-1);
     requestStartRef.current = 0;
     shouldAutoScrollRef.current = true;
+    activeConvIdRef.current = null;
     setActiveConvId(null);
     setConvMenuOpen(false);
     try {
@@ -906,6 +915,7 @@ function App() {
   function selectConversation(id) {
     const found = conversations.find(c => c.id === id);
     if (!found) return;
+    activeConvIdRef.current = id;
     setActiveConvId(id);
     setMessages(cleanMessages(found.messages, { stripDataUrls: true }));
     setAttachments([]);
@@ -923,8 +933,12 @@ function App() {
       setEditingConvId(null);
       setEditingTitle('');
     }
+    if (ws.current?.readyState === 1) {
+      ws.current.send(JSON.stringify({ type: 'deleteCliSession', sessionId: id }));
+    }
     setConversations(prev => prev.filter(c => c.id !== id));
     if (activeConvId === id) {
+      activeConvIdRef.current = null;
       setActiveConvId(null);
       setMessages([]);
       setAttachments([]);
@@ -988,19 +1002,22 @@ function App() {
   }
 
   const dispatchPrompt = useCallback(
-    (text, history, wireAttachments = []) => {
+    (text, history, wireAttachments = [], opts = {}) => {
       requestStartRef.current = performance.now();
       const currentMode = modeRef.current;
       if (currentMode === 'text' || currentMode === 'cli') {
         if (ws.current?.readyState === 1) {
-          ws.current.send(
-            JSON.stringify({
-              type: currentMode === 'cli' ? 'cliModel' : 'textModel',
-              model: currentMode === 'cli' ? cliModelRef.current : textModelRef.current,
-              messages: history.slice(-24).map(({ role, text: msgText }) => ({ role, text: msgText })),
-              attachments: wireAttachments,
-            })
-          );
+          const payload = {
+            type: currentMode === 'cli' ? 'cliModel' : 'textModel',
+            model: currentMode === 'cli' ? cliModelRef.current : textModelRef.current,
+            messages: history.slice(-24).map(({ role, text: msgText }) => ({ role, text: msgText })),
+            attachments: wireAttachments,
+          };
+          if (currentMode === 'cli') {
+            payload.sessionId = ensureActiveConvId();
+            if (opts.resetSession) payload.resetSession = true;
+          }
+          ws.current.send(JSON.stringify(payload));
         } else {
           const elapsed = Math.max(0, performance.now() - requestStartRef.current);
           requestStartRef.current = 0;
@@ -1025,7 +1042,7 @@ function App() {
       pendingTranscriptRef.current = [];
       ws.current.send(JSON.stringify({ type: 'text', text, attachments: wireAttachments }));
     },
-    [add]
+    [add, ensureActiveConvId]
   );
 
   const retryMessage = useCallback(
@@ -1045,7 +1062,7 @@ function App() {
       setEditingMsgIdx(-1);
       shouldAutoScrollRef.current = true;
       setMessages(history);
-      dispatchPrompt(userMsg.text, history, wireAttachments);
+      dispatchPrompt(userMsg.text, history, wireAttachments, { resetSession: true });
     },
     [dispatchPrompt]
   );
@@ -1071,7 +1088,7 @@ function App() {
       setEditingMsgIdx(-1);
       shouldAutoScrollRef.current = true;
       setMessages(history);
-      dispatchPrompt(trimmed, history, wireAttachments);
+      dispatchPrompt(trimmed, history, wireAttachments, { resetSession: true });
     },
     [dispatchPrompt]
   );
@@ -1184,18 +1201,19 @@ function App() {
               }
             }
             shouldAutoScrollRef.current = true;
+            const convId = ensureActiveConvId();
             add('user', spoken);
             requestStartRef.current = performance.now();
             if ((modeRef.current === 'text' || modeRef.current === 'cli') && ws.current?.readyState === 1) {
-              ws.current.send(
-                JSON.stringify({
-                  type: modeRef.current === 'cli' ? 'cliModel' : 'textModel',
-                  model: modeRef.current === 'cli' ? cliModelRef.current : textModelRef.current,
-                  messages: [...messagesRef.current, { role: 'user', text: spoken }]
-                    .slice(-24)
-                    .map(({ role, text: msgText }) => ({ role, text: msgText })),
-                })
-              );
+              const payload = {
+                type: modeRef.current === 'cli' ? 'cliModel' : 'textModel',
+                model: modeRef.current === 'cli' ? cliModelRef.current : textModelRef.current,
+                messages: [...messagesRef.current, { role: 'user', text: spoken }]
+                  .slice(-24)
+                  .map(({ role, text: msgText }) => ({ role, text: msgText })),
+              };
+              if (modeRef.current === 'cli') payload.sessionId = convId;
+              ws.current.send(JSON.stringify(payload));
             } else if (flushedFromEndWake && modeRef.current === 'voice' && ws.current?.readyState === 1) {
               ws.current.send(JSON.stringify({ type: 'text', text: spoken }));
             }
@@ -1227,7 +1245,7 @@ function App() {
       ws.current?.close();
       stop();
     };
-  }, [add, applyDraft]);
+  }, [add, applyDraft, ensureActiveConvId]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -1236,22 +1254,23 @@ function App() {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(cleaned));
     } catch {}
     if (cleaned.length === 0) return;
+    const convId = activeConvIdRef.current || makeId();
+    if (!activeConvIdRef.current) {
+      activeConvIdRef.current = convId;
+      setActiveConvId(convId);
+    }
     setConversations(prev => {
       const now = Date.now();
-      if (activeConvId) {
-        const idx = prev.findIndex(c => c.id === activeConvId);
-        if (idx >= 0) {
-          const cur = prev[idx];
-          const nextTitle = cur.title && cur.title !== 'New conversation' ? cur.title : deriveTitle(cleaned);
-          const updated = { ...cur, title: nextTitle, updatedAt: now, messages: cleaned };
-          const copy = prev.slice();
-          copy[idx] = updated;
-          return copy;
-        }
+      const idx = prev.findIndex(c => c.id === convId);
+      if (idx >= 0) {
+        const cur = prev[idx];
+        const nextTitle = cur.title && cur.title !== 'New conversation' ? cur.title : deriveTitle(cleaned);
+        const updated = { ...cur, title: nextTitle, updatedAt: now, messages: cleaned };
+        const copy = prev.slice();
+        copy[idx] = updated;
+        return copy;
       }
-      const id = makeId();
-      setActiveConvId(id);
-      return [{ id, title: deriveTitle(cleaned), updatedAt: now, messages: cleaned }, ...prev];
+      return [{ id: convId, title: deriveTitle(cleaned), updatedAt: now, messages: cleaned }, ...prev];
     });
   }, [messages]);
 
@@ -1262,6 +1281,7 @@ function App() {
   }, [conversations]);
 
   useEffect(() => {
+    activeConvIdRef.current = activeConvId;
     try {
       if (activeConvId) localStorage.setItem(ACTIVE_CONV_KEY, activeConvId);
       else localStorage.removeItem(ACTIVE_CONV_KEY);
@@ -1383,6 +1403,7 @@ function App() {
     promptHistIdxRef.current = -1;
     promptDraftRef.current = '';
     shouldAutoScrollRef.current = true;
+    ensureActiveConvId();
     const msgAttachments = pending.length ? pending.map(({ data, ...meta }) => meta) : undefined;
     const wireAttachments = pending.map(({ dataUrl, ...rest }) => rest);
     setAttachments([]);
