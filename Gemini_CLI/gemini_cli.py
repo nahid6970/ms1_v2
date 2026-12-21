@@ -1167,6 +1167,7 @@ if Completer is not None:
             ("/mm", "Open model picker / switch model"),
             ("/codex", "Show Codex CLI status, set reasoning effort, or reset thread"),
             ("/effort", "Pick or set Codex reasoning effort (low/medium/high/xhigh/max)"),
+            ("/paint", "Launch transparent screen paint/annotation overlay"),
             ("/test", "Test Gemini models; hide only unsupported models"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
@@ -2914,6 +2915,23 @@ def os_wait_ms(ms: int) -> str:
     return f"Waited {clamped} ms."
 
 
+def os_launch_screen_paint() -> str:
+    """Launch the transparent PyQt6 screen paint overlay in a detached process."""
+    script_path = Path(__file__).with_name("screen_paint.py")
+    if not script_path.exists():
+        return f"Error: {script_path.name} not found."
+    try:
+        subprocess.Popen(
+            [sys.executable, str(script_path), str(SCREENSHOTS_DIR)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return "Launched Screen Paint overlay (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save, Tab hide toolbar, Scroll width)."
+    except Exception as exc:
+        return f"Error launching Screen Paint overlay: {exc}"
+
+
 def check_agent_browser() -> str:
     """Check if agent-browser command is available on the system."""
     try:
@@ -4347,6 +4365,11 @@ FUNCTIONS = {
             "required": ["ms"],
         },
     },
+    "screen_paint": {
+        "name": "screen_paint",
+        "description": "Launch a transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser, colors, width slider, undo/redo, save PNG).",
+        "parameters": {"type": "OBJECT", "properties": {}},
+    },
     "find_text_on_screen": {
         "name": "find_text_on_screen",
         "description": "Find text on screen using OCR. Requires pytesseract and Tesseract-OCR to be installed. Returns coordinates of text locations.",
@@ -4605,6 +4628,8 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         return os_set_clipboard(str(args.get("text", "")))
     if name == "wait_ms":
         return os_wait_ms(int(args.get("ms", 0)))
+    if name == "screen_paint":
+        return os_launch_screen_paint()
     if name == "find_text_on_screen":
         search_text = str(args.get("search_text", ""))
         return os_find_text_on_screen(search_text)
@@ -9320,6 +9345,13 @@ def main() -> int:
                             client.model = chosen
                             info(f"Model set to {client.model}")
                             persist_selection()
+                    continue
+                if command == "/paint":
+                    msg = os_launch_screen_paint()
+                    if msg.startswith("Error"):
+                        error(msg)
+                    else:
+                        info(msg)
                     continue
                 if command in {"/codex", "/effort"}:
                     def _pick_or_set_codex_effort(raw_level: str) -> None:
