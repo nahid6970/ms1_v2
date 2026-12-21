@@ -1,5 +1,14 @@
 # Recent Development Log
 
+## [2026-12-19] - Code Merger AI File Suggestion, Selected-First Sorting, and Saved Selection
+
+- Added `#cm-ai-suggest-btn` (`✨`) beside the Copy button in `#code-merger-popover` (styled like `#rclone-ai-suggest-btn`) with a 2-option menu: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) and **Read .md + scan** (reads project `.md` docs first for context, then runs the same selection).
+- Added `POST /api/project/<project>/code-merger/suggest-files` in `app.py` to summarize extensions/counts, optionally read prioritized `.md` files (with path traversal guard, per-file 6 KB and total 30 KB caps), factor in any task text from `#cm-task-input`, request a JSON array of exact relative file paths from Gemini, and filter the result against the candidate list.
+- Updated `cmRenderFileList()` so checked items always sort to the top (and re-order immediately when toggled), and updated the summary row to show `X / Y selected`.
+- Added per-workspace selection persistence in `localStorage` (`cm-selected-<project>`) via `_cmSelectionStorageKey()`, `cmLoadSavedSelection()`, and `cmSaveSelection()`, automatically saving on checkbox toggles, **All / None**, and AI suggest, and restoring on reload/reopen (falling back to text/code extensions when nothing is saved yet).
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/RECENT.md`, `md/FEATURES.md`, `md/ARCHITECTURE.md`
+
 ## [2026-12-19] - Optimize Agent Session Loading with Single-Pass + Persistent Cache
 
 - Removed the unused duplicate file open in `api_agent_sessions()` and replaced separate metadata, transcript, and token-estimate passes with `_parse_agent_session_file_once()`.

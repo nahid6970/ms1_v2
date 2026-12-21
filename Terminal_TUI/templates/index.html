@@ -2683,9 +2683,21 @@
             <div style="padding:0 12px 10px; display:flex; gap:6px; align-items:center; flex-shrink:0;">
                 <button onclick="cmGeneratePrompt()" style="flex:1; padding:6px 0; background:#0e7490; border:none; border-radius:6px; color:white; font-size:0.78rem; font-weight:600; cursor:pointer; transition:background 0.15s;" onmouseenter="this.style.background='#0891b2'" onmouseleave="this.style.background='#0e7490'">⚡ Generate Prompt</button>
                 <button id="cm-copy-btn" onclick="cmCopyPrompt()" style="padding:6px 12px; background:none; border:1px solid var(--border-color); border-radius:6px; color:var(--text-secondary); font-size:0.78rem; cursor:pointer; transition:all 0.15s;" onmouseenter="this.style.borderColor='var(--accent-color)'; this.style.color='var(--text-primary)'" onmouseleave="this.style.borderColor='var(--border-color)'; this.style.color='var(--text-secondary)'">Copy</button>
-                <button id="cm-ai-suggest-btn" onclick="cmAiSuggestFiles()" title="AI scan project files and auto-check important ones" style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:6px; color:#a855f7; font-size:0.9rem; padding:0; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:30px; width:34px; flex-shrink:0;" onmouseenter="this.style.background='rgba(168,85,247,0.22)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
-                    <span id="cm-ai-suggest-icon">✨</span>
-                </button>
+                <div id="cm-ai-suggest-wrap" style="position:relative; flex-shrink:0;">
+                    <button id="cm-ai-suggest-btn" onclick="cmToggleAiSuggestMenu(event)" title="AI scan project files and auto-check important ones" style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:6px; color:#a855f7; font-size:0.9rem; padding:0; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:30px; width:34px;" onmouseenter="this.style.background='rgba(168,85,247,0.22)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
+                        <span id="cm-ai-suggest-icon">✨</span>
+                    </button>
+                    <div id="cm-ai-suggest-menu" style="display:none; position:absolute; bottom:calc(100% + 6px); right:0; width:210px; background:#0f172a; border:1px solid rgba(168,85,247,0.45); border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,0.75); padding:4px; z-index:1200; flex-direction:column; gap:2px;">
+                        <button type="button" onclick="cmAiSuggestFiles(false)" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(168,85,247,0.16)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:var(--text-primary);">⚡ Paths &amp; extensions</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Fast scan (paths, types, task)</span>
+                        </button>
+                        <button type="button" onclick="cmAiSuggestFiles(true)" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(168,85,247,0.16)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:#d8b4fe;">📄 Read .md + scan</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Reads project .md docs first</span>
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Generated prompt preview -->
@@ -19299,6 +19311,7 @@ npm run build:app</pre>
         function closeCodeMergerPopover() {
             const pop = document.getElementById('code-merger-popover');
             const btn = document.getElementById('code-merger-btn');
+            cmCloseAiSuggestMenu();
             if (pop) pop.classList.remove('show');
             if (btn) btn.classList.remove('active');
         }
@@ -19697,7 +19710,37 @@ Always wrap your **entire response** in a single markdown code block.`;
             }
         }
 
-        async function cmAiSuggestFiles() {
+        function cmCloseAiSuggestMenu() {
+            const menu = document.getElementById('cm-ai-suggest-menu');
+            if (menu) menu.style.display = 'none';
+            if (window._cmAiMenuOutsideHandler) {
+                document.removeEventListener('click', window._cmAiMenuOutsideHandler);
+                window._cmAiMenuOutsideHandler = null;
+            }
+        }
+
+        function cmToggleAiSuggestMenu(e) {
+            if (e) e.stopPropagation();
+            const menu = document.getElementById('cm-ai-suggest-menu');
+            const btn = document.getElementById('cm-ai-suggest-btn');
+            if (!menu || (btn && btn.disabled)) return;
+            const isOpen = menu.style.display === 'flex';
+            if (isOpen) {
+                cmCloseAiSuggestMenu();
+                return;
+            }
+            menu.style.display = 'flex';
+            window._cmAiMenuOutsideHandler = (ev) => {
+                const wrap = document.getElementById('cm-ai-suggest-wrap');
+                if (wrap && !wrap.contains(ev.target)) {
+                    cmCloseAiSuggestMenu();
+                }
+            };
+            setTimeout(() => document.addEventListener('click', window._cmAiMenuOutsideHandler), 0);
+        }
+
+        async function cmAiSuggestFiles(includeMd = false) {
+            cmCloseAiSuggestMenu();
             if (!activeProject) { alert('No active workspace selected.'); return; }
 
             const apiKey = localStorage.getItem('gemini-api-key') || '';
@@ -19730,7 +19773,8 @@ Always wrap your **entire response** in a single markdown code block.`;
                         api_key: apiKey,
                         model: model,
                         files: _cmVisibleFiles,
-                        task: task
+                        task: task,
+                        include_md: !!includeMd
                     })
                 });
                 const raw = await res.text();
@@ -19749,7 +19793,8 @@ Always wrap your **entire response** in a single markdown code block.`;
                 if (summary) {
                     const badge = document.createElement('span');
                     badge.style.cssText = 'color:#a855f7;font-weight:600;';
-                    badge.textContent = `✨ ${suggested.length} auto-checked`;
+                    const mdNote = includeMd && data.md_files_read > 0 ? ` · ${data.md_files_read} md` : '';
+                    badge.textContent = `✨ ${suggested.length} auto-checked${mdNote}`;
                     summary.appendChild(badge);
                 }
 

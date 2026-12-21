@@ -309,8 +309,8 @@ A self-contained AI prompt-prep and response-apply workflow built into the statu
 Click the cyan `⇅` button (`#code-merger-btn`) in `#subprocess-monitor`.
 
 ### PREP flow
-1. `cmLoadFiles()` — recursively fetches files via `/api/project/<project>/files`, filters through `_cmExcludePatterns` via `cmIsExcluded()`, auto-checks text/code extensions.
-2. User checks/unchecks files, optionally adds exclusion patterns, writes a task description.
+1. `cmLoadFiles()` — recursively fetches files via `/api/project/<project>/files`, filters through `_cmExcludePatterns` via `cmIsExcluded()`, restores saved selection from `localStorage` (`cm-selected-<project>`) if present or auto-checks text/code extensions.
+2. User checks/unchecks files (selected items sort to the top live and persist automatically), optionally adds exclusion patterns, writes a task description, or clicks `#cm-ai-suggest-btn` (`cmAiSuggestFiles()`) to call `POST /api/project/<project>/code-merger/suggest-files` and auto-check important files via Gemini.
 3. `cmGeneratePrompt()` — fetches each checked file's content via `/api/project/<project>/file-content`, assembles the `@@FILE/@@MODE/@@END` format guide + task + file blocks into `_cmPromptText`.
 4. Copy to clipboard via `cmCopyPrompt()`.
 

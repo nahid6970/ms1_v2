@@ -39,13 +39,15 @@ Always state one clear outcome at the end of the response. Do not say “restart
 ## Code Merger
 **Status:** ✅ Complete
 **Description:** Built-in Code Merger panel accessible from the status bar. Packages project files into structured AI prompts (PREP tab) and applies AI responses back to disk (MERGE tab) using the `@@FILE / @@MODE / @@END` format. Completely self-contained inside terminal_tui — no external tools required.
-**Implementation:** `app.py` (routes: `/api/project/<project>/file-overwrite`, `/api/project/<project>/merge-apply`), `templates/index.html` (popover UI + JS)
+**Implementation:** `app.py` (routes: `/api/project/<project>/file-overwrite`, `/api/project/<project>/merge-apply`, `/api/project/<project>/code-merger/suggest-files`), `templates/index.html` (popover UI + JS)
 **Usage:** Click the `⇅` cyan button in the status bar → opens Code Merger popover.
 **Sub-features:**
 
 ### PREP tab
 - Recursively lists all project files, skipping known junk dirs (`node_modules`, `.git`, `__pycache__`, etc.)
-- Checkboxes per file — text/code files auto-checked, binary/non-text files shown dimmed and unchecked
+- Checkboxes per file — checked items always appear first (re-ordered live on toggle); text/code files auto-checked by default when no saved selection exists
+- Selected files are persisted per workspace in `localStorage` (`cm-selected-<project>`) across toggles, **All / None**, and AI suggest, and restored on reopen/refresh
+- Summary row shows `X / Y selected` plus clickable `⊘ N excluded` indicator
 - **All / None** selection buttons
 - **⊘ Exclude** button — toggles a collapsible panel with glob pattern exclusions:
   - `folder/` syntax to exclude entire directory trees (e.g. `tests/`, `dist/`)
@@ -58,6 +60,7 @@ Always state one clear outcome at the end of the response. Do not say “restart
 - Task / instructions textarea for describing the AI task
 - **⚡ Generate Prompt** — fetches file contents via `/api/project/<project>/file-content`, builds full prompt with format guide + task + file blocks
 - **Copy** button copies the generated prompt to clipboard
+- **✨ AI Suggest** button (`#cm-ai-suggest-btn`, beside Copy) opens a 2-option menu calling `/api/project/<project>/code-merger/suggest-files`: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) or **Read .md + scan** (reads prioritized project `.md` docs for context in addition to the scan)
 - Prompt preview textarea showing char count
 
 ### MERGE tab

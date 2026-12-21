@@ -8160,6 +8160,7 @@ def api_project_code_merger_suggest_files(project):
     model = str(data.get('model', 'gemini-2.5-flash')).strip() or 'gemini-2.5-flash'
     raw_files = data.get('files', [])
     task = str(data.get('task', '')).strip()
+    include_md = bool(data.get('include_md', False))
 
     if not api_key:
         return jsonify({'error': 'No Gemini API key provided'}), 400
@@ -8187,6 +8188,62 @@ def api_project_code_merger_suggest_files(project):
         ext_counts[ext if ext else (base if base else '(no ext)')] += 1
     ext_summary = ', '.join(f'{k} ({v})' for k, v in ext_counts.most_common(40))
 
+    md_section = ""
+    md_files_read = []
+    if include_md:
+        projects = scan_projects()
+        proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+        if proj_details:
+            base_path = os.path.abspath(proj_details["path"])
+            md_priority = {
+                'ai_context.md': 0,
+                'architecture.md': 1,
+                'readme.md': 2,
+                'features.md': 3,
+                'ui_ux.md': 4,
+                'dev.md': 5,
+                'recent.md': 6,
+            }
+            md_candidates = [f for f in files if f.lower().endswith('.md')]
+            md_candidates.sort(key=lambda p: (
+                md_priority.get(os.path.basename(p).lower(), 10),
+                p.count('/') + p.count('\\'),
+                p.lower(),
+            ))
+            per_file_cap = 6000
+            total_cap = 30000
+            total_chars = 0
+            chunks = []
+            for rel in md_candidates:
+                if total_chars >= total_cap:
+                    break
+                target = os.path.normpath(os.path.join(base_path, rel))
+                if not os.path.abspath(target).startswith(base_path) or not os.path.isfile(target):
+                    continue
+                try:
+                    with open(target, 'r', encoding='utf-8', errors='replace') as mf:
+                        content = mf.read(per_file_cap + 1)
+                    if not content.strip():
+                        continue
+                    remaining = total_cap - total_chars
+                    limit = min(per_file_cap, remaining)
+                    truncated = len(content) > limit
+                    snippet = content[:limit]
+                    if truncated:
+                        snippet += "\n... (truncated)"
+                    chunks.append(f"--- {rel} ---\n{snippet}")
+                    md_files_read.append(rel)
+                    total_chars += len(snippet)
+                except OSError:
+                    continue
+            if chunks:
+                md_section = (
+                    "Project markdown documentation (use this context to understand the architecture, "
+                    "entry points, and which files matter):\n\n"
+                    + "\n\n".join(chunks)
+                    + "\n\n"
+                )
+
     task_section = (
         f"User task / instructions (prioritize files relevant to this task):\n{task}\n\n"
         if task else
@@ -8198,6 +8255,7 @@ def api_project_code_merger_suggest_files(project):
         f"Project name: {project}\n"
         f"Total candidate files: {len(files)}\n"
         f"File extensions/types present: {ext_summary}\n\n"
+        + md_section
         + task_section
         + "Candidate relative file paths:\n"
         + "\n".join(files)
@@ -8215,7 +8273,7 @@ def api_project_code_merger_suggest_files(project):
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        res = requests.post(url, json=payload, timeout=30)
+        res = requests.post(url, json=payload, timeout=45 if include_md else 30)
         if res.status_code != 200:
             try:
                 err = res.json().get('error', {}).get('message', res.text)
@@ -8253,7 +8311,7 @@ def api_project_code_merger_suggest_files(project):
                 selected_seen.add(path)
                 selected.append(path)
 
-        return jsonify({'selected': selected, 'count': len(selected)})
+        return jsonify({'selected': selected, 'count': len(selected), 'md_files_read': len(md_files_read)})
     except Exception as exc:
         return jsonify({'error': str(exc)}), 500
 
