@@ -2700,10 +2700,9 @@
                 </div>
             </div>
 
-            <!-- Generated prompt preview -->
+            <!-- Generated prompt status (no textarea to avoid lag on large prompts) -->
             <div id="cm-prompt-preview-wrap" style="display:none; padding:0 12px 10px; flex-shrink:0;">
-                <div style="font-size:0.68rem; color:var(--text-muted); margin-bottom:4px;">Generated prompt (<span id="cm-char-count">0</span> chars)</div>
-                <textarea id="cm-prompt-preview" readonly style="width:100%; box-sizing:border-box; height:80px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-secondary); padding:6px 9px; font-size:0.72rem; resize:none; outline:none; font-family:'Fira Code',monospace;"></textarea>
+                <div style="font-size:0.68rem; color:var(--text-muted);">Ready in memory (<span id="cm-char-count">0</span> chars) — click Copy to copy to clipboard.</div>
             </div>
         </div>
 
@@ -19662,12 +19661,10 @@ Always wrap your **entire response** in a single markdown code block.`;
 
                 _cmPromptText = prompt;
 
-                const preview = document.getElementById('cm-prompt-preview');
-                const wrap    = document.getElementById('cm-prompt-preview-wrap');
-                const count   = document.getElementById('cm-char-count');
-                preview.value = prompt;
-                count.textContent = prompt.length.toLocaleString();
-                wrap.style.display = 'block';
+                const wrap  = document.getElementById('cm-prompt-preview-wrap');
+                const count = document.getElementById('cm-char-count');
+                if (count) count.textContent = prompt.length.toLocaleString();
+                if (wrap) wrap.style.display = 'block';
 
             } finally {
                 btn.textContent = origText;
@@ -19676,37 +19673,42 @@ Always wrap your **entire response** in a single markdown code block.`;
         }
 
         async function cmCopyPrompt() {
-            if (!_cmPromptText) { await cmGeneratePrompt(); }
-            if (!_cmPromptText) return;
             const btn = document.getElementById('cm-copy-btn');
             const orig = btn.textContent;
-            let copied = false;
-            // navigator.clipboard is only available on HTTPS / localhost — use a
-            // textarea execCommand fallback for plain HTTP (local IP access).
-            if (navigator.clipboard) {
-                try {
-                    await navigator.clipboard.writeText(_cmPromptText);
-                    copied = true;
-                } catch(e) {}
-            }
-            if (!copied) {
-                try {
-                    const ta = document.createElement('textarea');
-                    ta.value = _cmPromptText;
-                    ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
-                    document.body.appendChild(ta);
-                    ta.select();
-                    document.execCommand('copy');
-                    ta.remove();
-                    copied = true;
-                } catch(e) {}
-            }
-            if (copied) {
-                btn.textContent = '✓ Copied!';
-                btn.style.color = '#22d3ee';
-                setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 1800);
-            } else {
-                alert('Failed to copy to clipboard.');
+            btn.disabled = true;
+            try {
+                await cmGeneratePrompt();
+                if (!_cmPromptText) return;
+                let copied = false;
+                // navigator.clipboard is only available on HTTPS / localhost — use a
+                // textarea execCommand fallback for plain HTTP (local IP access).
+                if (navigator.clipboard) {
+                    try {
+                        await navigator.clipboard.writeText(_cmPromptText);
+                        copied = true;
+                    } catch(e) {}
+                }
+                if (!copied) {
+                    try {
+                        const ta = document.createElement('textarea');
+                        ta.value = _cmPromptText;
+                        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        document.execCommand('copy');
+                        ta.remove();
+                        copied = true;
+                    } catch(e) {}
+                }
+                if (copied) {
+                    btn.textContent = '✓ Copied!';
+                    btn.style.color = '#22d3ee';
+                    setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 1800);
+                } else {
+                    alert('Failed to copy to clipboard.');
+                }
+            } finally {
+                btn.disabled = false;
             }
         }
 

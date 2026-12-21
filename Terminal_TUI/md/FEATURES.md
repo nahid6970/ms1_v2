@@ -58,10 +58,10 @@ Always state one clear outcome at the end of the response. Do not say “restart
   - File count + `⊘ N excluded` indicator (clickable to open the exclude panel)
 - **↺ Refresh** button re-fetches the file list
 - Task / instructions textarea for describing the AI task
-- **⚡ Generate Prompt** — fetches file contents via `/api/project/<project>/file-content`, builds full prompt with format guide + task + file blocks
-- **Copy** button copies the generated prompt to clipboard
+- **⚡ Generate Prompt** — fetches file contents via `/api/project/<project>/file-content`, builds full prompt in memory with format guide + task + file blocks (no preview textarea, avoiding UI lag on large prompts)
+- **Copy** button generates the prompt directly in memory from the current selection/task and copies it straight to the clipboard
 - **✨ AI Suggest** button (`#cm-ai-suggest-btn`, beside Copy) opens a 2-option menu calling `/api/project/<project>/code-merger/suggest-files`: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) or **Read .md + scan** (reads prioritized project `.md` docs for context in addition to the scan)
-- Prompt preview textarea showing char count
+- Status line showing generated char count (`Ready in memory (X chars) — click Copy to copy to clipboard.`)
 
 ### MERGE tab
 - Paste AI response textarea (accepts full `@@FILE/@@MODE/@@END` blocks, also strips outer markdown fences)
