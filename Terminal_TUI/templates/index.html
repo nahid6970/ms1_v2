@@ -19317,6 +19317,27 @@ npm run build:app</pre>
             });
         }
 
+        function _cmSelectionStorageKey() {
+            return `cm-selected-${activeProject || '__global__'}`;
+        }
+
+        function cmLoadSavedSelection() {
+            try {
+                const raw = localStorage.getItem(_cmSelectionStorageKey());
+                if (raw === null) return null;
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? new Set(parsed) : null;
+            } catch(e) {
+                return null;
+            }
+        }
+
+        function cmSaveSelection() {
+            try {
+                localStorage.setItem(_cmSelectionStorageKey(), JSON.stringify([..._cmCheckedFiles]));
+            } catch(e) { /* quota exceeded, ignore */ }
+        }
+
         async function cmLoadFiles() {
             if (!activeProject) {
                 document.getElementById('cm-file-list').innerHTML =
@@ -19331,7 +19352,12 @@ npm run build:app</pre>
                 const excludedCount = allFiles.length - files.length;
                 _cmVisibleFiles = files;
                 _cmExcludedCount = excludedCount;
-                _cmCheckedFiles = new Set(files.filter(f => cmIsTextFile(f)));
+                const savedSelection = cmLoadSavedSelection();
+                if (savedSelection !== null) {
+                    _cmCheckedFiles = new Set(files.filter(f => savedSelection.has(f)));
+                } else {
+                    _cmCheckedFiles = new Set(files.filter(f => cmIsTextFile(f)));
+                }
                 cmRenderFileList(files, excludedCount);
             } catch(err) {
                 list.innerHTML = '<div style="color:#ef4444;font-size:0.73rem;text-align:center;padding:12px 0;">Failed to load files.</div>';
@@ -19380,7 +19406,8 @@ npm run build:app</pre>
             const excNote = excludedCount > 0
                 ? `<span style="color:#fb923c;cursor:pointer;" onclick="cmToggleExcludePanel()" title="Click to manage exclusions">⊘ ${excludedCount} excluded</span>`
                 : '';
-            summary.innerHTML = `<span>${files.length} file${files.length !== 1 ? 's' : ''}</span>${excNote}`;
+            const selectedCount = files.filter(rel => _cmCheckedFiles.has(rel)).length;
+            summary.innerHTML = `<span>${selectedCount} / ${files.length} selected</span>${excNote}`;
             list.appendChild(summary);
 
             const sortedFiles = [
@@ -19401,6 +19428,7 @@ npm run build:app</pre>
                 cb.onchange = () => {
                     if (cb.checked) _cmCheckedFiles.add(rel);
                     else _cmCheckedFiles.delete(rel);
+                    cmSaveSelection();
                     cmRenderFileList(files, excludedCount);
                 };
 
@@ -19423,6 +19451,8 @@ npm run build:app</pre>
                 if (checked) _cmCheckedFiles.add(rel);
                 else _cmCheckedFiles.delete(rel);
             });
+            cmSaveSelection();
+            cmRenderFileList(_cmVisibleFiles, _cmExcludedCount);
         }
 
         // Default exclude patterns — same as CM_SKIP_DIRS in the fetch logic but user-editable
@@ -19711,6 +19741,7 @@ Always wrap your **entire response** in a single markdown code block.`;
 
                 const suggested = Array.isArray(data.selected) ? data.selected : [];
                 _cmCheckedFiles = new Set(suggested);
+                cmSaveSelection();
                 cmRenderFileList(_cmVisibleFiles, _cmExcludedCount);
 
                 const list = document.getElementById('cm-file-list');
