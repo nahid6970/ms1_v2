@@ -31,6 +31,27 @@ function cleanAttachmentsForStorage(atts) {
     size: typeof size === 'number' ? size : 0,
   }));
 }
+function extractWireAttachments(atts) {
+  if (!Array.isArray(atts) || !atts.length) return [];
+  const out = [];
+  for (const att of atts) {
+    if (att?.kind === 'image' && typeof att.dataUrl === 'string' && att.dataUrl) {
+      const comma = att.dataUrl.indexOf(',');
+      const data = comma >= 0 ? att.dataUrl.slice(comma + 1) : '';
+      if (data) {
+        out.push({
+          id: att.id,
+          name: att.name,
+          mimeType: att.mimeType || 'image/jpeg',
+          size: att.size,
+          kind: 'image',
+          data,
+        });
+      }
+    }
+  }
+  return out;
+}
 
 function cleanMessages(arr, { stripDataUrls = false } = {}) {
   if (!Array.isArray(arr)) return [];
@@ -207,13 +228,41 @@ const MessageItem = memo(function MessageItem({
   error,
   durationMs,
   copied,
+  isEditing,
   onCopy,
   onRetry,
+  onRegenerate,
+  onStartEdit,
+  onSaveEdit,
+  onCancelEdit,
   onPreviewImage,
 }) {
+  const editRef = useRef(null);
+  const editValRef = useRef(text);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    editValRef.current = text;
+    const el = editRef.current;
+    if (!el) return;
+    el.value = text;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 240) + 'px';
+    el.style.overflowY = el.scrollHeight > 240 ? 'auto' : 'hidden';
+    el.focus();
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  }, [isEditing, text]);
+
+  const submitEdit = () => {
+    const val = (editValRef.current || '').trim();
+    if (!val && !(Array.isArray(attachments) && attachments.length > 0)) return;
+    onSaveEdit(index, val);
+  };
+
   return (
     <article
-      className={'message ' + (role === 'user' ? 'user' : 'assistant') + (error ? ' has-error' : '')}
+      className={'message ' + (role === 'user' ? 'user' : 'assistant') + (error ? ' has-error' : '') + (isEditing ? ' is-editing' : '')}
       data-testid={role === 'user' ? 'user-message' : 'assistant-message'}
     >
       <div className="message-meta">
@@ -259,8 +308,80 @@ const MessageItem = memo(function MessageItem({
             )}
           </div>
         )}
-        {text && <Markdown text={text} />}
+        {isEditing && role === 'user' ? (
+          <div className="msg-edit-box">
+            <textarea
+              ref={editRef}
+              className="msg-edit-textarea"
+              defaultValue={text}
+              rows={1}
+              onInput={e => {
+                editValRef.current = e.target.value;
+                const el = e.currentTarget;
+                el.style.height = 'auto';
+                el.style.height = Math.min(el.scrollHeight, 240) + 'px';
+                el.style.overflowY = el.scrollHeight > 240 ? 'auto' : 'hidden';
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  submitEdit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCancelEdit();
+                }
+              }}
+            />
+            <div className="msg-edit-actions">
+              <button type="button" className="msg-edit-cancel" onClick={onCancelEdit}>
+                Cancel
+              </button>
+              <button type="button" className="msg-edit-save" data-testid="save-edit-message" onClick={submitEdit}>
+                Save &amp; Send
+              </button>
+            </div>
+          </div>
+        ) : (
+          text && <Markdown text={text} />
+        )}
       </div>
+      {role === 'user' && !isEditing && (
+        <div className="message-footer">
+          {text && (
+            <button
+              type="button"
+              className={'msg-icon-btn copy-message-btn' + (copied ? ' copied' : '')}
+              data-testid="copy-message"
+              onClick={() => onCopy(index, text)}
+              aria-label={copied ? 'Message copied' : 'Copy message'}
+              title={copied ? 'Copied' : 'Copy message'}
+            >
+              {copied ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className="msg-icon-btn edit-message-btn"
+            data-testid="edit-message"
+            onClick={() => onStartEdit(index)}
+            aria-label="Edit and resend message"
+            title="Edit & resend"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
+        </div>
+      )}
       {role === 'assistant' && !streaming && (
         <div className="message-footer">
           <button
@@ -282,7 +403,7 @@ const MessageItem = memo(function MessageItem({
               </svg>
             )}
           </button>
-          {error && (
+          {error ? (
             <button
               type="button"
               className="msg-action-btn retry-message-btn"
@@ -296,6 +417,20 @@ const MessageItem = memo(function MessageItem({
                 <path d="M3 3v5h5" />
               </svg>
               Retry
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="msg-icon-btn regenerate-message-btn"
+              data-testid="regenerate-message"
+              onClick={() => onRegenerate(index)}
+              aria-label="Regenerate response"
+              title="Regenerate"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
             </button>
           )}
           {typeof durationMs === 'number' && (
@@ -333,6 +468,7 @@ function App() {
   const [capturing, setCapturing] = useState(false);
   const [lightbox, setLightbox] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(-1);
+  const [editingMsgIdx, setEditingMsgIdx] = useState(-1);
   const [status, setStatus] = useState('Connecting…');
   const [mode, setMode] = useState(() =>
     ['voice', 'text', 'cli'].includes(localStorage.getItem('gemini-conversation-mode'))
@@ -754,6 +890,7 @@ function App() {
   function clearChat() {
     setMessages([]);
     setAttachments([]);
+    setEditingMsgIdx(-1);
     setToolStatus('');
     setCopiedIdx(-1);
     requestStartRef.current = 0;
@@ -772,6 +909,7 @@ function App() {
     setActiveConvId(id);
     setMessages(cleanMessages(found.messages, { stripDataUrls: true }));
     setAttachments([]);
+    setEditingMsgIdx(-1);
     setToolStatus('');
     setCopiedIdx(-1);
     requestStartRef.current = 0;
@@ -790,6 +928,7 @@ function App() {
       setActiveConvId(null);
       setMessages([]);
       setAttachments([]);
+      setEditingMsgIdx(-1);
       setToolStatus('');
       setCopiedIdx(-1);
       requestStartRef.current = 0;
@@ -900,11 +1039,39 @@ function App() {
         }
       }
       if (userIdx < 0) return;
-      const text = listNow[userIdx].text;
+      const userMsg = listNow[userIdx];
       const history = listNow.slice(0, userIdx + 1);
+      const wireAttachments = extractWireAttachments(userMsg.attachments);
+      setEditingMsgIdx(-1);
       shouldAutoScrollRef.current = true;
-      setMessages(v => v.filter((_, i) => i !== idx));
-      dispatchPrompt(text, history);
+      setMessages(history);
+      dispatchPrompt(userMsg.text, history, wireAttachments);
+    },
+    [dispatchPrompt]
+  );
+
+  const startEditMessage = useCallback(idx => {
+    setEditingMsgIdx(idx);
+  }, []);
+
+  const cancelEditMessage = useCallback(() => {
+    setEditingMsgIdx(-1);
+  }, []);
+
+  const saveEditMessage = useCallback(
+    (idx, newText) => {
+      const listNow = messagesRef.current;
+      const orig = listNow[idx];
+      if (!orig || orig.role !== 'user') return;
+      const trimmed = (newText || '').trim();
+      if (!trimmed && !orig.attachments?.length) return;
+      const updatedMsg = { ...orig, text: trimmed };
+      const history = [...listNow.slice(0, idx), updatedMsg];
+      const wireAttachments = extractWireAttachments(orig.attachments);
+      setEditingMsgIdx(-1);
+      shouldAutoScrollRef.current = true;
+      setMessages(history);
+      dispatchPrompt(trimmed, history, wireAttachments);
     },
     [dispatchPrompt]
   );
@@ -1350,8 +1517,13 @@ function App() {
               error={m.error}
               durationMs={m.durationMs}
               copied={copiedIdx === i}
+              isEditing={editingMsgIdx === i}
               onCopy={copyMessage}
               onRetry={retryMessage}
+              onRegenerate={retryMessage}
+              onStartEdit={startEditMessage}
+              onSaveEdit={saveEditMessage}
+              onCancelEdit={cancelEditMessage}
               onPreviewImage={openLightbox}
             />
           ))}
