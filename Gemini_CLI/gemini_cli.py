@@ -4041,6 +4041,18 @@ FUNCTIONS = {
             },
         },
     },
+    "double_click": {
+        "name": "double_click",
+        "description": "Double-click the left mouse button at the supplied screen coordinates. Use this tool for opening desktop icons, files, and folders; it always performs exactly two left clicks.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "x": {"type": "INTEGER", "description": "Target screen X coordinate."},
+                "y": {"type": "INTEGER", "description": "Target screen Y coordinate."},
+            },
+            "required": ["x", "y"],
+        },
+    },
     "mouse_move": {
         "name": "mouse_move",
         "description": "Move the mouse cursor to specific (x, y) pixel coordinates on screen.",
@@ -4111,6 +4123,17 @@ FUNCTIONS = {
                 "element_id": {"type": "INTEGER", "description": "The numbered element ID from the annotated screenshot (e.g., [1], [2], etc)."},
                 "search_text": {"type": "STRING", "description": "Alternative to element_id: search for UI element containing this text."},
                 "button": {"type": "STRING", "description": "'left', 'right', or 'middle' (default: 'left')."},
+            },
+        },
+    },
+    "double_click_element": {
+        "name": "double_click_element",
+        "description": "Double-click a UI element by its ID from the last annotated screenshot or by matching visible text. Use this to open desktop icons, files, and folders; always performs exactly two left clicks.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "element_id": {"type": "INTEGER", "description": "Number shown on the most recent annotated screenshot."},
+                "search_text": {"type": "STRING", "description": "Visible element text to locate and double-click."},
             },
         },
     },
@@ -4337,11 +4360,21 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         button = str(args.get("button", "left"))
         modifiers = str(args.get("modifiers", ""))
         return os_mouse_click(int(x) if x is not None else None, int(y) if y is not None else None, button=button, modifiers=modifiers)
+    if name == "double_click":
+        return os_mouse_click(int(args["x"]), int(args["y"]), button="double")
     if name == "mouse_click_element":
         element_id = args.get("element_id")
         search_text = args.get("search_text")
         button = str(args.get("button", "left"))
         return os_mouse_click_element(int(element_id) if element_id is not None else None, str(search_text) if search_text else None, button=button)
+    if name == "double_click_element":
+        element_id = args.get("element_id")
+        search_text = args.get("search_text")
+        return os_mouse_click_element(
+            int(element_id) if element_id is not None else None,
+            str(search_text) if search_text else None,
+            button="double",
+        )
     if name == "find_text_on_screen":
         search_text = str(args.get("search_text", ""))
         return os_find_text_on_screen(search_text)
