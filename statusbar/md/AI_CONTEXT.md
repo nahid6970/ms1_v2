@@ -29,3 +29,4 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 
 ## Composer behavior
 `#message-input` is an uncontrolled textarea for responsive native typing; `inputDraftRef` is the authoritative current draft used by Send. If code adds text programmatically (voice end-wake capture or prompt-history recall), update both `inputDraftRef` and `draft` state so the rendered box and Send payload stay in sync. Resize on draft/mode changes. In mini mode cap the textarea at `80px`, scroll internally, and resync Electron mini height as it changes.
+

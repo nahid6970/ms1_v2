@@ -16,6 +16,13 @@
 ## MyPyGUI status-bar utilities
 **Status:** Existing project functionality. Main code is `mypygui_qt.py`; settings/config and long-form history are in the project root.
 
+## Recent status-bar features (through `caa85d7`)
+- Voice Input menu launches Gemini Live; stale voice callback closures were fixed, typing lag was reduced, and duplicate/dead Python UI code was removed.
+- Gemini Live supports Voice, Text, and CLI modes, independent model selectors, persistent conversations with rename/delete, retry/regenerate and edit/resend, prompt history, mini mode, and model labels on assistant replies.
+- Composer supports staged end-wake transcripts, multiline input, and responsive typing. Wake mode has configurable custom/start/end wake phrases and a rolling pre-wake buffer.
+- The Gemini Live desktop window includes a compact mini mode and supports live conversation, text responses, and Gemini CLI integration.
+- Markdown supports tables, code, links, lists, horizontal rules, and LaTeX math, including escaped currency signs inside math.
+
 ## Conversation modes and Markdown
 - Header mode switch: **Voice** keeps Gemini Live speech input and spoken Live responses. **Text** keeps the Gemini Live mic/transcription active, then routes recognized speech or typed input to the configured text model for a written answer.
 - Settings stores the selected text model in `localStorage` (`gemini-text-model`). Supported choices: `gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, and `gemini-3.8-flash`.
