@@ -107,6 +107,7 @@ CODEX_MODEL_PREFIX = "codex:"
 CODEX_MODELS_CACHE_FILE = Path.home() / ".codex" / "models_cache.json"
 CODEX_MCP_SERVER_SCRIPT = Path(__file__).with_name("codex_mcp_server.py")
 CODEX_MCP_SERVER_NAME = "gemini_cli_tools"
+DESKDIVE_BIN = Path(os.environ.get("DESKDIVE_BIN", str(Path.home() / "AppData/Local/DeskDive/bin/deskdive.exe")))
 CODEX_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_CODEX_REASONING_EFFORT = "medium"
 
@@ -5295,6 +5296,14 @@ def _build_codex_mcp_config_args(
         "-c", f"{prefix}.command={json.dumps(py_exe)}",
         "-c", f"{prefix}.args=[{json.dumps(script_path)}]",
         "-c", f"{prefix}.env={env_toml}",
+        *(
+            [
+                "-c", 'mcp_servers.deskdive.command=' + json.dumps(str(DESKDIVE_BIN)),
+                "-c", 'mcp_servers.deskdive.args=["mcp"]',
+            ]
+            if DESKDIVE_BIN.is_file()
+            else []
+        ),
     ]
 
 
@@ -5378,6 +5387,11 @@ class CodexExecClient:
                         "When you call `take_screenshot` or `inspect_image`, the image is returned "
                         "directly in the MCP tool response for visual inspection."
                     )
+                    if DESKDIVE_BIN.is_file():
+                        mcp_note += (
+                            " DeskDive MCP is also available as `deskdive`; use its `desktop_observe` and "
+                            "`desktop_act` tools for PC control, and use its local confirmation flow for risky actions."
+                        )
                 full_prompt = (
                     f"[SYSTEM INSTRUCTIONS]\n{system_instruction.strip()}{mcp_note}\n\n"
                     f"[USER REQUEST]\n{prompt}"
