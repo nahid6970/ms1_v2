@@ -6,6 +6,23 @@ import Markdown from './Markdown.jsx';
 const CONV_KEY = 'gemini-conversations';
 const ACTIVE_CONV_KEY = 'gemini-active-conversation-id';
 const HISTORY_KEY = 'gemini-chat-history';
+const PERSONA_KEY = 'gemini-persona-id';
+const CUSTOM_PROMPT_KEY = 'gemini-custom-system-prompt';
+const PERSONA_PRESETS = [
+  { id: 'default', label: 'Default', prompt: 'Be a concise helpful assistant. Understand English and Bangla and reply naturally in the language the user uses.' },
+  { id: 'concise', label: 'Concise', prompt: 'Be ultra-concise and direct. Answer in 1-3 short sentences or brief bullets with zero filler. Understand English and Bangla and reply in the user\'s language.' },
+  { id: 'coder', label: 'Coder', prompt: 'You are an expert software engineer. Give accurate, idiomatic, production-ready code with concise explanations and key edge cases. Understand English and Bangla.' },
+  { id: 'translator', label: 'EN↔BN', prompt: 'You are a precise English-Bangla translator. Translate English input to natural Bangla and Bangla input to natural English. Preserve tone and formatting. Return only the translation unless asked to explain.' },
+  { id: 'custom', label: 'Custom', prompt: '' },
+];
+
+function resolvePersonaPrompt(personaId, customText) {
+  if (personaId === 'custom') {
+    const trimmed = (customText || '').trim();
+    return trimmed || PERSONA_PRESETS[0].prompt;
+  }
+  return (PERSONA_PRESETS.find(p => p.id === personaId) || PERSONA_PRESETS[0]).prompt;
+}
 const MAX_ATTACHMENTS = 10;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_TEXT_CHARS = 200000;
@@ -479,6 +496,11 @@ function App() {
   const [textModel, setTextModel] = useState(localStorage.getItem('gemini-text-model') || 'gemini-3.5-flash-lite');
   const [cliModels, setCliModels] = useState([]);
   const [cliModel, setCliModel] = useState(localStorage.getItem('gemini-cli-model') || '');
+  const [persona, setPersona] = useState(() => {
+    const saved = localStorage.getItem(PERSONA_KEY);
+    return PERSONA_PRESETS.some(p => p.id === saved) ? saved : 'default';
+  });
+  const [customPrompt, setCustomPrompt] = useState(() => localStorage.getItem(CUSTOM_PROMPT_KEY) || '');
   const [toolStatus, setToolStatus] = useState('');
   const [micMode, setMicMode] = useState(
     localStorage.getItem('gemini-mic-mode') || (localStorage.getItem('gemini-auto-pause') === 'true' ? 'pause' : 'continuous')
@@ -530,6 +552,8 @@ function App() {
   const textModelRef = useRef(textModel);
   const cliModelRef = useRef(cliModel);
   const cliModelsRef = useRef(cliModels);
+  const personaRef = useRef(persona);
+  const customPromptRef = useRef(customPrompt);
   const micModeRef = useRef(micMode);
   const wakeWordRef = useRef(wakeWord);
   const endWakeWordRef = useRef(endWakeWord);
@@ -763,6 +787,15 @@ function App() {
   useEffect(() => {
     cliModelsRef.current = cliModels;
   }, [cliModels]);
+  useEffect(() => {
+    personaRef.current = persona;
+    localStorage.setItem(PERSONA_KEY, persona);
+  }, [persona]);
+
+  useEffect(() => {
+    customPromptRef.current = customPrompt;
+    localStorage.setItem(CUSTOM_PROMPT_KEY, customPrompt);
+  }, [customPrompt]);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--app-font', `"${fontFamily}", sans-serif`);
@@ -805,6 +838,37 @@ function App() {
     setCliNoNotify(noNotify);
     setCliNoMemory(noMemory);
     ws.current?.send(JSON.stringify({ type: 'setCliOptions', noNotify, noMemory }));
+  }
+  function selectPersona(id) {
+    setPersona(id);
+    personaRef.current = id;
+    localStorage.setItem(PERSONA_KEY, id);
+    if (ws.current?.readyState === 1) {
+      ws.current.send(
+        JSON.stringify({
+          type: 'setPersona',
+          persona: id,
+          systemInstruction: resolvePersonaPrompt(id, customPromptRef.current),
+          reconnectVoice: modeRef.current === 'voice',
+        })
+      );
+    }
+  }
+
+  function applyCustomPrompt() {
+    const trimmed = (customPromptRef.current || '').trim();
+    if (ws.current?.readyState === 1) {
+      ws.current.send(
+        JSON.stringify({
+          type: 'setPersona',
+          persona: 'custom',
+          systemInstruction: trimmed,
+          reconnectVoice: modeRef.current === 'voice',
+        })
+      );
+    }
+    setToolStatus('Custom prompt applied');
+    setTimeout(() => setToolStatus(''), 1500);
   }
 
   async function chooseCliFolder() {
@@ -1010,6 +1074,8 @@ function App() {
           const payload = {
             type: currentMode === 'cli' ? 'cliModel' : 'textModel',
             model: currentMode === 'cli' ? cliModelRef.current : textModelRef.current,
+            persona: personaRef.current,
+            systemInstruction: resolvePersonaPrompt(personaRef.current, customPromptRef.current),
             messages: history.slice(-24).map(({ role, text: msgText }) => ({ role, text: msgText })),
             attachments: wireAttachments,
           };
@@ -1100,10 +1166,22 @@ function App() {
       if (disposed) return;
       setStatus('Connecting…');
       const s = new WebSocket(
-        `ws://127.0.0.1:18765/live?model=${encodeURIComponent(localStorage.getItem('gemini-live-model') || 'gemini-4-live')}`
+        `ws://127.0.0.1:18765/live?model=${encodeURIComponent(localStorage.getItem('gemini-live-model') || 'gemini-4-live')}&persona=${encodeURIComponent(personaRef.current)}`
       );
       ws.current = s;
-      s.onopen = () => setStatus('Connected · Ready');
+      s.onopen = () => {
+        setStatus('Connected · Ready');
+        if (personaRef.current === 'custom' && customPromptRef.current.trim()) {
+          s.send(
+            JSON.stringify({
+              type: 'setPersona',
+              persona: 'custom',
+              systemInstruction: customPromptRef.current.trim(),
+              reconnectVoice: true,
+            })
+          );
+        }
+      };
       s.onerror = () => setStatus('Bridge unavailable · retrying');
       s.onclose = () => {
         if (!disposed) {
@@ -1208,6 +1286,8 @@ function App() {
               const payload = {
                 type: modeRef.current === 'cli' ? 'cliModel' : 'textModel',
                 model: modeRef.current === 'cli' ? cliModelRef.current : textModelRef.current,
+                persona: personaRef.current,
+                systemInstruction: resolvePersonaPrompt(personaRef.current, customPromptRef.current),
                 messages: [...messagesRef.current, { role: 'user', text: spoken }]
                   .slice(-24)
                   .map(({ role, text: msgText }) => ({ role, text: msgText })),
@@ -1437,6 +1517,19 @@ function App() {
           <span className="spark">✳</span>
           <b>Gemini Live</b>
           <span className="pill">{mode === 'voice' ? 'LIVE' : mode === 'cli' ? 'CLI' : 'TEXT'}</span>
+          {persona !== 'default' && (
+            <button
+              type="button"
+              className="persona-pill"
+              title="Active persona — click to change"
+              onClick={() => {
+                setConvMenuOpen(false);
+                openFontSettings();
+              }}
+            >
+              {(PERSONA_PRESETS.find(p => p.id === persona) || {}).label || persona}
+            </button>
+          )}
         </div>
         <div id="conversation-mode-switch" className="mode-switch" role="group" aria-label="Conversation mode">
           <button id="mode-voice" type="button" className={mode === 'voice' ? 'selected' : ''} onClick={() => setMode('voice')}>Voice</button>
@@ -1897,6 +1990,40 @@ function App() {
                   </div>
                 );
               })()}
+            </div>
+            <div id="persona-setting" className="persona-setting">
+              <span>Persona / system prompt</span>
+              <div className="persona-options" role="group" aria-label="Persona presets">
+                {PERSONA_PRESETS.map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={persona === p.id ? 'selected' : ''}
+                    onClick={() => selectPersona(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {persona === 'custom' ? (
+                <div className="persona-custom-wrap">
+                  <textarea
+                    id="custom-persona-input"
+                    className="persona-custom-input"
+                    rows={3}
+                    value={customPrompt}
+                    onChange={e => setCustomPrompt(e.target.value)}
+                    placeholder="Write custom system instructions…"
+                  />
+                  <button type="button" className="persona-apply-btn" onClick={applyCustomPrompt}>
+                    Apply prompt
+                  </button>
+                </div>
+              ) : (
+                <div className="persona-preview">
+                  {(PERSONA_PRESETS.find(p => p.id === persona) || PERSONA_PRESETS[0]).prompt}
+                </div>
+              )}
             </div>
 
             {mode === 'cli' && (

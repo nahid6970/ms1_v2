@@ -43,6 +43,21 @@ function sanitizeSessionId(id) {
 function cliSessionPathFor(id) {
   return path.join(cliSessionsDir, `${sanitizeSessionId(id)}.json`);
 }
+const PERSONA_PROMPTS = {
+  default: 'Be a concise helpful assistant. Understand English and Bangla and reply naturally in the language the user uses.',
+  concise: 'Be ultra-concise and direct. Answer in 1-3 short sentences or brief bullets with zero filler. Understand English and Bangla and reply in the user\'s language.',
+  coder: 'You are an expert software engineer. Give accurate, idiomatic, production-ready code with concise explanations and key edge cases. Understand English and Bangla.',
+  translator: 'You are a precise English-Bangla translator. Translate English input to natural Bangla and Bangla input to natural English. Preserve tone and formatting. Return only the translation unless asked to explain.',
+};
+
+const cliSessionPersonas = new Map();
+
+function resolveSystemInstruction(personaId, customPrompt) {
+  const cleanCustom = typeof customPrompt === 'string' ? customPrompt.trim() : '';
+  if (personaId === 'custom' && cleanCustom) return cleanCustom;
+  if (personaId && PERSONA_PROMPTS[personaId]) return PERSONA_PROMPTS[personaId];
+  return PERSONA_PROMPTS.default;
+}
 const cliModelPrefsPath = process.env.GEMINI_CLI_MODEL_PREFS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json';
 function loadCliModels() {
   try {
@@ -87,11 +102,57 @@ wss.on('connection', async (client, request) => {
 
   let ai;
 
-  const requestedModel = new URL(request.url, 'http://127.0.0.1').searchParams.get('model');
+  const reqUrl = new URL(request.url, 'http://127.0.0.1');
+
+  const requestedModel = reqUrl.searchParams.get('model');
+
+  const requestedPersona = reqUrl.searchParams.get('persona') || 'default';
 
   const liveModel = ['gemini-4-live', 'gemini-3.8-live', 'gemini-2.5-flash-native-audio-latest'].includes(requestedModel) ? requestedModel : null;
 
   const send = value => client.readyState === WebSocket.OPEN && client.send(JSON.stringify(value));
+
+  let activePersona = PERSONA_PROMPTS[requestedPersona] ? requestedPersona : 'default';
+
+  let activeSystemInstruction = resolveSystemInstruction(activePersona, '');
+
+  let sessionGen = 0;
+
+  async function openLiveSession(instruction) {
+    const myGen = ++sessionGen;
+    const prev = session;
+    session = null;
+    const next = await ai.live.connect({
+      model: liveModel || (JSON.parse(fs.readFileSync(cfgPath, 'utf8')).model) || 'gemini-4-live',
+      config: {
+        responseModalities: ['AUDIO'],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+        systemInstruction: instruction,
+      },
+      callbacks: {
+        onmessage: message => {
+          if (myGen !== sessionGen) return;
+          const content = message.serverContent;
+          if (content?.inputTranscription?.text) send({ type: 'transcript', role: 'user', text: content.inputTranscription.text });
+          if (content?.outputTranscription?.text) send({ type: 'transcript', role: 'assistant', text: content.outputTranscription.text });
+          for (const part of content?.modelTurn?.parts || []) if (part.inlineData?.data) send({ type: 'audio', data: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000' });
+          if (content?.turnComplete) send({ type: 'turnComplete' });
+        },
+        onerror: error => {
+          if (myGen !== sessionGen) return;
+          send({ type: 'error', message: error.message || String(error) });
+        },
+      },
+    });
+    if (myGen !== sessionGen) {
+      try { next?.close(); } catch {}
+      return;
+    }
+    session = next;
+    try { prev?.close(); } catch {}
+    send({ type: 'status', status: 'Connected · Ready' });
+  }
 
   try {
 
@@ -101,41 +162,7 @@ wss.on('connection', async (client, request) => {
 
     ai = new GoogleGenAI({ apiKey: cfg.api_key, httpOptions: { apiVersion: 'v1beta' } });
 
-    session = await ai.live.connect({
-
-      model: liveModel || cfg.model || 'gemini-4-live',
-
-      config: {
-
-        responseModalities: ['AUDIO'], inputAudioTranscription: {}, outputAudioTranscription: {},
-
-        systemInstruction: 'Be a concise helpful voice assistant. Understand English and Bangla and reply naturally in the language the user speaks.'
-
-      },
-
-      callbacks: {
-
-        onmessage: message => {
-
-          const content = message.serverContent;
-
-          if (content?.inputTranscription?.text) send({ type: 'transcript', role: 'user', text: content.inputTranscription.text });
-
-          if (content?.outputTranscription?.text) send({ type: 'transcript', role: 'assistant', text: content.outputTranscription.text });
-
-          for (const part of content?.modelTurn?.parts || []) if (part.inlineData?.data) send({ type: 'audio', data: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000' });
-
-          if (content?.turnComplete) send({ type: 'turnComplete' });
-
-        },
-
-        onerror: error => send({ type: 'error', message: error.message || String(error) })
-
-      }
-
-    });
-
-    send({ type: 'status', status: 'Connected · Ready' });
+    await openLiveSession(activeSystemInstruction);
 
     const settings = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 
@@ -167,9 +194,21 @@ wss.on('connection', async (client, request) => {
 
         }
 
-        else if (message.type === 'audio') session.sendRealtimeInput({ audio: { data: message.data, mimeType: 'audio/pcm;rate=16000' } });
+        else if (message.type === 'setPersona') {
+          activePersona = typeof message.persona === 'string' ? message.persona : 'default';
+          activeSystemInstruction = resolveSystemInstruction(activePersona, message.systemInstruction);
+          if (message.reconnectVoice) {
+            send({ type: 'status', status: 'Switching persona…' });
+            await openLiveSession(activeSystemInstruction);
+          }
+        }
+
+        else if (message.type === 'audio') {
+          if (session) session.sendRealtimeInput({ audio: { data: message.data, mimeType: 'audio/pcm;rate=16000' } });
+        }
 
         else if (message.type === 'text') {
+          if (!session) throw new Error('Live session is reconnecting. Please try again.');
           const attachments = Array.isArray(message.attachments) ? message.attachments : [];
           let promptText = typeof message.text === 'string' ? message.text : '';
           let sentImage = false;
@@ -233,7 +272,7 @@ wss.on('connection', async (client, request) => {
 
             contents: validHistory,
 
-            config: { systemInstruction: 'Be a concise, helpful assistant. Understand English and Bangla and reply naturally in the language the user uses.' }
+            config: { systemInstruction: resolveSystemInstruction(message.persona || activePersona, message.systemInstruction || activeSystemInstruction) }
 
           });
 
@@ -380,14 +419,25 @@ wss.on('connection', async (client, request) => {
           if (!cfg.cli_api_password) throw new Error('Gemini CLI account password is missing from local settings.');
           const script = process.env.GEMINI_CLI_SCRIPT || 'C:/Users/nahid/delta/ms1/Gemini_CLI/gemini_cli.py';
           send({ type: 'toolStatus', status: 'running', name: 'Starting Gemini CLI…' });
-          const sessionPath = cliSessionPathFor(message.sessionId);
+          const sessionKey = sanitizeSessionId(message.sessionId);
+          const sessionPath = cliSessionPathFor(sessionKey);
           fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
           if (message.resetSession) {
             try { if (fs.existsSync(sessionPath)) fs.unlinkSync(sessionPath); } catch {}
+            cliSessionPersonas.delete(sessionKey);
           }
-          const sessionArgs = fs.existsSync(sessionPath) ? ['--load-transcript', sessionPath] : [];
+          const sessionExists = fs.existsSync(sessionPath);
+          const sessionArgs = sessionExists ? ['--load-transcript', sessionPath] : [];
+          const reqPersona = typeof message.persona === 'string' ? message.persona : 'default';
+          const reqSys = resolveSystemInstruction(reqPersona, message.systemInstruction);
+          const personaChanged = cliSessionPersonas.get(sessionKey) !== `${reqPersona}:${reqSys}`;
+          let finalConversation = conversation;
+          if ((reqPersona !== 'default' && (!sessionExists || message.resetSession || personaChanged)) || (reqPersona === 'default' && personaChanged && sessionExists)) {
+            finalConversation = `[System instruction: ${reqSys}]\n\n${conversation}`;
+          }
+          cliSessionPersonas.set(sessionKey, `${reqPersona}:${reqSys}`);
           const pythonExe = process.env.PYTHON_EXECUTABLE || 'python';
-          const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', conversation];
+          const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', finalConversation];
           console.log(`[CLI DEBUG] Spawning: ${pythonExe} ${args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ')}`);
           console.log(`[CLI DEBUG] Model: ${model}, Conversation: ${conversation.substring(0, 50)}...`);
           const child = spawn(pythonExe, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
