@@ -2683,6 +2683,9 @@
             <div style="padding:0 12px 10px; display:flex; gap:6px; align-items:center; flex-shrink:0;">
                 <button onclick="cmGeneratePrompt()" style="flex:1; padding:6px 0; background:#0e7490; border:none; border-radius:6px; color:white; font-size:0.78rem; font-weight:600; cursor:pointer; transition:background 0.15s;" onmouseenter="this.style.background='#0891b2'" onmouseleave="this.style.background='#0e7490'">⚡ Generate Prompt</button>
                 <button id="cm-copy-btn" onclick="cmCopyPrompt()" style="padding:6px 12px; background:none; border:1px solid var(--border-color); border-radius:6px; color:var(--text-secondary); font-size:0.78rem; cursor:pointer; transition:all 0.15s;" onmouseenter="this.style.borderColor='var(--accent-color)'; this.style.color='var(--text-primary)'" onmouseleave="this.style.borderColor='var(--border-color)'; this.style.color='var(--text-secondary)'">Copy</button>
+                <button id="cm-ai-suggest-btn" onclick="cmAiSuggestFiles()" title="AI scan project files and auto-check important ones" style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:6px; color:#a855f7; font-size:0.9rem; padding:0; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:30px; width:34px; flex-shrink:0;" onmouseenter="this.style.background='rgba(168,85,247,0.22)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
+                    <span id="cm-ai-suggest-icon">✨</span>
+                </button>
             </div>
 
             <!-- Generated prompt preview -->
@@ -19252,6 +19255,8 @@ npm run build:app</pre>
         // ═══════════════════════════════════════════════════════════════
 
         let _cmCheckedFiles = new Set();  // rel paths of checked files
+        let _cmVisibleFiles = [];         // currently displayed (non-excluded) files
+        let _cmExcludedCount = 0;         // count of excluded files
         let _cmPromptText   = '';         // last generated prompt
 
         // File extensions that are worth including in prompts (text/code)
@@ -19324,6 +19329,8 @@ npm run build:app</pre>
                 const allFiles = await cmFetchAllFiles('');
                 const files = allFiles.filter(f => !cmIsExcluded(f));
                 const excludedCount = allFiles.length - files.length;
+                _cmVisibleFiles = files;
+                _cmExcludedCount = excludedCount;
                 _cmCheckedFiles = new Set(files.filter(f => cmIsTextFile(f)));
                 cmRenderFileList(files, excludedCount);
             } catch(err) {
@@ -19651,6 +19658,77 @@ Always wrap your **entire response** in a single markdown code block.`;
                 setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 1800);
             } else {
                 alert('Failed to copy to clipboard.');
+            }
+        }
+
+        async function cmAiSuggestFiles() {
+            if (!activeProject) { alert('No active workspace selected.'); return; }
+
+            const apiKey = localStorage.getItem('gemini-api-key') || '';
+            if (!apiKey) {
+                alert('No Gemini API key found. Add it in AI Copilot settings.');
+                return;
+            }
+
+            if (!_cmVisibleFiles.length) {
+                alert('No project files loaded to analyze.');
+                return;
+            }
+
+            const btn = document.getElementById('cm-ai-suggest-btn');
+            const iconEl = document.getElementById('cm-ai-suggest-icon');
+            const task = (document.getElementById('cm-task-input')?.value || '').trim();
+            const model = localStorage.getItem('rclone-ai-model')
+                || localStorage.getItem('git-ai-commit-model')
+                || localStorage.getItem('ai-model-gemini')
+                || 'gemini-2.5-flash';
+
+            btn.disabled = true;
+            iconEl.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
+
+            try {
+                const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/code-merger/suggest-files`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        api_key: apiKey,
+                        model: model,
+                        files: _cmVisibleFiles,
+                        task: task
+                    })
+                });
+                const raw = await res.text();
+                let data;
+                try { data = raw ? JSON.parse(raw) : {}; }
+                catch (_) { throw new Error(`Server returned ${res.status} ${res.statusText} instead of JSON. Restart the app if the new API route is not loaded.`); }
+                if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+
+                const suggested = Array.isArray(data.selected) ? data.selected : [];
+                _cmCheckedFiles = new Set(suggested);
+                cmRenderFileList(_cmVisibleFiles, _cmExcludedCount);
+
+                const list = document.getElementById('cm-file-list');
+                const summary = list?.firstElementChild;
+                if (summary) {
+                    const badge = document.createElement('span');
+                    badge.style.cssText = 'color:#a855f7;font-weight:600;';
+                    badge.textContent = `✨ ${suggested.length} auto-checked`;
+                    summary.appendChild(badge);
+                }
+
+                iconEl.textContent = '✓';
+                btn.style.color = '#10b981';
+                btn.style.borderColor = '#10b981';
+                setTimeout(() => {
+                    iconEl.textContent = '✨';
+                    btn.style.color = '#a855f7';
+                    btn.style.borderColor = 'rgba(168,85,247,0.35)';
+                }, 1800);
+            } catch (err) {
+                alert('AI suggest failed: ' + err.message);
+                iconEl.textContent = '✨';
+            } finally {
+                btn.disabled = false;
             }
         }
 

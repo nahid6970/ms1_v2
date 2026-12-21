@@ -8148,6 +8148,116 @@ def api_project_merge_apply(project):
     return jsonify({"results": results})
 
 
+@app.route('/api/project/<project>/code-merger/suggest-files', methods=['POST'])
+def api_project_code_merger_suggest_files(project):
+    """Call Gemini to suggest which project files to check in Code Merger."""
+    import json as _json
+    import re as _re
+    from collections import Counter
+
+    data = request.json or {}
+    api_key = str(data.get('api_key', '')).strip()
+    model = str(data.get('model', 'gemini-2.5-flash')).strip() or 'gemini-2.5-flash'
+    raw_files = data.get('files', [])
+    task = str(data.get('task', '')).strip()
+
+    if not api_key:
+        return jsonify({'error': 'No Gemini API key provided'}), 400
+    if not isinstance(raw_files, list) or not raw_files:
+        return jsonify({'error': 'No files provided'}), 400
+
+    # Keep unique non-empty paths in original order (capped for prompt size)
+    seen = set()
+    files = []
+    for f in raw_files:
+        s = str(f or '').strip()
+        if s and s not in seen:
+            seen.add(s)
+            files.append(s)
+        if len(files) >= 1000:
+            break
+
+    if not files:
+        return jsonify({'error': 'No valid files provided'}), 400
+
+    ext_counts = Counter()
+    for f in files:
+        base = os.path.basename(f).lower()
+        _, ext = os.path.splitext(base)
+        ext_counts[ext if ext else (base if base else '(no ext)')] += 1
+    ext_summary = ', '.join(f'{k} ({v})' for k, v in ext_counts.most_common(40))
+
+    task_section = (
+        f"User task / instructions (prioritize files relevant to this task):\n{task}\n\n"
+        if task else
+        "No specific task provided — select the core, important source/code/config/template files needed to understand and edit this project.\n\n"
+    )
+
+    prompt = (
+        "You are helping a developer pick which files from a project to include in a Code Merger AI prompt.\n\n"
+        f"Project name: {project}\n"
+        f"Total candidate files: {len(files)}\n"
+        f"File extensions/types present: {ext_summary}\n\n"
+        + task_section
+        + "Candidate relative file paths:\n"
+        + "\n".join(files)
+        + "\n\n"
+        "Select ONLY the important files that should be checked (core source code, entry points, routes, "
+        "components, templates, essential configs/manifests like package.json/pyproject.toml/requirements.txt). "
+        "Skip generated files, binaries, images/icons/fonts, backups, logs, lockfiles, caches, redundant copies, "
+        "and unrelated documentation unless directly relevant to the task.\n"
+        "Output ONLY a valid JSON array of exact relative file path strings copied verbatim from the candidate list above. "
+        "Do NOT include markdown fences, explanations, or any other text."
+    )
+
+    try:
+        import requests
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {"contents": [{"parts": [{"text": prompt}]}]}
+        res = requests.post(url, json=payload, timeout=30)
+        if res.status_code != 200:
+            try:
+                err = res.json().get('error', {}).get('message', res.text)
+            except Exception:
+                err = res.text
+            return jsonify({'error': err}), res.status_code
+
+        result = res.json()
+        text = result['candidates'][0]['content']['parts'][0]['text'].strip()
+        if text.startswith('```'):
+            text = '\n'.join(
+                line for line in text.splitlines()
+                if not line.strip().startswith('```')
+            ).strip()
+
+        parsed = None
+        try:
+            parsed = _json.loads(text)
+        except Exception:
+            match = _re.search(r'\[[\s\S]*\]', text)
+            if match:
+                parsed = _json.loads(match.group(0))
+
+        if not isinstance(parsed, list):
+            return jsonify({'error': 'AI returned an invalid file list format'}), 502
+
+        valid_set = set(files)
+        selected_seen = set()
+        selected = []
+        for item in parsed:
+            if not isinstance(item, str):
+                continue
+            path = item.strip()
+            if path in valid_set and path not in selected_seen:
+                selected_seen.add(path)
+                selected.append(path)
+
+        return jsonify({'selected': selected, 'count': len(selected)})
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
+
+
 @app.route('/api/project/<project>/paste-clipboard', methods=['POST'])
 def api_project_paste_clipboard(project):
     import shutil
