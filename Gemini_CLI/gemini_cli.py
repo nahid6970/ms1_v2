@@ -2938,7 +2938,11 @@ def _paint_overlay_running() -> bool:
 
 
 def os_launch_screen_paint() -> str:
-    """Launch the transparent PyQt6 screen paint overlay in a detached process."""
+    """Launch the transparent PyQt6 screen paint overlay in a fully detached process.
+
+    On Windows, spawns outside any parent Job Object (e.g. `codex exec` MCP child tree)
+    so the overlay and its drawings stay visible after the AI response finishes.
+    """
     if _paint_overlay_running():
         return "Screen Paint overlay is already running (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save)."
     script_path = Path(__file__).with_name("screen_paint.py")
@@ -2946,12 +2950,63 @@ def os_launch_screen_paint() -> str:
         return f"Error: {script_path.name} not found."
     try:
         SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(
-            [sys.executable, str(script_path), str(SCREENSHOTS_DIR)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        py_exe = sys.executable
+        if os.name == "nt":
+            # Prefer pythonw.exe if present so no console flashes.
+            pyw = Path(py_exe).with_name("pythonw.exe")
+            if pyw.exists():
+                py_exe = str(pyw)
+            cmd_args = [py_exe, str(script_path), str(SCREENSHOTS_DIR)]
+            cmd_line = subprocess.list2cmdline(cmd_args)
+            CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+            DETACHED_PROCESS = 0x00000008
+            CREATE_NEW_PROCESS_GROUP = 0x00000200
+            launched = False
+            # 1. Try CIM Win32_Process.Create first — always escapes parent Job Objects.
+            try:
+                ps_cmd = (
+                    "Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+                    f"-Arguments @{{CommandLine='{cmd_line.replace(chr(39), chr(39)*2)}'}} | Out-Null"
+                )
+                proc = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", ps_cmd],
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                )
+                if proc.returncode == 0:
+                    launched = True
+            except Exception:
+                launched = False
+            # 2. Fallback: direct Popen with breakaway flags.
+            if not launched:
+                try:
+                    subprocess.Popen(
+                        cmd_args,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
+                        close_fds=True,
+                    )
+                except OSError:
+                    subprocess.Popen(
+                        cmd_args,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+                        close_fds=True,
+                    )
+        else:
+            subprocess.Popen(
+                [py_exe, str(script_path), str(SCREENSHOTS_DIR)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
         return "Launched Screen Paint overlay (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save, Tab hide toolbar, Scroll width)."
     except Exception as exc:
         return f"Error launching Screen Paint overlay: {exc}"

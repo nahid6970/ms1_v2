@@ -15,3 +15,5 @@ model_prefs.json
 prompt_history.txt
 *.png
 screenshots/.last_elements.json
+screenshots/.paint_commands.jsonl
+screenshots/.paint_overlay.pid

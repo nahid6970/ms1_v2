@@ -5,6 +5,14 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-21] - Screen Paint live AI IPC + Windows Job Object persistence
+**What We Accomplished:**
+- Added live JSONL IPC queue (`screenshots/.paint_commands.jsonl` + `.paint_overlay.pid`, polled every 80 ms) to `screen_paint.py`.
+- Added `screen_paint_draw` and `screen_paint_control` tools to `gemini_cli.py` (exposed via `codex_mcp_server.py`, now 39 tools) and updated Codex's `[MCP TOOLS AVAILABLE ...]` prompt hint to include all newer automation and paint tools.
+- Fixed the overlay vanishing when Codex turns finish by spawning `screen_paint.py` via `Win32_Process.Create` (`pythonw.exe` preferred) on Windows with breakaway `Popen` fallback.
+- Added `screenshots/.paint_commands.jsonl` and `screenshots/.paint_overlay.pid` to `.gitignore`.
+**Files Modified:** `screen_paint.py`, `gemini_cli.py`, `.gitignore`, `README.md`, `md/FEATURES.md`, `md/recent.md`.
+
 ## [2026-12-20] - Screen Paint overlay (`screen_paint.py` + `/paint`)
 **What We Accomplished:**
 - Added `screen_paint.py` — a transparent multi-monitor PyQt6 annotation overlay with Pen, Pencil, Marker, Line, Arrow, Rect, Ellipse, Text, Eraser, 10 preset colors + custom color picker, 1–40 px width slider + mouse wheel, Undo/Redo/Clear, Save PNG to `screenshots/`, Tab toolbar toggle, and Esc exit.
