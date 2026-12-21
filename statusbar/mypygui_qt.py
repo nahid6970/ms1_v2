@@ -1385,10 +1385,9 @@ def open_edit_gui(item_cfg, category, index=None):
                 config[new_category][item_cfg["id"]] = flat
             else: config[new_category][item_cfg["id"]] = item_cfg
         save_config(config)
-        r = QMessageBox.question(dlg, "Restart", "Settings saved. Restart GUI to apply?",
-                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         dlg.accept()
-        if r == QMessageBox.StandardButton.Yes: _app_restart()
+        if _main_window is not None:
+            _main_window.reload_config()
 
     def delete():
         r = QMessageBox.question(dlg, "Delete", f"Delete '{item_cfg.get('id', 'this item')}'?",
@@ -1405,10 +1404,9 @@ def open_edit_gui(item_cfg, category, index=None):
                 item_id = item_cfg.get("id")
                 if item_id in config[category]: del config[category][item_id]
         save_config(config)
-        r = QMessageBox.question(dlg, "Restart", "Item deleted. Restart GUI to apply?",
-                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         dlg.accept()
-        if r == QMessageBox.StandardButton.Yes: _app_restart()
+        if _main_window is not None:
+            _main_window.reload_config()
 
     btn_save.clicked.connect(save); btn_delete.clicked.connect(delete); dlg.exec()
 
@@ -1663,8 +1661,16 @@ def _apply_static_style(widget, key):
     m_l, m_r = int(cfg.get("margin_left", 0)), int(cfg.get("margin_right", 0))
     m_t, m_b = int(cfg.get("margin_top", 0)), int(cfg.get("margin_bottom", 0))
     bw, bh = cfg.get("width", 0), cfg.get("height", 0)
-    if bw > 0: widget.setFixedWidth(bw)
-    if bh > 0: widget.setFixedHeight(bh)
+    if bw > 0:
+        widget.setFixedWidth(bw)
+    else:
+        widget.setMinimumWidth(0)
+        widget.setMaximumWidth(16777215)
+    if bh > 0:
+        widget.setFixedHeight(bh)
+    else:
+        widget.setMinimumHeight(0)
+        widget.setMaximumHeight(16777215)
     fw = font[2] if len(font) > 2 else "bold"
     widget.setStyleSheet(f"color: {fg}; background: {bg}; font-family: '{font[0]}'; font-size: {font[1] if len(font)>1 else 16}pt; font-weight: {fw}; {border_css} border-radius: {border_radius}px; padding-left: {px_l}px; padding-right: {px_r}px; padding-top: {py_t}px; padding-bottom: {py_b}px; margin-left: {m_l}px; margin-right: {m_r}px; margin-top: {m_t}px; margin-bottom: {m_b}px;")
 
@@ -4817,12 +4823,13 @@ class StatusBar(QMainWindow):
         always_on_top = sb.get("always_on_top", True)
         hwnd = int(self.winId())
 
-        # Apply always-on-top flag
+        # Apply always-on-top flag only when changed to avoid flicker on live reload
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
-        self.setWindowFlags(flags)
-        self.show()  # setWindowFlags hides the window; re-show it
+        if self.windowFlags() != flags:
+            self.setWindowFlags(flags)
+            self.show()  # setWindowFlags hides the window; re-show it
         
         screen_geo = QApplication.primaryScreen().geometry()
         sw = screen_geo.width()
@@ -4923,7 +4930,7 @@ class StatusBar(QMainWindow):
         self._bl_container = QWidget(); self._bl_container_layout = QHBoxLayout(self._bl_container); self._bl_container_layout.setContentsMargins(0, 0, 0, 0); self._bl_container_layout.setSpacing(0); ll.addWidget(self._bl_container)
         next_bt = IconLabel("»", {}); _apply_static_style(next_bt, "pagination_next"); next_bt.mousePressEvent = lambda e: (_open_static_edit("pagination_next") if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else self._bl_next()); ll.addWidget(next_bt); self._bl_next_bt = next_bt
         self._bl_render()
-        add_bt = IconLabel("+", {}); _apply_static_style(add_bt, "add_button"); add_bt.mousePressEvent = lambda e: (_open_static_edit("add_button") if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else open_edit_gui({"text": "NEW", "fg": "#ffffff", "bg": CP_BG, "id": f"btn_{int(time.time())}", "bindings": {}}, "buttons_left")); ll.addWidget(add_bt)
+        add_bt = IconLabel("+", {}); _apply_static_style(add_bt, "add_button"); add_bt.mousePressEvent = lambda e: (_open_static_edit("add_button") if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else open_edit_gui({"text": "NEW", "fg": "#ffffff", "bg": CP_BG, "id": f"btn_{int(time.time())}", "bindings": {}}, "buttons_left")); ll.addWidget(add_bt); self._add_bt = add_bt
         
         self._countdown_timer = QTimer(self); self._countdown_timer.timeout.connect(self._timer_tick)
 
@@ -5348,18 +5355,9 @@ class StatusBar(QMainWindow):
                         logging.error(f"Failed to save voice config: {ve}")
 
                 
-                save_config(cfg); self._config = cfg; self._apply_statusbar_style(); self._apply_geometry(); dlg.accept(); self._bl_render()
-                for _lbl in getattr(self, "_git_labels", {}).values():
-                    if hasattr(_lbl, "set_indicator_style"):
-                        _lbl.set_indicator_style(cfg.get("git_indicator_style", "dot"))
-                if hasattr(self, "_update_git_mode_button"):
-                    self._update_git_mode_button(cfg.get("git_right_click", "menu"))
-                
-                if rclone_enabled_chk.isChecked():
-                    self._rclone_toggle.show()
-                    self._trigger_rclone_checks_if_enabled()
-                else:
-                    self._rclone_toggle.hide()
+                save_config(cfg)
+                dlg.accept()
+                self.reload_config()
             except ValueError as e:
                 QMessageBox.warning(dlg, "Error", f"Invalid input: {e}")
         
@@ -5384,10 +5382,16 @@ class StatusBar(QMainWindow):
     def _bl_render(self):
         while self._bl_container_layout.count():
             item = self._bl_container_layout.takeAt(0)
-            if item.widget(): item.widget().setParent(None)
+            w = item.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
         self._bl_widgets.clear()
-        config, items = load_config(), load_config().get("buttons_left", [])
-        start, end = self._bl_offset, min(self._bl_offset + self._bl_page_size, len(items))
+        items = load_config().get("buttons_left", [])
+        page_size = max(1, int(self._bl_page_size or 10))
+        max_offset = ((max(1, len(items)) - 1) // page_size) * page_size
+        self._bl_offset = max(0, min(self._bl_offset, max_offset))
+        start, end = self._bl_offset, min(self._bl_offset + page_size, len(items))
         for idx in range(start, end):
             w = create_dynamic_button(self._bl_container_layout, items[idx], "buttons_left", idx)
             w.setParent(self._bl_container); self._bl_widgets.append(w)
@@ -5395,13 +5399,158 @@ class StatusBar(QMainWindow):
         if self._bl_offset <= 0: self._bl_prev_bt.setStyleSheet(self._bl_prev_bt.styleSheet() + f" color: {CP_DIM};")
         if end >= len(items): self._bl_next_bt.setStyleSheet(self._bl_next_bt.styleSheet() + f" color: {CP_DIM};")
 
+    def _br_render(self):
+        if not hasattr(self, "_br_container_layout"):
+            return
+        while self._br_container_layout.count():
+            item = self._br_container_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
+        for idx, btn_cfg in enumerate(load_config().get("buttons_right", [])):
+            create_dynamic_button(self._br_container_layout, btn_cfg, "buttons_right", idx)
+
+    def _rebuild_git_labels(self):
+        if not hasattr(self, "_git_row"):
+            return
+        global _git_loop_started
+        while self._git_row.count() > 1:
+            take = self._git_row.takeAt(1)
+            w = take.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
+        self._git_labels.clear()
+        repos = self._git_repos
+        for idx, repo in enumerate(repos):
+            lbl = GitIconLabel(repo["label"], repo)
+            apply_git_style(lbl, repo)
+            lbl.setContentsMargins(2, 0, 2, 0)
+            _install_tip_filter(lbl)
+            p = repo["path"]
+            def _make_click(path, _cfg, _idx, lbl):
+                def click(event):
+                    mods, btn = event.modifiers(), event.button()
+                    if mods & Qt.KeyboardModifier.ShiftModifier and btn == Qt.MouseButton.LeftButton:
+                        open_edit_gui(_cfg, "git_repos", _idx)
+                        return
+                    if btn == Qt.MouseButton.LeftButton:
+                        if mods & Qt.KeyboardModifier.ControlModifier:
+                            subprocess.Popen(f'explorer "{path}"', shell=True)
+                        else:
+                            git_sync(path)
+                    elif btn == Qt.MouseButton.RightButton:
+                        if mods & Qt.KeyboardModifier.ControlModifier:
+                            subprocess.Popen(["Start", "pwsh", "-NoExit", "-Command", f"& {{$host.UI.RawUI.WindowTitle='Git Restore' ; cd '{path}' ; git restore . }}"], shell=True)
+                        elif load_config().get("git_right_click", "menu") == "lazygit":
+                            subprocess.Popen('start pwsh -NoExit -Command "lazygit"', cwd=path, shell=True)
+                        else:
+                            _show_git_menu(path, lbl)
+                return click
+            lbl.mousePressEvent = _make_click(p, repo, idx, lbl)
+            self._git_row.addWidget(lbl)
+            self._git_labels[repo["name"]] = lbl
+        if repos and not _git_loop_started:
+            _git_loop_started = True
+            threading.Thread(target=_git_status_loop, args=(repos, _git_queue), daemon=True).start()
+        if hasattr(self, "_apply_git_project_display"):
+            self._apply_git_project_display()
+
+    def reload_config(self):
+        """Hot-reload mypygui_config.json into the running status bar without restarting."""
+        cfg = load_config()
+        self._config = cfg
+        self._bl_page_size = cfg.get("buttons_left_page_size", 10)
+        self._apply_statusbar_style()
+        self._apply_geometry()
+
+        sb = cfg.get("static_bindings", {})
+
+        # Uptime / clock label
+        if hasattr(self, "uptime_label"):
+            self.uptime_label.btn_cfg = sb.get("uptime", {})
+            self._apply_uptime_style()
+            self._update_clock_tip()
+
+        # Left buttons + pagination + add button
+        self._bl_render()
+        if hasattr(self, "_add_bt"):
+            _apply_static_style(self._add_bt, "add_button")
+
+        # Rclone toggle
+        if hasattr(self, "_rclone_toggle"):
+            _rc_cfg = sb.get("rclone_toggle", {})
+            if _rc_cfg:
+                _apply_static_style(self._rclone_toggle, "rclone_toggle")
+            else:
+                self._rclone_toggle.btn_cfg = {}
+                self._rclone_toggle.setStyleSheet("color: white; font-family: 'JetBrainsMono NFP'; font-size: 20pt; font-weight: bold;")
+            if cfg.get("rclone_settings", {}).get("enabled", True):
+                self._rclone_toggle.show()
+                self._trigger_rclone_checks_if_enabled()
+            else:
+                self._rclone_toggle.hide()
+
+        # Git repos (mutate shared list in-place so background status thread sees updates)
+        if hasattr(self, "_git_repos"):
+            self._git_repos[:] = cfg.get("git_repos", [])
+            self._rebuild_git_labels()
+            ind_style = cfg.get("git_indicator_style", "dot")
+            for _lbl in self._git_labels.values():
+                if hasattr(_lbl, "set_indicator_style"):
+                    _lbl.set_indicator_style(ind_style)
+            if hasattr(self, "_update_git_mode_button"):
+                self._update_git_mode_button(cfg.get("git_right_click", "menu"))
+
+        # Script monitor
+        if hasattr(self, "_script_monitor_timer"):
+            interval = int(cfg.get("script_monitor_interval", 3))
+            self._script_monitor_timer.setInterval(max(1, interval) * 1000)
+            self._check_script_status()
+
+        # Static right-side widgets (rebind actions & reapply styles)
+        if hasattr(self, "download_lb"):
+            _bind_static(self.download_lb, "download", "sniffnet")
+        if hasattr(self, "upload_lb"):
+            _bind_static(self.upload_lb, "upload", "sniffnet")
+        if hasattr(self, "lb_cpu"):
+            _bind_static(self.lb_cpu, "cpu", r"C:\@delta\ms1\scripts\process\process_viewer.py")
+        if hasattr(self, "lb_ram"):
+            _bind_static(self.lb_ram, "ram", "taskmgr")
+        if hasattr(self, "lb_duc"):
+            _apply_static_style(self.lb_duc, "drive_c")
+        if hasattr(self, "lb_dud"):
+            _apply_static_style(self.lb_dud, "drive_d")
+        if hasattr(self, "_settings_bt"):
+            _st_cfg = sb.get("settings", {})
+            if _st_cfg:
+                _apply_static_style(self._settings_bt, "settings")
+            else:
+                self._settings_bt.btn_cfg = {}
+                self._settings_bt.setStyleSheet(f"color: {CP_DIM}; font-size: 12pt; background: transparent;")
+
+        # Dynamic right buttons
+        self._br_render()
+
+        # Refresh system stats & disk speed visibility immediately
+        self._update_info()
+
+        # Refresh any open popup bars
+        for popup in list(_active_popups):
+            try:
+                if popup.isVisible():
+                    popup.render_items()
+            except RuntimeError:
+                pass
+
     def _bl_prev(self):
         if self._bl_offset > 0: self._bl_offset = max(0, self._bl_offset - self._bl_page_size); self._bl_render()
     def _bl_next(self):
         if self._bl_offset + self._bl_page_size < len(load_config().get("buttons_left", [])): self._bl_offset += self._bl_page_size; self._bl_render()
 
     def _build_git(self, ll):
-        self._config = load_config(); repos = self._config.get("git_repos", []); self._git_labels = {}
+        self._config = load_config(); repos = self._config.get("git_repos", []); self._git_repos = repos; self._git_labels = {}
         
 
         # Voice Input integration
@@ -5445,7 +5594,7 @@ class StatusBar(QMainWindow):
             logging.error(f"Failed to integrate Script Monitor: {e}")
 
         git_frame = QFrame(); git_frame.setStyleSheet(f"QFrame {{ border: 1px solid #888888; border-radius: 0px; background: transparent; }} QLabel {{ border: none; }}")
-        git_row = QHBoxLayout(git_frame); git_row.setContentsMargins(4, 0, 4, 0); git_row.setSpacing(2); ll.addWidget(git_frame)
+        git_row = QHBoxLayout(git_frame); git_row.setContentsMargins(4, 0, 4, 0); git_row.setSpacing(2); ll.addWidget(git_frame); self._git_row = git_row
         bkup = QLabel("\udb80\udea2")
         bkup.setCursor(Qt.CursorShape.PointingHandCursor)
         git_row.addWidget(bkup)
@@ -5477,9 +5626,9 @@ class StatusBar(QMainWindow):
 
         def apply_git_project_display():
             cfg = load_config()
-            limit = max(1, int(cfg.get("git_projects_visible", max(1, len(repos)))))
+            limit = max(1, int(cfg.get("git_projects_visible", max(1, len(self._git_repos)))))
             changed_first = bool(cfg.get("git_changed_first", False))
-            ordered = list(repos)
+            ordered = list(self._git_repos)
             if changed_first:
                 ordered.sort(key=lambda repo: repo.get("name") not in self._git_project_changed)
             for idx, repo in enumerate(ordered):
@@ -5636,67 +5785,10 @@ class StatusBar(QMainWindow):
             cfg["git_changed_first"] = changed_first_cb.isChecked()
             cfg["git_projects_visible"] = visible_spin.value()
             save_config(cfg)
-            repos[:] = updated
-            # Rebuild the repo labels in place so edits take effect without restarting.
-            while git_row.count() > 1:
-                take = git_row.takeAt(1)
-                if take.widget():
-                    take.widget().deleteLater()
-            self._git_labels.clear()
-            for idx, repo in enumerate(repos):
-                lbl = GitIconLabel(repo["label"], repo)
-                apply_git_style(lbl, repo)
-                lbl.setContentsMargins(2, 0, 2, 0)
-                _install_tip_filter(lbl)
-                path = repo["path"]
-                def repo_click(event, path=path, repo=repo, idx=idx, lbl=lbl):
-                    mods, btn = event.modifiers(), event.button()
-                    if mods & Qt.KeyboardModifier.ShiftModifier and btn == Qt.MouseButton.LeftButton:
-                        open_edit_gui(repo, "git_repos", idx)
-                        return
-                    elif btn == Qt.MouseButton.LeftButton:
-                        if mods & Qt.KeyboardModifier.ControlModifier:
-                            subprocess.Popen(f'explorer "{path}"', shell=True)
-                        else:
-                            git_sync(path)
-                    elif btn == Qt.MouseButton.RightButton:
-                        if mods & Qt.KeyboardModifier.ControlModifier:
-                            subprocess.Popen(["Start", "pwsh", "-NoExit", "-Command", f"& {{$host.UI.RawUI.WindowTitle='Git Restore' ; cd '{path}' ; git restore . }}"], shell=True)
-                        elif load_config().get("git_right_click", "menu") == "lazygit":
-                            subprocess.Popen('start pwsh -NoExit -Command "lazygit"', cwd=path, shell=True)
-                        else:
-                            _show_git_menu(path, lbl)
-                lbl.mousePressEvent = repo_click
-                git_row.addWidget(lbl)
-                self._git_labels[repo["name"]] = lbl
-            if repos and not _git_loop_started:
-                _git_loop_started = True
-                threading.Thread(target=_git_status_loop, args=(repos, _git_queue), daemon=True).start()
-            apply_git_project_display()
+            self._git_repos[:] = updated
+            self._rebuild_git_labels()
         bkup.setToolTip("Left-click: switch Git right-click mode\nRight-click: manage Git projects")
-        for idx, repo in enumerate(repos):
-            lbl = GitIconLabel(repo["label"], repo); apply_git_style(lbl, repo); lbl.setContentsMargins(2, 0, 2, 0); _install_tip_filter(lbl); p = repo["path"]
-            def _make_click(path, _cfg, _idx, lbl):
-                def click(event):
-                    mods, btn = event.modifiers(), event.button()
-                    if mods & Qt.KeyboardModifier.ShiftModifier and btn == Qt.MouseButton.LeftButton: open_edit_gui(_cfg, "git_repos", _idx); return
-                    if btn == Qt.MouseButton.LeftButton:
-                        if mods & Qt.KeyboardModifier.ControlModifier: subprocess.Popen(f'explorer "{path}"', shell=True)
-                        else: git_sync(path)
-                    elif btn == Qt.MouseButton.RightButton:
-                        if mods & Qt.KeyboardModifier.ControlModifier: subprocess.Popen(["Start", "pwsh", "-NoExit", "-Command", f"& {{$host.UI.RawUI.WindowTitle='Git Restore' ; cd '{path}' ; git restore . }}"], shell=True)
-                        elif load_config().get("git_right_click", "menu") == "lazygit":
-                            subprocess.Popen('start pwsh -NoExit -Command "lazygit"', cwd=path, shell=True)
-                        else: _show_git_menu(path, lbl)
-                return click
-            lbl.mousePressEvent = _make_click(p, repo, idx, lbl); git_row.addWidget(lbl); self._git_labels[repo["name"]] = lbl
-
-        apply_git_project_display()
-
-        global _git_loop_started
-        if repos and not _git_loop_started:
-            _git_loop_started = True
-            threading.Thread(target=_git_status_loop, args=(repos, _git_queue), daemon=True).start()
+        self._rebuild_git_labels()
 
     def _init_script_monitor(self, ll):
         self._script_monitor_btn = IconLabel("⚡", {
@@ -5918,8 +6010,9 @@ class StatusBar(QMainWindow):
         _attach_disk_popup(self.lb_dud)
         _st_cfg = load_config().get("static_bindings", {}).get("settings", {}); settings_bt = IconLabel("⚙", _st_cfg); _apply_static_style(settings_bt, "settings")
         if not _st_cfg: settings_bt.setStyleSheet(f"color: {CP_DIM}; font-size: 12pt; background: transparent;")
-        settings_bt.mousePressEvent = lambda e: (self._open_unified_settings() if not e.modifiers() & Qt.KeyboardModifier.ShiftModifier else _open_static_edit("settings")); rl.addWidget(settings_bt)
-        for idx, btn_cfg in enumerate(self._config.get("buttons_right", [])): create_dynamic_button(rl, btn_cfg, "buttons_right", idx)
+        settings_bt.mousePressEvent = lambda e: (self._open_unified_settings() if not e.modifiers() & Qt.KeyboardModifier.ShiftModifier else _open_static_edit("settings")); rl.addWidget(settings_bt); self._settings_bt = settings_bt
+        self._br_container = QWidget(); self._br_container_layout = QHBoxLayout(self._br_container); self._br_container_layout.setContentsMargins(0, 0, 0, 0); self._br_container_layout.setSpacing(2); rl.addWidget(self._br_container)
+        self._br_render()
 
     def _apply_uptime_style(self, color=None):
         _uc = load_config().get("static_bindings", {}).get("uptime", {})
