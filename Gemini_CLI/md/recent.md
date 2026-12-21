@@ -5,6 +5,13 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-21] - Gemini `tools.json` sync + dynamic `screen_paint_draw` guidance
+**What We Accomplished:**
+- Added all 12 missing tools (`double_click`, `double_click_element`, `right_click`, `right_click_element`, `list_windows`, `focus_window`, `get_clipboard`, `set_clipboard`, `wait_ms`, `screen_paint`, `screen_paint_draw`, `screen_paint_control`) to `tools.json` so Gemini models receive them alongside Codex MCP (**56** tools in sync between `FUNCTIONS` and `tools.json`).
+- Injected dynamic `SCREEN PAINTING:` runtime guidance into `get_effective_system_instruction()` (whenever `screen_paint_draw` is enabled) so models use `screen_paint_draw` instead of writing a separate Python GUI script, even with an older saved `system_instruction` in `model_prefs.json`.
+- Verified with `py_compile`, `FUNCTIONS == tools.json` sync assertion, and `get_effective_system_instruction()` check.
+**Files Modified:** `tools.json`, `gemini_cli.py`, `md/recent.md`.
+
 ## [2026-12-21] - Screen Paint live AI IPC + Windows Job Object persistence
 **What We Accomplished:**
 - Added live JSONL IPC queue (`screenshots/.paint_commands.jsonl` + `.paint_overlay.pid`, polled every 80 ms) to `screen_paint.py`.
