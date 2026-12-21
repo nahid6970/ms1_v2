@@ -6,24 +6,53 @@ import Markdown from './Markdown.jsx';
 const CONV_KEY = 'gemini-conversations';
 const ACTIVE_CONV_KEY = 'gemini-active-conversation-id';
 const HISTORY_KEY = 'gemini-chat-history';
+const MAX_ATTACHMENTS = 10;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_TEXT_CHARS = 200000;
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'markdown', 'json', 'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx',
+  'py', 'pyw', 'css', 'scss', 'html', 'htm', 'xml', 'svg', 'yaml', 'yml',
+  'toml', 'ini', 'cfg', 'conf', 'log', 'csv', 'tsv', 'sql', 'sh', 'bash',
+  'ps1', 'psm1', 'bat', 'cmd', 'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'kt',
+  'rs', 'go', 'rb', 'php', 'env', 'gitignore', 'dockerfile',
+]);
 
 function makeId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 }
 
-function cleanMessages(arr) {
+function cleanAttachmentsForStorage(atts) {
+  if (!Array.isArray(atts) || !atts.length) return undefined;
+  return atts.map(({ id, name, mimeType, kind, size }) => ({
+    id,
+    name: typeof name === 'string' ? name : 'file',
+    mimeType: typeof mimeType === 'string' ? mimeType : 'application/octet-stream',
+    kind: kind === 'image' || kind === 'text' ? kind : 'binary',
+    size: typeof size === 'number' ? size : 0,
+  }));
+}
+
+function cleanMessages(arr, { stripDataUrls = false } = {}) {
   if (!Array.isArray(arr)) return [];
   return arr
     .filter(x => x && typeof x.role === 'string' && typeof x.text === 'string')
     .slice(-100)
-    .map(x => ({ ...x, streaming: false }));
+    .map(x => {
+      const cleaned = { ...x, streaming: false };
+      if (stripDataUrls && cleaned.attachments) {
+        cleaned.attachments = cleanAttachmentsForStorage(cleaned.attachments);
+      }
+      return cleaned;
+    });
 }
 
 function deriveTitle(msgs) {
   const first = msgs.find(x => x.role === 'user') || msgs[0];
-  if (!first || !first.text) return 'New conversation';
-  const t = first.text.replace(/\s+/g, ' ').trim();
-  return t.length > 44 ? t.slice(0, 44) + '…' : t;
+  if (!first) return 'New conversation';
+  const raw = (first.text || '').replace(/\s+/g, ' ').trim();
+  if (raw) return raw.length > 44 ? raw.slice(0, 44) + '…' : raw;
+  if (first.attachments?.length) return first.attachments[0].name || 'Attachment';
+  return 'New conversation';
 }
 
 function formatRelativeTime(ts) {
@@ -40,6 +69,90 @@ function formatRelativeTime(ts) {
   }
 }
 
+function formatBytes(bytes) {
+  if (typeof bytes !== 'number' || !bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isTextFile(file) {
+  const mime = (file.type || '').toLowerCase();
+  if (
+    mime.startsWith('text/') ||
+    mime === 'application/json' ||
+    mime === 'application/xml' ||
+    mime === 'application/javascript' ||
+    mime === 'application/x-javascript' ||
+    mime === 'application/typescript'
+  ) {
+    return true;
+  }
+  const name = (file.name || '').toLowerCase();
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1) : '';
+  return TEXT_EXTENSIONS.has(ext);
+}
+
+function readFileAsAttachment(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > MAX_FILE_BYTES) {
+      reject(new Error(`"${file.name}" exceeds the ${MAX_FILE_BYTES / (1024 * 1024)} MB limit.`));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
+    if ((file.type || '').startsWith('image/')) {
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const comma = dataUrl.indexOf(',');
+        const data = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        resolve({
+          id: makeId(),
+          name: file.name || `image-${Date.now()}.png`,
+          mimeType: file.type || 'image/png',
+          size: file.size,
+          kind: 'image',
+          data,
+          dataUrl,
+        });
+      };
+      reader.readAsDataURL(file);
+    } else if (isTextFile(file)) {
+      reader.onload = () => {
+        let text = String(reader.result || '');
+        if (text.length > MAX_TEXT_CHARS) {
+          text = text.slice(0, MAX_TEXT_CHARS) + '\n…[truncated]';
+        }
+        resolve({
+          id: makeId(),
+          name: file.name || 'file.txt',
+          mimeType: file.type || 'text/plain',
+          size: file.size,
+          kind: 'text',
+          data: text,
+        });
+      };
+      reader.readAsText(file);
+    } else {
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const comma = dataUrl.indexOf(',');
+        const data = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        resolve({
+          id: makeId(),
+          name: file.name || 'file',
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size,
+          kind: 'binary',
+          data,
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+}
+
 function loadConversations() {
   try {
     const raw = localStorage.getItem(CONV_KEY);
@@ -49,7 +162,7 @@ function loadConversations() {
         return parsed
           .filter(c => c && typeof c.id === 'string')
           .map(c => {
-            const msgs = cleanMessages(c.messages);
+            const msgs = cleanMessages(c.messages, { stripDataUrls: true });
             return {
               id: c.id,
               title: typeof c.title === 'string' && c.title.trim() ? c.title : deriveTitle(msgs),
@@ -61,7 +174,7 @@ function loadConversations() {
     }
   } catch {}
   try {
-    const legacy = cleanMessages(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'));
+    const legacy = cleanMessages(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'), { stripDataUrls: true });
     if (legacy.length) return [{ id: makeId(), title: deriveTitle(legacy), updatedAt: Date.now(), messages: legacy }];
   } catch {}
   return [];
@@ -69,7 +182,7 @@ function loadConversations() {
 
 function loadHistory() {
   try {
-    return cleanMessages(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'));
+    return cleanMessages(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'), { stripDataUrls: true });
   } catch {
     return [];
   }
@@ -88,6 +201,7 @@ const MessageItem = memo(function MessageItem({
   index,
   role,
   text,
+  attachments,
   model,
   streaming,
   error,
@@ -95,6 +209,7 @@ const MessageItem = memo(function MessageItem({
   copied,
   onCopy,
   onRetry,
+  onPreviewImage,
 }) {
   return (
     <article
@@ -110,7 +225,41 @@ const MessageItem = memo(function MessageItem({
         </label>
       </div>
       <div className="bubble">
-        <Markdown text={text} />
+        {Array.isArray(attachments) && attachments.length > 0 && (
+          <div className="msg-attachments">
+            {attachments.map((att, ai) =>
+              att.kind === 'image' && att.dataUrl ? (
+                <img
+                  key={att.id || ai}
+                  className="msg-att-img"
+                  src={att.dataUrl}
+                  alt={att.name || 'Attached image'}
+                  title={`${att.name || 'Image'} (click to enlarge)`}
+                  onClick={() => onPreviewImage(att.dataUrl, att.name)}
+                />
+              ) : (
+                <div key={att.id || ai} className="msg-att-file" title={att.name || 'File'}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {att.kind === 'image' ? (
+                      <>
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <circle cx="8.5" cy="9.5" r="1.5" />
+                        <path d="m21 15-5-5L5 20" />
+                      </>
+                    ) : (
+                      <>
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 2v6h6" />
+                      </>
+                    )}
+                  </svg>
+                  <span>{att.name || 'file'}</span>
+                </div>
+              )
+            )}
+          </div>
+        )}
+        {text && <Markdown text={text} />}
       </div>
       {role === 'assistant' && !streaming && (
         <div className="message-footer">
@@ -179,6 +328,10 @@ function App() {
   const [editingConvId, setEditingConvId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [messages, setMessages] = useState(initConvs.current.messages);
+  const [attachments, setAttachments] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [lightbox, setLightbox] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(-1);
   const [status, setStatus] = useState('Connecting…');
   const [mode, setMode] = useState(() =>
@@ -224,6 +377,9 @@ function App() {
   const list = useRef(null);
   const shellRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const dragCounterRef = useRef(0);
+  const attachmentsRef = useRef(attachments);
   const shouldAutoScrollRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const messagesRef = useRef(messages);
@@ -277,6 +433,130 @@ function App() {
     },
     [resizeComposer]
   );
+
+  const addFiles = useCallback(async fileList => {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (!incoming.length) return;
+    const room = MAX_ATTACHMENTS - attachmentsRef.current.length;
+    if (room <= 0) {
+      setToolStatus(`Maximum ${MAX_ATTACHMENTS} attachments reached`);
+      setTimeout(() => setToolStatus(''), 2200);
+      return;
+    }
+    const batch = incoming.slice(0, room);
+    const loaded = [];
+    for (const file of batch) {
+      try {
+        loaded.push(await readFileAsAttachment(file));
+      } catch (err) {
+        setToolStatus(err.message || `Failed to attach "${file.name}"`);
+        setTimeout(() => setToolStatus(''), 2800);
+      }
+    }
+    if (loaded.length) {
+      setAttachments(prev => [...prev, ...loaded].slice(0, MAX_ATTACHMENTS));
+      inputRef.current?.focus();
+    }
+  }, []);
+
+  const removeAttachment = useCallback(id => {
+    setAttachments(prev => prev.filter(a => a.id !== id));
+  }, []);
+
+  const handleCaptureScreen = useCallback(async () => {
+    if (!window.electronAPI?.captureScreen || capturing) return;
+    if (attachmentsRef.current.length >= MAX_ATTACHMENTS) {
+      setToolStatus(`Maximum ${MAX_ATTACHMENTS} attachments reached`);
+      setTimeout(() => setToolStatus(''), 2200);
+      return;
+    }
+    setCapturing(true);
+    try {
+      const shot = await window.electronAPI.captureScreen();
+      if (shot) {
+        setAttachments(prev => [...prev, { id: makeId(), ...shot }].slice(0, MAX_ATTACHMENTS));
+        inputRef.current?.focus();
+      } else {
+        setToolStatus('Screenshot capture failed');
+        setTimeout(() => setToolStatus(''), 2200);
+      }
+    } catch (err) {
+      setToolStatus(err.message || 'Screenshot capture failed');
+      setTimeout(() => setToolStatus(''), 2400);
+    } finally {
+      setCapturing(false);
+    }
+  }, [capturing]);
+
+  const handlePaste = useCallback(
+    e => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const files = [];
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (!files.length && e.clipboardData?.files?.length) {
+        files.push(...Array.from(e.clipboardData.files));
+      }
+      if (files.length) {
+        e.preventDefault();
+        addFiles(files);
+      }
+    },
+    [addFiles]
+  );
+
+  const handleDragEnter = useCallback(e => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  }, []);
+
+  const handleDragOver = useCallback(e => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }, []);
+
+  const handleDragLeave = useCallback(e => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    e => {
+      if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+      e.preventDefault();
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+      if (e.dataTransfer?.files?.length) {
+        addFiles(e.dataTransfer.files);
+      }
+    },
+    [addFiles]
+  );
+
+  const openLightbox = useCallback((src, name) => {
+    setLightbox({ src, name: name || 'Image' });
+  }, []);
+
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = e => {
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -353,7 +633,7 @@ function App() {
       cancelAnimationFrame(r);
       clearTimeout(t);
     };
-  }, [miniMode, toolStatus, syncMiniHeight]);
+  }, [miniMode, toolStatus, attachments, syncMiniHeight]);
 
   function openFontSettings() {
     setFontQuery('');
@@ -437,14 +717,28 @@ function App() {
       }
       if (role === 'assistant' && !opts.error && !requestStartRef.current) requestStartRef.current = performance.now();
       const model = role === 'assistant' ? (opts.model || currentModelName()) : undefined;
-      return [...v, { role, text, model, streaming: role === 'assistant' && !opts.error, error: !!opts.error, durationMs: opts.durationMs }];
+      return [
+        ...v,
+        {
+          role,
+          text,
+          attachments: opts.attachments,
+          model,
+          streaming: role === 'assistant' && !opts.error,
+          error: !!opts.error,
+          durationMs: opts.durationMs,
+        },
+      ];
     });
   }, []);
 
   function finishTurn(overrideMs) {
-    const elapsed = typeof overrideMs === 'number'
-      ? overrideMs
-      : (requestStartRef.current ? Math.max(0, performance.now() - requestStartRef.current) : undefined);
+    const elapsed =
+      typeof overrideMs === 'number'
+        ? overrideMs
+        : requestStartRef.current
+        ? Math.max(0, performance.now() - requestStartRef.current)
+        : undefined;
     requestStartRef.current = 0;
     setMessages(v =>
       v.map((x, i) => {
@@ -459,6 +753,7 @@ function App() {
 
   function clearChat() {
     setMessages([]);
+    setAttachments([]);
     setToolStatus('');
     setCopiedIdx(-1);
     requestStartRef.current = 0;
@@ -475,7 +770,8 @@ function App() {
     const found = conversations.find(c => c.id === id);
     if (!found) return;
     setActiveConvId(id);
-    setMessages(cleanMessages(found.messages));
+    setMessages(cleanMessages(found.messages, { stripDataUrls: true }));
+    setAttachments([]);
     setToolStatus('');
     setCopiedIdx(-1);
     requestStartRef.current = 0;
@@ -493,6 +789,7 @@ function App() {
     if (activeConvId === id) {
       setActiveConvId(null);
       setMessages([]);
+      setAttachments([]);
       setToolStatus('');
       setCopiedIdx(-1);
       requestStartRef.current = 0;
@@ -552,7 +849,7 @@ function App() {
   }
 
   const dispatchPrompt = useCallback(
-    (text, history) => {
+    (text, history, wireAttachments = []) => {
       requestStartRef.current = performance.now();
       const currentMode = modeRef.current;
       if (currentMode === 'text' || currentMode === 'cli') {
@@ -561,7 +858,8 @@ function App() {
             JSON.stringify({
               type: currentMode === 'cli' ? 'cliModel' : 'textModel',
               model: currentMode === 'cli' ? cliModelRef.current : textModelRef.current,
-              messages: history.slice(-24),
+              messages: history.slice(-24).map(({ role, text: msgText }) => ({ role, text: msgText })),
+              attachments: wireAttachments,
             })
           );
         } else {
@@ -586,7 +884,7 @@ function App() {
       }
       wakeArmedRef.current = true;
       pendingTranscriptRef.current = [];
-      ws.current.send(JSON.stringify({ type: 'text', text }));
+      ws.current.send(JSON.stringify({ type: 'text', text, attachments: wireAttachments }));
     },
     [add]
   );
@@ -726,7 +1024,9 @@ function App() {
                 JSON.stringify({
                   type: modeRef.current === 'cli' ? 'cliModel' : 'textModel',
                   model: modeRef.current === 'cli' ? cliModelRef.current : textModelRef.current,
-                  messages: [...messagesRef.current, { role: 'user', text: spoken }].slice(-24),
+                  messages: [...messagesRef.current, { role: 'user', text: spoken }]
+                    .slice(-24)
+                    .map(({ role, text: msgText }) => ({ role, text: msgText })),
                 })
               );
             } else if (flushedFromEndWake && modeRef.current === 'voice' && ws.current?.readyState === 1) {
@@ -764,7 +1064,7 @@ function App() {
 
   useEffect(() => {
     messagesRef.current = messages;
-    const cleaned = messages.slice(-100).map(x => ({ ...x, streaming: false }));
+    const cleaned = cleanMessages(messages, { stripDataUrls: true });
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(cleaned));
     } catch {}
@@ -907,31 +1207,43 @@ function App() {
   function send(e) {
     e.preventDefault();
     const t = (inputDraftRef.current || '').trim();
-    if (!t) return;
+    const pending = attachmentsRef.current;
+    if (!t && !pending.length) return;
+    if (mode === 'voice' && ws.current?.readyState !== 1) {
+      setStatus('Connecting… try sending again shortly');
+      return;
+    }
     promptHistIdxRef.current = -1;
     promptDraftRef.current = '';
     shouldAutoScrollRef.current = true;
+    const msgAttachments = pending.length ? pending.map(({ data, ...meta }) => meta) : undefined;
+    const wireAttachments = pending.map(({ dataUrl, ...rest }) => rest);
+    setAttachments([]);
+    applyDraft('');
     if (mode === 'text' || mode === 'cli') {
-      add('user', t);
-      applyDraft('');
+      add('user', t, { attachments: msgAttachments });
       const history = [...messagesRef.current, { role: 'user', text: t }].slice(-24);
-      dispatchPrompt(t, history);
-      return;
-    }
-    if (ws.current?.readyState !== 1) {
-      setStatus('Connecting… try sending again shortly');
+      dispatchPrompt(t, history, wireAttachments);
       return;
     }
     requestStartRef.current = performance.now();
     wakeArmedRef.current = true;
     pendingTranscriptRef.current = [];
-    add('user', t);
-    ws.current.send(JSON.stringify({ type: 'text', text: t }));
-    applyDraft('');
+    add('user', t, { attachments: msgAttachments });
+    ws.current.send(JSON.stringify({ type: 'text', text: t, attachments: wireAttachments }));
   }
 
   return (
-    <main id="gemini-live-app" ref={shellRef} className={'shell' + (miniMode ? ' mini' : '')}>
+    <main
+      id="gemini-live-app"
+      ref={shellRef}
+      className={'shell' + (miniMode ? ' mini' : '')}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      onPaste={handlePaste}
+    >
       <header>
         <div className="brand">
           <span className="spark">✳</span>
@@ -1023,7 +1335,7 @@ function App() {
         <section id="conversation-view" className="chat" ref={list} onScroll={handleChatScroll}>
           {messages.length === 0 && (
             <div className="empty">
-              <strong>Start a conversation</strong>Type a message or tap the microphone to speak.
+              <strong>Start a conversation</strong>Type a message, paste/drop an image or file, or tap the microphone.
             </div>
           )}
           {messages.map((m, i) => (
@@ -1032,6 +1344,7 @@ function App() {
               index={i}
               role={m.role}
               text={m.text}
+              attachments={m.attachments}
               model={m.model}
               streaming={m.streaming}
               error={m.error}
@@ -1039,6 +1352,7 @@ function App() {
               copied={copiedIdx === i}
               onCopy={copyMessage}
               onRetry={retryMessage}
+              onPreviewImage={openLightbox}
             />
           ))}
         </section>
@@ -1051,7 +1365,81 @@ function App() {
       )}
 
       <footer>
+        {attachments.length > 0 && (
+          <div id="attachment-tray" className="attachment-tray" aria-label="Attached files">
+            {attachments.map(att => (
+              <div
+                key={att.id}
+                className={att.kind === 'image' && att.dataUrl ? 'attachment-thumb-wrap' : 'attachment-chip'}
+                title={`${att.name}${att.size ? ` (${formatBytes(att.size)})` : ''}`}
+              >
+                {att.kind === 'image' && att.dataUrl ? (
+                  <img
+                    src={att.dataUrl}
+                    alt={att.name}
+                    onClick={() => openLightbox(att.dataUrl, att.name)}
+                  />
+                ) : (
+                  <>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 2v6h6" />
+                    </svg>
+                    <span>{att.name}</span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="attachment-remove"
+                  onClick={() => removeAttachment(att.id)}
+                  aria-label={`Remove ${att.name}`}
+                  title="Remove"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <form id="message-composer" onSubmit={send}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            onChange={e => {
+              if (e.target.files?.length) addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <button
+            id="attach-file-button"
+            type="button"
+            className="composer-icon-btn attach-btn"
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Attach image or file"
+            title="Attach image or file (or paste / drag & drop)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+          </button>
+          {window.electronAPI?.captureScreen && (
+            <button
+              id="screenshot-button"
+              type="button"
+              className={'composer-icon-btn screenshot-btn' + (capturing ? ' busy' : '')}
+              onClick={handleCaptureScreen}
+              disabled={capturing}
+              aria-label="Capture screenshot"
+              title="Capture screenshot"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+          )}
           <textarea
             id="message-input"
             ref={inputRef}
@@ -1127,6 +1515,23 @@ function App() {
           </button>
         </form>
       </footer>
+
+      {isDragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-box">
+            <svg viewBox="0 0 24 24">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+            </svg>
+            <span>Drop images or files to attach</span>
+          </div>
+        </div>
+      )}
+
+      {lightbox && (
+        <div className="lightbox-backdrop" role="dialog" aria-label={lightbox.name} onClick={() => setLightbox(null)}>
+          <img className="lightbox-img" src={lightbox.src} alt={lightbox.name} onClick={e => e.stopPropagation()} />
+        </div>
+      )}
 
       {convMenuOpen && (
         <div

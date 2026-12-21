@@ -66,3 +66,31 @@ header{padding-right:4px}
 .conv-item-actions{flex:none;display:flex;align-items:center;gap:2px}
 .conv-action-btn{flex:none;width:24px;height:24px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:#7e8a81;cursor:pointer;opacity:0;transition:opacity .12s ease,background .12s ease,color .12s ease}.conv-action-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.conv-item:hover .conv-action-btn,.conv-item:focus-within .conv-action-btn,.conv-action-btn:focus-visible{opacity:1}.conv-rename-btn:hover{background:#24382b;color:#b9ffd3}.conv-delete-btn:hover{background:#3a1d1d;color:#ff9b9b}
 .conv-rename-input{width:100%;height:26px;flex:none;padding:0 7px;border:1px solid #2a9d58;border-radius:5px;background:#0e1410;color:#edf5ef;font:500 12.5px/1 var(--app-font,'Segoe UI'),sans-serif;outline:none;box-shadow:0 0 0 2px #27ee8515}
+.composer-icon-btn{flex:none;width:36px;height:42px;padding:0;display:grid;place-items:center;border:1px solid #2a3930;border-radius:9px;background:#111813;color:#8fa395;cursor:pointer;transition:background .12s ease,color .12s ease,border-color .12s ease}
+.composer-icon-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.composer-icon-btn:hover{background:#18241c;border-color:#2a7d4c;color:#b9ffd3}
+.composer-icon-btn.busy{opacity:.5;cursor:wait}
+.shell.mini .attach-btn{display:none}
+.shell.mini .composer-icon-btn{width:32px;height:34px;border-radius:8px}
+.shell.mini .composer-icon-btn svg{width:15px;height:15px}
+.attachment-tray{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px;padding:2px 0}
+.shell.mini .attachment-tray{margin-bottom:6px;gap:5px}
+.attachment-thumb-wrap{position:relative;width:54px;height:54px;border:1px solid #34483a;border-radius:8px;overflow:hidden;background:#0e1410;flex:none}
+.shell.mini .attachment-thumb-wrap{width:44px;height:44px}
+.attachment-thumb-wrap img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.attachment-chip{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:210px;padding:5px 24px 5px 8px;border:1px solid #34483a;border-radius:8px;background:#131b16;color:#d6e6db;font-size:11.5px;line-height:1.2}
+.attachment-chip svg{flex:none;width:14px;height:14px;fill:none;stroke:#28ee85;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.attachment-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-remove{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#000b;color:#edf5ef;font-size:13px;line-height:1;cursor:pointer}
+.attachment-remove:hover{background:#d94a4a;color:#fff}
+.msg-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.msg-attachments:last-child{margin-bottom:0}
+.msg-att-img{max-width:220px;max-height:180px;border-radius:8px;border:1px solid #2d4736;display:block;cursor:zoom-in;object-fit:cover}
+.msg-att-file{display:inline-flex;align-items:center;gap:6px;max-width:220px;padding:5px 9px;border:1px solid #2d4736;border-radius:7px;background:#0f1812;color:#cfe4d6;font-size:11.5px}
+.msg-att-file svg{flex:none;width:14px;height:14px;fill:none;stroke:#28ee85;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.msg-att-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-overlay{position:fixed;inset:0;z-index:50;background:#0d120fdd;display:grid;place-items:center;pointer-events:none;animation:enter .12s ease}
+.drop-overlay-box{display:flex;flex-direction:column;align-items:center;gap:10px;padding:28px 36px;border:2px dashed #28ee85;border-radius:16px;background:#112218;color:#b9ffd3;font-size:14px;font-weight:600}
+.drop-overlay-box svg{width:34px;height:34px;fill:none;stroke:#28ee85;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lightbox-backdrop{position:fixed;inset:0;z-index:60;background:#000d;display:grid;place-items:center;padding:20px;cursor:zoom-out;animation:enter .12s ease}
+.lightbox-img{max-width:100%;max-height:100%;border-radius:8px;border:1px solid #34483a;box-shadow:0 20px 60px #000c;cursor:default}
