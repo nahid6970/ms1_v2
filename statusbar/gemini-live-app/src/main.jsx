@@ -524,6 +524,9 @@ function App() {
   const [fontFamily, setFontFamily] = useState(localStorage.getItem('gemini-font-family') || 'Segoe UI');
   const [fontList, setFontList] = useState([]);
   const [mic, setMic] = useState(false);
+  const [requestPending, setRequestPending] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(() => localStorage.getItem('gemini-speaker-muted') === 'true');
   const [freqBands, setFreqBands] = useState(Array(11).fill(0));
 
   const ws = useRef(null);
@@ -532,6 +535,10 @@ function App() {
   const proc = useRef(null);
   const analyserRef = useRef(null);
   const playAt = useRef(0);
+  const activeSourcesRef = useRef([]);
+  const speakerMutedRef = useRef(speakerMuted);
+  const requestPendingRef = useRef(requestPending);
+  const activeReqConvRef = useRef(null);
   const list = useRef(null);
   const shellRef = useRef(null);
   const inputRef = useRef(null);
@@ -578,6 +585,58 @@ function App() {
     setActiveConvId(id);
     return id;
   }, []);
+  const stopAudioPlayback = useCallback(() => {
+    const sources = activeSourcesRef.current;
+    activeSourcesRef.current = [];
+    for (const src of sources) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {}
+    }
+    if (audio.current) playAt.current = audio.current.currentTime;
+    else playAt.current = 0;
+    setIsSpeaking(false);
+  }, []);
+
+  const cancelActiveRequest = useCallback(
+    (silent = false) => {
+      if (ws.current?.readyState === 1) {
+        if (modeRef.current === 'cli') {
+          ws.current.send(JSON.stringify({ type: 'cancelCli' }));
+        } else if (modeRef.current === 'text') {
+          ws.current.send(JSON.stringify({ type: 'cancelText' }));
+        } else {
+          ws.current.send(JSON.stringify({ type: 'cancelCli' }));
+          ws.current.send(JSON.stringify({ type: 'cancelText' }));
+        }
+      }
+      activeReqConvRef.current = null;
+      requestStartRef.current = 0;
+      requestPendingRef.current = false;
+      setRequestPending(false);
+      if (!silent) {
+        setToolStatus('Cancelled');
+        setTimeout(() => setToolStatus(cur => (cur === 'Cancelled' ? '' : cur)), 1500);
+      }
+    },
+    []
+  );
+
+  const handleSpeakerButton = useCallback(() => {
+    if (isSpeaking) {
+      stopAudioPlayback();
+      return;
+    }
+    setSpeakerMuted(prev => {
+      const next = !prev;
+      speakerMutedRef.current = next;
+      localStorage.setItem('gemini-speaker-muted', next ? 'true' : 'false');
+      if (next) stopAudioPlayback();
+      return next;
+    });
+  }, [isSpeaking, stopAudioPlayback]);
 
   const resizeComposer = useCallback(
     el => {
@@ -730,12 +789,21 @@ function App() {
     modeRef.current = mode;
     localStorage.setItem('gemini-conversation-mode', mode);
     micModeRef.current = micMode;
+    if (mode !== 'voice') stopAudioPlayback();
     if (micMode === 'wake') {
       wakeArmedRef.current = false;
       pendingTranscriptRef.current = [];
     }
     if (mode === 'voice' && status.includes('Connected') && !mic) start();
-  }, [mode, micMode]);
+  }, [mode, micMode, stopAudioPlayback]);
+
+  useEffect(() => {
+    speakerMutedRef.current = speakerMuted;
+  }, [speakerMuted]);
+
+  useEffect(() => {
+    requestPendingRef.current = requestPending;
+  }, [requestPending]);
 
   useEffect(() => {
     miniModeRef.current = miniMode;
@@ -960,6 +1028,8 @@ function App() {
   }
 
   function clearChat() {
+    if (requestPendingRef.current) cancelActiveRequest(true);
+    stopAudioPlayback();
     setMessages([]);
     setAttachments([]);
     setEditingMsgIdx(-1);
@@ -979,6 +1049,8 @@ function App() {
   function selectConversation(id) {
     const found = conversations.find(c => c.id === id);
     if (!found) return;
+    if (requestPendingRef.current) cancelActiveRequest(true);
+    stopAudioPlayback();
     activeConvIdRef.current = id;
     setActiveConvId(id);
     setMessages(cleanMessages(found.messages, { stripDataUrls: true }));
@@ -1002,6 +1074,8 @@ function App() {
     }
     setConversations(prev => prev.filter(c => c.id !== id));
     if (activeConvId === id) {
+      if (requestPendingRef.current) cancelActiveRequest(true);
+      stopAudioPlayback();
       activeConvIdRef.current = null;
       setActiveConvId(null);
       setMessages([]);
@@ -1071,6 +1145,10 @@ function App() {
       const currentMode = modeRef.current;
       if (currentMode === 'text' || currentMode === 'cli') {
         if (ws.current?.readyState === 1) {
+          const convId = ensureActiveConvId();
+          activeReqConvRef.current = convId;
+          requestPendingRef.current = true;
+          setRequestPending(true);
           const payload = {
             type: currentMode === 'cli' ? 'cliModel' : 'textModel',
             model: currentMode === 'cli' ? cliModelRef.current : textModelRef.current,
@@ -1080,11 +1158,13 @@ function App() {
             attachments: wireAttachments,
           };
           if (currentMode === 'cli') {
-            payload.sessionId = ensureActiveConvId();
+            payload.sessionId = convId;
             if (opts.resetSession) payload.resetSession = true;
           }
           ws.current.send(JSON.stringify(payload));
         } else {
+          requestPendingRef.current = false;
+          setRequestPending(false);
           const elapsed = Math.max(0, performance.now() - requestStartRef.current);
           requestStartRef.current = 0;
           add(
@@ -1104,6 +1184,7 @@ function App() {
         add('assistant', 'Connection unavailable. Please try again shortly.', { error: true, durationMs: elapsed });
         return;
       }
+      stopAudioPlayback();
       wakeArmedRef.current = true;
       pendingTranscriptRef.current = [];
       ws.current.send(JSON.stringify({ type: 'text', text, attachments: wireAttachments }));
@@ -1184,6 +1265,9 @@ function App() {
       };
       s.onerror = () => setStatus('Bridge unavailable · retrying');
       s.onclose = () => {
+        requestPendingRef.current = false;
+        setRequestPending(false);
+        activeReqConvRef.current = null;
         if (!disposed) {
           setStatus('Bridge unavailable · retrying');
           timer = setTimeout(connect, 1200);
@@ -1204,7 +1288,23 @@ function App() {
           setToolStatus(m.name || '');
           if (m.status === 'done') setTimeout(() => setToolStatus(''), 1800);
         }
+        if (m.type === 'cliCancelled' || m.type === 'textCancelled') {
+          requestPendingRef.current = false;
+          setRequestPending(false);
+          activeReqConvRef.current = null;
+          requestStartRef.current = 0;
+          finishTurn();
+          return;
+        }
+        if (m.type === 'interrupted') {
+          stopAudioPlayback();
+          return;
+        }
         if (m.type === 'cliFailed') {
+          if (activeReqConvRef.current && activeReqConvRef.current !== activeConvIdRef.current) return;
+          activeReqConvRef.current = null;
+          requestPendingRef.current = false;
+          setRequestPending(false);
           const elapsed = requestStartRef.current ? Math.max(0, performance.now() - requestStartRef.current) : undefined;
           requestStartRef.current = 0;
           setToolStatus('Gemini CLI failed');
@@ -1221,6 +1321,9 @@ function App() {
           }
         }
         if (m.type === 'error') {
+          activeReqConvRef.current = null;
+          requestPendingRef.current = false;
+          setRequestPending(false);
           const elapsed = requestStartRef.current ? Math.max(0, performance.now() - requestStartRef.current) : undefined;
           requestStartRef.current = 0;
           setStatus('Connection error');
@@ -1283,6 +1386,9 @@ function App() {
             add('user', spoken);
             requestStartRef.current = performance.now();
             if ((modeRef.current === 'text' || modeRef.current === 'cli') && ws.current?.readyState === 1) {
+              activeReqConvRef.current = convId;
+              requestPendingRef.current = true;
+              setRequestPending(true);
               const payload = {
                 type: modeRef.current === 'cli' ? 'cliModel' : 'textModel',
                 model: modeRef.current === 'cli' ? cliModelRef.current : textModelRef.current,
@@ -1310,6 +1416,10 @@ function App() {
           await play(m);
         }
         if (m.type === 'textReply') {
+          if (activeReqConvRef.current && activeReqConvRef.current !== activeConvIdRef.current) return;
+          activeReqConvRef.current = null;
+          requestPendingRef.current = false;
+          setRequestPending(false);
           const elapsed = requestStartRef.current ? Math.max(0, performance.now() - requestStartRef.current) : undefined;
           add('assistant', m.text);
           finishTurn(elapsed);
@@ -1323,9 +1433,10 @@ function App() {
       disposed = true;
       clearTimeout(timer);
       ws.current?.close();
+      stopAudioPlayback();
       stop();
     };
-  }, [add, applyDraft, ensureActiveConvId]);
+  }, [add, applyDraft, ensureActiveConvId, stopAudioPlayback]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -1405,18 +1516,27 @@ function App() {
   }, [mic]);
 
   async function play(m) {
+    if (speakerMutedRef.current) return;
     const rate = Number((m.mimeType.match(/rate=(\d+)/) || [])[1] || 24000);
     const b = Uint8Array.from(atob(m.data), c => c.charCodeAt(0));
     const pcm = new Int16Array(b.buffer, b.byteOffset, b.byteLength / 2);
     const ctx = audio.current || new AudioContext();
     audio.current = ctx;
     if (ctx.state === 'suspended') await ctx.resume();
+    if (speakerMutedRef.current) return;
     const buf = ctx.createBuffer(1, pcm.length, rate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(ctx.destination);
+    activeSourcesRef.current.push(src);
+    setIsSpeaking(true);
+    src.onended = () => {
+      const idx = activeSourcesRef.current.indexOf(src);
+      if (idx >= 0) activeSourcesRef.current.splice(idx, 1);
+      if (activeSourcesRef.current.length === 0) setIsSpeaking(false);
+    };
     playAt.current = Math.max(playAt.current, ctx.currentTime);
     src.start(playAt.current);
     playAt.current += buf.duration;
@@ -1473,6 +1593,7 @@ function App() {
 
   function send(e) {
     e.preventDefault();
+    if (requestPendingRef.current && (mode === 'text' || mode === 'cli')) return;
     const t = (inputDraftRef.current || '').trim();
     const pending = attachmentsRef.current;
     if (!t && !pending.length) return;
@@ -1494,6 +1615,7 @@ function App() {
       dispatchPrompt(t, history, wireAttachments);
       return;
     }
+    stopAudioPlayback();
     requestStartRef.current = performance.now();
     wakeArmedRef.current = true;
     pendingTranscriptRef.current = [];
@@ -1554,6 +1676,31 @@ function App() {
               <circle cx="12" cy="12" r="1.6" />
               <circle cx="12" cy="18.5" r="1.6" />
             </svg>
+          </button>
+          <button
+            id="speaker-control-button"
+            className={'window-action speaker-btn' + (isSpeaking ? ' speaking' : speakerMuted ? ' muted' : '')}
+            type="button"
+            aria-label={isSpeaking ? 'Stop speaking' : speakerMuted ? 'Unmute speaker' : 'Mute speaker'}
+            title={isSpeaking ? 'Stop speaking' : speakerMuted ? 'Speaker muted (click to unmute)' : 'Mute speaker'}
+            aria-pressed={speakerMuted}
+            onClick={handleSpeakerButton}
+          >
+            {isSpeaking ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6.5" y="6.5" width="11" height="11" rx="2" />
+              </svg>
+            ) : speakerMuted ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="m22 9-6 6M16 9l6 6" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
           </button>
           <button
             id="always-on-top-button"
@@ -1737,6 +1884,11 @@ function App() {
               resizeComposer(e.currentTarget);
             }}
             onKeyDown={e => {
+              if (e.key === 'Escape' && requestPendingRef.current && (mode === 'cli' || mode === 'text')) {
+                e.preventDefault();
+                cancelActiveRequest();
+                return;
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 send(e);
@@ -1773,11 +1925,26 @@ function App() {
             }}
             placeholder={`Message ${modelDisplayName(currentModelName())}…`}
           />
-          <button id="send-message" className="send" type="submit" aria-label="Send message" title="Send message">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 3 10.8 13.2M21 3l-6.5 18-3.7-7.8L3 9.5 21 3Z" />
-            </svg>
-          </button>
+          {requestPending && (mode === 'cli' || mode === 'text') ? (
+            <button
+              id="stop-request"
+              className="send stop-btn"
+              type="button"
+              onClick={() => cancelActiveRequest()}
+              aria-label="Stop request"
+              title="Stop request (Esc)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+          ) : (
+            <button id="send-message" className="send" type="submit" aria-label="Send message" title="Send message">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 3 10.8 13.2M21 3l-6.5 18-3.7-7.8L3 9.5 21 3Z" />
+              </svg>
+            </button>
+          )}
           <button
             id="microphone-control"
             type="button"

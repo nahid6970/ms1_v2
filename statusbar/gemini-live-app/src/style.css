@@ -119,3 +119,10 @@ header{padding-right:4px}
 .persona-custom-input:focus{border-color:#2a9d58;box-shadow:0 0 0 2px #27ee8515}
 .persona-apply-btn{align-self:flex-end;height:26px;padding:0 11px;border:1px solid #2a7d4c;border-radius:6px;background:#183824;color:#b9ffd3;font:600 11px/1 var(--app-font,'Segoe UI'),sans-serif;cursor:pointer}
 .persona-apply-btn:hover{background:#214b30;color:#e6ffef}
+.send.stop-btn{background:#ef6b6b;color:#230707;box-shadow:0 0 0 3px #ef6b6b22}
+.send.stop-btn:hover{background:#ff8282}
+.speaker-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.speaker-btn.speaking{color:#ef7474;background:#2a1515;animation:speakpulse 1.2s ease-in-out infinite}
+.speaker-btn.speaking svg{fill:currentColor;stroke:none}
+.speaker-btn.muted{color:#e06c6c}
+@keyframes speakpulse{0%,100%{box-shadow:0 0 0 0 #ef747440}50%{box-shadow:0 0 0 4px #ef747400}}

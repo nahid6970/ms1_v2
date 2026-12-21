@@ -43,6 +43,16 @@ function sanitizeSessionId(id) {
 function cliSessionPathFor(id) {
   return path.join(cliSessionsDir, `${sanitizeSessionId(id)}.json`);
 }
+function killProcessTree(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+      return;
+    } catch {}
+  }
+  try { child.kill('SIGTERM'); } catch {}
+}
 const PERSONA_PROMPTS = {
   default: 'Be a concise helpful assistant. Understand English and Bangla and reply naturally in the language the user uses.',
   concise: 'Be ultra-concise and direct. Answer in 1-3 short sentences or brief bullets with zero filler. Understand English and Bangla and reply in the user\'s language.',
@@ -117,6 +127,9 @@ wss.on('connection', async (client, request) => {
   let activeSystemInstruction = resolveSystemInstruction(activePersona, '');
 
   let sessionGen = 0;
+  let activeCliChild = null;
+  let cliRequestSeq = 0;
+  let textRequestSeq = 0;
 
   async function openLiveSession(instruction) {
     const myGen = ++sessionGen;
@@ -137,6 +150,7 @@ wss.on('connection', async (client, request) => {
           if (content?.inputTranscription?.text) send({ type: 'transcript', role: 'user', text: content.inputTranscription.text });
           if (content?.outputTranscription?.text) send({ type: 'transcript', role: 'assistant', text: content.outputTranscription.text });
           for (const part of content?.modelTurn?.parts || []) if (part.inlineData?.data) send({ type: 'audio', data: part.inlineData.data, mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000' });
+          if (content?.interrupted) send({ type: 'interrupted' });
           if (content?.turnComplete) send({ type: 'turnComplete' });
         },
         onerror: error => {
@@ -224,7 +238,26 @@ wss.on('connection', async (client, request) => {
           if (finalText) session.sendRealtimeInput({ text: finalText });
         }
 
+        else if (message.type === 'cancelText') {
+          textRequestSeq++;
+          send({ type: 'textCancelled' });
+        }
+
+        else if (message.type === 'cancelCli') {
+          cliRequestSeq++;
+          const child = activeCliChild;
+          activeCliChild = null;
+          if (child) {
+            console.log(`[CLI] Cancelling PID ${child.pid}`);
+            killProcessTree(child);
+          }
+          send({ type: 'toolStatus', status: 'done', name: 'Cancelled' });
+          send({ type: 'cliCancelled' });
+        }
+
         else if (message.type === 'textModel') {
+
+          const myTextGen = ++textRequestSeq;
 
           const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 
@@ -266,17 +299,29 @@ wss.on('connection', async (client, request) => {
 
           if (!validHistory.length || validHistory.at(-1).role !== 'user') throw new Error('A user message is required.');
 
-          const result = await ai.models.generateContent({
+          try {
 
-            model: ['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.1-flash-lite','gemini-3.8-flash'].includes(message.model) ? message.model : (cfg.text_model || 'gemini-3.5-flash-lite'),
+            const result = await ai.models.generateContent({
 
-            contents: validHistory,
+              model: ['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.1-flash-lite','gemini-3.8-flash'].includes(message.model) ? message.model : (cfg.text_model || 'gemini-3.5-flash-lite'),
 
-            config: { systemInstruction: resolveSystemInstruction(message.persona || activePersona, message.systemInstruction || activeSystemInstruction) }
+              contents: validHistory,
 
-          });
+              config: { systemInstruction: resolveSystemInstruction(message.persona || activePersona, message.systemInstruction || activeSystemInstruction) }
 
-          send({ type: 'textReply', text: result.text || '' });
+            });
+
+            if (myTextGen !== textRequestSeq) return;
+
+            send({ type: 'textReply', text: result.text || '' });
+
+          } catch (err) {
+
+            if (myTextGen !== textRequestSeq) return;
+
+            throw err;
+
+          }
 
         }
 
@@ -440,12 +485,37 @@ wss.on('connection', async (client, request) => {
           const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', finalConversation];
           console.log(`[CLI DEBUG] Spawning: ${pythonExe} ${args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ')}`);
           console.log(`[CLI DEBUG] Model: ${model}, Conversation: ${conversation.substring(0, 50)}...`);
+          const myCliGen = ++cliRequestSeq;
+          if (activeCliChild) {
+            killProcessTree(activeCliChild);
+            activeCliChild = null;
+          }
           const child = spawn(pythonExe, args, { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+          activeCliChild = child;
           let output = '', errors = '';
-          child.stdout.on('data', chunk => { const text = chunk.toString(); output += text; for (const line of text.split(/\r?\n/)) if (/tool|running|searching|reading|writing|screenshot|command/i.test(line)) send({ type: 'toolStatus', status: 'running', name: line.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 100) || 'Gemini CLI is working…' }); });
-          child.stderr.on('data', chunk => { errors += chunk.toString(); });
-          child.on('error', error => { console.log(`[CLI DEBUG] Error: ${error.message}`); send({ type: 'error', message: `Could not start Gemini CLI: ${error.message}` }); });
+          child.stdout.on('data', chunk => {
+            if (myCliGen !== cliRequestSeq) return;
+            const text = chunk.toString();
+            output += text;
+            for (const line of text.split(/\r?\n/)) {
+              if (/tool|running|searching|reading|writing|screenshot|command/i.test(line)) {
+                send({ type: 'toolStatus', status: 'running', name: line.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 100) || 'Gemini CLI is working…' });
+              }
+            }
+          });
+          child.stderr.on('data', chunk => {
+            if (myCliGen !== cliRequestSeq) return;
+            errors += chunk.toString();
+          });
+          child.on('error', error => {
+            if (activeCliChild === child) activeCliChild = null;
+            if (myCliGen !== cliRequestSeq) return;
+            console.log(`[CLI DEBUG] Error: ${error.message}`);
+            send({ type: 'error', message: `Could not start Gemini CLI: ${error.message}` });
+          });
           child.on('close', code => {
+            if (activeCliChild === child) activeCliChild = null;
+            if (myCliGen !== cliRequestSeq) return;
             console.log(`[CLI DEBUG] Exit code: ${code}`);
             console.log(`[CLI DEBUG] STDOUT (${output.length} chars): ${output.substring(0, 300)}`);
             console.log(`[CLI DEBUG] STDERR (${errors.length} chars): ${errors.substring(0, 300)}`);
@@ -472,7 +542,15 @@ wss.on('connection', async (client, request) => {
 
   }
 
-  client.on('close', () => { try { session?.close(); } catch {} });
+  client.on('close', () => {
+    cliRequestSeq++;
+    textRequestSeq++;
+    if (activeCliChild) {
+      killProcessTree(activeCliChild);
+      activeCliChild = null;
+    }
+    try { session?.close(); } catch {}
+  });
 
 });
 
