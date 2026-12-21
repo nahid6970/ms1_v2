@@ -136,7 +136,8 @@ DEFAULT_SYSTEM = (
     "3. For undetected elements, use `find_text_on_screen(search_text='...')` for OCR coordinates. "
     "4. For precise control, use manual coordinates with `mouse_click(x, y)`. "
     "5. BEFORE TYPING: Click the target field first to focus it, then use `keyboard_type(text='...')`. "
-    "6. Take screenshot after each action to verify success."
+    "6. Take screenshot after each action to verify success. "
+    "SCREEN PAINTING: When asked to paint, draw, highlight, or annotate directly on the user's screen, use `screen_paint_draw` (auto-launches the transparent overlay) and `screen_paint_control` to clear/undo/redo/save/close."
 )
 
 try:
@@ -988,6 +989,13 @@ def get_effective_system_instruction(
             " Saved SSH devices (use the matching connection when the user names one, then append the requested remote command): "
             + "; ".join(entries)
             + ". Never ask for or store passwords."
+        )
+    if "screen_paint_draw" not in disabled_tools:
+        runtime_guidance += (
+            " SCREEN PAINTING: When the user asks to paint, draw, sketch, highlight, circle, point at, "
+            "or annotate something on their screen, DO NOT write or run a separate Python GUI script — "
+            "call the `screen_paint_draw` tool directly (it auto-launches the transparent Screen Paint overlay) "
+            "and use `screen_paint_control` for clear/undo/redo/save/close."
         )
     if "read_memory" in disabled_tools:
         return base_system + runtime_guidance

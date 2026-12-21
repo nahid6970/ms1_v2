@@ -262,5 +262,77 @@
     "category": "Browser Automation",
     "rating": "Best (Dropdowns)",
     "description": "Select dropdown option by CSS selector OR @ref from browser_snapshot(). Examples: browser_select('[name=\"country\"]', 'USA') OR browser_select('@e5678', 'Male'). Works with all HTML select elements."
+  },
+  {
+    "name": "double_click",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Explicit Double-Click)",
+    "description": "Double-click the left mouse button at (x, y) screen coordinates. Always performs exactly two left clicks."
+  },
+  {
+    "name": "double_click_element",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Smart Double-Click)",
+    "description": "Double-click a UI element by its numbered ID from the last annotated screenshot or by matching visible text."
+  },
+  {
+    "name": "right_click",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Explicit Right-Click)",
+    "description": "Right-click at (x, y) screen coordinates to open a context menu."
+  },
+  {
+    "name": "right_click_element",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Smart Right-Click)",
+    "description": "Right-click a UI element by its numbered ID from the last annotated screenshot or by matching visible text."
+  },
+  {
+    "name": "list_windows",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Window Management)",
+    "description": "List visible top-level Windows application windows with their titles, HWND, and PID."
+  },
+  {
+    "name": "focus_window",
+    "category": "OS & GUI Automation",
+    "rating": "Best (Window Management)",
+    "description": "Restore (if minimized) and bring a visible Windows application window matching title_query to the foreground."
+  },
+  {
+    "name": "get_clipboard",
+    "category": "OS & GUI Automation",
+    "rating": "Good (Clipboard)",
+    "description": "Read plain text from the Windows clipboard."
+  },
+  {
+    "name": "set_clipboard",
+    "category": "OS & GUI Automation",
+    "rating": "Good (Clipboard)",
+    "description": "Write Unicode text to the Windows clipboard (fast lossless alternative to keyboard_type for long text, URLs, or Bangla)."
+  },
+  {
+    "name": "wait_ms",
+    "category": "OS & GUI Automation",
+    "rating": "Safe (Timing)",
+    "description": "Pause for 0-30000 ms so an app or UI animation finishes rendering before the next screenshot or action."
+  },
+  {
+    "name": "screen_paint",
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Screen Paint)",
+    "description": "Launch the transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser)."
+  },
+  {
+    "name": "screen_paint_draw",
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (AI Drawing)",
+    "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches it if closed). Supports pen, pencil, marker, eraser, line, arrow, rect, ellipse, and text."
+  },
+  {
+    "name": "screen_paint_control",
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Overlay Control)",
+    "description": "Control the open Screen Paint overlay: clear, undo, redo, save (PNG), or close."
   }
 ]
