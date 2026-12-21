@@ -17,6 +17,11 @@ The detailed documents below are preserved as the source of feature behavior and
 **Description:** Screenshot-based interaction and related improvements.
 **Documentation:** [Screenshot feature](screenshot_feature.md), [screenshot improvements](SCREENSHOT_IMPROVEMENTS.md).
 
+## Screen paint overlay
+**Status:** Implemented (`screen_paint.py`, `gemini_cli.py`)
+**Description:** Transparent PyQt6 full-desktop annotation overlay launched via `/paint`, `screen_paint` tool (also exposed via MCP), or `python screen_paint.py`. Includes Pen (`1`), Pencil (`2`), Marker (`3`), Line (`4`), Arrow (`5`), Rect (`6`), Ellipse (`7`), Text (`8`), Eraser (`9`), 10-color palette + custom picker, 1–40 px width slider + mouse wheel, Undo/Redo, Clear, Save PNG to `screenshots/`, and Tab toolbar toggle.
+**Documentation:** [README](../README.md).
+
 ## Codex CLI & MCP tool bridge
 **Status:** Implemented (`gemini_cli.py`, `codex_mcp_server.py`)
 **Description:** Runs local `codex:*` models via `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check`, with model discovery from `~/.codex/models_cache.json`, transcript `codex_thread_id` persistence, `/codex` and `/effort` commands (with autocomplete and interactive picker), and a stdio MCP server exposing 36 non-overlapping CLI tools (including `double_click*`, `right_click*`, `list_windows`/`focus_window`, `get_clipboard`/`set_clipboard`, `wait_ms`, `keyboard_type` `clear_first`/`press_enter`, and `@ref`-aware `browser_*` descriptions) with MCP `image` return blocks for `take_screenshot`/`inspect_image` and cached element IDs (`screenshots/.last_elements.json`).

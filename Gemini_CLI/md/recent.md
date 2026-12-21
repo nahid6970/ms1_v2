@@ -5,6 +5,13 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-20] - Screen Paint overlay (`screen_paint.py` + `/paint`)
+**What We Accomplished:**
+- Added `screen_paint.py` — a transparent multi-monitor PyQt6 annotation overlay with Pen, Pencil, Marker, Line, Arrow, Rect, Ellipse, Text, Eraser, 10 preset colors + custom color picker, 1–40 px width slider + mouse wheel, Undo/Redo/Clear, Save PNG to `screenshots/`, Tab toolbar toggle, and Esc exit.
+- Wired `os_launch_screen_paint()`, `/paint` slash command + autocomplete, and `screen_paint` tool into `gemini_cli.py` (automatically exposed via `codex_mcp_server.py`).
+- Verified with `py_compile`, `git diff --check`, and tool registration check.
+**Files Modified:** `screen_paint.py`, `gemini_cli.py`, `README.md`, `md/FEATURES.md`, `md/recent.md`.
+
 ## [2026-12-20] - Automation tool improvements (`right_click`, window/clipboard/wait, `@ref` docs)
 **What We Accomplished:**
 - Added `right_click(x, y)` and `right_click_element(element_id=... or search_text=...)` alongside `double_click`/`double_click_element`.

@@ -117,6 +117,7 @@ python .\gemini_terminal_cli\gemini_cli.py /system .\system_instruction.md
 - `/mm` - open the model picker (includes Gemini models and discovered `codex:*` models)
 - `/codex` - show Codex CLI status, set reasoning effort, or reset thread (`status`, `effort [level]`, `reset`)
 - `/effort [level]` - pick or set Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) interactively or directly
+- `/paint` - launch the transparent PyQt6 screen paint/annotation overlay (`screen_paint.py`)
 - `/test` - test Gemini models five at a time and hide failures from `/mm` (skips `codex:*`; loads a saved Gemini account if needed)
 - `/testapi` - test every saved API account with the currently selected model
 - `/addapi` - add a named API key
