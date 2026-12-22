@@ -359,13 +359,13 @@ function createSidebarButton(button, index) {
     const items = [
       {
         label: 'Edit',
-        icon: '✏️',
+        icon: 'edit',
         className: 'context-menu-edit',
         action: () => openEditSidebarButtonPopup(button, index)
       },
       {
         label: 'Duplicate',
-        icon: '📋',
+        icon: 'copy',
         className: 'context-menu-copy',
         action: async () => {
           const duplicatedButton = {
@@ -403,7 +403,7 @@ function createSidebarButton(button, index) {
       },
       {
         label: 'Delete',
-        icon: '🗑️',
+        icon: 'delete',
         className: 'context-menu-delete',
         action: () => {
           if (confirm(`Delete "${button.name}"?`)) {

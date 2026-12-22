@@ -1458,10 +1458,10 @@ function createCollapsibleGroup(groupName, items) {
   // Context menu
   div.addEventListener('contextmenu', (e) => {
     showContextMenu(e, [
-      { label: 'Edit', icon: '✏️', action: () => openEditGroupPopup(groupName) },
-      { label: 'Add Separator', icon: '➕', action: () => addSeparator(groupName) },
-      { label: 'Duplicate', icon: '📋', action: () => duplicateGroup(groupName) },
-      { label: 'Delete', icon: '🗑️', className: 'danger-item', action: () => deleteGroup(groupName) }
+      { label: 'Edit', icon: 'edit', action: () => openEditGroupPopup(groupName) },
+      { label: 'Add Separator', icon: 'plus', action: () => addSeparator(groupName) },
+      { label: 'Duplicate', icon: 'copy', action: () => duplicateGroup(groupName) },
+      { label: 'Delete', icon: 'delete', className: 'danger-item', action: () => deleteGroup(groupName) }
     ]);
   });
 
@@ -1594,10 +1594,10 @@ function createRegularGroup(groupName, items) {
 
     div.addEventListener('contextmenu', (e) => {
       showContextMenu(e, [
-        { label: 'Edit', icon: '✏️', action: () => openEditGroupPopup(groupName) },
-        { label: 'Add Separator', icon: '➕', action: () => addSeparator(groupName) },
-        { label: 'Duplicate', icon: '📋', action: () => duplicateGroup(groupName) },
-        { label: 'Delete', icon: '🗑️', className: 'danger-item', action: () => deleteGroup(groupName) }
+        { label: 'Edit', icon: 'edit', action: () => openEditGroupPopup(groupName) },
+        { label: 'Add Separator', icon: 'plus', action: () => addSeparator(groupName) },
+        { label: 'Duplicate', icon: 'copy', action: () => duplicateGroup(groupName) },
+        { label: 'Delete', icon: 'delete', className: 'danger-item', action: () => deleteGroup(groupName) }
       ]);
     });
 
@@ -1702,10 +1702,10 @@ function createRegularGroup(groupName, items) {
   div.addEventListener('contextmenu', (e) => {
     if (e.target === div || e.target === title) {
       showContextMenu(e, [
-        { label: 'Edit', icon: '✏️', action: () => openEditGroupPopup(groupName) },
-        { label: 'Add Separator', icon: '➕', action: () => addSeparator(groupName) },
-        { label: 'Duplicate', icon: '📋', action: () => duplicateGroup(groupName) },
-        { label: 'Delete', icon: '🗑️', className: 'danger-item', action: () => deleteGroup(groupName) }
+        { label: 'Edit', icon: 'edit', action: () => openEditGroupPopup(groupName) },
+        { label: 'Add Separator', icon: 'plus', action: () => addSeparator(groupName) },
+        { label: 'Duplicate', icon: 'copy', action: () => duplicateGroup(groupName) },
+        { label: 'Delete', icon: 'delete', className: 'danger-item', action: () => deleteGroup(groupName) }
       ]);
     }
   });
@@ -2154,20 +2154,20 @@ function createLinkItem(link, index) {
         menuItems.push({
           label: `Open URL ${i + 1}`,
           title: u,
-          icon: '🔗',
+          icon: 'link',
           action: () => handleUrlOpening(u, { openInNewWindow: !!link.open_in_new_window })
         });
       });
     }
 
-    menuItems.push({ label: 'Edit', icon: '✏️', action: () => openEditLinkPopup(link, index) });
+    menuItems.push({ label: 'Edit', icon: 'edit', action: () => openEditLinkPopup(link, index) });
 
     if (link.folder_picker) {
       const isFile = link.folder_path && /\.[^\\/.]+$/.test(link.folder_path.trim());
       menuItems.push({
         label: isFile ? 'Open File' : 'Open Folder',
         title: link.folder_path ? `Open: ${link.folder_path}` : 'Open folder (no path set)',
-        icon: isFile ? '📄' : '📁',
+        icon: isFile ? 'file' : 'folder',
         action: () => {
           if (link.folder_path) {
             window.location.href = (isFile ? 'openfile:' : 'opendir:') + link.folder_path;
@@ -2179,8 +2179,8 @@ function createLinkItem(link, index) {
     }
 
     menuItems.push(
-      { label: 'Copy', icon: '📋', action: () => copyLink(link) },
-      { label: 'Delete', icon: '🗑️', className: 'danger-item', action: () => deleteLink(link._id) }
+      { label: 'Copy', icon: 'copy', action: () => copyLink(link) },
+      { label: 'Delete', icon: 'delete', className: 'danger-item', action: () => deleteLink(link._id) }
     );
 
     showContextMenu(e, menuItems);
