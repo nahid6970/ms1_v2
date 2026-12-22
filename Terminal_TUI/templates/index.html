@@ -24595,7 +24595,21 @@ Always wrap your **entire response** in a single markdown code block.`;
             const defaultSign = customSignToggle ? customSignText : '∞';
             
             const bookmarks = getBookmarkedModels();
-            Array.from(sel.options).forEach(opt => {
+            const isCodexOption = (opt) => String(opt?.value || '').toLowerCase().startsWith('codex:');
+            const allOptions = Array.from(sel.options);
+            const geminiOptions = allOptions.filter(opt => !isCodexOption(opt));
+            const codexOptions = allOptions.filter(opt => isCodexOption(opt));
+            const useGroups = provider === 'gemini' && geminiOptions.length > 0 && codexOptions.length > 0;
+
+            const appendGroupHeader = (title, isCodex) => {
+                const hdr = document.createElement('div');
+                hdr.className = 'ai-suggest-dd-group' + (isCodex ? ' codex' : '');
+                hdr.style.padding = '7px 12px 4px';
+                hdr.textContent = title;
+                menu.appendChild(hdr);
+            };
+
+            const appendOptionItem = (opt) => {
                 const div = document.createElement('div');
                 div.className = 'ai-dd-opt';
                 div.dataset.val = opt.value;
@@ -24688,7 +24702,16 @@ Always wrap your **entire response** in a single markdown code block.`;
                 div.onmouseleave = () => { div.style.background = 'transparent'; };
                 div.onclick = () => selectAIModel(opt.value, opt.text);
                 menu.appendChild(div);
-            });
+            };
+
+            if (useGroups) {
+                appendGroupHeader('Gemini (Failover)', false);
+                geminiOptions.forEach(appendOptionItem);
+                appendGroupHeader('Codex CLI', true);
+                codexOptions.forEach(appendOptionItem);
+            } else {
+                allOptions.forEach(appendOptionItem);
+            }
             const activeOpt = sel.options[sel.selectedIndex];
             const activeIsBookmarked = activeOpt ? bookmarks.includes(activeOpt.value) : false;
             document.getElementById('ai-model-dd-label').textContent = (activeIsBookmarked ? '★ ' : '') + (activeOpt?.text || '');
