@@ -25843,17 +25843,17 @@ Always wrap your **entire response** in a single markdown code block.`;
                 _gitDocsProposals = updates.map(u => ({
                     path: u.path,
                     exists: !!u.exists,
+                    action: u.action || 'replace',
                     summary: u.summary || '',
                     content: u.content || '',
                     checked: true,
                 }));
-                _gitDocsActiveIdx = 0;
+                _gitDocsActiveIdx = -1;
 
                 const modeLabel = mode === 'last_commit' ? 'Last commit (HEAD)' : (mode === 'custom' ? 'Custom prompt' : 'Uncommitted changes');
                 document.getElementById('git-docs-ai-preview-meta').textContent = `${project} • ${modeLabel} • Model: ${model} • ${updates.length} file(s)`;
                 document.getElementById('git-docs-ai-save-status').style.color = 'var(--text-secondary)';
                 document.getElementById('git-docs-ai-save-status').textContent = 'Review or edit each .md file before applying.';
-                renderGitDocsPreviewList();
                 selectGitDocsPreviewFile(0);
                 document.getElementById('git-docs-ai-preview-modal').classList.add('show');
                 status.style.color = '#22c55e';
@@ -25873,7 +25873,7 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         function _syncActiveGitDocTextarea() {
             const ta = document.getElementById('git-docs-ai-preview-content');
-            if (ta && _gitDocsProposals[_gitDocsActiveIdx]) {
+            if (ta && _gitDocsActiveIdx >= 0 && _gitDocsProposals[_gitDocsActiveIdx]) {
                 _gitDocsProposals[_gitDocsActiveIdx].content = ta.value;
             }
         }
@@ -25900,8 +25900,10 @@ Always wrap your **entire response** in a single markdown code block.`;
                 nameEl.textContent = item.path;
                 nameEl.title = item.path;
                 const badgeEl = document.createElement('div');
+                const act = item.action || (item.exists ? 'replace' : 'create');
+                const actLabel = !item.exists ? 'Create new' : (act === 'prepend' ? 'Prepend entry' : (act === 'append' ? 'Append section' : 'Replace file'));
                 badgeEl.style.cssText = `font-size:0.62rem; color:${item.exists ? '#38bdf8' : '#4ade80'};`;
-                badgeEl.textContent = item.exists ? 'Update' : 'Create new';
+                badgeEl.textContent = actLabel;
                 info.appendChild(nameEl);
                 info.appendChild(badgeEl);
                 row.appendChild(cb);
@@ -25947,7 +25949,7 @@ Always wrap your **entire response** in a single markdown code block.`;
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        updates: selected.map(s => ({ path: s.path, content: s.content }))
+                        updates: selected.map(s => ({ path: s.path, action: s.action || 'replace', content: s.content }))
                     })
                 });
                 const data = await response.json();

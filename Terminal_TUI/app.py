@@ -7821,8 +7821,16 @@ def api_git_suggest_docs(project):
             if not change_context:
                 return jsonify({'error': 'No uncommitted changes found to update docs from.'}), 400
         elif mode == 'last_commit':
+            log_last = subprocess.run(
+                ['git', 'log', '-n', '1', '--format=%H', '--', pathspec],
+                cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                creationflags=cf, timeout=10
+            )
+            last_sha = (log_last.stdout or '').strip().splitlines()[0].strip() if (log_last.stdout or '').strip() else ''
+            if not last_sha:
+                return jsonify({'error': 'No commits found in this workspace.'}), 400
             show_res = subprocess.run(
-                ['git', 'show', '--stat', '--patch', 'HEAD', '--', pathspec],
+                ['git', 'show', '--stat', '--patch', last_sha, '--', pathspec],
                 cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
                 creationflags=cf, timeout=10
             )
@@ -7907,12 +7915,14 @@ def api_git_suggest_docs(project):
             + change_context
             + "\n\n"
             "Instructions:\n"
-            "- Only propose updates for .md files that genuinely need changes; preserve existing sections and style.\n"
-            "- For changelogs like md/RECENT.md or md/recent.md, prepend a concise dated entry at the top.\n"
-            "- For each file you want to update or create, provide the COMPLETE new file content.\n"
+            "- Propose concise, accurate updates for .md files affected by the changes (at minimum, add a dated changelog entry in md/RECENT.md or md/recent.md when real code/feature/fix changes are present).\n"
+            "- Choose the safest `action` per file so existing history is never lost:\n"
+            '  - `"prepend"`: for changelogs/logs (e.g. md/RECENT.md, md/recent.md, md/PROBLEMS_AND_FIXES.md) — `content` is ONLY the new dated section to insert right after the top `# Heading`.\n'
+            '  - `"append"`: for adding a new section at the end of large docs (e.g. md/ARCHITECTURE.md, md/FEATURES.md, README.md) — `content` is ONLY the new section to append.\n'
+            '  - `"replace"`: ONLY for small files (under ~4 KB) or creating a brand-new .md file — `content` is the full file text.\n'
             "- Output ONLY a valid JSON array (no markdown code fences, no extra prose) of objects with keys:\n"
-            '  [{"path": "relative/path.md", "summary": "short 1-line summary", "content": "full markdown content"}]\n'
-            "- If no markdown updates are needed, output []\n"
+            '  [{"path": "relative/path.md", "action": "prepend"|"append"|"replace", "summary": "short 1-line summary", "content": "markdown text"}]\n'
+            "- Only output [] if the diff has zero meaningful changes (e.g. whitespace/formatting only).\n"
         )
 
         import requests as _requests
@@ -7960,7 +7970,10 @@ def api_git_suggest_docs(project):
             rel = str(item.get('path') or '').strip().replace('\\', '/').lstrip('/')
             content = item.get('content')
             summary = str(item.get('summary') or '').strip()
-            if not rel or not rel.lower().endswith('.md') or not isinstance(content, str):
+            action = str(item.get('action') or 'replace').strip().lower()
+            if action not in {'prepend', 'append', 'replace'}:
+                action = 'replace'
+            if not rel or not rel.lower().endswith('.md') or not isinstance(content, str) or not content.strip():
                 continue
             target = os.path.realpath(os.path.abspath(os.path.join(workspace, rel)))
             if not (os.path.normcase(target) == ws_real or os.path.normcase(target).startswith(ws_real + os.sep)):
@@ -7968,10 +7981,21 @@ def api_git_suggest_docs(project):
             if rel.lower() in seen_paths:
                 continue
             seen_paths.add(rel.lower())
+            file_exists = os.path.isfile(target)
+            if not file_exists:
+                action = 'replace'
+            elif action == 'replace':
+                try:
+                    # Guard against accidental truncation of large existing docs
+                    if os.path.getsize(target) > 6000 and len(content) < os.path.getsize(target) * 0.5:
+                        action = 'append'
+                except OSError:
+                    pass
             updates.append({
                 'path': rel,
-                'exists': os.path.isfile(target),
-                'summary': summary or ('Update ' + rel if os.path.isfile(target) else 'Create ' + rel),
+                'exists': file_exists,
+                'action': action,
+                'summary': summary or ('Update ' + rel if file_exists else 'Create ' + rel),
                 'content': content,
             })
 
@@ -8014,6 +8038,9 @@ def api_git_save_docs(project):
                 continue
             rel = str(item.get('path') or '').strip().replace('\\', '/').lstrip('/')
             content = item.get('content')
+            action = str(item.get('action') or 'replace').strip().lower()
+            if action not in {'prepend', 'append', 'replace'}:
+                action = 'replace'
             if not rel or not rel.lower().endswith('.md') or not isinstance(content, str):
                 return jsonify({'error': f'Invalid markdown target: {rel}'}), 400
             if len(content.encode('utf-8')) > 1024 * 1024:
@@ -8021,12 +8048,34 @@ def api_git_save_docs(project):
             target = os.path.realpath(os.path.abspath(os.path.join(workspace, rel)))
             if not os.path.normcase(target).startswith(ws_real + os.sep):
                 return jsonify({'error': f'Path outside workspace: {rel}'}), 403
+
+            final_content = content
+            if os.path.isfile(target) and action in {'prepend', 'append'}:
+                with open(target, 'r', encoding='utf-8', errors='replace') as existing_f:
+                    existing_text = existing_f.read()
+                snippet = content.strip()
+                if action == 'prepend':
+                    lines = existing_text.splitlines(keepends=True)
+                    insert_idx = 0
+                    if lines and lines[0].lstrip().startswith('#'):
+                        insert_idx = 1
+                        while insert_idx < len(lines) and not lines[insert_idx].strip():
+                            insert_idx += 1
+                    before = ''.join(lines[:insert_idx])
+                    after = ''.join(lines[insert_idx:])
+                    if before and not before.endswith('\n\n'):
+                        before = before.rstrip('\r\n') + '\n\n'
+                    final_content = f"{before}{snippet}\n\n{after.lstrip()}"
+                else:
+                    base = existing_text.rstrip()
+                    final_content = f"{base}\n\n{snippet}\n" if base else f"{snippet}\n"
+
             parent = os.path.dirname(target)
             os.makedirs(parent, exist_ok=True)
             fd, tmp_path = tempfile.mkstemp(prefix='.doc-', suffix='.tmp', dir=parent)
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8', newline='') as handle:
-                    handle.write(content)
+                    handle.write(final_content)
                 os.replace(tmp_path, target)
             finally:
                 if os.path.exists(tmp_path):
