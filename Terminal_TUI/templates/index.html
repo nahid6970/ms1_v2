@@ -12680,7 +12680,6 @@ npm run build:app</pre>
                 };
                 if (!files.length) throw new Error('No changed files to commit.');
                 if (generateSuggestion) {
-                    if (!apiKey) throw new Error('No Gemini API key found. Add one in AI Copilot settings.');
                     const model = localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
                     const suggestionResponse = await fetch(`/api/project/${encodeURIComponent(projectName)}/git/suggest-commit`, {
                         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({api_key:apiKey, model, files})
@@ -12993,13 +12992,6 @@ npm run build:app</pre>
                 return;
             }
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) {
-                const message = document.getElementById('github-projects-message');
-                message.style.display = 'block';
-                message.style.color = '#f87171';
-                message.textContent = 'No Gemini API key found. Add one in AI Copilot settings.';
-                return;
-            }
             const button = document.getElementById('github-projects-ai-commit-all');
             const setMainProgress = text => {
                 const status = document.getElementById('github-projects-message');
@@ -19283,10 +19275,6 @@ npm run build:app</pre>
             if (!project) { alert('No active workspace selected.'); return; }
 
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) {
-                alert('No Gemini API key found. Add it in AI Copilot settings.');
-                return;
-            }
 
             const btn    = document.getElementById('rclone-ai-suggest-btn');
             const iconEl = document.getElementById('rclone-ai-suggest-icon');
@@ -19377,20 +19365,40 @@ npm run build:app</pre>
                 { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
                 { val: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }
             ];
+            function _fillSelect(models) {
+                const prev = sel.value;
+                const hidden = (typeof getHiddenModels === 'function') ? (getHiddenModels().gemini || []) : [];
+                const visible = models.filter(m => !hidden.includes(m.val));
+                const list = visible.length ? visible : fallback;
+                const preferred = localStorage.getItem('rclone-ai-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
+                sel.innerHTML = '';
+                list.forEach(model => {
+                    const option = document.createElement('option');
+                    option.value = model.val;
+                    option.textContent = model.label || model.val;
+                    sel.appendChild(option);
+                });
+                if (list.some(m => m.val === preferred)) sel.value = preferred;
+                else if (prev && list.some(m => m.val === prev)) sel.value = prev;
+                sel.onchange = () => localStorage.setItem('rclone-ai-model', sel.value);
+            }
             const models = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
                 ? DYNAMIC_AI_MODELS.gemini : fallback;
-            const hidden = (typeof getHiddenModels === 'function') ? (getHiddenModels().gemini || []) : [];
-            const visible = models.filter(m => !hidden.includes(m.val));
-            const preferred = localStorage.getItem('rclone-ai-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
-            sel.innerHTML = '';
-            (visible.length ? visible : fallback).forEach(model => {
-                const option = document.createElement('option');
-                option.value = model.val;
-                option.textContent = model.label || model.val;
-                sel.appendChild(option);
-            });
-            if ([...sel.options].some(o => o.value === preferred)) sel.value = preferred;
-            sel.onchange = () => localStorage.setItem('rclone-ai-model', sel.value);
+            _fillSelect(models);
+
+            fetch('/api/ai/models')
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    const fetched = Array.isArray(data?.models) ? data.models : [];
+                    if (fetched.length > 0) {
+                        if (typeof DYNAMIC_AI_MODELS !== 'undefined') {
+                            DYNAMIC_AI_MODELS['gemini'] = fetched;
+                            try { localStorage.setItem('ai-dynamic-models', JSON.stringify(DYNAMIC_AI_MODELS)); } catch(e) {}
+                        }
+                        _fillSelect(fetched);
+                    }
+                })
+                .catch(() => {});
         }
         async function rcloneSavePatterns(patterns) {
             const project = activeProject;
@@ -20039,10 +20047,6 @@ Always wrap your **entire response** in a single markdown code block.`;
             if (!activeProject) { alert('No active workspace selected.'); return; }
 
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) {
-                alert('No Gemini API key found. Add it in AI Copilot settings.');
-                return;
-            }
 
             if (!_cmVisibleFiles.length) {
                 alert('No project files loaded to analyze.');
@@ -21715,17 +21719,26 @@ Always wrap your **entire response** in a single markdown code block.`;
 
             try {
                 let fetched = [];
-                if (provider === 'gemini' && geminiKey) {
-                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${geminiKey}`);
+                if (provider === 'gemini') {
+                    const res = await fetch('/api/ai/models');
                     if (res.ok) {
                         const data = await res.json();
-                        if (data && data.models) {
-                            fetched = data.models
-                                .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
-                                .map(m => {
-                                    const val = m.name.replace(/^models\//, '');
-                                    return { val: val, label: m.displayName || val };
-                                });
+                        if (data && Array.isArray(data.models) && data.models.length > 0) {
+                            fetched = data.models;
+                        }
+                    }
+                    if (fetched.length === 0 && geminiKey) {
+                        const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${geminiKey}`);
+                        if (gRes.ok) {
+                            const data = await gRes.json();
+                            if (data && data.models) {
+                                fetched = data.models
+                                    .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
+                                    .map(m => {
+                                        const val = m.name.replace(/^models\//, '');
+                                        return { val: val, label: m.displayName || val };
+                                    });
+                            }
                         }
                     }
                 } else if (provider === 'groq' && groqKey) {
@@ -25168,16 +25181,11 @@ Always wrap your **entire response** in a single markdown code block.`;
             const filterHidden = models => models.filter(m => !hiddenList.includes(m.val));
             _fillSelect(filterHidden(dynamic.length > 0 ? dynamic : FALLBACK_MODELS));
 
-            // Always fire a background fetch to get the freshest list
-            const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) return;
-            fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`)
+            // Always fire a background fetch to get the freshest list from the local Gemini_CLI proxy
+            fetch('/api/ai/models')
                 .then(r => r.ok ? r.json() : null)
                 .then(data => {
-                    if (!data || !data.models) return;
-                    const fetched = data.models
-                        .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
-                        .map(m => ({ val: m.name.replace(/^models\//, ''), label: m.displayName || m.name.replace(/^models\//, '') }));
+                    const fetched = Array.isArray(data?.models) ? data.models : [];
                     if (fetched.length > 0) {
                         if (typeof DYNAMIC_AI_MODELS !== 'undefined') {
                             DYNAMIC_AI_MODELS['gemini'] = fetched;
@@ -25200,12 +25208,6 @@ Always wrap your **entire response** in a single markdown code block.`;
             const textarea = document.getElementById('git-commit-msg');
 
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) {
-                statusEl.style.color = '#ef4444';
-                statusEl.innerText = 'No Gemini API key found. Add it in AI Copilot settings.';
-                setTimeout(() => { statusEl.innerText = ''; statusEl.style.color = 'var(--text-secondary)'; }, 4000);
-                return;
-            }
 
             const modelSel = document.getElementById('git-ai-model-select');
             const model = (modelSel && modelSel.value) ? modelSel.value : 'gemini-2.5-flash';
@@ -25320,12 +25322,6 @@ Always wrap your **entire response** in a single markdown code block.`;
             const icon = document.getElementById('gitignore-ai-suggest-icon');
             const status = document.getElementById('git-status-msg');
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            if (!apiKey) {
-                status.style.color = '#ef4444';
-                status.textContent = 'No Gemini API key found. Add one in AI Copilot settings.';
-                return;
-            }
-
             const model = document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
             button.disabled = true;
             icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';

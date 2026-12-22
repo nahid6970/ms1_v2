@@ -1,5 +1,15 @@
 # Recent Development Log
 
+## [2026-12-22] - Route Gemini & `codex:*` Suggestions and Model Dropdowns Through `Gemini_CLI` Proxy
+
+- Added `_get_gemini_proxy_config()`, `_is_valid_ai_model_name()`, `_build_gemini_generate_url()`, and `_has_ai_proxy_or_key()` in `app.py` (configurable via `GEMINI_PROXY_URL`/`GEMINI_PROXY_KEY` env vars or `tui_config.json` `gemini_proxy: {enabled, url, key}`, defaulting to `http://127.0.0.1:8765`, `pi-local-secret`, `enabled: true`).
+- Routed all 6 Gemini endpoints through the local `Gemini_CLI` failover proxy with `codex:*` support (URL-encoding `:` and using 120–150s timeouts for `codex:*`): `/api/agent/session-title/suggest`, `/api/project/<project>/git/suggest-commit`, `/api/project/<project>/git/suggest-ignore`, `/api/project/<project>/code-merger/suggest-files`, `/api/project/<project>/rclone/suggest-ignore`, and `/api/ai-command` (skips Gemini tool schemas for `codex:*`).
+- Added `GET /api/ai/models` in `app.py` to fetch both Gemini and `codex:*` models from the proxy's `GET /v1beta/models`.
+- Updated `fetchDynamicModels('gemini')` (`#ai-model-dd-menu`), `populateGitAIModelDropdown()` (`#git-ai-model-select`), and `populateRcloneAIModelDropdown()` (`#rclone-ai-model-select`) in `templates/index.html` to load from `/api/ai/models`, and removed blocking client-side `if (!apiKey)` checks on suggestion buttons.
+- Documented the cross-project dependency in `md/AI_CONTEXT.md` and `md/ARCHITECTURE.md` (and `Gemini_CLI/md/INTEGRATIONS.md`).
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/AI_CONTEXT.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-22] - Fix PowerShell Prompt Cursor Offset & Style Working Directory
 
 - Fixed the bug where typed/recalled commands (e.g., `npm run deploy:pages`) rendered on the line below the prompt indented to the right by returning the OSC marker (`\x1b]9;ttui;prompt;<base64-cwd>\x07`) directly from PowerShell's `prompt` function instead of emitting it with `Write-Host -NoNewline`.

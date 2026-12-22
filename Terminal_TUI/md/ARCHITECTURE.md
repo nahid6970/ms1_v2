@@ -293,6 +293,9 @@ Global bookmarks remain owned by a workspace until that workspace entry is delet
 - `POST /api/images/temp` - Upload temporary image
 
 ### Misc
+- `GET /api/ai/models` - Fetch available Gemini and `codex:*` models from the local `Gemini_CLI` failover proxy (`http://127.0.0.1:8765/v1beta/models`)
+- `POST /api/agent/session-title/suggest` - Suggest a concise session title via the local `Gemini_CLI` proxy (supports Gemini failover and `codex:*` models)
+- `POST /api/ai-command` - Run AI command helper (Gemini branch and `codex:*` models route through the local `Gemini_CLI` proxy; Gemini tool declarations are skipped for `codex:*`)
 - `GET /api/fonts` - List system fonts
 - `POST /api/open-explorer` - Open path in Windows Explorer
 - `POST /api/open-t3code` - Launch or focus T3 Code and open a registered workspace with its CLI
@@ -328,6 +331,25 @@ Click the cyan `⇅` button (`#code-merger-btn`) in `#subprocess-monitor`.
 
 ---
 
+## External AI Proxy Dependency (`Gemini_CLI`)
+
+Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion execution itself. It delegates to the background HTTP proxy started from `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`.
+
+- **Config:** `_get_gemini_proxy_config()` reads `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars, then `tui_config.json` `gemini_proxy` (`{ "enabled": true, "url": "http://127.0.0.1:8765", "key": "pi-local-secret" }`).
+- **Model dropdowns:** `GET /api/ai/models` proxies `GET /v1beta/models?key=...` and feeds:
+  - AI Copilot popover (`#ai-model-dd-menu` / `#ai-model-select` via `fetchDynamicModels('gemini')`)
+  - Git commit & `.gitignore` suggestions (`#git-ai-model-select` via `populateGitAIModelDropdown()`)
+  - Rclone ignorelist suggestions (`#rclone-ai-model-select` via `populateRcloneAIModelDropdown()`)
+- **Suggestion & command endpoints routed through `_build_gemini_generate_url()`:**
+  - `/api/agent/session-title/suggest`
+  - `/api/project/<project>/git/suggest-commit`
+  - `/api/project/<project>/git/suggest-ignore`
+  - `/api/project/<project>/code-merger/suggest-files`
+  - `/api/project/<project>/rclone/suggest-ignore`
+  - `/api/ai-command` (Gemini branch; `codex:*` skips Gemini tool schemas)
+- **Timeout behavior:** `codex:*` requests use longer timeouts (120–150s) than Gemini requests (30–90s).
+- **Direct fallback:** Setting `"gemini_proxy": { "enabled": false }` in `tui_config.json` falls back to `generativelanguage.googleapis.com` using the supplied `api_key`.
+
 ## WebSocket Handlers (namespace /pty)
 
 ```javascript

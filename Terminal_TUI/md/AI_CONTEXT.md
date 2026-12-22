@@ -20,6 +20,14 @@ A **web-based multi-workspace terminal dashboard** for Windows. Each workspace m
 - **`projects.json`** — Located at `C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\projects.json`. Stores workspace configs, bookmarks, themes, layouts.
 - **`Project_data/<workspace>/`** — Per-workspace PowerShell profile (`profile.ps1`) and command history (`history.txt`).
 
+## External AI Dependency (`Gemini_CLI` Proxy)
+Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (Gemini branch), and model dropdowns through the local failover proxy in **`C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`** (default `http://127.0.0.1:8765`).
+- Override via env vars `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` or `tui_config.json` `gemini_proxy: {enabled, url, key}`.
+- Model listing: `GET /api/ai/models` -> proxy `GET /v1beta/models?key=...` (returns both Gemini and `codex:*` models).
+- Generation: `_build_gemini_generate_url()` -> proxy `POST /v1beta/models/<model>:generateContent?key=...` (Gemini account failover + read-only ephemeral `codex:*` runs).
+- Keep the proxy running in the background; to bypass it temporarily, set `"gemini_proxy": {"enabled": false}` in `tui_config.json`.
+- Cross-project integration details: `C:\Users\nahid\delta\ms1\Gemini_CLI\md\INTEGRATIONS.md`.
+
 ## Critical Invariants
 1. **Terminal sessions** are keyed as `<project>` (main) or `<project>::<pane-id>` (splits) in the `active_sessions` dict.
 2. **PowerShell profiles** are auto-regenerated on session start. User customizations are preserved below the `# Add your custom project aliases...` marker.
