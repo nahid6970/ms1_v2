@@ -125,7 +125,7 @@ Click git info badge in status bar to open Git modal:
 - `POST /api/project/<project>/git/return-branch` - Return to branch
 - `POST /api/project/<project>/git/push` - Push to remote
 - `POST /api/project/<project>/git/restore-folder` - Restore the workspace folder's staged and working files to a commit snapshot
-- `POST /api/project/<project>/git/suggest-docs` - Generate `.md` documentation updates from uncommitted diff, last commit (`HEAD`), or a custom prompt using the selected Git AI model (`Gemini` failover or `codex:*`)
+- `POST /api/project/<project>/git/suggest-docs` - Update `.md` documentation from uncommitted diff, last commit (`HEAD`), or a custom prompt. Gemini models use the shared file-tool loop with workspace and Markdown path checks; `codex:*` models use the Gemini_CLI proxy with `workspace-write` rooted at the workspace. Changed Markdown is returned for preview and optional edits.
 - `POST /api/project/<project>/git/save-docs` - Atomically write reviewed `.md` documentation updates into the workspace and invalidate cached Git status
 - `POST /api/project/<project>/git/discard` - Discard all changes (`git restore` + `git clean`)
 

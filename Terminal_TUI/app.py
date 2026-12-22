@@ -17,6 +17,7 @@ from __future__ import annotations
 # ///
 
 import importlib.util
+import hashlib
 import os
 import shutil
 import stat
@@ -7901,106 +7902,235 @@ def api_git_suggest_docs(project):
             'custom': f"Update the project's markdown documentation according to this user request:\n{custom_prompt}",
         }[mode]
 
-        prompt = (
+        is_codex_model_req = model.lower().startswith('codex:')
+        import requests as _requests
+        gen_url, _use_proxy = _build_gemini_generate_url(model, api_key)
+
+        if is_codex_model_req:
+            def markdown_snapshot():
+                snapshot = {}
+                for root_dir, dirnames, filenames in os.walk(workspace):
+                    dirnames[:] = [d for d in dirnames if d not in skip_dirs and not d.startswith('.')]
+                    for fname in filenames:
+                        if fname.lower().endswith('.md'):
+                            full_path = os.path.join(root_dir, fname)
+                            rel_path = os.path.relpath(full_path, workspace).replace('\\', '/')
+                            try:
+                                with open(full_path, 'rb') as handle:
+                                    snapshot[rel_path] = hashlib.sha256(handle.read()).hexdigest()
+                            except OSError:
+                                continue
+                return snapshot
+
+            md_before = markdown_snapshot()
+            codex_prompt = (
+                "You are maintaining technical markdown documentation for a software project.\n\n"
+                f"Project name: {project}\n"
+                f"Workspace root: {workspace}\n"
+                f"Task: {mode_instruction}\n\n"
+                "Available .md files in the workspace:\n"
+                + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/RECENT.md)")
+                + "\n\n"
+                "Git / workspace context:\n"
+                + change_context
+                + "\n\n"
+                "Rules:\n"
+                "- Use your workspace tools to read the relevant .md files and edit/create ONLY .md files.\n"
+                "- Do NOT modify any source code or non-.md files.\n"
+                "- Do NOT delete or rename files.\n"
+                "- Preserve existing history and formatting; for changelogs (md/RECENT.md, md/recent.md), add a dated entry at the top.\n"
+                "- In your final reply, list the relative .md file paths you updated and a 1-line summary for each.\n"
+            )
+            resp = _requests.post(
+                gen_url,
+                json={
+                    'contents': [{'role': 'user', 'parts': [{'text': codex_prompt}]}],
+                    '_codex_cwd': workspace,
+                    '_codex_sandbox': 'workspace-write',
+                },
+                headers={'Content-Type': 'application/json'},
+                timeout=180,
+            )
+            resp_json = resp.json()
+            if not resp.ok:
+                msg = (resp_json.get('error') or {}).get('message') or resp.text[:400]
+                return jsonify({'error': f'AI API error: {msg}'}), 502
+            reply_text = '\n\n'.join(
+                part.get('text', '').strip()
+                for part in (resp_json.get('candidates') or [{}])[0].get('content', {}).get('parts', [])
+                if isinstance(part, dict) and isinstance(part.get('text'), str) and part['text'].strip()
+            )
+            md_after = markdown_snapshot()
+            touched_paths = sorted(
+                (path for path, digest in md_after.items() if md_before.get(path) != digest),
+                key=str.lower,
+            )
+            updates = []
+            for rel in touched_paths:
+                full = os.path.join(workspace, rel)
+                if os.path.isfile(full):
+                    try:
+                        with open(full, 'r', encoding='utf-8', errors='replace') as f:
+                            updates.append({
+                                'path': rel,
+                                'exists': True,
+                                'action': 'replace',
+                                'summary': 'Updated via Codex tools',
+                                'content': f.read(),
+                            })
+                    except OSError:
+                        pass
+            invalidate_git_status_cache(workspace)
+            return jsonify({
+                'applied': True,
+                'updates': updates,
+                'reply': reply_text,
+                'md_files_found': md_rel_paths,
+                'mode': mode,
+                'model': model,
+            })
+
+        # Gemini tool-calling loop restricted to reading workspace files and editing ONLY .md files
+        doc_tool_names = [
+            'read_file',
+            'list_directory',
+            'search_file',
+            'smart_replace_block',
+            'replace_lines',
+            'insert_after',
+            'write_file',
+        ]
+        write_tool_names = {'smart_replace_block', 'replace_lines', 'insert_after', 'write_file'}
+        enabled_tools = _get_shared_gemini_tools(doc_tool_names)
+        ws_real = os.path.normcase(os.path.realpath(workspace))
+        touched_md = []
+        seen_touched = set()
+
+        def resolve_doc_tool_path(raw_path, allow_workspace_dir=False):
+            """Resolve and validate paths passed to the documentation tool loop."""
+            raw_path = str(raw_path or '').strip()
+            candidate = raw_path if os.path.isabs(raw_path) else os.path.join(workspace, raw_path or '.')
+            resolved = os.path.realpath(os.path.abspath(candidate))
+            normalized = os.path.normcase(resolved)
+            if normalized != ws_real and not normalized.startswith(ws_real + os.sep):
+                return None, f"Error: Path '{raw_path}' is outside the workspace."
+            if allow_workspace_dir and os.path.isdir(resolved):
+                return resolved, None
+            if not resolved.lower().endswith('.md'):
+                return None, f"Error: Documentation tools can access only .md files (got '{raw_path}')."
+            return resolved, None
+
+        tool_prompt = (
             "You are maintaining technical markdown documentation for a software project.\n\n"
             f"Project name: {project}\n"
+            f"Workspace root: {workspace}\n"
             f"Task: {mode_instruction}\n\n"
             "Available .md files in the workspace:\n"
-            + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may propose README.md or md/RECENT.md)")
-            + "\n\n"
-            "Current contents/excerpts of key .md files:\n"
-            + ("\n\n".join(md_excerpts) if md_excerpts else "(No existing .md content)")
+            + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/RECENT.md)")
             + "\n\n"
             "Git / workspace context:\n"
             + change_context
             + "\n\n"
             "Instructions:\n"
-            "- Propose concise, accurate updates for .md files affected by the changes (at minimum, add a dated changelog entry in md/RECENT.md or md/recent.md when real code/feature/fix changes are present).\n"
-            "- Choose the safest `action` per file so existing history is never lost:\n"
-            '  - `"prepend"`: for changelogs/logs (e.g. md/RECENT.md, md/recent.md, md/PROBLEMS_AND_FIXES.md) — `content` is ONLY the new dated section to insert right after the top `# Heading`.\n'
-            '  - `"append"`: for adding a new section at the end of large docs (e.g. md/ARCHITECTURE.md, md/FEATURES.md, README.md) — `content` is ONLY the new section to append.\n'
-            '  - `"replace"`: ONLY for small files (under ~4 KB) or creating a brand-new .md file — `content` is the full file text.\n'
-            "- Output ONLY a valid JSON array (no markdown code fences, no extra prose) of objects with keys:\n"
-            '  [{"path": "relative/path.md", "action": "prepend"|"append"|"replace", "summary": "short 1-line summary", "content": "markdown text"}]\n'
-            "- Only output [] if the diff has zero meaningful changes (e.g. whitespace/formatting only).\n"
+            "- Use `read_file` to inspect the relevant .md files first, then use `smart_replace_block`, `insert_after`, `replace_lines`, or `write_file` to update ONLY .md files.\n"
+            "- Do NOT modify any non-.md files.\n"
+            "- Preserve existing history and formatting; for changelogs (md/RECENT.md, md/recent.md), insert a dated entry right after the top heading.\n"
+            "- When done, summarize which .md files you updated.\n"
         )
 
-        import requests as _requests
-        gen_url, _use_proxy = _build_gemini_generate_url(model, api_key)
-        resp = _requests.post(
-            gen_url,
-            json={
-                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
-                'generationConfig': {'temperature': 0.2, 'maxOutputTokens': 8192},
-            },
-            headers={'Content-Type': 'application/json'},
-            timeout=150 if model.lower().startswith('codex:') else 90,
-        )
-        resp_json = resp.json()
-        if not resp.ok:
-            msg = (resp_json.get('error') or {}).get('message') or resp.text[:400]
-            return jsonify({'error': f'AI API error: {msg}'}), 502
+        payload = {
+            'contents': [{'role': 'user', 'parts': [{'text': tool_prompt}]}],
+            'tools': enabled_tools,
+            'generationConfig': {'temperature': 0.2, 'maxOutputTokens': 8192},
+        }
+        final_reply_parts = []
+        for _turn in range(10):
+            resp = _requests.post(
+                gen_url,
+                json=payload,
+                headers={'Content-Type': 'application/json'},
+                timeout=90,
+            )
+            resp_json = resp.json()
+            if not resp.ok:
+                msg = (resp_json.get('error') or {}).get('message') or resp.text[:400]
+                return jsonify({'error': f'AI API error: {msg}'}), 502
 
-        raw_text = resp_json['candidates'][0]['content']['parts'][0]['text'].strip()
-        if raw_text.startswith('```'):
-            lines = raw_text.splitlines()
-            if lines and lines[0].strip().startswith('```'):
-                lines = lines[1:]
-            if lines and lines[-1].strip().startswith('```'):
-                lines = lines[:-1]
-            raw_text = '\n'.join(lines).strip()
+            candidates = resp_json.get('candidates') or []
+            if not candidates:
+                return jsonify({'error': 'AI returned no candidates.'}), 502
+            content_obj = candidates[0].get('content') or {}
+            parts = content_obj.get('parts') or []
+            for p in parts:
+                if isinstance(p, dict) and isinstance(p.get('text'), str) and p['text'].strip():
+                    final_reply_parts.append(p['text'].strip())
 
-        parsed = None
-        try:
-            parsed = json.loads(raw_text)
-        except Exception:
-            m = re.search(r'\[[\s\S]*\]', raw_text)
-            if m:
-                parsed = json.loads(m.group(0))
+            tool_calls = [p for p in parts if isinstance(p, dict) and 'functionCall' in p]
+            if not tool_calls:
+                break
 
-        if not isinstance(parsed, list):
-            return jsonify({'error': 'AI returned an unexpected format (expected JSON array).'}), 502
+            payload['contents'].append(content_obj)
+            tool_responses = []
+            for tc in tool_calls:
+                fc = tc['functionCall']
+                fname = str(fc.get('name') or '')
+                fargs = fc.get('args') or {}
+                if fname not in doc_tool_names:
+                    res_str = f"Error: Tool '{fname}' is not permitted in documentation mode."
+                else:
+                    path_key = 'path' if fname in {'list_directory', 'search_file'} else 'filepath'
+                    raw_fp = fargs.get(path_key, '.') if fname == 'list_directory' else fargs.get(path_key, '')
+                    allow_dir = fname == 'list_directory' or (fname == 'search_file' and raw_fp in {'', '.'})
+                    abs_fp, path_error = resolve_doc_tool_path(raw_fp, allow_workspace_dir=allow_dir)
+                    if path_error:
+                        res_str = path_error
+                    elif fname == 'search_file' and os.path.isdir(abs_fp):
+                        res_str = "Error: search_file must target one .md file in documentation mode. Use list_directory to find a document, then read_file."
+                    else:
+                        # Give the shared executor the validated absolute path, so its own resolver
+                        # cannot interpret a model-supplied relative path differently.
+                        safe_args = dict(fargs)
+                        safe_args[path_key] = abs_fp
+                        res_str = _execute_shared_tool(fname, safe_args, cwd=workspace)
+                        if fname in write_tool_names and not str(res_str).lower().startswith('error'):
+                            rel_fp = os.path.relpath(abs_fp, workspace).replace('\\', '/')
+                            if rel_fp.lower() not in seen_touched:
+                                seen_touched.add(rel_fp.lower())
+                                touched_md.append(rel_fp)
 
-        ws_real = os.path.normcase(os.path.realpath(workspace))
-        updates = []
-        seen_paths = set()
-        for item in parsed:
-            if not isinstance(item, dict):
-                continue
-            rel = str(item.get('path') or '').strip().replace('\\', '/').lstrip('/')
-            content = item.get('content')
-            summary = str(item.get('summary') or '').strip()
-            action = str(item.get('action') or 'replace').strip().lower()
-            if action not in {'prepend', 'append', 'replace'}:
-                action = 'replace'
-            if not rel or not rel.lower().endswith('.md') or not isinstance(content, str) or not content.strip():
-                continue
-            target = os.path.realpath(os.path.abspath(os.path.join(workspace, rel)))
-            if not (os.path.normcase(target) == ws_real or os.path.normcase(target).startswith(ws_real + os.sep)):
-                continue
-            if rel.lower() in seen_paths:
-                continue
-            seen_paths.add(rel.lower())
-            file_exists = os.path.isfile(target)
-            if not file_exists:
-                action = 'replace'
-            elif action == 'replace':
-                try:
-                    # Guard against accidental truncation of large existing docs
-                    if os.path.getsize(target) > 6000 and len(content) < os.path.getsize(target) * 0.5:
-                        action = 'append'
-                except OSError:
-                    pass
-            updates.append({
-                'path': rel,
-                'exists': file_exists,
-                'action': action,
-                'summary': summary or ('Update ' + rel if file_exists else 'Create ' + rel),
-                'content': content,
+                tool_responses.append({
+                    'functionResponse': {
+                        'name': fname,
+                        'response': {'result': str(res_str)},
+                    }
+                })
+
+            payload['contents'].append({
+                'role': 'function',
+                'parts': tool_responses,
             })
 
+        updates = []
+        for rel in touched_md:
+            full = os.path.join(workspace, rel)
+            if os.path.isfile(full):
+                try:
+                    with open(full, 'r', encoding='utf-8', errors='replace') as f:
+                        updates.append({
+                            'path': rel,
+                            'exists': True,
+                            'action': 'replace',
+                            'summary': 'Updated via AI tools',
+                            'content': f.read(),
+                        })
+                except OSError:
+                    pass
+
+        invalidate_git_status_cache(workspace)
         return jsonify({
+            'applied': True,
             'updates': updates,
+            'reply': '\n\n'.join(final_reply_parts).strip(),
             'md_files_found': md_rel_paths,
             'mode': mode,
             'model': model,

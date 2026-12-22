@@ -174,6 +174,16 @@ Always state one clear outcome at the end of the response. Do not say “restart
 **Usage:** Open the Git modal, select the `.gitignore` AI button beside its heading, review and edit the proposal, then choose Create or Update to save. The changed-file list refreshes after saving.
 **Files Involved:** `app.py` (Git suggestion and save endpoints), `templates/index.html` (Git modal action, editable preview, and refresh), `md/ARCHITECTURE.md`, `md/FEATURES.md`, `md/RECENT.md`
 
+## Git AI Documentation Updates
+
+**Description:** The Git modal can ask the selected AI model to update project Markdown from uncommitted changes, the last commit, or a custom request. Gemini models use a bounded function-calling loop with the shared file tools; it can inspect workspace Markdown and write only `.md` files that resolve inside the selected workspace. Codex models run through the Gemini_CLI proxy with `workspace-write` rooted at the selected workspace and are instructed to edit Markdown only. Both paths return changed Markdown for review in the preview modal, where edits can be saved again.
+
+**Safety:** The Gemini tool loop validates every read, search, and write path against the workspace root, rejects non-Markdown file access, and limits enabled tools to file listing, reading, searching, and targeted Markdown edits. Existing Markdown is read by the model as needed instead of embedding large whole-file excerpts in the initial prompt.
+
+**Implementation:** `POST /api/project/<project>/git/suggest-docs` performs the model interaction and direct tool execution. `POST /api/project/<project>/git/save-docs` saves any edits made in the preview. The UI refreshes the Git file list after direct tool changes.
+
+**Files Involved:** `app.py`, `templates/index.html`, `Gemini_CLI/gemini_cli.py`, `md/ARCHITECTURE.md`, `md/FEATURES.md`
+
 ---
 
 ## Bangla (Complex Script) Rendering in Terminal

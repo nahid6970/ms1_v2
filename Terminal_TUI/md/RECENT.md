@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-23] - Preserve Existing Markdown When Applying AI Documentation Updates
+
+- Updated `POST /api/project/<project>/git/suggest-docs` to resolve the latest commit affecting the selected workspace pathspec and generate suggestions from that commit, rather than assuming repository `HEAD` contains the relevant changes.
+- AI proposals now specify `prepend`, `append`, or `replace` actions. The save route inserts changelog entries after the heading, appends new sections, or replaces content as requested; large existing files are protected from short accidental replacements by converting them to append actions.
+- Updated the preview to display each proposed action, carry it through saving, and open with the first proposal selected for review.
+
+**Files Modified:** `app.py`, `templates/index.html`.
+
 ## [2026-12-22] - Add `✨ Docs` 3-Option AI Documentation Updater in Git Modal
 
 - Added `#git-docs-ai-suggest-btn` (`✨ Docs`) next to `✨ .gitignore` in `#git-modal` with a 3-option menu (`#git-docs-ai-menu`):

@@ -25833,7 +25833,16 @@ Always wrap your **entire response** in a single markdown code block.`;
                 if (activeProject !== project) throw new Error('The active workspace changed before the suggestion finished.');
 
                 const updates = Array.isArray(data.updates) ? data.updates : [];
-                if (!updates.length) {
+                if (data.applied) {
+                    if (typeof refreshGitModalFiles === 'function' && activeProject === project) {
+                        refreshGitModalFiles();
+                    }
+                    if (!updates.length) {
+                        status.style.color = '#fbbf24';
+                        status.textContent = data.reply ? `AI Docs: ${data.reply.slice(0, 140)}` : 'No .md files were modified.';
+                        return;
+                    }
+                } else if (!updates.length) {
                     status.style.color = '#fbbf24';
                     status.textContent = 'AI did not propose any .md updates for these changes.';
                     return;
@@ -25852,12 +25861,18 @@ Always wrap your **entire response** in a single markdown code block.`;
 
                 const modeLabel = mode === 'last_commit' ? 'Last commit (HEAD)' : (mode === 'custom' ? 'Custom prompt' : 'Uncommitted changes');
                 document.getElementById('git-docs-ai-preview-meta').textContent = `${project} • ${modeLabel} • Model: ${model} • ${updates.length} file(s)`;
-                document.getElementById('git-docs-ai-save-status').style.color = 'var(--text-secondary)';
-                document.getElementById('git-docs-ai-save-status').textContent = 'Review or edit each .md file before applying.';
+                document.getElementById('git-docs-ai-save-status').style.color = data.applied ? '#4ade80' : 'var(--text-secondary)';
+                document.getElementById('git-docs-ai-save-status').textContent = data.applied
+                    ? 'Applied directly via workspace tools. You can still edit & re-save below.'
+                    : 'Review or edit each .md file before applying.';
+                const saveBtn = document.getElementById('git-docs-ai-save-btn');
+                if (saveBtn) saveBtn.textContent = data.applied ? 'Save Edits' : 'Apply Selected';
                 selectGitDocsPreviewFile(0);
                 document.getElementById('git-docs-ai-preview-modal').classList.add('show');
                 status.style.color = '#22c55e';
-                status.textContent = `Proposed updates for ${updates.length} .md file(s) ready for review.`;
+                status.textContent = data.applied
+                    ? `Updated ${updates.length} .md file(s) via AI tools.`
+                    : `Proposed updates for ${updates.length} .md file(s) ready for review.`;
             } catch (error) {
                 status.style.color = '#ef4444';
                 status.textContent = `AI Docs failed: ${error.message}`;
