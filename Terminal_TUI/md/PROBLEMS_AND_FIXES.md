@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-22] - PowerShell Command Input Rendered on Next Line Indented
+**Problem:** After a command finished, typing or recalling the next command (e.g., `npm run deploy:pages`) rendered it on the line below the prompt, indented across to the right instead of directly after `myhome> `.
+**Root Cause:** The generated PowerShell `prompt` function emitted the OSC marker `\x1b]9;ttui;prompt;<base64-cwd>\x07` via `Write-Host -NoNewline` before returning the visible prompt string. PSReadLine measures the visible prompt width from the string returned by `prompt` and did not strip the `;<base64-cwd>` payload, while the frontend `stripTerminalPromptMarkers()` only stripped the older payloadless `\x1b]9;ttui;prompt\x07` form. The unstripped OSC sequence leaked to xterm.js and desynchronized PSReadLine's cursor column calculation, pushing typed input onto a wrapped/indented line.
+**Solution:** Return the OSC marker prepended directly to the prompt string in `app.py` (removing `Write-Host -NoNewline`), and update `stripTerminalPromptMarkers()` in `templates/index.html` to strip both `\x1b]9;ttui;prompt\x07` and `\x1b]9;ttui;prompt;<cwd>\x07` (including across PTY chunk boundaries).
+**Files Modified:** `app.py`, `templates/index.html`, `md/PROBLEMS_AND_FIXES.md`
+
 ## [2026-12-19] - Antigravity Warm-Up Failed Missing Unavailable Claude Models
 **Problem:** Antigravity quota reset warm-up failed for accounts `01` and `02` with `agy did not list a usable claude model for this account.`, and even after removing Claude, manual warm-up on named account `01` reported `completed` without moving `01` off `100.0%`.
 **Root Cause:** (1) `agy models` no longer lists Claude models, while `_ai_reset_warmup_agy_models()` required every requested family. (2) Commit `6a9bd4bef` switched named Google profiles from `agy_acp_server.exe` to `agy.exe --print`; `agy.exe` ignores `GEMINI_HOME` + `AGY_ACP_FORCE_FILE_STORAGE=1` and always hits the system keyring login (`00`), never warming `01`/`02`.

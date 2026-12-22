@@ -695,9 +695,8 @@ function prompt {{
     # Signal that PowerShell has returned to a prompt (the previous command finished).
     $current = $pwd.Path.Replace("/", "\\")
     $current64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pwd.Path))
-    Write-Host -NoNewline "$([char]27)]9;ttui;prompt;$current64$([char]7)"
     $root = $global:PROJECT_ROOT_PATH.Replace("/", "\\")
-    if ($current.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {{
+    $promptText = if ($current.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {{
         $relative = $current.Substring($root.Length)
         if ($relative.StartsWith("\\") -or $relative.StartsWith("/")) {{
             $relative = $relative.Substring(1)
@@ -710,6 +709,7 @@ function prompt {{
     }} else {{
         "$current> "
     }}
+    "$([char]27)]9;ttui;prompt;$current64$([char]7)$promptText"
 }}
 
 # Clear screen cleanly to start with a clean prompt and hide startup warnings

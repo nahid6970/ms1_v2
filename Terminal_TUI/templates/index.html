@@ -7476,28 +7476,54 @@ npm run build:app</pre>
         }
 
         function stripTerminalPromptMarkers(pane, data) {
-            const marker = '\x1b]9;ttui;prompt\x07';
+            const markerPrefix = '\x1b]9;ttui;prompt';
             const input = (pane.promptMarkerCarry || '') + data;
             pane.promptMarkerCarry = '';
             let output = '';
             let offset = 0;
-            let markerIndex;
 
-            while ((markerIndex = input.indexOf(marker, offset)) !== -1) {
+            while (offset < input.length) {
+                const markerIndex = input.indexOf(markerPrefix, offset);
+                if (markerIndex === -1) {
+                    const remaining = input.slice(offset);
+                    let carryLength = Math.min(markerPrefix.length - 1, remaining.length);
+                    while (carryLength > 0 && !markerPrefix.startsWith(remaining.slice(-carryLength))) {
+                        carryLength--;
+                    }
+                    if (carryLength > 0) {
+                        output += remaining.slice(0, -carryLength);
+                        pane.promptMarkerCarry = remaining.slice(-carryLength);
+                    } else {
+                        output += remaining;
+                    }
+                    break;
+                }
+
                 output += input.slice(offset, markerIndex);
-                offset = markerIndex + marker.length;
-            }
+                const nextCharIndex = markerIndex + markerPrefix.length;
+                if (nextCharIndex >= input.length) {
+                    pane.promptMarkerCarry = input.slice(markerIndex);
+                    break;
+                }
 
-            const remaining = input.slice(offset);
-            let carryLength = Math.min(marker.length - 1, remaining.length);
-            while (carryLength > 0 && !marker.startsWith(remaining.slice(-carryLength))) {
-                carryLength--;
-            }
-            if (carryLength > 0) {
-                output += remaining.slice(0, -carryLength);
-                pane.promptMarkerCarry = remaining.slice(-carryLength);
-            } else {
-                output += remaining;
+                const nextChar = input[nextCharIndex];
+                if (nextChar === '\x07') {
+                    offset = nextCharIndex + 1;
+                    continue;
+                }
+                if (nextChar === ';') {
+                    const markerEndIndex = input.indexOf('\x07', nextCharIndex + 1);
+                    if (markerEndIndex === -1) {
+                        pane.promptMarkerCarry = input.slice(markerIndex);
+                        break;
+                    }
+                    offset = markerEndIndex + 1;
+                    continue;
+                }
+
+                // Not a ttui prompt marker; emit the prefix and keep scanning.
+                output += markerPrefix;
+                offset = nextCharIndex;
             }
             return output;
         }
