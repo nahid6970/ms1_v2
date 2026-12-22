@@ -1923,23 +1923,6 @@ function createLinkItem(link, index) {
     li.appendChild(noteBadge);
   }
 
-  if (link.folder_picker) {
-    const folderBadge = document.createElement('span');
-    const isFile = link.folder_path && /\.[^\\/.]+$/.test(link.folder_path.trim());
-    folderBadge.className = 'link-badge-dot folder-picker-badge' + (isFile ? ' is-file' : '');
-    folderBadge.title = link.folder_path ? `Open: ${link.folder_path}` : 'Open folder (no path set)';
-    folderBadge.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (link.folder_path) {
-        window.location.href = (isFile ? 'openfile:' : 'opendir:') + link.folder_path;
-      } else {
-        window.showNotification('No folder path set. Edit the link to add one.', 'info');
-      }
-    });
-    li.appendChild(folderBadge);
-  }
-
   const a = document.createElement('a');
   const runtimeUrl = window.resolveRuntimeUrl ? window.resolveRuntimeUrl(link.url) : link.url;
   
@@ -2177,8 +2160,25 @@ function createLinkItem(link, index) {
       });
     }
 
+    menuItems.push({ label: 'Edit', icon: '✏️', action: () => openEditLinkPopup(link, index) });
+
+    if (link.folder_picker) {
+      const isFile = link.folder_path && /\.[^\\/.]+$/.test(link.folder_path.trim());
+      menuItems.push({
+        label: isFile ? 'Open File' : 'Open Folder',
+        title: link.folder_path ? `Open: ${link.folder_path}` : 'Open folder (no path set)',
+        icon: isFile ? '📄' : '📁',
+        action: () => {
+          if (link.folder_path) {
+            window.location.href = (isFile ? 'openfile:' : 'opendir:') + link.folder_path;
+          } else {
+            window.showNotification('No folder path set. Edit the link to add one.', 'info');
+          }
+        }
+      });
+    }
+
     menuItems.push(
-      { label: 'Edit', icon: '✏️', action: () => openEditLinkPopup(link, index) },
       { label: 'Copy', icon: '📋', action: () => copyLink(link) },
       { label: 'Delete', icon: '🗑️', className: 'danger-item', action: () => deleteLink(link._id) }
     );
