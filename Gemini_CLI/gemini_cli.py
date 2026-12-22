@@ -5625,6 +5625,33 @@ def record_proxy_model_usage(model_name_value: str, amount: int = 1) -> None:
             proxy_log(f"event=usage_update_error reason={str(exc)[:120]}", model=model_name_value)
 
 
+def record_proxy_failover_use(account_name: str, amount: int = 1) -> None:
+    """Thread-safely increment api_accounts[account_name].failover_uses in model_prefs.json."""
+    if not account_name or amount <= 0:
+        return
+    with _MODEL_PREFS_LOCK:
+        try:
+            data: Dict[str, Any] = {}
+            if MODEL_PREFS_FILE.exists():
+                raw = json.loads(MODEL_PREFS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data = raw
+            api_accounts = data.get("api_accounts")
+            if not isinstance(api_accounts, dict):
+                api_accounts = {}
+            entry = api_accounts.get(account_name)
+            if not isinstance(entry, dict):
+                entry = {}
+            entry["failover_uses"] = max(0, int(entry.get("failover_uses", 0) or 0)) + amount
+            api_accounts[account_name] = entry
+            data["api_accounts"] = api_accounts
+            tmp_path = MODEL_PREFS_FILE.with_suffix(MODEL_PREFS_FILE.suffix + ".tmp")
+            tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_path, MODEL_PREFS_FILE)
+        except Exception as exc:
+            proxy_log(f"event=failover_update_error reason={str(exc)[:120]}", account=account_name)
+
+
 class GeminiFailoverRouter:
     """Thread-safe router backed by this CLI's encrypted API accounts."""
 
@@ -5664,6 +5691,8 @@ class GeminiFailoverRouter:
                 with self.lock:
                     self.index = self.names.index(name)
                 record_proxy_model_usage(model)
+                if offset:
+                    record_proxy_failover_use(name)
                 proxy_log("event=success mode=json", account=name, model=model)
                 return response, name
             except GeminiUpstreamError as exc:
@@ -5692,6 +5721,8 @@ class GeminiFailoverRouter:
                 with self.lock:
                     self.index = self.names.index(name)
                 record_proxy_model_usage(model)
+                if offset:
+                    record_proxy_failover_use(name)
                 proxy_log("event=success mode=stream", account=name, model=model)
                 return response, name
             except GeminiUpstreamError as exc:

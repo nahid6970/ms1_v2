@@ -20,7 +20,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 - **Connection:** Local HTTP proxy on `http://127.0.0.1:8765/v1beta` (authenticated with `cli_proxy_key` / local proxy key; Pi never sees real Google API keys or the account-store password).
 - **Config location:** `C:\Users\<user>\.pi\agent\` (`PI_AGENT_DIR = Path.home() / ".pi" / "agent"` in `gemini_cli.py`).
 - **Model sync:** Running `/test` in Gemini CLI writes passing models into `pi/models.json` and `pi/settings.json`; run `/reload` in Pi afterward.
-- **Usage tracking:** **Yes (added 2026-12-19).** `GeminiFailoverRouter.generate()` and `GeminiFailoverRouter.open_stream()` call `record_proxy_model_usage(model)` on success, incrementing `model_usage_counts` in `model_prefs.json` atomically under `_MODEL_PREFS_LOCK`.
+- **Usage & failover tracking:** **Yes.** `GeminiFailoverRouter.generate()` and `GeminiFailoverRouter.open_stream()` call `record_proxy_model_usage(model)` on success (incrementing `model_usage_counts` in `model_prefs.json`) and `record_proxy_failover_use(name)` whenever a request succeeds after failing over (`offset > 0`, incrementing `api_accounts[name].failover_uses` shown in `/api`), both atomically under `_MODEL_PREFS_LOCK`.
   - Restart any running `gemini_cli.py --proxy` process after updating `gemini_cli.py`.
 
 ## 3. Terminal TUI (`--proxy` mode)
@@ -37,7 +37,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
     - `/api/ai-command` (Gemini branch; skips Gemini tool declarations for `codex:*` models)
 - **Codex routing inside the proxy:** When the URL-decoded model name starts with `codex:`, `GeminiProxyHandler` calls `_run_codex_proxy_request()` -> `CodexExecClient.run_turn()` in a temp directory with `enable_mcp=False`, `enable_deskdive=False`, `no_memory=True`, `sandbox_mode="read-only"`, and `ephemeral=True`, then returns a standard Gemini `candidates[0].content.parts[0].text` JSON response (or SSE chunk for `streamGenerateContent`).
 - **Gemini failover:** Non-Codex models continue to route through `GeminiFailoverRouter` (circular rotation across `api_accounts.lock` on retryable quota/429/503 errors).
-- **Usage tracking:** **Yes.** Both Gemini and `codex:*` proxy calls increment `model_usage_counts` in `model_prefs.json`.
+- **Usage & failover tracking:** **Yes.** Both Gemini and `codex:*` proxy calls increment `model_usage_counts` in `model_prefs.json`, and proxy failovers (`offset > 0`) increment `api_accounts[name].failover_uses` via `record_proxy_failover_use(name)` for `/api`.
 - **Shared tool catalog & executor:** `Terminal_TUI/app.py` also imports `gemini_cli.py` dynamically (via `GEMINI_CLI_SCRIPT`, default `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py`) to reuse `FUNCTIONS` and `execute_tool()` in `/api/ai-command` (`Terminal_TUI/ai_tools.py` was removed). Keep `FUNCTIONS` and `execute_tool(name, args, cwd, tavily_accounts=...)` signatures compatible.
 - **Restart note:** Restart any background `gemini_cli.py --proxy` process after changing `GeminiProxyHandler`, `GeminiFailoverRouter`, or `CodexExecClient`.
 

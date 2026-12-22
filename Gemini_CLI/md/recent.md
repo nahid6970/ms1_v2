@@ -5,6 +5,13 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-22] - Track proxy failover counts in `model_prefs.json` (`/api` `Failovers` column)
+**What We Accomplished:**
+- Added `record_proxy_failover_use(account_name)` in `gemini_cli.py` to atomically increment `api_accounts[account_name].failover_uses` in `model_prefs.json` under `_MODEL_PREFS_LOCK`.
+- Wired `GeminiFailoverRouter.generate()` and `GeminiFailoverRouter.open_stream()` to call `record_proxy_failover_use(name)` whenever a request succeeds after failing over (`offset > 0`), so Pi and Terminal TUI failovers update the `Failovers` (`Nx`) column in `/api`.
+- Updated `md/INTEGRATIONS.md` and `md/recent.md`.
+**Files Modified:** `gemini_cli.py`, `md/INTEGRATIONS.md`, `md/recent.md`.
+
 ## [2026-12-22] - Add `working_models.json` (written by `/test`) + guard DeskDive disable flag for multi-profile Codex
 **What We Accomplished:**
 - Added `WORKING_MODELS_FILE`, `load_working_models()`, and `write_working_models()` in `gemini_cli.py`, and added `working_models.json` to `.gitignore`.
