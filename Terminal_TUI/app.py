@@ -7746,6 +7746,301 @@ def api_git_save_ignore(project):
         return jsonify({'error': f'Could not write .gitignore: {exc}'}), 500
 
 
+@app.route('/api/project/<project>/git/suggest-docs', methods=['POST'])
+def api_git_suggest_docs(project):
+    """Use AI (Gemini or codex:*) via Gemini_CLI proxy to propose .md documentation updates."""
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get('mode') or 'uncommitted').strip().lower()
+    custom_prompt = str(data.get('custom_prompt') or '').strip()
+    api_key = str(data.get('api_key') or '').strip()
+    model = str(data.get('model') or 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
+    files = data.get('files')
+
+    if mode not in {'uncommitted', 'last_commit', 'custom'}:
+        return jsonify({'error': 'Invalid mode. Use uncommitted, last_commit, or custom.'}), 400
+    if mode == 'custom' and not custom_prompt:
+        return jsonify({'error': 'Custom prompt text is required.'}), 400
+    if not _has_ai_proxy_or_key(api_key):
+        return jsonify({'error': 'No Gemini proxy key or API key configured.'}), 400
+    if not _is_valid_ai_model_name(model):
+        return jsonify({'error': 'Invalid model name.'}), 400
+
+    projects_list = scan_projects()
+    proj = next((item for item in projects_list if item['name'].lower() == project.lower()), None)
+    if not proj:
+        return jsonify({'error': 'Project not found'}), 404
+    workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
+    if not os.path.isdir(workspace):
+        return jsonify({'error': 'Workspace folder does not exist.'}), 404
+
+    cf = 0x08000000 if sys.platform == 'win32' else 0
+
+    try:
+        res_root = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'],
+            cwd=workspace, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if res_root.returncode != 0:
+            return jsonify({'error': 'Not a git repository'}), 400
+        git_root = os.path.normpath((res_root.stdout or '').strip())
+        rel_ws = os.path.relpath(workspace, git_root)
+        pathspec = '.' if rel_ws == '.' else rel_ws
+
+        change_context = ''
+        if mode == 'uncommitted':
+            if isinstance(files, list) and len(files) > 0:
+                diff_pathspecs = [str(f) for f in files if str(f).strip()]
+            else:
+                diff_pathspecs = [pathspec]
+            d1 = subprocess.run(
+                ['git', 'diff', 'HEAD', '--'] + diff_pathspecs,
+                cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                creationflags=cf, timeout=10
+            )
+            change_context = (d1.stdout or '').strip()
+            if not change_context:
+                d2 = subprocess.run(
+                    ['git', 'diff', '--cached', '--'] + diff_pathspecs,
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=10
+                )
+                d3 = subprocess.run(
+                    ['git', 'diff', '--'] + diff_pathspecs,
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=10
+                )
+                change_context = ((d2.stdout or '') + '\n' + (d3.stdout or '')).strip()
+            if not change_context:
+                st = subprocess.run(
+                    ['git', 'status', '--short', '--'] + diff_pathspecs,
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=5
+                )
+                change_context = (st.stdout or '').strip()
+            if not change_context:
+                return jsonify({'error': 'No uncommitted changes found to update docs from.'}), 400
+        elif mode == 'last_commit':
+            show_res = subprocess.run(
+                ['git', 'show', '--stat', '--patch', 'HEAD', '--', pathspec],
+                cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                creationflags=cf, timeout=10
+            )
+            change_context = (show_res.stdout or '').strip()
+            if not change_context:
+                return jsonify({'error': 'No commits found in this workspace.'}), 400
+        else:
+            st = subprocess.run(
+                ['git', 'status', '--short', '--', pathspec],
+                cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                creationflags=cf, timeout=5
+            )
+            log_res = subprocess.run(
+                ['git', 'log', '-5', '--oneline', '--', pathspec],
+                cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                creationflags=cf, timeout=5
+            )
+            change_context = (
+                f"Recent commits:\n{(log_res.stdout or '').strip() or '(none)'}\n\n"
+                f"Working tree status:\n{(st.stdout or '').strip() or '(clean)'}"
+            )
+
+        if len(change_context) > 14000:
+            change_context = change_context[:14000] + "\n... (diff truncated)"
+
+        # Discover workspace .md files (prioritize key docs)
+        skip_dirs = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', '.next', '.cache'}
+        priority_names = {
+            'readme.md': 0, 'dev.md': 1, 'md/ai_context.md': 2, 'md/architecture.md': 3,
+            'md/features.md': 4, 'md/recent.md': 5, 'md/problems_and_fixes.md': 6, 'recent.md': 7,
+        }
+        md_rel_paths = []
+        for root_dir, dirnames, filenames in os.walk(workspace):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs and not d.startswith('.'))
+            for fname in sorted(filenames):
+                if not fname.lower().endswith('.md'):
+                    continue
+                full = os.path.join(root_dir, fname)
+                rel = os.path.relpath(full, workspace).replace('\\', '/')
+                md_rel_paths.append(rel)
+                if len(md_rel_paths) >= 40:
+                    break
+            if len(md_rel_paths) >= 40:
+                break
+
+        md_rel_paths.sort(key=lambda p: (priority_names.get(p.lower(), 50), p.lower()))
+
+        md_excerpts = []
+        total_md_chars = 0
+        for rel in md_rel_paths[:12]:
+            full = os.path.join(workspace, rel)
+            try:
+                with open(full, 'r', encoding='utf-8', errors='replace') as f:
+                    raw_md = f.read(4500)
+                if len(raw_md) == 4500:
+                    raw_md += "\n... (truncated)"
+                chunk = f"=== FILE: {rel} ===\n{raw_md}"
+                if total_md_chars + len(chunk) > 24000:
+                    break
+                md_excerpts.append(chunk)
+                total_md_chars += len(chunk)
+            except OSError:
+                continue
+
+        mode_instruction = {
+            'uncommitted': "Update the project's markdown documentation to reflect these UNCOMMITTED changes.",
+            'last_commit': "Update the project's markdown documentation to reflect the LAST COMMIT (HEAD).",
+            'custom': f"Update the project's markdown documentation according to this user request:\n{custom_prompt}",
+        }[mode]
+
+        prompt = (
+            "You are maintaining technical markdown documentation for a software project.\n\n"
+            f"Project name: {project}\n"
+            f"Task: {mode_instruction}\n\n"
+            "Available .md files in the workspace:\n"
+            + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may propose README.md or md/RECENT.md)")
+            + "\n\n"
+            "Current contents/excerpts of key .md files:\n"
+            + ("\n\n".join(md_excerpts) if md_excerpts else "(No existing .md content)")
+            + "\n\n"
+            "Git / workspace context:\n"
+            + change_context
+            + "\n\n"
+            "Instructions:\n"
+            "- Only propose updates for .md files that genuinely need changes; preserve existing sections and style.\n"
+            "- For changelogs like md/RECENT.md or md/recent.md, prepend a concise dated entry at the top.\n"
+            "- For each file you want to update or create, provide the COMPLETE new file content.\n"
+            "- Output ONLY a valid JSON array (no markdown code fences, no extra prose) of objects with keys:\n"
+            '  [{"path": "relative/path.md", "summary": "short 1-line summary", "content": "full markdown content"}]\n'
+            "- If no markdown updates are needed, output []\n"
+        )
+
+        import requests as _requests
+        gen_url, _use_proxy = _build_gemini_generate_url(model, api_key)
+        resp = _requests.post(
+            gen_url,
+            json={
+                'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
+                'generationConfig': {'temperature': 0.2, 'maxOutputTokens': 8192},
+            },
+            headers={'Content-Type': 'application/json'},
+            timeout=150 if model.lower().startswith('codex:') else 90,
+        )
+        resp_json = resp.json()
+        if not resp.ok:
+            msg = (resp_json.get('error') or {}).get('message') or resp.text[:400]
+            return jsonify({'error': f'AI API error: {msg}'}), 502
+
+        raw_text = resp_json['candidates'][0]['content']['parts'][0]['text'].strip()
+        if raw_text.startswith('```'):
+            lines = raw_text.splitlines()
+            if lines and lines[0].strip().startswith('```'):
+                lines = lines[1:]
+            if lines and lines[-1].strip().startswith('```'):
+                lines = lines[:-1]
+            raw_text = '\n'.join(lines).strip()
+
+        parsed = None
+        try:
+            parsed = json.loads(raw_text)
+        except Exception:
+            m = re.search(r'\[[\s\S]*\]', raw_text)
+            if m:
+                parsed = json.loads(m.group(0))
+
+        if not isinstance(parsed, list):
+            return jsonify({'error': 'AI returned an unexpected format (expected JSON array).'}), 502
+
+        ws_real = os.path.normcase(os.path.realpath(workspace))
+        updates = []
+        seen_paths = set()
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            rel = str(item.get('path') or '').strip().replace('\\', '/').lstrip('/')
+            content = item.get('content')
+            summary = str(item.get('summary') or '').strip()
+            if not rel or not rel.lower().endswith('.md') or not isinstance(content, str):
+                continue
+            target = os.path.realpath(os.path.abspath(os.path.join(workspace, rel)))
+            if not (os.path.normcase(target) == ws_real or os.path.normcase(target).startswith(ws_real + os.sep)):
+                continue
+            if rel.lower() in seen_paths:
+                continue
+            seen_paths.add(rel.lower())
+            updates.append({
+                'path': rel,
+                'exists': os.path.isfile(target),
+                'summary': summary or ('Update ' + rel if os.path.isfile(target) else 'Create ' + rel),
+                'content': content,
+            })
+
+        return jsonify({
+            'updates': updates,
+            'md_files_found': md_rel_paths,
+            'mode': mode,
+            'model': model,
+        })
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Git command timed out.'}), 504
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        return jsonify({'error': f'Unexpected AI response: {exc}'}), 502
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
+
+
+@app.route('/api/project/<project>/git/save-docs', methods=['POST'])
+def api_git_save_docs(project):
+    """Write reviewed .md documentation updates into the workspace."""
+    data = request.get_json(silent=True) or {}
+    updates = data.get('updates')
+    if not isinstance(updates, list) or not updates:
+        return jsonify({'error': 'No documentation updates provided.'}), 400
+
+    projects_list = scan_projects()
+    proj = next((item for item in projects_list if item['name'].lower() == project.lower()), None)
+    if not proj:
+        return jsonify({'error': 'Project not found'}), 404
+    workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
+    if not os.path.isdir(workspace):
+        return jsonify({'error': 'Workspace folder does not exist.'}), 404
+
+    ws_real = os.path.normcase(os.path.realpath(workspace))
+    saved = []
+    import tempfile
+    try:
+        for item in updates:
+            if not isinstance(item, dict):
+                continue
+            rel = str(item.get('path') or '').strip().replace('\\', '/').lstrip('/')
+            content = item.get('content')
+            if not rel or not rel.lower().endswith('.md') or not isinstance(content, str):
+                return jsonify({'error': f'Invalid markdown target: {rel}'}), 400
+            if len(content.encode('utf-8')) > 1024 * 1024:
+                return jsonify({'error': f'{rel} exceeds 1 MB limit.'}), 413
+            target = os.path.realpath(os.path.abspath(os.path.join(workspace, rel)))
+            if not os.path.normcase(target).startswith(ws_real + os.sep):
+                return jsonify({'error': f'Path outside workspace: {rel}'}), 403
+            parent = os.path.dirname(target)
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix='.doc-', suffix='.tmp', dir=parent)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8', newline='') as handle:
+                    handle.write(content)
+                os.replace(tmp_path, target)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            saved.append(rel)
+
+        if not saved:
+            return jsonify({'error': 'No valid .md files to save.'}), 400
+        invalidate_git_status_cache(workspace)
+        return jsonify({'status': 'ok', 'saved': saved})
+    except OSError as exc:
+        return jsonify({'error': f'Could not write documentation: {exc}'}), 500
+
+
 @app.route('/api/project/<project>/git/ignorecase-check', methods=['GET'])
 def api_git_ignorecase_check(project):
     """Check if core.ignoreCase is true and detect case-only renames in the working tree."""

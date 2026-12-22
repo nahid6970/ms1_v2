@@ -1,5 +1,16 @@
 # Recent Development Log
 
+## [2026-12-22] - Add `✨ Docs` 3-Option AI Documentation Updater in Git Modal
+
+- Added `#git-docs-ai-suggest-btn` (`✨ Docs`) next to `✨ .gitignore` in `#git-modal` with a 3-option menu (`#git-docs-ai-menu`):
+  1. **Uncommitted changes** (`mode: "uncommitted"`) — proposes `.md` updates from the checked files' git diff.
+  2. **Last commit (HEAD)** (`mode: "last_commit"`) — proposes `.md` updates from `git show HEAD`.
+  3. **Custom prompt…** (`mode: "custom"`) — expands an inline textarea (`#git-docs-custom-prompt`, supports `Ctrl+Enter`) to describe custom `.md` updates.
+- Added `POST /api/project/<project>/git/suggest-docs` and `POST /api/project/<project>/git/save-docs` in `app.py`, routing through `_build_gemini_generate_url()` so both Gemini failover and `codex:*` models in `#git-ai-model-select` work.
+- Added `#git-docs-ai-preview-modal` to review, toggle, and edit each proposed `.md` file before writing it atomically and refreshing `#git-modal`.
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-22] - Auto-Check & Auto-Start `Gemini_CLI` Proxy From `Terminal_TUI`
 
 - Added `_is_gemini_proxy_reachable()`, `_resolve_gemini_proxy_password()`, and `_ensure_gemini_proxy_running()` in `app.py` to check `127.0.0.1:8765` at startup (background thread) and on-demand inside `_build_gemini_generate_url()`.
