@@ -737,26 +737,26 @@
             top: 23px;
             transform: translateY(-50%);
             z-index: 30;
-            width: 14px;
+            width: 15px;
             height: 30px;
             padding: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            background-color: var(--bg-sidebar);
-            border: 1px solid var(--border-color);
+            background-color: var(--bg-card-hover);
+            border: 1px solid rgba(148, 163, 184, 0.38);
             border-left: none;
             border-radius: 0 10px 10px 0;
-            color: var(--text-muted);
+            color: var(--text-primary);
             cursor: pointer;
-            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.25);
+            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.32);
             transition: width 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
         }
         #sidebar-toggle-btn.sidebar-edge-handle:hover {
-            width: 18px;
-            background-color: var(--bg-card-hover);
-            border-color: rgba(148, 163, 184, 0.45);
-            color: var(--text-primary);
+            width: 19px;
+            background-color: color-mix(in srgb, var(--accent-color) 28%, var(--bg-card-hover));
+            border-color: var(--accent-color);
+            color: #ffffff;
         }
         #sidebar-toggle-btn.sidebar-edge-handle svg {
             width: 11px;
