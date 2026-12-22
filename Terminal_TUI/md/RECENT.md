@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-22] - Fix PowerShell Prompt Cursor Offset & Style Working Directory
+
+- Fixed the bug where typed/recalled commands (e.g., `npm run deploy:pages`) rendered on the line below the prompt indented to the right by returning the OSC marker (`\x1b]9;ttui;prompt;<base64-cwd>\x07`) directly from PowerShell's `prompt` function instead of emitting it with `Write-Host -NoNewline`.
+- Updated `stripTerminalPromptMarkers()` in `templates/index.html` to strip both payloadless (`\x1b]9;ttui;prompt\x07`) and payload-bearing (`\x1b]9;ttui;prompt;<cwd>\x07`) markers, including across PTY chunk boundaries.
+- Styled the generated PowerShell prompt path in `app.py` with ANSI truecolor codes: sky-blue project name (`#38bdf8`), muted `/` separators (`#64748b`), light relative subfolder path (`#e2e8f0`), muted full path outside the workspace root (`#94a3b8`), and a green `❯` chevron (`#4ade80`).
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`, `md/ARCHITECTURE.md`
+
 ## [2026-12-19] - Code Merger AI File Suggestion, Selected-First Sorting, and Saved Selection
 
 - Added `#cm-ai-suggest-btn` (`✨`) beside the Copy button in `#code-merger-popover` (styled like `#rclone-ai-suggest-btn`) with a 2-option menu: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) and **Read .md + scan** (reads project `.md` docs first for context, then runs the same selection).

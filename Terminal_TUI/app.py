@@ -693,6 +693,8 @@ function cd {{
 # Custom prompt showing project root and subdirectories
 function prompt {{
     # Signal that PowerShell has returned to a prompt (the previous command finished).
+    $esc = [char]27
+    $bel = [char]7
     $current = $pwd.Path.Replace("/", "\\")
     $current64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pwd.Path))
     $root = $global:PROJECT_ROOT_PATH.Replace("/", "\\")
@@ -702,14 +704,15 @@ function prompt {{
             $relative = $relative.Substring(1)
         }}
         if ([string]::IsNullOrEmpty($relative)) {{
-            "{prompt_display_name}> "
+            "$esc[38;2;56;189;248m{prompt_display_name}$esc[0m $esc[38;2;74;222;128m❯$esc[0m "
         }} else {{
-            "{prompt_display_name}\\$relative> "
+            $relPretty = $relative -replace "\\", " $esc[38;2;100;116;139m/$esc[38;2;226;232;240m "
+            "$esc[38;2;56;189;248m{prompt_display_name}$esc[38;2;100;116;139m /$esc[0m $esc[38;2;226;232;240m$relPretty$esc[0m $esc[38;2;74;222;128m❯$esc[0m "
         }}
     }} else {{
-        "$current> "
+        "$esc[38;2;148;163;184m$current$esc[0m $esc[38;2;74;222;128m❯$esc[0m "
     }}
-    "$([char]27)]9;ttui;prompt;$current64$([char]7)$promptText"
+    "$esc]9;ttui;prompt;$current64$bel$promptText"
 }}
 
 # Clear screen cleanly to start with a clean prompt and hide startup warnings

@@ -29,7 +29,7 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 - **Multiple workspaces**: Each workspace = a project folder + persistent terminal session
 - **Add Workspace folder picker**: Press Tab in the Local Directory Path field to open a local drive/folder browser. It lists child directories, selects the current folder, supports creating a child folder, and stores bookmarked directory paths in browser localStorage for quick navigation. Backend routes: `GET /api/local/directories` and `POST /api/local/directories/create`.
 - **Custom PowerShell profiles**: Each workspace has its own profile.ps1 with:
-  - Custom prompt showing workspace name
+  - Custom ANSI-colored prompt showing workspace name, relative subfolder segments with `/` separators, and a green `❯` chevron (with the `\x1b]9;ttui;prompt;<base64-cwd>\x07` OSC marker returned directly in the prompt string and stripped by `stripTerminalPromptMarkers()` before xterm.js rendering)
   - `cd` command defaults to project root
   - Project-specific aliases and environment variables
   - Per-project command history
