@@ -297,7 +297,8 @@
         html.hide-sidebar-layout .sidebar {
             display: none !important;
         }
-        html.hide-sidebar-layout .sidebar-toggle-btn {
+        html.hide-sidebar-layout .sidebar-toggle-btn,
+        html.hide-sidebar-layout #sidebar-toggle-btn {
             display: none !important;
         }
         html.hide-sidebar-layout #workspace-header {
@@ -730,6 +731,39 @@
 
 
 
+        #sidebar-toggle-btn.sidebar-edge-handle {
+            position: absolute;
+            left: -1px;
+            top: 23px;
+            transform: translateY(-50%);
+            z-index: 30;
+            width: 14px;
+            height: 30px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--bg-sidebar);
+            border: 1px solid var(--border-color);
+            border-left: none;
+            border-radius: 0 10px 10px 0;
+            color: var(--text-muted);
+            cursor: pointer;
+            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.25);
+            transition: width 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle:hover {
+            width: 18px;
+            background-color: var(--bg-card-hover);
+            border-color: rgba(148, 163, 184, 0.45);
+            color: var(--text-primary);
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle svg {
+            width: 11px;
+            height: 11px;
+            flex-shrink: 0;
+        }
+
         /* Main Workspace Container */
         .workspace {
             flex: 1;
@@ -790,7 +824,7 @@
         }
 
         .workspace-header {
-            padding: 0 12px;
+            padding: 0 12px 0 22px;
             background-color: var(--bg-sidebar);
             border-bottom: 1px solid var(--border-color);
             display: flex;
@@ -2487,12 +2521,9 @@
     <div class="sidebar">
         <div class="sidebar-inner-wrapper" style="flex-shrink: 0; display: flex; flex-direction: column; height: 100%;">
             <div class="sidebar-header" style="gap: 6px; padding: 10px 10px 8px 10px; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--border-color);">
-                <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center; gap:6px;">
-                    <button onclick="toggleSidebar()" title="Hide sidebar" aria-label="Hide sidebar" style="flex:0 0 28px; width:28px; height:28px; background:transparent; border:1px solid transparent; border-radius:6px; cursor:pointer; color:var(--text-secondary); display:flex; align-items:center; justify-content:center; transition:all 0.14s;" onmouseenter="this.style.background='var(--bg-card-hover)'; this.style.color='var(--text-primary)'; this.style.borderColor='var(--border-color)'" onmouseleave="this.style.background='transparent'; this.style.color='var(--text-secondary)'; this.style.borderColor='transparent'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
-                    <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center;">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute; left:8px; color:var(--text-muted); pointer-events:none; opacity:0.75;" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <input type="text" id="search-input" class="search-input" placeholder="Search workspaces..." oninput="handleSearch()" autocomplete="off" style="flex: 1; width:100%; height: 28px; padding: 4px 8px 4px 26px; font-size: 0.79rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;">
-                    </div>
+                <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute; left:8px; color:var(--text-muted); pointer-events:none; opacity:0.75;" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="text" id="search-input" class="search-input" placeholder="Search workspaces..." oninput="handleSearch()" autocomplete="off" style="flex: 1; width:100%; height: 28px; padding: 4px 8px 4px 26px; font-size: 0.79rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;">
                 </div>
                 <div class="project-filter-toggle" id="sidebar-project-filter" role="group" aria-label="Filter projects">
                     <button type="button" class="project-filter-option" data-filter="all" onclick="setProjectFilter('all')" title="Show all projects" aria-label="Show all projects" aria-pressed="true"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><g transform="matrix(1.1485 0 0 1.2471 -1.233 -1.917)"><path d="M8.04 10.471 2.938 7.953l2.085-1.03-.932-.46-3.017 1.49L8.04 11.39l6.965-3.437-3.017-1.49-.93.46 2.084 1.03z"/><path d="M8.04 13.448 2.938 10.93 5.023 9.9l-.932-.46-3.017 1.49 6.966 3.437 6.965-3.437-3.017-1.49-.93.46 2.084 1.03z"/><path d="M8.04 1.537 1.074 4.974 8.04 8.41l6.965-3.437zm0 .919 5.102 2.518L8.04 7.492 2.938 4.974z"/></g></svg></button>
@@ -2509,15 +2540,14 @@
 
     <!-- Right Area: Terminal Workspace -->
     <div class="workspace" id="workspace-container">
+        <button class="sidebar-edge-handle" id="sidebar-toggle-btn" onclick="toggleSidebar()" title="Hide Sidebar" aria-label="Hide Sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+        </button>
         <!-- Terminal View (Hidden until project selected) -->
         <div class="workspace-header" id="workspace-header" style="display: none;">
             <div class="workspace-title-info">
-                <!-- Sidebar Toggle Button -->
-                <button class="action-btn sidebar-toggle-btn-modern" id="sidebar-toggle-btn" onclick="toggleSidebar()" title="Hide Sidebar" style="height: 34px; width: 34px; padding: 0; display: flex; align-items: center; justify-content: center; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer; color: var(--text-secondary); transition: all 0.2s;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="15 18 9 12 15 6"></polyline>
-                    </svg>
-                </button>
                 <button class="action-btn" id="home-btn" onclick="goHome()" title="Home — back to workspace list" style="height: 34px; width: 34px; padding: 0; display: flex; align-items: center; justify-content: center; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer; color: #94a3b8; transition: all 0.2s;" onmouseenter="this.style.color='var(--text-primary)'; this.style.borderColor='var(--accent-color)'" onmouseleave="this.style.color='#94a3b8'; this.style.borderColor='var(--border-color)'">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                 </button>
@@ -16191,21 +16221,22 @@ npm run build:app</pre>
             const btn = document.getElementById('sidebar-toggle-btn');
             if (btn) {
                 btn.innerHTML = isCollapsed ? `
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="9 18 15 12 9 6"></polyline>
                     </svg>
                 ` : `
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="15 18 9 12 15 6"></polyline>
                     </svg>
                 `;
                 btn.title = isCollapsed ? "Show Sidebar" : "Hide Sidebar";
+                btn.setAttribute('aria-label', btn.title);
             }
             
-            // Adjust left padding of workspace header
+            // Keep workspace header padding compact
             const wsHeader = document.getElementById('workspace-header');
             if (wsHeader) {
-                wsHeader.style.paddingLeft = '24px';
+                wsHeader.style.paddingLeft = '';
             }
             
             // Fit terminal to newly available width after transition finishes
@@ -27081,15 +27112,16 @@ Always wrap your **entire response** in a single markdown code block.`;
                 const btn = document.getElementById('sidebar-toggle-btn');
                 if (btn) {
                     btn.innerHTML = `
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="9 18 15 12 9 6"></polyline>
                         </svg>
                     `;
                     btn.title = "Show Sidebar";
+                    btn.setAttribute('aria-label', btn.title);
                 }
                 const wsHeader = document.getElementById('workspace-header');
                 if (wsHeader) {
-                    wsHeader.style.paddingLeft = '24px';
+                    wsHeader.style.paddingLeft = '';
                 }
                 const headerDropdown = document.getElementById('workspace-selector-dropdown-container');
                 if (headerDropdown) {
