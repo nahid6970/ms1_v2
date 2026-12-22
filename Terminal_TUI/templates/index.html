@@ -122,20 +122,19 @@
             top: calc(100% + 3px) !important;
         }
 
-        /* Shared modern styling for AI suggestion model dropdowns (Git, Rclone, Code Merger) */
+        /* Shared modern styling for AI suggestion model dropdowns (Git, Rclone, Code Merger, GitHub Projects, Session Title) */
         .ai-suggest-model-select {
             appearance: none;
             -webkit-appearance: none;
-            background-color: rgba(15, 23, 42, 0.88);
+            background-color: var(--bg-main);
             background-image:
-                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c084fc' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"),
-                linear-gradient(135deg, rgba(168, 85, 247, 0.14), rgba(59, 130, 246, 0.06));
-            background-repeat: no-repeat, no-repeat;
-            background-position: right 7px center, 0 0;
-            background-size: 12px 12px, 100% 100%;
-            border: 1px solid rgba(168, 85, 247, 0.38);
-            border-radius: 7px;
-            color: #e9d5ff;
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 8px center;
+            background-size: 11px 11px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 6px;
+            color: var(--text-primary);
             font-size: 0.72rem;
             font-weight: 500;
             font-family: inherit;
@@ -147,22 +146,23 @@
             text-overflow: ellipsis;
             white-space: nowrap;
             overflow: hidden;
-            transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, color 0.15s ease;
         }
         .ai-suggest-model-select:hover {
-            background-color: rgba(30, 41, 59, 0.95);
-            border-color: rgba(192, 132, 252, 0.72);
-            color: #f5f3ff;
+            background-color: rgba(255, 255, 255, 0.04);
+            border-color: rgba(255, 255, 255, 0.24);
+            color: #ffffff;
         }
         .ai-suggest-model-select:focus {
-            border-color: #a855f7;
-            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.25);
+            border-color: rgba(168, 85, 247, 0.55);
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.16);
             color: #ffffff;
         }
         .ai-suggest-model-select optgroup {
             background: #0f172a;
-            color: #c084fc;
-            font-weight: 700;
+            color: #94a3b8;
+            font-weight: 600;
             font-style: normal;
             font-size: 0.68rem;
             padding: 4px 6px;
@@ -174,8 +174,99 @@
             padding: 6px 8px;
         }
         .ai-suggest-model-select option:checked {
-            background: #4c1d95;
+            background: #334155;
             color: #ffffff;
+        }
+
+        /* Custom popup menu wrapper for .ai-suggest-model-select (replaces native OS select popup) */
+        .ai-suggest-dd-wrap {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            min-width: 0;
+        }
+        .ai-suggest-dd-trigger {
+            width: 100%;
+            min-width: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background-color: rgba(15, 23, 42, 0.88);
+            background-image: linear-gradient(135deg, rgba(168, 85, 247, 0.14), rgba(59, 130, 246, 0.06));
+            border: 1px solid rgba(168, 85, 247, 0.38);
+            border-radius: 7px;
+            color: #e9d5ff;
+            font-size: 0.72rem;
+            font-weight: 500;
+            font-family: inherit;
+            padding: 0 8px 0 9px;
+            height: 26px;
+            cursor: pointer;
+            outline: none;
+            box-sizing: border-box;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+        }
+        .ai-suggest-dd-trigger:hover {
+            background-color: rgba(30, 41, 59, 0.95);
+            border-color: rgba(192, 132, 252, 0.72);
+            color: #f5f3ff;
+        }
+        .ai-suggest-dd-trigger.open {
+            border-color: #a855f7;
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.25);
+            color: #ffffff;
+        }
+        .ai-suggest-dd-label {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-align: left;
+        }
+        .ai-suggest-dd-menu {
+            display: none;
+            position: fixed;
+            min-width: 220px;
+            max-width: 300px;
+            max-height: 280px;
+            overflow-y: auto;
+            background: #0b1120;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 8px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+            padding: 4px;
+            z-index: 20000;
+            box-sizing: border-box;
+        }
+        .ai-suggest-dd-group {
+            padding: 5px 8px 3px;
+            font-size: 0.62rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #94a3b8;
+        }
+        .ai-suggest-dd-opt {
+            padding: 6px 8px;
+            border-radius: 5px;
+            font-size: 0.74rem;
+            color: #e2e8f0;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transition: background 0.12s ease, color 0.12s ease;
+        }
+        .ai-suggest-dd-opt:hover {
+            background: rgba(255, 255, 255, 0.07);
+            color: #ffffff;
+        }
+        .ai-suggest-dd-opt.selected {
+            background: rgba(168, 85, 247, 0.2);
+            color: #e9d5ff;
+            font-weight: 600;
         }
 
         /* AI Copilot Submit/Stop Button Styling */
@@ -19402,6 +19493,126 @@ npm run build:app</pre>
             }
         }
 
+        function _closeAllCustomSuggestDropdowns(exceptMenu = null) {
+            document.querySelectorAll('.ai-suggest-dd-menu').forEach(menu => {
+                if (menu !== exceptMenu) menu.style.display = 'none';
+            });
+            document.querySelectorAll('.ai-suggest-dd-trigger.open').forEach(trig => {
+                if (!exceptMenu || trig.dataset.menuId !== exceptMenu.id) trig.classList.remove('open');
+            });
+        }
+
+        function _syncCustomSuggestDropdown(sel) {
+            if (!sel) return;
+            let wrap = sel.parentElement;
+            if (!wrap || !wrap.classList.contains('ai-suggest-dd-wrap')) {
+                wrap = document.createElement('div');
+                wrap.className = 'ai-suggest-dd-wrap';
+                if (sel.style.maxWidth) wrap.style.maxWidth = sel.style.maxWidth;
+                if (sel.style.flexShrink) wrap.style.flexShrink = sel.style.flexShrink;
+                sel.parentNode.insertBefore(wrap, sel);
+                wrap.appendChild(sel);
+                sel.style.display = 'none';
+
+                const trigger = document.createElement('button');
+                trigger.type = 'button';
+                trigger.className = 'ai-suggest-dd-trigger';
+                trigger.title = sel.title || '';
+                if (sel.style.height) trigger.style.height = sel.style.height;
+                if (sel.style.fontSize) trigger.style.fontSize = sel.style.fontSize;
+                if (sel.style.maxWidth) trigger.style.maxWidth = sel.style.maxWidth;
+
+                const labelSpan = document.createElement('span');
+                labelSpan.className = 'ai-suggest-dd-label';
+                const caret = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                caret.setAttribute('width', '11');
+                caret.setAttribute('height', '11');
+                caret.setAttribute('viewBox', '0 0 24 24');
+                caret.setAttribute('fill', 'none');
+                caret.setAttribute('stroke', '#c084fc');
+                caret.setAttribute('stroke-width', '2.4');
+                caret.setAttribute('stroke-linecap', 'round');
+                caret.setAttribute('stroke-linejoin', 'round');
+                caret.style.flexShrink = '0';
+                const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                poly.setAttribute('points', '6 9 12 15 18 9');
+                caret.appendChild(poly);
+                trigger.appendChild(labelSpan);
+                trigger.appendChild(caret);
+                wrap.appendChild(trigger);
+
+                const menu = document.createElement('div');
+                menu.className = 'ai-suggest-dd-menu';
+                menu.id = `${sel.id || 'ai-suggest'}-dd-menu`;
+                trigger.dataset.menuId = menu.id;
+                document.body.appendChild(menu);
+
+                trigger.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const isOpen = menu.style.display === 'block';
+                    _closeAllCustomSuggestDropdowns();
+                    if (isOpen) return;
+                    const rect = trigger.getBoundingClientRect();
+                    menu.style.display = 'block';
+                    trigger.classList.add('open');
+                    const menuW = Math.max(rect.width, 220);
+                    menu.style.width = `${menuW}px`;
+                    const left = Math.min(rect.left, window.innerWidth - menuW - 8);
+                    menu.style.left = `${Math.max(8, left)}px`;
+                    const menuH = Math.min(menu.scrollHeight || 240, 280);
+                    const spaceBelow = window.innerHeight - rect.bottom - 8;
+                    if (spaceBelow >= menuH || spaceBelow >= rect.top) {
+                        menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - menuH - 8)}px`;
+                    } else {
+                        menu.style.top = `${Math.max(8, rect.top - menuH - 4)}px`;
+                    }
+                });
+
+                if (!window._aiSuggestDdGlobalBound) {
+                    window._aiSuggestDdGlobalBound = true;
+                    document.addEventListener('click', () => _closeAllCustomSuggestDropdowns());
+                    window.addEventListener('resize', () => _closeAllCustomSuggestDropdowns());
+                }
+            }
+
+            const trigger = wrap.querySelector('.ai-suggest-dd-trigger');
+            const labelSpan = wrap.querySelector('.ai-suggest-dd-label');
+            const menu = document.getElementById(`${sel.id || 'ai-suggest'}-dd-menu`);
+            if (!trigger || !labelSpan || !menu) return;
+
+            const selectedOpt = sel.options[sel.selectedIndex];
+            labelSpan.textContent = selectedOpt ? selectedOpt.textContent : 'Select model…';
+            menu.innerHTML = '';
+
+            const addOptionRow = (opt) => {
+                const row = document.createElement('div');
+                row.className = 'ai-suggest-dd-opt' + (opt.value === sel.value ? ' selected' : '');
+                row.textContent = opt.textContent;
+                row.title = opt.textContent;
+                row.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (!opt.value) return;
+                    sel.value = opt.value;
+                    if (typeof sel.onchange === 'function') sel.onchange();
+                    else sel.dispatchEvent(new Event('change'));
+                    _closeAllCustomSuggestDropdowns();
+                });
+                menu.appendChild(row);
+            };
+
+            Array.from(sel.children).forEach(child => {
+                if (child.tagName === 'OPTGROUP') {
+                    const grp = document.createElement('div');
+                    grp.className = 'ai-suggest-dd-group';
+                    grp.textContent = child.label || '';
+                    menu.appendChild(grp);
+                    Array.from(child.children).forEach(addOptionRow);
+                } else if (child.tagName === 'OPTION') {
+                    addOptionRow(child);
+                }
+            });
+        }
+
         function _populateAISuggestModelSelect(sel, storageKey, shouldRefreshFn) {
             if (!sel) return;
             const fallback = [
@@ -19448,11 +19659,16 @@ npm run build:app</pre>
                 else if (prev && list.some(m => m.val === prev)) sel.value = prev;
                 else if (list.length > 0) sel.value = list[0].val;
 
-                sel.onchange = () => localStorage.setItem(storageKey, sel.value);
+                sel.onchange = () => {
+                    localStorage.setItem(storageKey, sel.value);
+                    _syncCustomSuggestDropdown(sel);
+                };
+                _syncCustomSuggestDropdown(sel);
             }
 
             // Show a brief loading placeholder instead of stale localStorage models from another origin/direct API
             sel.innerHTML = '<option value="">Loading models…</option>';
+            _syncCustomSuggestDropdown(sel);
 
             fetch('/api/ai/models', { cache: 'no-store' })
                 .then(r => r.ok ? r.json() : null)
