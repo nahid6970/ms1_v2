@@ -321,13 +321,14 @@ class PasswordDialog(QDialog):
             self.inp.clear()
 
 class CyberButton(QPushButton):
-    def __init__(self, text, parent=None, script_data=None, config=None):
+    def __init__(self, text, parent=None, script_data=None, config=None, runtime_overrides=None):
         self.raw_text = text or ""
         # Convert <br> variants for base height calc
         clean_text = self.raw_text.replace("<br>", "\n").replace("<br/>", "\n").replace("<BR>", "\n")
         super().__init__(clean_text, parent)
         self.script = script_data or {}
         self.config = config or {}
+        self.runtime_overrides = dict(runtime_overrides) if runtime_overrides else {}
         self.is_folder = (self.script.get("type") == "folder")
         
         # Style storage
@@ -549,8 +550,8 @@ class CyberButton(QPushButton):
             # Priority 2: Raw SVG Content
             elif svg_content and svg_content.strip():
                 # Determine size
-                gen_w = self.script.get("icon_width", 0)
-                gen_h = self.script.get("icon_height", 0)
+                gen_w = self.runtime_overrides.get("icon_width", self.script.get("icon_width", 0))
+                gen_h = self.runtime_overrides.get("icon_height", self.script.get("icon_height", 0))
                 if gen_w <= 0: gen_w = 64
                 if gen_h <= 0: gen_h = 64
                 
@@ -591,8 +592,8 @@ class CyberButton(QPushButton):
                     pass
 
                 # Determine size for the generated icon
-                gen_w = self.script.get("_runtime_icon_w", self.script.get("icon_width", 0))
-                gen_h = self.script.get("_runtime_icon_h", self.script.get("icon_height", 0))
+                gen_w = self.runtime_overrides.get("icon_width", self.script.get("icon_width", 0))
+                gen_h = self.runtime_overrides.get("icon_height", self.script.get("icon_height", 0))
                 if gen_w <= 0: gen_w = 64
                 if gen_h <= 0: gen_h = 64
                 
@@ -640,8 +641,8 @@ class CyberButton(QPushButton):
             # Final processing of the pixmap (scaling if needed)
             if icon_pixmap and not icon_pixmap.isNull():
                 # Get custom size or use auto
-                custom_w = self.script.get("_runtime_icon_w", self.script.get("icon_width", 0))
-                custom_h = self.script.get("_runtime_icon_h", self.script.get("icon_height", 0))
+                custom_w = self.runtime_overrides.get("icon_width", self.script.get("icon_width", 0))
+                custom_h = self.runtime_overrides.get("icon_height", self.script.get("icon_height", 0))
                 
                 if custom_w > 0 and custom_h > 0:
                     icon_pixmap = icon_pixmap.scaled(custom_w, custom_h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -670,8 +671,8 @@ class CyberButton(QPushButton):
             icon_h = 0
         
         # Get icon position and text alignment
-        icon_position = self.script.get("_runtime_icon_pos", self.script.get("icon_position", "top"))
-        text_align = self.script.get("_runtime_text_align", self.script.get("text_align", "center"))
+        icon_position = self.runtime_overrides.get("icon_position", self.script.get("icon_position", "top"))
+        text_align = self.runtime_overrides.get("text_align", self.script.get("text_align", "center"))
         
         # Prepare content
         color = self.fg_hover if is_hovered else self.fg_normal
@@ -3158,7 +3159,7 @@ class MainWindow(QMainWindow):
 
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                data = self._fix_floats(json.load(f))
+                data = self._strip_runtime_keys(self._fix_floats(json.load(f)))
             if not isinstance(data, dict):
                 raise ValueError("Config root must be a JSON object.")
             if "scripts" in data and not isinstance(data["scripts"], list):
@@ -3781,16 +3782,7 @@ class MainWindow(QMainWindow):
             elif item.layout(): self.clear_layout(item.layout())
 
     def refresh_grid(self):
-        # Recursively clear temporary search runtime overrides
-        def clear_runtime_keys(items):
-            for item in items:
-                item.pop("_runtime_icon_w", None)
-                item.pop("_runtime_icon_h", None)
-                item.pop("_runtime_icon_pos", None)
-                item.pop("_runtime_text_align", None)
-                if "scripts" in item:
-                    clear_runtime_keys(item["scripts"])
-        clear_runtime_keys(self.config.get("scripts", []))
+
 
         while self.grid.count():
             item = self.grid.takeAt(0)
@@ -3894,17 +3886,19 @@ class MainWindow(QMainWindow):
                 for entry in folder_entries:
                     folder = entry["item"]
                     has_icon = bool(folder.get("icon_path", "").strip() or folder.get("svg_content", "").strip() or folder.get("nf_char", "").strip())
+                    overrides = {"text_align": "left"}
                     if has_icon:
-                        folder["_runtime_icon_w"] = 24
-                        folder["_runtime_icon_h"] = 24
-                        folder["_runtime_icon_pos"] = "left"
-                    folder["_runtime_text_align"] = "left"
+                        overrides.update({
+                            "icon_width": 24,
+                            "icon_height": 24,
+                            "icon_position": "left",
+                        })
 
                     fname = self._clean_display_name(folder.get("name", "Unnamed"))
                     child_count = len(folder.get("scripts", []))
                     display_text = f"{fname} ({child_count})" if has_icon else f"📁 {fname} ({child_count})"
 
-                    btn = CyberButton(display_text, script_data=folder, config=self.config)
+                    btn = CyberButton(display_text, script_data=folder, config=self.config, runtime_overrides=overrides)
                     btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
                     btn.setMaximumWidth(list_w)
                     btn.setFixedHeight(max(44, list_h))
@@ -3945,12 +3939,13 @@ class MainWindow(QMainWindow):
 
                 r_v, c_v = 0, 0
                 for script in visual_scripts:
-                    script["_runtime_icon_w"] = box_icon_size
-                    script["_runtime_icon_h"] = box_icon_size
-                    script.pop("_runtime_text_align", None)
+                    overrides = {
+                        "icon_width": box_icon_size,
+                        "icon_height": box_icon_size,
+                    }
                     
                     name = self._clean_display_name(script.get("name", "Unnamed"))
-                    btn = CyberButton(name, script_data=script, config=self.config)
+                    btn = CyberButton(name, script_data=script, config=self.config, runtime_overrides=overrides)
                     btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
                     btn.setMaximumWidth(box_w)
                     btn.setFixedHeight(box_h)
@@ -3988,15 +3983,10 @@ class MainWindow(QMainWindow):
 
                 r_l, c_l = 0, 0
                 for script in list_scripts:
-                    script.pop("_runtime_icon_w", None)
-                    script.pop("_runtime_icon_h", None)
-                    if search_left_align:
-                        script["_runtime_text_align"] = "left"
-                    else:
-                        script.pop("_runtime_text_align", None)
+                    overrides = {"text_align": "left"} if search_left_align else {}
                     
                     name = self._clean_display_name(script.get("name", "Unnamed"))
-                    btn = CyberButton(name, script_data=script, config=self.config)
+                    btn = CyberButton(name, script_data=script, config=self.config, runtime_overrides=overrides)
                     btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
                     btn.setMaximumWidth(list_w)
                     btn.setFixedHeight(list_h)
@@ -4078,30 +4068,10 @@ class MainWindow(QMainWindow):
         r, c = 0, 0
         
         for script in scripts:
-            # Force height update if not specifically set
-            if "height" not in script or script["height"] == 0:
-                script["_runtime_height"] = def_h
-            
-            # Apply default font settings if item doesn't have them
-            if "font_size" not in script:
-                script["_runtime_font_size"] = def_fs
-            else:
-                script["_runtime_font_size"] = script["font_size"]
-            
-            if "font_family" not in script:
-                script["_runtime_font_family"] = def_font
-            else:
-                script["_runtime_font_family"] = script["font_family"]
-                
-            if "is_bold" not in script:
-                script["_runtime_is_bold"] = def_bold
-            else:
-                script["_runtime_is_bold"] = script["is_bold"]
-                
-            if "is_italic" not in script:
-                script["_runtime_is_italic"] = def_italic
-            else:
-                script["_runtime_is_italic"] = script["is_italic"]
+            item_fs = script.get("font_size", def_fs)
+            item_font = script.get("font_family", def_font)
+            item_bold = script.get("is_bold", def_bold)
+            item_italic = script.get("is_italic", def_italic)
             
             # Determine spans
             c_span = script.get("col_span", 1)
@@ -4152,10 +4122,10 @@ class MainWindow(QMainWindow):
             else:
                 btn.setFixedHeight(item_h)
             
-            # Apply runtime font settings
-            f = QFont(script.get("_runtime_font_family", def_font), script.get("_runtime_font_size", def_fs))
-            f.setBold(script.get("_runtime_is_bold", def_bold))
-            f.setItalic(script.get("_runtime_is_italic", def_italic))
+            # Apply font settings
+            f = QFont(item_font, item_fs)
+            f.setBold(item_bold)
+            f.setItalic(item_italic)
             btn.setFont(f)
                 
             btn.clicked.connect(partial(self.handle_click, script))
