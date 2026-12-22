@@ -3,6 +3,21 @@ All sessions recorded here — no archiving, full history in one place.
 
 ---
 
+## [2026-12-21] - Open in New Window Toggle for Links
+
+**What We Accomplished:**
+- Added an **Open in New Window** option chip (`#edit-link-open-in-new-window`) to the Edit Link popup.
+- Added optional `open_in_new_window` boolean field to the `links` table and to `addLink` / `updateLink` mutation args.
+- Added `openUrlInTarget(url, target, openInNewWindow)` so links with the toggle enabled open in a separate centered browser window (`popup=yes`, capped to `1200×800`), overriding the global `openSameTab` setting.
+- Wired the flag through `handleUrlOpening`, `handleFallbackUrls`, the link click handler, and the multi-URL context menu.
+
+**Files Modified:**
+- `convex/schema.ts`, `convex/functions.ts` - Added `open_in_new_window` optional boolean field.
+- `index.html` - Added Open in New Window chip to Edit Link popup.
+- `links-handler.js` - Load/save toggle and open URL in a new window when enabled.
+
+---
+
 ## [2026-12-07] - Reload Icon Also Refreshes Name and Tooltip in Edit Link Popup
 
 **What We Accomplished:**

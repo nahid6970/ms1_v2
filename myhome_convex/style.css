@@ -307,6 +307,13 @@ body {
   box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.25);
 }
 
+.option-chip .option-chip-body.has-path-disabled {
+  border-color: #f44336;
+  background: #331e1e;
+  color: #ffecec;
+  box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.25);
+}
+
 .note-edit-toggle-btn {
   position: absolute;
   top: -5px;

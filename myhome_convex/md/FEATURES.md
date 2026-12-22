@@ -283,6 +283,15 @@
 
 ---
 
+## Open in New Window (Per Link)
+**Status:** ✅ Complete
+**Description:** Toggle in Edit Link form that opens a link in a separate browser window instead of a new tab or the same tab.
+**Implementation:** `open_in_new_window` boolean field on `links`. When enabled, `openUrlInTarget()` calls `window.open` with `popup=yes` and centered dimensions (up to `1200×800`), overriding the global `openSameTab` setting. Applied to primary link clicks, fallback URL handling, and multi-URL context menu actions.
+**Files Involved:** `convex/schema.ts`, `convex/functions.ts`, `index.html`, `links-handler.js`
+**Usage:** Edit Link → check "Open in New Window" chip → Save
+
+---
+
 ## Known Limitations
 
 - **Group Width with Line Breaks:** When items use "Start on New Line", the group border stays as wide as all items in a single row. CSS `fit-content` doesn't shrink correctly with flex line breaks. See `md/PROBLEMS_AND_FIXES.md` for investigation notes.

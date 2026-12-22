@@ -3668,21 +3668,26 @@ async function fetchAndSetIcon(url, imgUrlInputId) {
 window.reloadLinkIcon = reloadLinkIcon;
 window.reloadSidebarIcon = reloadSidebarIcon;
 
-// Folder chip green highlight when a path is set
+// Folder chip highlight: green when path is set & enabled, red when path is set & disabled
 function updateFolderChipColor(pathInputId, chipId) {
   const pathEl = document.getElementById(pathInputId);
   const chipEl = document.getElementById(chipId);
   if (!pathEl || !chipEl) return;
   // chipEl is the <input> inside <label class="option-chip">, sibling of <span class="option-chip-body">
   const body = chipEl.parentElement?.querySelector('.option-chip-body');
-  if (body) body.classList.toggle('has-path', pathEl.value.trim() !== '');
+  if (!body) return;
+  const hasPath = pathEl.value.trim() !== '';
+  body.classList.toggle('has-path', hasPath && chipEl.checked);
+  body.classList.toggle('has-path-disabled', hasPath && !chipEl.checked);
 }
 
 // Wire up live updates for both add and edit forms
 ['link-folder-path', 'edit-link-folder-path'].forEach(pathId => {
   const chipId = pathId === 'link-folder-path' ? 'link-folder-picker' : 'edit-link-folder-picker';
   const el = document.getElementById(pathId);
+  const chipEl = document.getElementById(chipId);
   if (el) el.addEventListener('input', () => updateFolderChipColor(pathId, chipId));
+  if (chipEl) chipEl.addEventListener('change', () => updateFolderChipColor(pathId, chipId));
 });
 
 window.resetAllYouTubeTracking = async () => {
