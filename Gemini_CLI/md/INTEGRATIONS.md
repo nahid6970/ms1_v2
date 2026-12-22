@@ -38,6 +38,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 - **Codex routing inside the proxy:** When the URL-decoded model name starts with `codex:`, `GeminiProxyHandler` calls `_run_codex_proxy_request()` -> `CodexExecClient.run_turn()` in a temp directory with `enable_mcp=False`, `enable_deskdive=False`, `no_memory=True`, `sandbox_mode="read-only"`, and `ephemeral=True`, then returns a standard Gemini `candidates[0].content.parts[0].text` JSON response (or SSE chunk for `streamGenerateContent`).
 - **Gemini failover:** Non-Codex models continue to route through `GeminiFailoverRouter` (circular rotation across `api_accounts.lock` on retryable quota/429/503 errors).
 - **Usage tracking:** **Yes.** Both Gemini and `codex:*` proxy calls increment `model_usage_counts` in `model_prefs.json`.
+- **Shared tool catalog & executor:** `Terminal_TUI/app.py` also imports `gemini_cli.py` dynamically (via `GEMINI_CLI_SCRIPT`, default `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py`) to reuse `FUNCTIONS` and `execute_tool()` in `/api/ai-command` (`Terminal_TUI/ai_tools.py` was removed). Keep `FUNCTIONS` and `execute_tool(name, args, cwd, tavily_accounts=...)` signatures compatible.
 - **Restart note:** Restart any background `gemini_cli.py --proxy` process after changing `GeminiProxyHandler`, `GeminiFailoverRouter`, or `CodexExecClient`.
 
 ## 4. Internal CLI State
