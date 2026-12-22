@@ -737,30 +737,59 @@
             top: 23px;
             transform: translateY(-50%);
             z-index: 30;
-            width: 15px;
-            height: 30px;
+            width: 18px;
+            height: 46px;
             padding: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            background-color: var(--bg-card-hover);
-            border: 1px solid rgba(148, 163, 184, 0.38);
-            border-left: none;
-            border-radius: 0 10px 10px 0;
+            background: transparent;
+            border: none;
             color: var(--text-primary);
             cursor: pointer;
-            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.32);
-            transition: width 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+            transition: color 0.16s ease;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: transparent;
+            pointer-events: none;
+            z-index: 0;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle .sidebar-handle-shape {
+            position: absolute;
+            inset: 0;
+            width: 18px;
+            height: 46px;
+            pointer-events: none;
+            z-index: 0;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle .sidebar-handle-shape path.handle-fill {
+            fill: var(--bg-sidebar);
+            transition: fill 0.16s ease;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle .sidebar-handle-shape path.handle-stroke {
+            fill: none;
+            stroke: var(--border-color);
+            stroke-width: 1;
+            transition: stroke 0.16s ease;
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle:hover .sidebar-handle-shape path.handle-fill {
+            fill: var(--bg-card-hover);
+        }
+        #sidebar-toggle-btn.sidebar-edge-handle:hover .sidebar-handle-shape path.handle-stroke {
+            stroke: var(--border-color);
         }
         #sidebar-toggle-btn.sidebar-edge-handle:hover {
-            width: 19px;
-            background-color: color-mix(in srgb, var(--accent-color) 28%, var(--bg-card-hover));
-            border-color: var(--accent-color);
             color: #ffffff;
         }
-        #sidebar-toggle-btn.sidebar-edge-handle svg {
+        #sidebar-toggle-btn.sidebar-edge-handle svg.sidebar-handle-chevron {
+            position: relative;
+            z-index: 1;
             width: 11px;
             height: 11px;
+            margin-left: -3px;
             flex-shrink: 0;
         }
 
@@ -1160,7 +1189,7 @@
         #terminal-parent.split-tabs .terminal-pane {
             border-top-left-radius: 0;
             border-top-right-radius: 0;
-            border-top: none;
+            border: none;
         }
 
         /* Workspace Bar */
@@ -1221,10 +1250,11 @@
         /* Terminal Tab Bar */
         .terminal-tabs-container {
             display: flex;
+            align-items: flex-end;
             gap: 4px;
-            background-color: #0b0f19;
-            padding: 6px 0 0 0;
-            border-bottom: 1px solid var(--border-color);
+            background-color: var(--bg-sidebar);
+            padding: 6px 8px 0 8px;
+            border-bottom: 1px solid var(--tab-border, var(--border-color));
             width: 100%;
             flex-shrink: 0;
             overflow-x: auto;
@@ -1236,48 +1266,59 @@
             display: none;
         }
 
-        .terminal-tab {
+        .terminal-tab:not(.terminal-tab-add) {
+            position: relative;
             display: flex;
             align-items: center;
             gap: 8px;
-            padding: 6px 12px;
-            background-color: #121824;
-            border: 1px solid var(--border-color);
+            height: 29px;
+            padding: 0 12px;
+            background-color: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(148, 163, 184, 0.12);
             border-bottom: none;
-            border-top-left-radius: 0;
-            border-top-right-radius: 0;
+            border-radius: 7px 7px 0 0;
             color: var(--text-secondary);
-            font-size: 0.82rem;
+            font-size: 0.78rem;
+            line-height: 1;
             cursor: pointer;
-            transition: all 0.2s ease;
+            transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
             user-select: none;
         }
 
-        .terminal-tab:hover {
-            background-color: #1a2233;
+        .terminal-tab:not(.terminal-tab-add):hover {
+            background-color: var(--bg-card-hover);
+            border-color: rgba(148, 163, 184, 0.24);
             color: var(--text-primary);
         }
 
-        .terminal-tab.active {
+        .terminal-tab:not(.terminal-tab-add).active {
             background-color: var(--bg-main);
-            color: var(--accent-color);
-            border-color: var(--border-color);
-            border-bottom: 1px solid var(--bg-main);
+            color: var(--text-primary);
+            border-color: var(--tab-border, var(--border-color));
+            border-top: 2px solid var(--tab-accent, var(--accent-color));
             margin-bottom: -1px;
-            font-weight: 500;
-            box-shadow: 0 -2px 8px rgba(37, 99, 235, 0.15);
+            padding-bottom: 1px;
+            font-weight: 600;
+            z-index: 2;
         }
 
         .terminal-tab-close {
             display: flex;
             align-items: center;
             justify-content: center;
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            font-size: 11px;
-            color: var(--text-secondary);
-            transition: all 0.15s;
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            font-size: 12px;
+            line-height: 1;
+            color: var(--text-muted);
+            opacity: 0.7;
+            transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+        }
+
+        .terminal-tab:hover .terminal-tab-close,
+        .terminal-tab.active .terminal-tab-close {
+            opacity: 1;
         }
 
         .terminal-tab-close:hover {
@@ -1286,25 +1327,29 @@
         }
 
         .terminal-tab-notification {
-            width: 8px;
-            height: 8px;
-            flex: 0 0 8px;
+            width: 7px;
+            height: 7px;
+            flex: 0 0 7px;
             border-radius: 50%;
             background: #f59e0b;
-            box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+            box-shadow: 0 0 6px rgba(245, 158, 11, 0.65);
         }
 
         .terminal-tab-add {
-            min-width: 34px;
+            display: flex;
+            align-items: center;
             justify-content: center;
-            padding: 6px 11px;
+            min-width: 28px;
+            height: 28px;
+            padding: 0 8px;
+            margin-bottom: 1px;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
             font-size: 1rem;
             line-height: 1;
-            color: var(--text-secondary);
-        }
-
-        .terminal-tab-add:hover {
-            color: var(--accent-color);
+            cursor: pointer;
+            user-select: none;
         }
 
         #terminal-parent.split-tabs .terminal-pane .terminal-pane-close {
@@ -2541,7 +2586,11 @@
     <!-- Right Area: Terminal Workspace -->
     <div class="workspace" id="workspace-container">
         <button class="sidebar-edge-handle" id="sidebar-toggle-btn" onclick="toggleSidebar()" title="Hide Sidebar" aria-label="Hide Sidebar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="sidebar-handle-shape" viewBox="0 0 18 46" aria-hidden="true">
+                <path class="handle-fill" d="M 0 0 L 0.5 0 C 0.5 9, 16.5 10, 16.5 23 C 16.5 36, 0.5 37, 0.5 46 L 0 46 Z"></path>
+                <path class="handle-stroke" d="M 0.5 0 C 0.5 9, 16.5 10, 16.5 23 C 16.5 36, 0.5 37, 0.5 46"></path>
+            </svg>
+            <svg class="sidebar-handle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
         </button>
@@ -6700,6 +6749,9 @@ npm run build:app</pre>
             const borderCol = (projectTheme && projectTheme.borderColor) ? projectTheme.borderColor : 'var(--border-color)';
             const accentCol = (projectTheme && (projectTheme.cursor || projectTheme.borderColor)) ? (projectTheme.cursor || projectTheme.borderColor) : 'var(--accent-color)';
 
+            tabsContainer.style.setProperty('--tab-border', borderCol);
+            tabsContainer.style.setProperty('--tab-accent', accentCol);
+
             const activateTerminalPane = (pane) => {
                 term = pane.term;
                 fitAddon = pane.fitAddon;
@@ -6712,14 +6764,6 @@ npm run build:app</pre>
                     if (!tab) return;
                     const isActive = item === pane;
                     tab.classList.toggle('active', isActive);
-                    tab.style.backgroundColor = isActive ? 'var(--bg-main)' : '#121824';
-                    tab.style.color = isActive ? accentCol : 'var(--text-secondary)';
-                    tab.style.borderLeftColor = isActive ? borderCol : 'var(--border-color)';
-                    tab.style.borderRightColor = isActive ? borderCol : 'var(--border-color)';
-                    tab.style.borderTopColor = isActive ? borderCol : 'var(--border-color)';
-                    tab.style.borderBottomColor = isActive ? 'var(--bg-main)' : borderCol;
-                    tab.style.marginBottom = isActive ? '-1px' : '0';
-                    tab.style.fontWeight = isActive ? '500' : 'normal';
                     if (isActive) tab.querySelector('.terminal-tab-notification')?.remove();
                 });
                 pane.needsAttention = false;
@@ -6730,7 +6774,6 @@ npm run build:app</pre>
                 }, 50);
             };
             
-            tabsContainer.style.borderBottom = `1px solid ${borderCol}`;
             tabsContainer.innerHTML = '';
             
             terminalPanes.forEach((pane, index) => {
@@ -6740,52 +6783,6 @@ npm run build:app</pre>
                 tab.dataset.testid = 'terminal-tab';
                 tab.dataset.paneId = pane.paneId;
                 tab.title = 'Click to activate; double-click or use × to close';
-                
-                // Base static styles
-                tab.style.display = 'flex';
-                tab.style.alignItems = 'center';
-                tab.style.gap = '8px';
-                tab.style.padding = '6px 12px';
-                tab.style.fontSize = '0.82rem';
-                tab.style.cursor = 'pointer';
-                tab.style.transition = 'all 0.2s ease';
-                tab.style.userSelect = 'none';
-                tab.style.borderStyle = 'solid';
-                tab.style.borderWidth = '1px';
-                
-                if (isActive) {
-                    tab.style.backgroundColor = 'var(--bg-main)';
-                    tab.style.color = accentCol;
-                    tab.style.borderLeftColor = borderCol;
-                    tab.style.borderRightColor = borderCol;
-                    tab.style.borderTopColor = borderCol;
-                    tab.style.borderBottomColor = 'var(--bg-main)';
-                    tab.style.marginBottom = '-1px';
-                    tab.style.fontWeight = '500';
-                } else {
-                    tab.style.backgroundColor = '#121824';
-                    tab.style.color = 'var(--text-secondary)';
-                    tab.style.borderLeftColor = 'var(--border-color)';
-                    tab.style.borderRightColor = 'var(--border-color)';
-                    tab.style.borderTopColor = 'var(--border-color)';
-                    tab.style.borderBottomColor = borderCol;
-                    tab.style.marginBottom = '0';
-                    tab.style.fontWeight = 'normal';
-                }
-                
-                // hover effect
-                tab.onmouseenter = () => {
-                    if (!tab.classList.contains('active')) {
-                        tab.style.backgroundColor = '#1a2233';
-                        tab.style.color = 'var(--text-primary)';
-                    }
-                };
-                tab.onmouseleave = () => {
-                    if (!tab.classList.contains('active')) {
-                        tab.style.backgroundColor = '#121824';
-                        tab.style.color = 'var(--text-secondary)';
-                    }
-                };
                 
                 const titleSpan = document.createElement('span');
                 titleSpan.className = 'terminal-tab-title';
@@ -6833,7 +6830,6 @@ npm run build:app</pre>
             addTab.className = 'terminal-tab terminal-tab-add';
             addTab.title = 'New terminal tab';
             addTab.innerText = '+';
-            addTab.style.borderBottomColor = borderCol;
             addTab.onclick = () => splitTerminal('tabs');
             tabsContainer.appendChild(addTab);
         }
@@ -16220,15 +16216,8 @@ npm run build:app</pre>
             // Update toggle icon
             const btn = document.getElementById('sidebar-toggle-btn');
             if (btn) {
-                btn.innerHTML = isCollapsed ? `
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="9 18 15 12 9 6"></polyline>
-                    </svg>
-                ` : `
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="15 18 9 12 15 6"></polyline>
-                    </svg>
-                `;
+                const chevron = btn.querySelector('.sidebar-handle-chevron polyline');
+                if (chevron) chevron.setAttribute('points', isCollapsed ? '9 18 15 12 9 6' : '15 18 9 12 15 6');
                 btn.title = isCollapsed ? "Show Sidebar" : "Hide Sidebar";
                 btn.setAttribute('aria-label', btn.title);
             }
@@ -27111,11 +27100,8 @@ Always wrap your **entire response** in a single markdown code block.`;
                 if (sidebar) sidebar.classList.add('collapsed');
                 const btn = document.getElementById('sidebar-toggle-btn');
                 if (btn) {
-                    btn.innerHTML = `
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="9 18 15 12 9 6"></polyline>
-                        </svg>
-                    `;
+                    const chevron = btn.querySelector('.sidebar-handle-chevron polyline');
+                    if (chevron) chevron.setAttribute('points', '9 18 15 12 9 6');
                     btn.title = "Show Sidebar";
                     btn.setAttribute('aria-label', btn.title);
                 }
