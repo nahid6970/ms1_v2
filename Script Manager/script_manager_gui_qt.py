@@ -3151,18 +3151,89 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self.update_quick_bar)
 
     def load_config(self):
-        if os.path.exists(CONFIG_FILE):
+        self._config_load_failed = False
+        if not os.path.exists(CONFIG_FILE):
+            self.config = {"scripts": []}
+            return
+
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = self._fix_floats(json.load(f))
+            if not isinstance(data, dict):
+                raise ValueError("Config root must be a JSON object.")
+            if "scripts" in data and not isinstance(data["scripts"], list):
+                raise ValueError("Config 'scripts' field must be a list.")
+            data.setdefault("scripts", [])
+            self.config = data
+        except Exception as e:
+            self._config_load_failed = True
+            self.config = {"scripts": []}
+
+            backup_note = ""
             try:
-                with open(CONFIG_FILE, "r", encoding='utf-8') as f:
-                    self.config = self._fix_floats(json.load(f))
-            except: self.config = {"scripts": []}
-        else: self.config = {"scripts": []}
+                from datetime import datetime
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                base, ext = os.path.splitext(CONFIG_FILE)
+                corrupt_backup = f"{base}.corrupt.{ts}{ext}"
+                shutil.copy2(CONFIG_FILE, corrupt_backup)
+                backup_note = f"\n\nA copy of the unreadable file was saved to:\n{corrupt_backup}"
+            except Exception:
+                pass
+
+            bak_path = CONFIG_FILE + ".bak"
+            if os.path.exists(bak_path):
+                backup_note += f"\n\nPrevious backup found at:\n{bak_path}"
+
+            QMessageBox.critical(
+                self,
+                "Config Load Error",
+                f"Failed to load:\n{CONFIG_FILE}\n\nError: {e}"
+                f"\n\nSaving is blocked by default to avoid overwriting your original file.{backup_note}",
+            )
             
     def save_config(self):
+        if getattr(self, "_config_load_failed", False):
+            reply = QMessageBox.warning(
+                self,
+                "Overwrite Corrupt Config?",
+                f"The original config failed to load at startup:\n{CONFIG_FILE}\n\n"
+                "Do you want to overwrite it with the current in-memory config?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+            self._config_load_failed = False
+
+        tmp_path = None
         try:
-            os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-            with open(CONFIG_FILE, "w", encoding='utf-8') as f:
-                json.dump(self._strip_runtime_keys(self.config), f, indent=4)
+            import tempfile
+            config_dir = os.path.dirname(os.path.abspath(CONFIG_FILE))
+            os.makedirs(config_dir, exist_ok=True)
+            payload = self._strip_runtime_keys(self.config)
+
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=config_dir,
+                prefix=".script_launcher_config_",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                tmp_path = f.name
+                json.dump(payload, f, indent=4)
+                f.flush()
+                os.fsync(f.fileno())
+
+            # Keep a rolling backup of the previous config before replacing
+            if os.path.exists(CONFIG_FILE) and os.path.getsize(CONFIG_FILE) > 0:
+                try:
+                    shutil.copy2(CONFIG_FILE, CONFIG_FILE + ".bak")
+                except Exception:
+                    pass
+
+            os.replace(tmp_path, CONFIG_FILE)
+            tmp_path = None
             self.refresh_grid()
             
             # Apply immediate global effects
@@ -3188,7 +3259,13 @@ class MainWindow(QMainWindow):
                 self.show()
             
         except Exception as e:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             print(f"Error saving config: {e}")
+            QMessageBox.critical(self, "Save Error", f"Failed to save config:\n{CONFIG_FILE}\n\nError: {e}")
 
     def setup_ui(self):
         central = QWidget()
