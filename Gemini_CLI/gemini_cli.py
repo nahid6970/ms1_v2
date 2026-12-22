@@ -88,6 +88,7 @@ DEFAULT_MODEL_LIST_LIMIT = 12
 MODELS_PAGE_SIZE = 1000
 MODEL_PREFS_FILE = Path(__file__).with_name("model_prefs.json")
 WORKING_MODELS_FILE = Path(__file__).with_name("working_models.json")
+ACCOUNT_USAGE_FILE = Path(__file__).with_name("account_usage.json")
 TOOLS_FILE = Path(__file__).with_name("tools.json")
 PROMPT_HISTORY_FILE = Path(__file__).with_name("prompt_history.txt")
 API_ACCOUNTS_FILE = Path(__file__).with_name("api_accounts.lock")
@@ -1181,6 +1182,7 @@ if Completer is not None:
             ("/test", "Test Gemini models; hide only unsupported models"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
+            ("/usage", "Show per-account today and overall model usage"),
             ("/settings", "Open interactive CLI settings"),
             ("/device", "Show automatically detected terminal OS"),
             ("/add_device", "Save or list named SSH devices"),
@@ -5599,6 +5601,118 @@ def proxy_log(message: str, account: Optional[str] = None, model: Optional[str] 
 
 
 _MODEL_PREFS_LOCK = Lock()
+_ACCOUNT_USAGE_LOCK = Lock()
+
+
+def _today_iso_date() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def record_account_model_usage(account_name: str, model_name_value: str, amount: int = 1) -> None:
+    """Thread-safely record per-account today & overall model usage in account_usage.json."""
+    acc = str(account_name or "").strip()
+    mod = str(model_name_value or "").strip().removeprefix("models/")
+    if not acc or not mod or amount <= 0:
+        return
+    today_str = _today_iso_date()
+    with _ACCOUNT_USAGE_LOCK:
+        try:
+            data: Dict[str, Any] = {}
+            if ACCOUNT_USAGE_FILE.exists():
+                raw = json.loads(ACCOUNT_USAGE_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data = raw
+            accounts_map = data.get("accounts")
+            if not isinstance(accounts_map, dict):
+                accounts_map = {}
+
+            entry = accounts_map.get(acc)
+            if not isinstance(entry, dict):
+                entry = {}
+            if entry.get("today_date") != today_str:
+                entry["today_date"] = today_str
+                entry["today"] = {}
+            today_map = entry.get("today")
+            if not isinstance(today_map, dict):
+                today_map = {}
+            models_map = entry.get("models")
+            if not isinstance(models_map, dict):
+                models_map = {}
+
+            today_map[mod] = int(today_map.get(mod, 0) or 0) + amount
+            models_map[mod] = int(models_map.get(mod, 0) or 0) + amount
+            entry["today"] = dict(sorted((str(k), int(v)) for k, v in today_map.items()))
+            entry["models"] = dict(sorted((str(k), int(v)) for k, v in models_map.items()))
+            entry["total"] = sum(entry["models"].values())
+            accounts_map[acc] = entry
+
+            payload = {
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "accounts": dict(sorted(accounts_map.items(), key=lambda kv: kv[0].lower())),
+            }
+            tmp_path = ACCOUNT_USAGE_FILE.with_suffix(ACCOUNT_USAGE_FILE.suffix + ".tmp")
+            tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp_path, ACCOUNT_USAGE_FILE)
+        except Exception as exc:
+            proxy_log(f"event=account_usage_error reason={str(exc)[:120]}", account=acc, model=mod)
+
+
+def load_account_usage() -> Dict[str, Any]:
+    """Load per-account usage stats from account_usage.json."""
+    with _ACCOUNT_USAGE_LOCK:
+        if not ACCOUNT_USAGE_FILE.exists():
+            return {"accounts": {}}
+        try:
+            raw = json.loads(ACCOUNT_USAGE_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("accounts"), dict):
+                return raw
+        except Exception:
+            pass
+        return {"accounts": {}}
+
+
+def print_account_usage_overview(filter_account: str = "", active_account: str = "") -> None:
+    """Print per-account today & overall model usage overview."""
+    data = load_account_usage()
+    accounts_map = data.get("accounts") or {}
+    if not accounts_map:
+        warn("No per-account model usage recorded yet. Make a request via CLI or --proxy first.")
+        return
+    today_str = _today_iso_date()
+    filt = filter_account.strip().lower()
+    matched = [
+        (name, entry)
+        for name, entry in sorted(accounts_map.items(), key=lambda kv: kv[0].lower())
+        if not filt or filt in name.lower()
+    ]
+    if not matched:
+        warn(f"No usage found matching account '{filter_account}'.")
+        return
+
+    print()
+    title(f"Model Usage Per Account (Today: {today_str})")
+    for acc_name, entry in matched:
+        if not isinstance(entry, dict):
+            continue
+        models_map = entry.get("models") if isinstance(entry.get("models"), dict) else {}
+        today_map = entry.get("today") if (entry.get("today_date") == today_str and isinstance(entry.get("today"), dict)) else {}
+        today_total = sum(int(v or 0) for v in today_map.values())
+        overall_total = sum(int(v or 0) for v in models_map.values())
+        active_tag = " [active]" if active_account and acc_name.lower() == active_account.lower() else ""
+        print(f"\nAccount: {acc_name}{active_tag}  (Today: {today_total} | Overall: {overall_total})")
+        all_models = sorted(
+            set(models_map.keys()) | set(today_map.keys()),
+            key=lambda m: (-(int(today_map.get(m, 0) or 0)), -(int(models_map.get(m, 0) or 0)), m.lower()),
+        )
+        if not all_models:
+            print("  (no models)")
+            continue
+        name_w = max(len(m) for m in all_models)
+        for m in all_models:
+            t_cnt = int(today_map.get(m, 0) or 0)
+            o_cnt = int(models_map.get(m, 0) or 0)
+            print(f"  {m:<{name_w}}   today: {t_cnt:<4}  overall: {o_cnt}")
+    print()
 
 
 def record_proxy_model_usage(model_name_value: str, amount: int = 1) -> None:
@@ -5691,6 +5805,7 @@ class GeminiFailoverRouter:
                 with self.lock:
                     self.index = self.names.index(name)
                 record_proxy_model_usage(model)
+                record_account_model_usage(name, model)
                 if offset:
                     record_proxy_failover_use(name)
                 proxy_log("event=success mode=json", account=name, model=model)
@@ -5721,6 +5836,7 @@ class GeminiFailoverRouter:
                 with self.lock:
                     self.index = self.names.index(name)
                 record_proxy_model_usage(model)
+                record_account_model_usage(name, model)
                 if offset:
                     record_proxy_failover_use(name)
                 proxy_log("event=success mode=stream", account=name, model=model)
@@ -5790,6 +5906,7 @@ def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[s
         )
     reply_text = str(result.get("text") or "")
     record_proxy_model_usage(model_name)
+    record_account_model_usage("codex-cli", model_name)
     proxy_log("event=success mode=codex", account="codex-cli", model=model_name)
     return {
         "candidates": [
@@ -8001,6 +8118,7 @@ def print_help() -> None:
               /test                 Test Gemini models; hide only unsupported models
               /testapi              Test saved API accounts with the selected model
               /api                  Open the API account picker
+              /usage [account]      Show today & overall model usage per account
               /device               Show detected terminal OS and input mode
               /add_device          List/add/remove named SSH devices
               /loops <n>            Set max tool-call loops
@@ -9147,6 +9265,8 @@ def main() -> int:
             return
         model_usage_counts[model_name_value] = int(model_usage_counts.get(model_name_value, 0) or 0) + amount
         persist_selection()
+        acc_label = "codex-cli" if is_codex_model(model_name_value) else (active_api_account or saved_last_api_account or "env")
+        record_account_model_usage(acc_label, model_name_value, amount=amount)
         # Debug logging for usage tracking
         try:
             debug_log = Path(__file__).parent / "usage_debug.log"
@@ -10001,6 +10121,9 @@ def main() -> int:
                         except Exception as exc:
                             print(f"  FAIL  {account_name}: {str(exc).replace(chr(10), ' ')[:160]}")
                     print(f"API check complete: {passed}/{len(accounts)} accounts passed for {client.model}.")
+                    continue
+                if command == "/usage":
+                    print_account_usage_overview(remainder, active_account=active_api_account)
                     continue
                 if command == "/api":
                     accounts = ensure_api_accounts_loaded()

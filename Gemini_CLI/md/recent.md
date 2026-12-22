@@ -5,6 +5,14 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-22] - Add `/usage` per-account today & overall model usage overview
+**What We Accomplished:**
+- Added `ACCOUNT_USAGE_FILE` (`account_usage.json`, gitignored), `record_account_model_usage()`, `load_account_usage()`, and `print_account_usage_overview()` in `gemini_cli.py`.
+- Wired per-account usage recording into both direct CLI turns (`record_model_usage()`) and proxy calls (`GeminiFailoverRouter.generate()`, `open_stream()`, and `_run_codex_proxy_request()`).
+- Added the `/usage [account]` slash command (with autocomplete and `/help` entry) to display each account's today count (auto-resetting when the date changes) and overall count per model.
+- Verified with `python -m py_compile gemini_cli.py`.
+**Files Modified:** `gemini_cli.py`, `.gitignore`, `md/recent.md`.
+
 ## [2026-12-22] - Track proxy failover counts in `model_prefs.json` (`/api` `Failovers` column)
 **What We Accomplished:**
 - Added `record_proxy_failover_use(account_name)` in `gemini_cli.py` to atomically increment `api_accounts[account_name].failover_uses` in `model_prefs.json` under `_MODEL_PREFS_LOCK`.
