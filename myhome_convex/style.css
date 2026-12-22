@@ -1667,9 +1667,9 @@ details[open] summary {
   z-index: 2000;
   min-width: 0;
   background: #141923;
-  border: 1px solid #2b3546;
+  border: 1px solid rgba(0, 255, 65, 0.45);
   border-radius: 10px;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6), 0 0 12px rgba(0, 255, 65, 0.14);
   display: none;
 }
 
@@ -1872,7 +1872,7 @@ details[open] summary {
   transform: translateX(-50%);
   background: #0f172a;
   color: #e2e8f0;
-  border: 1px solid #2b3546;
+  border: 1px solid rgba(0, 255, 65, 0.35);
   font-size: 11px;
   white-space: nowrap;
   padding: 3px 7px;
