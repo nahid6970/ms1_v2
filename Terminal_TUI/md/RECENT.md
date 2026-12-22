@@ -1,5 +1,22 @@
 # Recent Development Log
 
+## [2026-12-22] - Auto-Check & Auto-Start `Gemini_CLI` Proxy From `Terminal_TUI`
+
+- Added `_is_gemini_proxy_reachable()`, `_resolve_gemini_proxy_password()`, and `_ensure_gemini_proxy_running()` in `app.py` to check `127.0.0.1:8765` at startup (background thread) and on-demand inside `_build_gemini_generate_url()`.
+- When the proxy is not running on loopback (`auto_start` defaults to `true`), `Terminal_TUI` spawns `gemini_cli.py --proxy` in the background, passing `GEMINI_ACCOUNTS_PASSWORD` (from env var, `tui_config.json` `gemini_proxy.password`, or `statusbar/gemini_live_config.json` `cli_api_password`) and `GEMINI_PROXY_KEY` via environment variables rather than `--password` CLI args, logging to `gemini_proxy.log`.
+- Added `GET /api/ai/proxy-status` (supports `?ensure=1`).
+- Updated `md/AI_CONTEXT.md` and `md/ARCHITECTURE.md`.
+
+**Files Modified:** `app.py`, `md/AI_CONTEXT.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
+## [2026-12-22] - Custom Suggestion Dropdown Menu Styling & Hide Legacy Gemini Copilot/Modal Controls
+
+- Replaced the native OS `<select>` popup in `.ai-suggest-model-select` with a custom dark floating menu (`.ai-suggest-dd-wrap`, `.ai-suggest-dd-trigger`, `.ai-suggest-dd-menu`, `.ai-suggest-dd-group`, `.ai-suggest-dd-opt`) via `_syncCustomSuggestDropdown()` and `_closeAllCustomSuggestDropdowns()`, keeping the purple-accented closed trigger pill, distinct group header colors (**GEMINI (FAILOVER)** purple / **CODEX CLI** cyan), and tall max-height (`min(460px, calc(100vh - 24px))`) while keeping underlying `<select>` values/events in sync.
+- Hid `#ai-acc-label-dd-container` in `#ai-copilot-popover` when `Google Gemini` is selected (since `Gemini_CLI` handles account rotation automatically).
+- Updated `switchAIFilterTab()` in `#ai-model-filter-modal` to hide `API Settings`, `🧪 Test All Models` (`#ai-test-all-models-btn`), and `#ai-modal-label-selector` on the `Gemini` tab, showing `#ai-gemini-cli-proxy-badge` (`Managed by Gemini CLI (/test & Failover Proxy)`) while keeping them active for `Groq`, `Morph`, and `OpenRouter`.
+
+**Files Modified:** `templates/index.html`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-22] - Switch to `working_models.json`, Server-Side `hidden_models.json`, and Unify Suggestion Dropdowns
 
 - Updated `_load_models_from_usage_counts()` / `GET /api/ai/models` in `app.py` to read `C:\Users\nahid\delta\ms1\Gemini_CLI\working_models.json` (written by `/test`, overridable via `GEMINI_CLI_WORKING_MODELS_PATH`), falling back to `model_prefs.json` `model_usage_counts` minus `hidden_models`.

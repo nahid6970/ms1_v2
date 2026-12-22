@@ -338,11 +338,152 @@ def _build_gemini_generate_url(model: str, api_key: str = '') -> tuple:
     is_codex = str(model or '').strip().lower().startswith('codex:')
     use_proxy = is_codex or (proxy_enabled and bool(proxy_url) and bool(proxy_key))
     if use_proxy:
+        _ensure_gemini_proxy_running()
         from urllib.parse import quote
         encoded_model = quote(str(model or '').strip(), safe='')
         encoded_key = quote(proxy_key, safe='')
         return f"{proxy_url}/v1beta/models/{encoded_model}:generateContent?key={encoded_key}", True
     return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}", False
+
+
+_GEMINI_PROXY_START_LOCK = threading.Lock()
+_GEMINI_PROXY_PROC = None
+_GEMINI_LIVE_CONFIG_PATH = os.environ.get(
+    'GEMINI_LIVE_CONFIG_PATH',
+    r'C:\Users\nahid\delta\ms1\statusbar\gemini_live_config.json',
+)
+
+
+def _is_gemini_proxy_reachable(proxy_url: str, timeout: float = 0.6) -> bool:
+    """Fast TCP check to see if the local Gemini_CLI proxy port is accepting connections."""
+    try:
+        from urllib.parse import urlparse
+        import socket
+        parsed = urlparse(proxy_url)
+        host = parsed.hostname or '127.0.0.1'
+        port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def _resolve_gemini_proxy_password() -> str:
+    """Resolve encrypted account-store password from env, tui_config.json, or gemini_live_config.json."""
+    env_pw = str(os.environ.get('GEMINI_ACCOUNTS_PASSWORD') or '').strip()
+    if env_pw:
+        return env_pw
+    cfg = get_config_val('gemini_proxy', default_factory=dict)
+    if isinstance(cfg, dict):
+        cfg_pw = str(cfg.get('password') or '').strip()
+        if cfg_pw:
+            return cfg_pw
+    try:
+        if os.path.isfile(_GEMINI_LIVE_CONFIG_PATH):
+            with open(_GEMINI_LIVE_CONFIG_PATH, 'r', encoding='utf-8') as f:
+                live_cfg = json.load(f) or {}
+            live_pw = str(live_cfg.get('cli_api_password') or '').strip()
+            if live_pw:
+                return live_pw
+    except Exception:
+        pass
+    return ''
+
+
+def _ensure_gemini_proxy_running() -> tuple:
+    """Auto-check and, if needed, start the local Gemini_CLI --proxy process.
+
+    Returns (running: bool, status: str).
+    """
+    global _GEMINI_PROXY_PROC
+    proxy_url, proxy_key, proxy_enabled = _get_gemini_proxy_config()
+    if not (proxy_enabled and proxy_url and proxy_key):
+        return False, 'disabled'
+    if _is_gemini_proxy_reachable(proxy_url):
+        return True, 'running'
+
+    cfg = get_config_val('gemini_proxy', default_factory=dict)
+    if isinstance(cfg, dict) and cfg.get('auto_start', True) is False:
+        return False, 'auto_start_disabled'
+
+    from urllib.parse import urlparse
+    parsed = urlparse(proxy_url)
+    host = parsed.hostname or '127.0.0.1'
+    port = parsed.port or 8765
+    if host not in {'127.0.0.1', 'localhost', '::1'}:
+        return False, 'remote_host'
+
+    script_path = os.path.abspath(DEFAULT_GEMINI_CLI_SCRIPT)
+    if not os.path.isfile(script_path):
+        return False, 'script_not_found'
+
+    password = _resolve_gemini_proxy_password()
+    if not password:
+        return False, 'missing_password'
+
+    with _GEMINI_PROXY_START_LOCK:
+        if _is_gemini_proxy_reachable(proxy_url):
+            return True, 'running'
+        if _GEMINI_PROXY_PROC is not None and _GEMINI_PROXY_PROC.poll() is None:
+            # Another thread started it; wait briefly for socket readiness
+            for _ in range(15):
+                time.sleep(0.25)
+                if _is_gemini_proxy_reachable(proxy_url):
+                    return True, 'started'
+            return False, 'starting_timeout'
+
+        env = os.environ.copy()
+        env['GEMINI_ACCOUNTS_PASSWORD'] = password
+        env['GEMINI_PROXY_KEY'] = proxy_key
+        env['PYTHONIOENCODING'] = 'utf-8'
+        env['PYTHONUTF8'] = '1'
+
+        cmd = [
+            sys.executable,
+            script_path,
+            '--proxy',
+            '--proxy-host', host,
+            '--proxy-port', str(port),
+        ]
+        kwargs = {
+            'cwd': os.path.dirname(script_path),
+            'env': env,
+            'stdin': subprocess.DEVNULL,
+        }
+        try:
+            log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gemini_proxy.log')
+            log_file = open(log_path, 'a', encoding='utf-8')
+            kwargs['stdout'] = log_file
+            kwargs['stderr'] = subprocess.STDOUT
+        except Exception:
+            kwargs['stdout'] = subprocess.DEVNULL
+            kwargs['stderr'] = subprocess.DEVNULL
+
+        if sys.platform == 'win32':
+            kwargs['creationflags'] = 0x08000000 | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+        else:
+            kwargs['start_new_session'] = True
+
+        try:
+            _GEMINI_PROXY_PROC = subprocess.Popen(cmd, **kwargs)
+        except Exception as exc:
+            return False, f'spawn_failed: {exc}'
+        finally:
+            try:
+                if hasattr(kwargs.get('stdout'), 'close'):
+                    kwargs['stdout'].close()
+            except Exception:
+                pass
+
+        for _ in range(24):
+            if _GEMINI_PROXY_PROC.poll() is not None:
+                return False, f'exited_{_GEMINI_PROXY_PROC.returncode}'
+            if _is_gemini_proxy_reachable(proxy_url, timeout=0.4):
+                print(f"[Gemini Proxy] Auto-started Gemini_CLI proxy on {proxy_url}")
+                return True, 'started'
+            time.sleep(0.25)
+
+        return False, 'startup_timeout'
 
 
 DEFAULT_GEMINI_CLI_SCRIPT = os.environ.get(
@@ -11648,6 +11789,19 @@ def _load_models_from_usage_counts():
         return []
 
 
+@app.route('/api/ai/proxy-status', methods=['GET'])
+def api_ai_proxy_status():
+    """Check (and optionally auto-start if ?ensure=1) the local Gemini_CLI failover proxy."""
+    ensure = request.args.get('ensure', '0') in {'1', 'true', 'yes'}
+    proxy_url, _proxy_key, proxy_enabled = _get_gemini_proxy_config()
+    if ensure:
+        running, status = _ensure_gemini_proxy_running()
+    else:
+        running = _is_gemini_proxy_reachable(proxy_url) if (proxy_enabled and proxy_url) else False
+        status = 'running' if running else ('disabled' if not proxy_enabled else 'stopped')
+    return jsonify({'running': running, 'status': status, 'url': proxy_url, 'enabled': proxy_enabled})
+
+
 @app.route('/api/ai/models', methods=['GET'])
 def api_ai_models():
     """Return working Gemini and codex:* models from Gemini_CLI/working_models.json (written by /test).
@@ -12468,6 +12622,7 @@ if __name__ == '__main__':
 
     _start_ai_reset_warmup_monitor()
     _start_project_auto_check_scheduler()
+    threading.Thread(target=_ensure_gemini_proxy_running, name="gemini-proxy-autostart", daemon=True).start()
     debug_enabled = os.environ.get("TERMINAL_TUI_DEBUG") == "1"
     
     import socket

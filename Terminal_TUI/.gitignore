@@ -1,6 +1,7 @@
 # Log files
 ai_usage.json
 app.log
+gemini_proxy.log
 *.log
 
 # Python cache and compiled files

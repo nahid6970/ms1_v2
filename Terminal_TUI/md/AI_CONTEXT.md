@@ -28,6 +28,7 @@ Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (
 - Generation: `_build_gemini_generate_url()` -> proxy `POST /v1beta/models/<model>:generateContent?key=...` (Gemini account failover + read-only ephemeral `codex:*` runs).
 - Keep the proxy running in the background; to bypass it temporarily, set `"gemini_proxy": {"enabled": false}` in `tui_config.json`.
 - Tool execution: `/api/ai-command` dynamically loads `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (overridable via `GEMINI_CLI_SCRIPT`) to reuse its `FUNCTIONS` schema catalog and `execute_tool()` (`Terminal_TUI/ai_tools.py` has been removed).
+- Auto-start & health check: `Terminal_TUI` checks `127.0.0.1:8765` at startup (background thread) and on-demand before any proxied AI request (`_ensure_gemini_proxy_running()`, also exposed at `GET /api/ai/proxy-status`). If not running, it spawns `gemini_cli.py --proxy` in the background using `GEMINI_ACCOUNTS_PASSWORD` (resolved from env var, `tui_config.json` `gemini_proxy.password`, or `gemini_live_config.json` `cli_api_password`) and `GEMINI_PROXY_KEY` in the child environment (no `--password` CLI flag). Set `"gemini_proxy": {"auto_start": false}` in `tui_config.json` to disable auto-start.
 - Cross-project integration details: `C:\Users\nahid\delta\ms1\Gemini_CLI\md\INTEGRATIONS.md`.
 
 ## Critical Invariants
