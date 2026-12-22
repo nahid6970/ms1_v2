@@ -293,7 +293,7 @@ Global bookmarks remain owned by a workspace until that workspace entry is delet
 - `POST /api/images/temp` - Upload temporary image
 
 ### Misc
-- `GET /api/ai/models` - Return Gemini and `codex:*` models collected from `Gemini_CLI/model_prefs.json` `model_usage_counts` at app startup (sorted by usage descending), plus any extra `codex:*` models from the live proxy
+- `GET /api/ai/models` - Return Gemini and `codex:*` models collected from `Gemini_CLI/model_prefs.json` `model_usage_counts` minus `hidden_models` at app startup (sorted by usage descending), plus any extra `codex:*` models from the live proxy
 - `POST /api/agent/session-title/suggest` - Suggest a concise session title via the local `Gemini_CLI` proxy (supports Gemini failover and `codex:*` models)
 - `POST /api/ai-command` - Run AI command helper (Gemini branch and `codex:*` models route through the local `Gemini_CLI` proxy; Gemini tool declarations are skipped for `codex:*`)
 - `GET /api/fonts` - List system fonts
@@ -336,7 +336,7 @@ Click the cyan `⇅` button (`#code-merger-btn`) in `#subprocess-monitor`.
 Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion execution itself. It delegates to the background HTTP proxy started from `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`.
 
 - **Config:** `_get_gemini_proxy_config()` reads `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars, then `tui_config.json` `gemini_proxy` (`{ "enabled": true, "url": "http://127.0.0.1:8765", "key": "pi-local-secret" }`).
-- **Model dropdowns:** `GET /api/ai/models` serves models snapshotted at `Terminal_TUI` startup from `Gemini_CLI/model_prefs.json` `model_usage_counts` (overridable via `GEMINI_CLI_MODEL_PREFS_PATH`, sorted by usage descending) plus any extra `codex:*` models from the proxy. Hidden visibility state is persisted server-side in the gitignored `hidden_models.json` (`GET/POST /api/ai/hidden-models`) so both `localhost` and LAN IPs stay in sync. It feeds the shared `_populateAISuggestModelSelect()` helper (`.ai-suggest-model-select`, grouped under **Gemini (Failover)** and **Codex CLI**) across:
+- **Model dropdowns:** `GET /api/ai/models` serves models snapshotted at `Terminal_TUI` startup from `Gemini_CLI/model_prefs.json` `model_usage_counts` minus `hidden_models` (overridable via `GEMINI_CLI_MODEL_PREFS_PATH`, sorted by usage descending) plus any extra `codex:*` models from the proxy. Hidden visibility state is persisted server-side in the gitignored `hidden_models.json` (`GET/POST /api/ai/hidden-models`) so both `localhost` and LAN IPs stay in sync. It feeds the shared `_populateAISuggestModelSelect()` helper (`.ai-suggest-model-select`, grouped under **Gemini (Failover)** and **Codex CLI**) across:
   - AI Copilot popover (`#ai-model-dd-menu` / `#ai-model-select` via `fetchDynamicModels('gemini')`)
   - Git commit & `.gitignore` suggestions (`#git-ai-model-select` via `populateGitAIModelDropdown()`)
   - Rclone ignorelist suggestions (`#rclone-ai-model-select` via `populateRcloneAIModelDropdown()`)

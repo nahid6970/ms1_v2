@@ -11578,7 +11578,7 @@ _MODEL_USAGE_CACHE = []
 
 
 def _load_models_from_usage_counts():
-    """Load Gemini and codex:* models from Gemini_CLI/model_prefs.json model_usage_counts (sorted desc)."""
+    """Load non-hidden Gemini and codex:* models from Gemini_CLI/model_prefs.json model_usage_counts (sorted desc)."""
     if not os.path.isfile(DEFAULT_GEMINI_CLI_MODEL_PREFS):
         return []
     try:
@@ -11587,6 +11587,11 @@ def _load_models_from_usage_counts():
         usage = data.get('model_usage_counts') or {}
         if not isinstance(usage, dict):
             return []
+        hidden = {
+            str(m).strip().removeprefix('models/')
+            for m in (data.get('hidden_models') or [])
+            if str(m).strip()
+        }
         ordered = sorted(
             usage.items(),
             key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()),
@@ -11595,7 +11600,7 @@ def _load_models_from_usage_counts():
         seen = set()
         for key, count in ordered:
             val = str(key or '').strip().removeprefix('models/')
-            if not val or val in seen:
+            if not val or val in seen or val in hidden:
                 continue
             seen.add(val)
             is_codex = val.lower().startswith('codex:')
