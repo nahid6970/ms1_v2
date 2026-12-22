@@ -5296,7 +5296,7 @@ kiro-cli whoami --format json</code></pre>
                 <input id="agent-session-title-input" type="text" maxlength="160" autocomplete="off" placeholder="Conversation title" onkeydown="if(event.key==='Enter'){event.preventDefault();saveAgentConversationTitle()}" style="width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #3b3b3b;border-radius:7px;background:#111;color:#f3f4f6;outline:none;font-size:.82rem;">
             </div>
             <div style="display:flex;align-items:center;gap:7px;padding:2px 16px 12px;flex-wrap:nowrap;">
-                <select id="agent-session-title-model-select" aria-label="Gemini model for title generation" title="Gemini model" style="height:28px;flex:none;max-width:190px;padding:3px 7px;border:1px solid rgba(168,85,247,.35);border-radius:6px;background:#111;color:#ddd;font-size:.7rem;outline:none;"></select>
+                <select id="agent-session-title-model-select" class="ai-suggest-model-select" aria-label="AI model for title generation" title="AI model for title generation" style="height:28px;flex:none;max-width:190px;"></select>
                 <button type="button" id="agent-session-title-ai-suggest-btn" data-testid="agent-session-title-ai-suggest" onclick="suggestAgentConversationTitle()" title="Generate a title with Gemini" aria-label="Generate title with Gemini" style="height:28px;flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:1px solid rgba(168,85,247,.4);border-radius:6px;background:rgba(168,85,247,.1);color:#c084fc;cursor:pointer;font-size:.72rem;font-weight:600;">
                     <span id="agent-session-title-ai-suggest-icon" aria-hidden="true">✨</span><span style="white-space:nowrap;">Suggest title</span>
                 </button>
@@ -10174,27 +10174,10 @@ npm run build:app</pre>
 
         function populateAgentSessionTitleModelDropdown() {
             const select = document.getElementById('agent-session-title-model-select');
-            if (!select) return;
-            const fallback = [
-                { val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-                { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-                { val: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-            ];
-            const available = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
-                ? DYNAMIC_AI_MODELS.gemini : fallback;
-            const hidden = typeof getHiddenModels === 'function' ? (getHiddenModels().gemini || []) : [];
-            const models = available.filter(model => !hidden.includes(model.val));
-            const preferred = localStorage.getItem('agent-session-title-model') ||
-                localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
-            select.innerHTML = '';
-            (models.length ? models : fallback).forEach(model => {
-                const option = document.createElement('option');
-                option.value = model.val;
-                option.textContent = model.label || model.val;
-                select.appendChild(option);
+            _populateAISuggestModelSelect(select, 'agent-session-title-model', () => {
+                const modal = document.getElementById('agent-session-title-modal');
+                return modal && modal.classList.contains('show');
             });
-            if ([...select.options].some(option => option.value === preferred)) select.value = preferred;
-            select.onchange = () => localStorage.setItem('agent-session-title-model', select.value);
         }
 
         function renameAgentConversation(agent, sessionId, sessionPath = '') {
@@ -10228,11 +10211,6 @@ npm run build:app</pre>
             const status = document.getElementById('agent-session-title-status');
             const apiKey = localStorage.getItem('gemini-api-key') || '';
             if (!source) return;
-            if (!apiKey) {
-                status.style.color = '#fca5a5';
-                status.textContent = 'Add a Gemini API key in AI Copilot settings.';
-                return;
-            }
             button.disabled = true;
             icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
             status.style.color = '#aaa';
@@ -25323,10 +25301,6 @@ Always wrap your **entire response** in a single markdown code block.`;
                 statusEl.style.display = msg ? '' : 'none';
             };
 
-            if (!apiKey) {
-                showStatus('No Gemini API key — add one in AI Copilot settings.', '#ef4444');
-                return;
-            }
             const model = document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
             button.disabled = true;
             icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';

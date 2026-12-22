@@ -336,10 +336,12 @@ Click the cyan `⇅` button (`#code-merger-btn`) in `#subprocess-monitor`.
 Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion execution itself. It delegates to the background HTTP proxy started from `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`.
 
 - **Config:** `_get_gemini_proxy_config()` reads `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars, then `tui_config.json` `gemini_proxy` (`{ "enabled": true, "url": "http://127.0.0.1:8765", "key": "pi-local-secret" }`).
-- **Model dropdowns:** `GET /api/ai/models` proxies `GET /v1beta/models?key=...` and feeds:
+- **Model dropdowns:** `GET /api/ai/models` proxies `GET /v1beta/models?key=...` and feeds the shared `_populateAISuggestModelSelect()` helper (`.ai-suggest-model-select`, grouped under **Gemini (Failover)** and **Codex CLI**) across:
   - AI Copilot popover (`#ai-model-dd-menu` / `#ai-model-select` via `fetchDynamicModels('gemini')`)
   - Git commit & `.gitignore` suggestions (`#git-ai-model-select` via `populateGitAIModelDropdown()`)
   - Rclone ignorelist suggestions (`#rclone-ai-model-select` via `populateRcloneAIModelDropdown()`)
+  - Code Merger file suggestions (`#cm-ai-model-select` via `populateCodeMergerAIModelDropdown()`)
+  - Agent session title suggestions (`#agent-session-title-model-select` via `populateAgentSessionTitleModelDropdown()`)
 - **Suggestion & command endpoints routed through `_build_gemini_generate_url()`:**
   - `/api/agent/session-title/suggest`
   - `/api/project/<project>/git/suggest-commit`
