@@ -471,51 +471,59 @@
         .project-list {
             flex: 1;
             overflow-y: auto;
-            padding: 12px;
+            padding: 8px 6px;
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 2px;
+        }
+        .project-list::-webkit-scrollbar {
+            width: 5px;
+        }
+        .project-list::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.22);
+            border-radius: 999px;
         }
 
         .project-filter-toggle {
-            align-self: center; width: fit-content; min-width: 0; height: 38px; display: flex; align-items: center; justify-content: center; gap: 10px; position: relative;
-            isolation: isolate; border: 1px solid var(--border-color); border-radius: 999px;
-            background: linear-gradient(180deg, rgba(255,255,255,0.035), transparent), var(--bg-main);
-            overflow: hidden; padding: 0 8px;
+            align-self: stretch; width: 100%; min-width: 0; height: 28px; display: flex; align-items: center; gap: 2px; position: relative;
+            border: 1px solid var(--border-color); border-radius: 6px;
+            background: var(--bg-main);
+            padding: 2px;
         }
         .project-filter-toggle::before {
-            content: ''; position: absolute; z-index: -1; left: 23%; right: 23%; top: 50%;
-            height: 2px; transform: translateY(-50%); background: linear-gradient(90deg, #f8fafc 0%, #facc15 50%, #60a5fa 100%);
-            opacity: 0.55; box-shadow: 0 0 5px rgba(148,163,184,0.28);
+            content: none;
         }
         .project-filter-option {
-            position: relative; flex: 0 0 28px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
-            border: 1px solid transparent; border-radius: 50%; padding: 0;
-            background: var(--bg-main); cursor: pointer; transition: transform 0.16s, background-color 0.16s, box-shadow 0.16s, border-color 0.16s;
+            position: relative; flex: 1 1 0; height: 22px; display: flex; align-items: center; justify-content: center; gap: 5px;
+            border: 1px solid transparent; border-radius: 4px; padding: 0 6px;
+            background: transparent; color: var(--text-muted); cursor: pointer;
+            transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
         }
-        .project-filter-option svg { width: 14px; height: 14px; display: block; }
-        .project-filter-option[data-filter="all"] { color: #f8fafc; }
-        .project-filter-option[data-filter="github"] { color: #facc15; }
-        .project-filter-option[data-filter="rclone"] { color: #60a5fa; }
-        .project-filter-option:hover { transform: scale(1.1); }
-        .project-filter-option:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; z-index: 1; }
-        .project-filter-option[aria-pressed="true"][data-filter="all"] { color: #111827; background: #f8fafc; border-color: #ffffff; box-shadow: 0 0 11px rgba(248,250,252,0.38); }
-        .project-filter-option[aria-pressed="true"][data-filter="github"] { color: #422006; background: #facc15; border-color: #fde047; box-shadow: 0 0 11px rgba(250,204,21,0.38); }
-        .project-filter-option[aria-pressed="true"][data-filter="rclone"] { color: #60a5fa; background: #101923; border-color: #f8fafc; box-shadow: 0 0 0 2px rgba(248,250,252,0.16), 0 0 11px rgba(96,165,250,0.55); }
+        .project-filter-option svg { width: 13px; height: 13px; display: block; flex-shrink: 0; }
+        .project-filter-option[data-filter="all"] { color: #cbd5e1; opacity: 0.72; }
+        .project-filter-option[data-filter="github"] { color: #facc15; opacity: 0.65; }
+        .project-filter-option[data-filter="rclone"] { color: #60a5fa; opacity: 0.65; }
+        .project-filter-option:hover { background: var(--bg-card-hover); opacity: 1; }
+        .project-filter-option:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; z-index: 1; }
+        .project-filter-option[aria-pressed="true"] { opacity: 1; }
+        .project-filter-option[aria-pressed="true"][data-filter="all"] { color: #f8fafc; background: rgba(248,250,252,0.12); border-color: rgba(248,250,252,0.22); }
+        .project-filter-option[aria-pressed="true"][data-filter="github"] { color: #fde047; background: rgba(250,204,21,0.14); border-color: rgba(250,204,21,0.32); }
+        .project-filter-option[aria-pressed="true"][data-filter="rclone"] { color: #7dd3fc; background: rgba(96,165,250,0.14); border-color: rgba(96,165,250,0.34); }
 
         /* Project Card item */
         .project-card {
-            background-color: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: 0;
-            padding: 10px 14px; 
+            background-color: transparent;
+            border: 1px solid transparent;
+            border-left: 2px solid transparent;
+            border-radius: 6px;
+            padding: 6px 9px;
             cursor: pointer;
-            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: background-color 0.12s ease, border-color 0.12s ease;
             position: relative;
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            gap: 2px;
+            gap: 1px;
             flex-shrink: 0;
             user-select: none;
             -webkit-user-select: none;
@@ -524,56 +532,41 @@
         }
 
         .project-card::before {
-            content: '';
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 4px;
-            background-color: var(--card-accent-color, var(--accent-color));
-            opacity: 0.35;
-            transition: all 0.25s ease;
+            content: none;
         }
 
         .project-card:hover {
             background-color: var(--bg-card-hover);
-            transform: translateY(-2px);
         }
 
         .project-card.active {
-            background-color: var(--accent-glow);
-            border-color: var(--accent-color);
-            box-shadow: 0 0 15px var(--accent-glow);
+            background-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 13%, transparent);
+            border-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 24%, transparent);
+            border-left-color: var(--card-accent-color, var(--accent-color));
+            box-shadow: none;
         }
 
         .project-card.dragging {
             opacity: 0.45;
             border: 1px dashed var(--accent-color) !important;
             background-color: var(--accent-glow) !important;
-            transform: scale(0.98);
-        }
-
-        .project-card.active::before,
-        .project-card:hover::before {
-            opacity: 1;
         }
 
         .project-card.running {
-            /* Running state is denoted by the green active-dot in the title */
+            /* Running state is denoted by the active dot in the title */
         }
 
         .project-title-container {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 8px;
-            margin-right: -6px; 
-            margin-bottom: 2px;
+            gap: 6px;
+            margin: 0;
         }
 
         .project-title {
-            font-size: 0.92rem;
-            font-weight: 600;
+            font-size: 0.82rem;
+            font-weight: 500;
             color: var(--text-primary);
             white-space: nowrap;
             overflow: hidden;
@@ -584,6 +577,10 @@
             flex: 1 1 auto;
             min-width: 0;
             pointer-events: none;
+        }
+
+        .project-card.active .project-title {
+            font-weight: 600;
         }
 
         .category-badge {
@@ -773,24 +770,72 @@
         }
 
         .workspace-header {
-            padding: 16px 24px;
+            padding: 0 12px;
             background-color: var(--bg-sidebar);
             border-bottom: 1px solid var(--border-color);
             display: flex;
             align-items: center;
             justify-content: space-between;
-            height: 64px;
+            height: 46px;
+            gap: 8px;
             transition: padding-left 0.3s ease;
+        }
+
+        .workspace-header .action-btn {
+            height: 30px !important;
+            min-height: 30px !important;
+            border-radius: 6px !important;
+            background-color: transparent !important;
+            border-color: transparent !important;
+            transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease !important;
+        }
+        .workspace-header .action-btn:hover {
+            background-color: var(--bg-card-hover) !important;
+            border-color: var(--border-color) !important;
+        }
+        .workspace-header .action-btn:not(#bookmark-dropdown-btn):not(#workspace-selector-btn) {
+            width: 30px !important;
+        }
+        .workspace-header #workspace-selector-btn {
+            background-color: var(--bg-main) !important;
+            border-color: var(--border-color) !important;
+            border-radius: 6px !important;
+            padding: 0 9px !important;
+        }
+        .workspace-header #workspace-selector-btn:hover {
+            border-color: rgba(148, 163, 184, 0.4) !important;
+        }
+        .workspace-header #quick-path-input-wrap {
+            height: 30px !important;
+            background-color: var(--bg-main) !important;
+            border: 1px solid transparent !important;
+            border-radius: 6px !important;
+        }
+        .workspace-header #quick-path-input-wrap:hover {
+            border-color: var(--border-color) !important;
+        }
+        .workspace-header #quick-path-input-wrap:focus-within {
+            border-color: var(--accent-color) !important;
+        }
+        .workspace-header #quick-path-dropdown,
+        .workspace-header #workspace-selector-dropdown-content,
+        .workspace-header #bookmark-dropdown-content {
+            top: 34px !important;
+        }
+        .workspace-header #header-toolbar-divider {
+            height: 16px !important;
+            margin: 0 2px !important;
+            opacity: 0.7;
         }
 
         .workspace-title-info {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 4px;
             min-width: 0;
             overflow: visible;
             flex: 1;
-            margin-right: 12px;
+            margin-right: 6px;
         }
 
         #project-specific-actions [data-user-hidden="true"] {
@@ -800,7 +845,7 @@
         #workspace-header-reorderable-actions {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 2px;
             flex: none;
         }
         #workspace-header-reorderable-actions > .workspace-header-reorderable-action {
@@ -2403,10 +2448,13 @@
     <!-- Left Sidebar: Workspaces -->
     <div class="sidebar">
         <div class="sidebar-inner-wrapper" style="flex-shrink: 0; display: flex; flex-direction: column; height: 100%;">
-            <div class="sidebar-header" style="gap: 8px; padding: 16px 16px 12px 16px; flex-direction: column; align-items: stretch;">
-                <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center;">
-                    <button onclick="toggleSidebar()" title="Hide sidebar" style="position:absolute; left:0; top:0; bottom:0; width:42px; background:rgba(255,255,255,0.9); border:none; border-right:1px solid var(--border-color); cursor:pointer; color:#111; display:flex; align-items:center; justify-content:center; transition:all 0.15s; border-radius:6px 0 0 6px; z-index:1;" onmouseenter="this.style.background='rgba(255,255,255,1)'" onmouseleave="this.style.background='rgba(255,255,255,0.9)'">«</button>
-                    <input type="text" id="search-input" class="search-input" placeholder="Search workspaces..." oninput="handleSearch()" autocomplete="off" style="flex: 1; width:100%; height: 32px; padding: 6px 10px 6px 48px; font-size: 0.85rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;">
+            <div class="sidebar-header" style="gap: 6px; padding: 10px 10px 8px 10px; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--border-color);">
+                <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center; gap:6px;">
+                    <button onclick="toggleSidebar()" title="Hide sidebar" aria-label="Hide sidebar" style="flex:0 0 28px; width:28px; height:28px; background:transparent; border:1px solid transparent; border-radius:6px; cursor:pointer; color:var(--text-secondary); display:flex; align-items:center; justify-content:center; transition:all 0.14s;" onmouseenter="this.style.background='var(--bg-card-hover)'; this.style.color='var(--text-primary)'; this.style.borderColor='var(--border-color)'" onmouseleave="this.style.background='transparent'; this.style.color='var(--text-secondary)'; this.style.borderColor='transparent'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
+                    <div style="position:relative; flex:1; min-width:0; display:flex; align-items:center;">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute; left:8px; color:var(--text-muted); pointer-events:none; opacity:0.75;" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="search-input" class="search-input" placeholder="Search workspaces..." oninput="handleSearch()" autocomplete="off" style="flex: 1; width:100%; height: 28px; padding: 4px 8px 4px 26px; font-size: 0.79rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;">
+                    </div>
                 </div>
                 <div class="project-filter-toggle" id="sidebar-project-filter" role="group" aria-label="Filter projects">
                     <button type="button" class="project-filter-option" data-filter="all" onclick="setProjectFilter('all')" title="Show all projects" aria-label="Show all projects" aria-pressed="true"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><g transform="matrix(1.1485 0 0 1.2471 -1.233 -1.917)"><path d="M8.04 10.471 2.938 7.953l2.085-1.03-.932-.46-3.017 1.49L8.04 11.39l6.965-3.437-3.017-1.49-.93.46 2.084 1.03z"/><path d="M8.04 13.448 2.938 10.93 5.023 9.9l-.932-.46-3.017 1.49 6.966 3.437 6.965-3.437-3.017-1.49-.93.46 2.084 1.03z"/><path d="M8.04 1.537 1.074 4.974 8.04 8.41l6.965-3.437zm0 .919 5.102 2.518L8.04 7.492 2.938 4.974z"/></g></svg></button>
@@ -6236,30 +6284,16 @@ npm run build:app</pre>
                     renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
                 };
                 
-                // Apply card customization style
+                // Apply subtle flat accent styling
                 const isCardActive = activeProject === proj.name;
-                if (proj.cardTheme) {
-                    card.style.backgroundColor = proj.cardTheme.bgColor;
-                    card.style.borderColor = isCardActive ? proj.cardTheme.accentColor : 'var(--border-color)';
-                    if (isCardActive) {
-                        card.style.boxShadow = `0 0 15px ${proj.cardTheme.accentColor}40`;
-                    } else {
-                        card.style.boxShadow = '';
-                    }
+                if (proj.cardTheme && proj.cardTheme.accentColor) {
                     card.style.setProperty('--card-accent-color', proj.cardTheme.accentColor);
-
-                    // Hover effects using project custom accent color
-                    card.onmouseenter = () => {
-                        card.style.borderColor = proj.cardTheme.accentColor;
-                        if (!isCardActive) {
-                            card.style.boxShadow = `0 0 8px ${proj.cardTheme.accentColor}25`;
-                        }
-                    };
-                    card.onmouseleave = () => {
-                        card.style.borderColor = isCardActive ? proj.cardTheme.accentColor : 'var(--border-color)';
-                        card.style.boxShadow = isCardActive ? `0 0 15px ${proj.cardTheme.accentColor}40` : '';
-                    };
                 }
+                card.style.backgroundColor = '';
+                card.style.borderColor = '';
+                card.style.boxShadow = '';
+                card.onmouseenter = null;
+                card.onmouseleave = null;
                 
                 card.onclick = () => selectProject(proj.name);
                 
@@ -6278,19 +6312,18 @@ npm run build:app</pre>
 
                 const title = document.createElement('span');
                 title.className = 'project-title';
-                if (proj.cardTheme) {
-                    title.style.color = proj.cardTheme.textColor;
-                }
 
-                // Show green active dot inside title if session is running
+                // Status / color swatch dot
+                const dot = document.createElement('span');
                 if (proj.is_active) {
-                    const dot = document.createElement('span');
+                    const dotColor = (proj.cardTheme && proj.cardTheme.accentColor) ? proj.cardTheme.accentColor : '#10b981';
                     dot.className = 'active-dot';
-                    dot.style.marginRight = '6px';
-                    dot.style.flexShrink = '0';
+                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};box-shadow:0 0 5px ${dotColor};flex-shrink:0;`;
                     dot.title = 'Running session';
-                    title.appendChild(dot);
+                } else {
+                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${(proj.cardTheme && proj.cardTheme.accentColor) ? proj.cardTheme.accentColor : 'rgba(148,163,184,0.28)'};opacity:${(proj.cardTheme && proj.cardTheme.accentColor) ? '0.55' : '1'};flex-shrink:0;`;
                 }
+                title.appendChild(dot);
 
                 const titleTextSpan = document.createElement('span');
                 titleTextSpan.className = 'project-title-text';
@@ -6302,8 +6335,8 @@ npm run build:app</pre>
                     const pin = document.createElement('span');
                     pin.title = 'Pinned workspace';
                     pin.setAttribute('aria-label', 'Pinned workspace');
-                    pin.style.cssText = 'display:inline-flex;align-items:center;margin-left:5px;color:var(--card-accent-color, var(--accent-color));';
-                    pin.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M13.6318 8.22382L13.2654 7.85744C11.7353 6.32736 10.9703 5.56232 10.1409 5.56299C9.86995 5.56321 9.60189 5.61847 9.35297 5.72542C8.59095 6.05283 8.19087 7.05807 7.39072 9.06855L7.33281 9.21406C7.10596 9.78403 6.99254 10.069 6.8104 10.2989C6.67221 10.4733 6.50589 10.6235 6.31829 10.7431C6.071 10.9009 5.77593 10.9846 5.18578 11.1521C4.27067 11.4118 3.81311 11.5417 3.61005 11.8186C3.45915 12.0244 3.39264 12.2802 3.42416 12.5334C3.46657 12.8742 3.80289 13.2105 4.47554 13.8832L7.60603 17.0137C8.27867 17.6863 8.61499 18.0226 8.95577 18.065C9.20903 18.0966 9.46475 18.03 9.67057 17.8791C9.94751 17.6761 10.0774 17.2185 10.3371 16.3034C10.5046 15.7133 10.5883 15.4182 10.7461 15.1709C10.8657 14.9833 11.0159 14.817 11.1903 14.6788C11.4202 14.4967 11.7052 14.3832 12.2751 14.1564L12.4206 14.0985C14.4311 13.2983 15.4364 12.8982 15.7638 12.1362C15.8707 11.8873 15.926 11.6192 15.9262 11.3483C15.9269 10.5189 15.1618 9.7539 13.6318 8.22382Z" stroke="currentColor" stroke-width="1.5"/><path d="M3.34679 18.142L6.04053 15.4482" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M22 8H17M22 12.5H18M22 17H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+                    pin.style.cssText = 'display:inline-flex;align-items:center;margin-left:2px;opacity:0.72;color:var(--card-accent-color, var(--accent-color));flex-shrink:0;';
+                    pin.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M13.6318 8.22382L13.2654 7.85744C11.7353 6.32736 10.9703 5.56232 10.1409 5.56299C9.86995 5.56321 9.60189 5.61847 9.35297 5.72542C8.59095 6.05283 8.19087 7.05807 7.39072 9.06855L7.33281 9.21406C7.10596 9.78403 6.99254 10.069 6.8104 10.2989C6.67221 10.4733 6.50589 10.6235 6.31829 10.7431C6.071 10.9009 5.77593 10.9846 5.18578 11.1521C4.27067 11.4118 3.81311 11.5417 3.61005 11.8186C3.45915 12.0244 3.39264 12.2802 3.42416 12.5334C3.46657 12.8742 3.80289 13.2105 4.47554 13.8832L7.60603 17.0137C8.27867 17.6863 8.61499 18.0226 8.95577 18.065C9.20903 18.0966 9.46475 18.03 9.67057 17.8791C9.94751 17.6761 10.0774 17.2185 10.3371 16.3034C10.5046 15.7133 10.5883 15.4182 10.7461 15.1709C10.8657 14.9833 11.0159 14.817 11.1903 14.6788C11.4202 14.4967 11.7052 14.3832 12.2751 14.1564L12.4206 14.0985C14.4311 13.2983 15.4364 12.8982 15.7638 12.1362C15.8707 11.8873 15.926 11.6192 15.9262 11.3483C15.9269 10.5189 15.1618 9.7539 13.6318 8.22382Z" stroke="currentColor" stroke-width="1.5"/><path d="M3.34679 18.142L6.04053 15.4482" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M22 8H17M22 12.5H18M22 17H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
                     title.appendChild(pin);
                 }
                 titleContainer.appendChild(title);
@@ -6321,9 +6354,7 @@ npm run build:app</pre>
                 const path = document.createElement('div');
                 path.className = 'project-path';
                 path.innerText = proj.path;
-                if (proj.cardTheme) {
-                    path.style.color = proj.cardTheme.pathColor;
-                }
+                path.style.paddingLeft = '13px';
                 
                 const showPathsSetting = localStorage.getItem('show-workspace-paths') !== 'false';
                 if (showPathsSetting) {
