@@ -11513,39 +11513,144 @@ def api_save_backup():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-@app.route('/api/ai/models', methods=['GET'])
-def api_ai_models():
-    """Return available Gemini and codex:* models from the local Gemini_CLI failover proxy."""
-    proxy_url, proxy_key, proxy_enabled = _get_gemini_proxy_config()
-    if not (proxy_enabled and proxy_url and proxy_key):
-        return jsonify({'models': [], 'source': 'disabled', 'error': 'Gemini_CLI proxy is disabled.'}), 200
+HIDDEN_MODELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hidden_models.json')
+_HIDDEN_MODELS_LOCK = threading.Lock()
+_DEFAULT_HIDDEN_MODELS = {'gemini': [], 'groq': [], 'morph': [], 'openrouter': []}
+
+
+def _normalize_hidden_models(raw):
+    out = {k: [] for k in _DEFAULT_HIDDEN_MODELS}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if not isinstance(v, list):
+                continue
+            key = str(k).strip().lower()
+            seen = set()
+            cleaned = []
+            for item in v:
+                s = str(item or '').strip()
+                if s and s not in seen:
+                    seen.add(s)
+                    cleaned.append(s)
+            out[key] = cleaned
+    return out
+
+
+def _read_hidden_models():
+    with _HIDDEN_MODELS_LOCK:
+        if not os.path.exists(HIDDEN_MODELS_FILE):
+            return {k: list(v) for k, v in _DEFAULT_HIDDEN_MODELS.items()}
+        try:
+            with open(HIDDEN_MODELS_FILE, 'r', encoding='utf-8') as f:
+                return _normalize_hidden_models(json.load(f))
+        except Exception:
+            return {k: list(v) for k, v in _DEFAULT_HIDDEN_MODELS.items()}
+
+
+def _write_hidden_models(data):
+    normalized = _normalize_hidden_models(data)
+    with _HIDDEN_MODELS_LOCK:
+        tmp_path = HIDDEN_MODELS_FILE + '.tmp'
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            json.dump(normalized, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, HIDDEN_MODELS_FILE)
+    return normalized
+
+
+@app.route('/api/ai/hidden-models', methods=['GET', 'POST'])
+def api_ai_hidden_models():
+    if request.method == 'GET':
+        return jsonify({
+            'hidden': _read_hidden_models(),
+            'exists': os.path.exists(HIDDEN_MODELS_FILE),
+        })
+    payload = request.get_json(silent=True) or {}
+    hidden = payload.get('hidden', payload)
+    saved = _write_hidden_models(hidden)
+    return jsonify({'success': True, 'hidden': saved})
+
+
+DEFAULT_GEMINI_CLI_MODEL_PREFS = os.environ.get(
+    'GEMINI_CLI_MODEL_PREFS_PATH',
+    r'C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json',
+)
+_MODEL_USAGE_CACHE = []
+
+
+def _load_models_from_usage_counts():
+    """Load Gemini and codex:* models from Gemini_CLI/model_prefs.json model_usage_counts (sorted desc)."""
+    if not os.path.isfile(DEFAULT_GEMINI_CLI_MODEL_PREFS):
+        return []
     try:
-        import requests as _requests
-        from urllib.parse import quote
-        res = _requests.get(f"{proxy_url}/v1beta/models?key={quote(proxy_key, safe='')}", timeout=15)
-        if not res.ok:
-            return jsonify({'models': [], 'source': 'proxy', 'error': f"Proxy returned HTTP {res.status_code}"}), 502
-        data = res.json() or {}
+        with open(DEFAULT_GEMINI_CLI_MODEL_PREFS, 'r', encoding='utf-8') as f:
+            data = json.load(f) or {}
+        usage = data.get('model_usage_counts') or {}
+        if not isinstance(usage, dict):
+            return []
+        ordered = sorted(
+            usage.items(),
+            key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()),
+        )
         out = []
-        for m in data.get('models', []) or []:
-            if not isinstance(m, dict):
+        seen = set()
+        for key, count in ordered:
+            val = str(key or '').strip().removeprefix('models/')
+            if not val or val in seen:
                 continue
-            raw_name = str(m.get('name') or '').strip()
-            val = raw_name.removeprefix('models/')
-            if not val:
-                continue
-            methods = m.get('supportedGenerationMethods') or []
-            if methods and 'generateContent' not in methods:
-                continue
-            provider = str(m.get('provider') or ('codex' if val.lower().startswith('codex:') else 'gemini')).strip().lower()
+            seen.add(val)
+            is_codex = val.lower().startswith('codex:')
             out.append({
                 'val': val,
-                'label': str(m.get('displayName') or val),
-                'provider': provider,
+                'label': f"{val[6:]} (Codex)" if is_codex else val,
+                'provider': 'codex' if is_codex else 'gemini',
+                'uses': int(count or 0),
             })
-        return jsonify({'models': out, 'source': 'proxy'})
-    except Exception as exc:
-        return jsonify({'models': [], 'source': 'proxy', 'error': str(exc)}), 502
+        return out
+    except Exception:
+        return []
+
+
+# Snapshot at Terminal_TUI startup (refreshed on restart)
+_MODEL_USAGE_CACHE = _load_models_from_usage_counts()
+
+
+@app.route('/api/ai/models', methods=['GET'])
+def api_ai_models():
+    """Return models collected from Gemini_CLI/model_prefs.json model_usage_counts at app startup.
+
+    Also appends any extra codex:* models from the live proxy if available.
+    """
+    models = list(_MODEL_USAGE_CACHE)
+    if not models:
+        models = _load_models_from_usage_counts()
+    seen = {m['val'] for m in models}
+    proxy_url, proxy_key, proxy_enabled = _get_gemini_proxy_config()
+    if proxy_enabled and proxy_url and proxy_key:
+        try:
+            import requests as _requests
+            from urllib.parse import quote
+            res = _requests.get(f"{proxy_url}/v1beta/models?key={quote(proxy_key, safe='')}", timeout=5)
+            if res.ok:
+                data = res.json() or {}
+                for m in data.get('models', []) or []:
+                    if not isinstance(m, dict):
+                        continue
+                    val = str(m.get('name') or '').strip().removeprefix('models/')
+                    if not val or val in seen:
+                        continue
+                    provider = str(m.get('provider') or ('codex' if val.lower().startswith('codex:') else 'gemini')).strip().lower()
+                    if provider == 'codex' or val.lower().startswith('codex:'):
+                        seen.add(val)
+                        models.append({
+                            'val': val,
+                            'label': str(m.get('displayName') or val),
+                            'provider': 'codex',
+                        })
+        except Exception:
+            pass
+    if models:
+        return jsonify({'models': models, 'source': 'model_usage_counts'})
+    return jsonify({'models': [], 'source': 'model_usage_counts', 'error': 'No models found in model_usage_counts.'}), 200
 
 
 @app.route('/api/ai-usage', methods=['GET'])

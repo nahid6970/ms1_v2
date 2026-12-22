@@ -19441,11 +19441,10 @@ npm run build:app</pre>
                 sel.onchange = () => localStorage.setItem(storageKey, sel.value);
             }
 
-            const cached = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
-                ? DYNAMIC_AI_MODELS.gemini : fallback;
-            _fillSelect(cached);
+            // Show a brief loading placeholder instead of stale localStorage models from another origin/direct API
+            sel.innerHTML = '<option value="">Loading models…</option>';
 
-            fetch('/api/ai/models')
+            fetch('/api/ai/models', { cache: 'no-store' })
                 .then(r => r.ok ? r.json() : null)
                 .then(data => {
                     const fetched = Array.isArray(data?.models) ? data.models : [];
@@ -19454,12 +19453,18 @@ npm run build:app</pre>
                             DYNAMIC_AI_MODELS['gemini'] = fetched;
                             try { localStorage.setItem('ai-dynamic-models', JSON.stringify(DYNAMIC_AI_MODELS)); } catch(e) {}
                         }
-                        if (!shouldRefreshFn || shouldRefreshFn()) {
-                            _fillSelect(fetched);
-                        }
+                        _fillSelect(fetched);
+                    } else {
+                        const cached = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
+                            ? DYNAMIC_AI_MODELS.gemini : fallback;
+                        _fillSelect(cached);
                     }
                 })
-                .catch(() => {});
+                .catch(() => {
+                    const cached = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
+                        ? DYNAMIC_AI_MODELS.gemini : fallback;
+                    _fillSelect(cached);
+                });
         }
 
         function populateRcloneAIModelDropdown() {
@@ -21762,17 +21767,55 @@ Always wrap your **entire response** in a single markdown code block.`;
             openrouter: []
         };
 
-        function getHiddenModels() {
+        let _HIDDEN_MODELS_CACHE = (() => {
             try {
-                return JSON.parse(localStorage.getItem('ai-hidden-models')) || { gemini: [], groq: [], morph: [], openrouter: [] };
-            } catch(e) {
-                return { gemini: [], groq: [], morph: [], openrouter: [] };
-            }
+                const parsed = JSON.parse(localStorage.getItem('ai-hidden-models'));
+                if (parsed && typeof parsed === 'object') {
+                    return { gemini: [], groq: [], morph: [], openrouter: [], ...parsed };
+                }
+            } catch(e) {}
+            return { gemini: [], groq: [], morph: [], openrouter: [] };
+        })();
+
+        function getHiddenModels() {
+            return _HIDDEN_MODELS_CACHE;
         }
 
         function saveHiddenModels(hidden) {
-            localStorage.setItem('ai-hidden-models', JSON.stringify(hidden));
+            const normalized = { gemini: [], groq: [], morph: [], openrouter: [], ...(hidden || {}) };
+            _HIDDEN_MODELS_CACHE = normalized;
+            try { localStorage.setItem('ai-hidden-models', JSON.stringify(normalized)); } catch(e) {}
+            fetch('/api/ai/hidden-models', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hidden: normalized }),
+            }).catch(() => {});
         }
+
+        // Load shared hidden models from server-side hidden_models.json (shared across localhost / LAN IP)
+        (async function loadServerHiddenModels() {
+            try {
+                const res = await fetch('/api/ai/hidden-models', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const serverHidden = data && data.hidden && typeof data.hidden === 'object' ? data.hidden : null;
+                if (!serverHidden) return;
+                const serverHasAny = Object.values(serverHidden).some(arr => Array.isArray(arr) && arr.length > 0);
+                const localHasAny = Object.values(_HIDDEN_MODELS_CACHE).some(arr => Array.isArray(arr) && arr.length > 0);
+                if (!data.exists && !serverHasAny && localHasAny) {
+                    // One-time migration from browser localStorage to hidden_models.json
+                    saveHiddenModels(_HIDDEN_MODELS_CACHE);
+                    return;
+                }
+                _HIDDEN_MODELS_CACHE = { gemini: [], groq: [], morph: [], openrouter: [], ...serverHidden };
+                try { localStorage.setItem('ai-hidden-models', JSON.stringify(_HIDDEN_MODELS_CACHE)); } catch(e) {}
+                if (typeof handleAIProviderChange === 'function') handleAIProviderChange();
+                const filterModal = document.getElementById('ai-model-filter-modal');
+                if (filterModal && filterModal.classList.contains('show') && typeof renderFilterModelsList === 'function') {
+                    renderFilterModelsList();
+                }
+            } catch(e) {}
+        })();
 
         let DYNAMIC_AI_MODELS = {};
         try {
