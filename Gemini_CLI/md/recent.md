@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-23] - Allow trusted proxy callers to select Codex workspace and sandbox
+**What We Accomplished:**
+- Extended `_run_codex_proxy_request()` to honor optional `_codex_cwd` and `_codex_sandbox` request fields, allowing local callers such as Terminal TUI to run ephemeral Codex turns in an existing workspace with either `read-only` or `workspace-write` sandbox access.
+- Kept the default isolated temporary directory and `read-only` sandbox. Invalid sandbox values and unusable requested directories fall back to the safe defaults.
+**Files Modified:** `gemini_cli.py`, `md/INTEGRATIONS.md`, `md/recent.md`.
+
 Session history is maintained without archiving. Existing entries were retained in their original files during this documentation reorganization:
 
 - [recent.md](recent.md)

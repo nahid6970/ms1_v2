@@ -5882,28 +5882,52 @@ def _extract_gemini_payload_prompt(payload: Dict[str, Any]) -> Tuple[Optional[st
 
 
 def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Run a read-only, ephemeral Codex text turn and wrap it as a Gemini generateContent response."""
+    """Run an ephemeral Codex turn and wrap it as a Gemini generateContent response.
+
+    Optional `_codex_cwd` (and `_codex_sandbox` in {'read-only', 'workspace-write'})
+    in the payload allows trusted local callers such as Terminal_TUI to run Codex
+    in a specific workspace directory. Defaults to a temp folder with read-only sandbox.
+    """
     import tempfile
 
     system_instruction, prompt_text = _extract_gemini_payload_prompt(payload)
     if not prompt_text:
         raise ValueError("Request payload did not contain any prompt text.")
 
-    proxy_log("event=attempt mode=codex", account="codex-cli", model=model_name)
+    req_cwd = str(payload.get("_codex_cwd") or "").strip()
+    req_sandbox = str(payload.get("_codex_sandbox") or "read-only").strip().lower()
+    if req_sandbox not in {"read-only", "workspace-write"}:
+        req_sandbox = "read-only"
+
+    proxy_log(f"event=attempt mode=codex sandbox={req_sandbox}", account="codex-cli", model=model_name)
     client = CodexExecClient()
-    with tempfile.TemporaryDirectory(prefix="codex_proxy_") as tmp_dir:
+    if req_cwd and Path(req_cwd).is_dir():
         result = client.run_turn(
             model=model_name,
             prompt=prompt_text,
-            cwd=Path(tmp_dir),
+            cwd=Path(req_cwd).resolve(),
             system_instruction=system_instruction,
             enable_mcp=False,
             enable_deskdive=False,
             no_memory=True,
             raw_output=True,
-            sandbox_mode="read-only",
+            sandbox_mode=req_sandbox,
             ephemeral=True,
         )
+    else:
+        with tempfile.TemporaryDirectory(prefix="codex_proxy_") as tmp_dir:
+            result = client.run_turn(
+                model=model_name,
+                prompt=prompt_text,
+                cwd=Path(tmp_dir),
+                system_instruction=system_instruction,
+                enable_mcp=False,
+                enable_deskdive=False,
+                no_memory=True,
+                raw_output=True,
+                sandbox_mode="read-only",
+                ephemeral=True,
+            )
     reply_text = str(result.get("text") or "")
     record_proxy_model_usage(model_name)
     record_account_model_usage("codex-cli", model_name)
