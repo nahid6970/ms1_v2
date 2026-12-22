@@ -87,6 +87,7 @@ MAX_TEXT_CHARS = 12000
 DEFAULT_MODEL_LIST_LIMIT = 12
 MODELS_PAGE_SIZE = 1000
 MODEL_PREFS_FILE = Path(__file__).with_name("model_prefs.json")
+WORKING_MODELS_FILE = Path(__file__).with_name("working_models.json")
 TOOLS_FILE = Path(__file__).with_name("tools.json")
 PROMPT_HISTORY_FILE = Path(__file__).with_name("prompt_history.txt")
 API_ACCOUNTS_FILE = Path(__file__).with_name("api_accounts.lock")
@@ -5308,6 +5309,19 @@ def list_codex_models() -> List[Dict[str, Any]]:
     return models
 
 
+def _codex_config_has_deskdive() -> bool:
+    """Return True if the active Codex config.toml defines [mcp_servers.deskdive]."""
+    codex_home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+    cfg_path = codex_home / "config.toml"
+    if not cfg_path.is_file():
+        return False
+    try:
+        content = cfg_path.read_text(encoding="utf-8", errors="replace")
+        return bool(re.search(r"^\s*\[mcp_servers\.deskdive\]\s*$", content, flags=re.MULTILINE))
+    except Exception:
+        return False
+
+
 def _build_codex_mcp_config_args(
     cwd: Path,
     *,
@@ -5315,8 +5329,10 @@ def _build_codex_mcp_config_args(
     enable_mcp: bool = True,
     enable_deskdive: bool = True,
 ) -> List[str]:
+    has_deskdive_cfg = _codex_config_has_deskdive()
+    disable_deskdive_args = ["-c", "mcp_servers.deskdive.enabled=false"] if has_deskdive_cfg else []
     if not enable_mcp or not CODEX_MCP_SERVER_SCRIPT.exists():
-        return [] if enable_mcp and enable_deskdive else ["-c", "mcp_servers.deskdive.enabled=false"]
+        return [] if (enable_mcp and enable_deskdive) else disable_deskdive_args
     py_exe = sys.executable
     script_path = str(CODEX_MCP_SERVER_SCRIPT.resolve())
     prefix = f"mcp_servers.{CODEX_MCP_SERVER_NAME}"
@@ -5332,8 +5348,9 @@ def _build_codex_mcp_config_args(
             "-c", 'mcp_servers.deskdive.enabled=true',
         ]
     else:
-        # Explicitly disable to override any global [mcp_servers.deskdive] in ~/.codex/config.toml
-        deskdive_args = ["-c", "mcp_servers.deskdive.enabled=false"]
+        # Only override if [mcp_servers.deskdive] exists in the active config.toml;
+        # otherwise Codex errors with "invalid transport in mcp_servers.deskdive".
+        deskdive_args = disable_deskdive_args
     return [
         "-c", f"{prefix}.command={json.dumps(py_exe)}",
         "-c", f"{prefix}.args=[{json.dumps(script_path)}]",
@@ -5757,6 +5774,79 @@ def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[s
     }
 
 
+def load_working_models() -> List[Dict[str, Any]]:
+    """Read working_models.json written by /test (returns [] if missing/invalid)."""
+    if not WORKING_MODELS_FILE.exists():
+        return []
+    try:
+        raw = json.loads(WORKING_MODELS_FILE.read_text(encoding="utf-8"))
+        items = raw.get("models", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+        out: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            slug = str(item.get("id") or item.get("name") or "").strip().removeprefix("models/")
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            is_codex = is_codex_model(slug)
+            out.append({
+                "id": slug,
+                "name": f"models/{slug}",
+                "displayName": str(item.get("displayName") or (f"{strip_codex_model_prefix(slug)} (Codex)" if is_codex else slug)),
+                "supportedGenerationMethods": ["generateContent"],
+                "provider": str(item.get("provider") or ("codex" if is_codex else "gemini")).lower(),
+                "uses": int(item.get("uses") or 0),
+            })
+        return out
+    except Exception:
+        return []
+
+
+def write_working_models(
+    passed_models: List[Dict[str, Any]],
+    model_usage_counts: Dict[str, int],
+) -> str:
+    """Write working_models.json with passing Gemini models from /test plus discovered codex:* models."""
+    try:
+        entries: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for m in passed_models:
+            slug = model_name(m).strip().removeprefix("models/")
+            if not slug or is_codex_model(slug) or slug in seen:
+                continue
+            seen.add(slug)
+            entries.append({
+                "id": slug,
+                "displayName": str(m.get("displayName") or slug),
+                "provider": "gemini",
+                "uses": int(model_usage_counts.get(slug, 0) or 0),
+            })
+        for m in list_codex_models():
+            slug = str(m.get("name") or "").strip().removeprefix("models/")
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            entries.append({
+                "id": slug,
+                "displayName": str(m.get("displayName") or f"{strip_codex_model_prefix(slug)} (Codex)"),
+                "provider": "codex",
+                "uses": int(model_usage_counts.get(slug, 0) or 0),
+            })
+        entries.sort(key=lambda item: (-int(item.get("uses") or 0), str(item.get("id") or "").lower()))
+        payload = {
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "models": entries,
+        }
+        tmp_path = WORKING_MODELS_FILE.with_suffix(WORKING_MODELS_FILE.suffix + ".tmp")
+        tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp_path, WORKING_MODELS_FILE)
+        return f"Updated {WORKING_MODELS_FILE.name} with {len(entries)} working model(s)."
+    except Exception as exc:
+        return f"Could not write {WORKING_MODELS_FILE.name}: {exc}"
+
+
 class GeminiProxyHandler(BaseHTTPRequestHandler):
     router: GeminiFailoverRouter
     proxy_key: str
@@ -5791,29 +5881,48 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
         models: List[Dict[str, Any]] = []
         seen: set[str] = set()
 
-        # 1. Primary source: Gemini_CLI model_prefs.json -> model_usage_counts (sorted by usage desc)
-        try:
-            prefs = load_model_prefs()
-            usage_counts = prefs.get("model_usage_counts") or {}
-            if isinstance(usage_counts, dict):
-                sorted_usage = sorted(
-                    usage_counts.items(),
-                    key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()),
-                )
-                for key, _count in sorted_usage:
-                    slug = str(key).strip().removeprefix("models/")
-                    if not slug or slug in seen:
-                        continue
-                    seen.add(slug)
-                    is_codex = is_codex_model(slug)
-                    models.append({
-                        "name": f"models/{slug}",
-                        "displayName": f"{strip_codex_model_prefix(slug)} (Codex)" if is_codex else slug,
-                        "supportedGenerationMethods": ["generateContent"],
-                        "provider": "codex" if is_codex else "gemini",
-                    })
-        except Exception as exc:
-            proxy_log(f"event=list_models_error reason={str(exc)[:120]}")
+        # 1. Primary source: working_models.json written by /test
+        for item in load_working_models():
+            slug = str(item.get("id") or "").strip()
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            models.append({
+                "name": f"models/{slug}",
+                "displayName": str(item.get("displayName") or slug),
+                "supportedGenerationMethods": ["generateContent"],
+                "provider": str(item.get("provider") or "gemini"),
+            })
+
+        # 2. Fallback if working_models.json does not exist yet: model_usage_counts minus hidden_models
+        if not models:
+            try:
+                prefs = load_model_prefs()
+                usage_counts = prefs.get("model_usage_counts") or {}
+                hidden = {
+                    str(m).strip().removeprefix("models/")
+                    for m in (prefs.get("hidden_models") or [])
+                    if str(m).strip()
+                }
+                if isinstance(usage_counts, dict):
+                    sorted_usage = sorted(
+                        usage_counts.items(),
+                        key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()),
+                    )
+                    for key, _count in sorted_usage:
+                        slug = str(key).strip().removeprefix("models/")
+                        if not slug or slug in seen or slug in hidden:
+                            continue
+                        seen.add(slug)
+                        is_codex = is_codex_model(slug)
+                        models.append({
+                            "name": f"models/{slug}",
+                            "displayName": f"{strip_codex_model_prefix(slug)} (Codex)" if is_codex else slug,
+                            "supportedGenerationMethods": ["generateContent"],
+                            "provider": "codex" if is_codex else "gemini",
+                        })
+            except Exception as exc:
+                proxy_log(f"event=list_models_error reason={str(exc)[:120]}")
 
         # 2. Also append any newly discovered Codex CLI models not yet in model_usage_counts
         try:
@@ -9724,6 +9833,7 @@ def main() -> int:
                         passed_set = set(passed_models)
                         passing_model_defs = [m for m in model_cache if model_name(m) in passed_set]
                         info(sync_pi_failover_models(passing_model_defs))
+                        info(write_working_models(passing_model_defs, model_usage_counts))
                         unhidden_count = sum(1 for m in hidden_models if m in passed_set)
                         if unhidden_count:
                             hidden_models = [m for m in hidden_models if m not in passed_set]

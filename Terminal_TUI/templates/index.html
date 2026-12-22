@@ -5447,6 +5447,7 @@ kiro-cli whoami --format json</code></pre>
                 <div><h2 id="github-projects-title" style="margin:0; font-size:1rem;">GitHub Projects</h2></div>
                 <input id="github-projects-search" type="search" placeholder="Search projects…" aria-label="Filter GitHub projects by name, path, or remote" style="flex:1;min-width:100px;max-width:320px;height:30px;box-sizing:border-box;padding:6px 9px;border:1px solid var(--border-color);border-radius:6px;background:var(--bg-main);color:var(--text-primary);font-size:.72rem;outline:none;">
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <select id="github-projects-ai-model-select" class="ai-suggest-model-select" aria-label="AI model for GitHub project commit suggestions" title="AI model for GitHub project commit suggestions" style="height:29px;max-width:170px;"></select>
                     <button id="github-projects-ai-commit-all" type="button" onclick="startGitHubBatchCommit()" aria-label="AI commit all changed GitHub projects" title="AI commit all changed GitHub projects" style="width:34px;height:29px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(168,85,247,.45);border-radius:6px;background:rgba(168,85,247,.1);color:#c084fc;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s;" onmouseenter="this.style.background='rgba(168,85,247,.2)';this.style.borderColor='rgba(192,132,252,.75)';this.style.boxShadow='0 0 12px rgba(168,85,247,.14)'" onmouseleave="this.style.background='rgba(168,85,247,.1)';this.style.borderColor='rgba(168,85,247,.45)';this.style.boxShadow='none'"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z"/></svg></button>
                     <button id="github-projects-check-all" type="button" onclick="checkAllGitHubProjects()" aria-label="Check all GitHub projects" title="Fetch and check every GitHub project" style="width:34px;height:29px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(196,181,253,.55);border-radius:6px;background:rgba(196,181,253,.1);color:#c4b5fd;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s;" onmouseenter="this.style.background='rgba(196,181,253,.2)';this.style.borderColor='rgba(196,181,253,.8)';this.style.boxShadow='0 0 12px rgba(196,181,253,.12)'" onmouseleave="this.style.background='rgba(196,181,253,.1)';this.style.borderColor='rgba(196,181,253,.55)';this.style.boxShadow='none'"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m7.7 10.5 1.9 1.9 3.8-4"/><path d="m16 16 4.5 4.5"/></svg></button>
                     <button type="button" onclick="closeGitHubProjectsModal()" aria-label="Close" style="background:none;border:0;color:var(--text-secondary);font-size:1.4rem;cursor:pointer;">×</button>
@@ -12585,8 +12586,17 @@ npm run build:app</pre>
             projectAutoCheckServerState = data.state || projectAutoCheckServerState;
         }
 
+        function populateGitHubProjectsAIModelDropdown() {
+            const sel = document.getElementById('github-projects-ai-model-select');
+            _populateAISuggestModelSelect(sel, 'git-ai-commit-model', () => {
+                const modal = document.getElementById('github-projects-modal');
+                return modal && modal.classList.contains('show');
+            });
+        }
+
         function openGitHubProjectsModal() {
             renderGitHubProjectsModal();
+            populateGitHubProjectsAIModelDropdown();
             document.getElementById('github-projects-modal').classList.add('show');
         }
 
@@ -12715,7 +12725,7 @@ npm run build:app</pre>
                 };
                 if (!files.length) throw new Error('No changed files to commit.');
                 if (generateSuggestion) {
-                    const model = localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
+                    const model = document.getElementById('github-projects-ai-model-select')?.value || localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
                     const suggestionResponse = await fetch(`/api/project/${encodeURIComponent(projectName)}/git/suggest-commit`, {
                         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({api_key:apiKey, model, files})
                     });
@@ -13054,7 +13064,7 @@ npm run build:app</pre>
                     message.textContent = 'All checked GitHub projects have a clean working tree.';
                     return;
                 }
-                const apiModel = localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
+                const apiModel = document.getElementById('github-projects-ai-model-select')?.value || localStorage.getItem('git-ai-commit-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
                 button.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="animation:spin .8s linear infinite" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>';
                 button.title = 'Generating commit messages for changed projects…';
                 githubBatchCommitItems = [];

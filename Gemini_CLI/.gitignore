@@ -12,6 +12,7 @@ session*.json
 .env
 api_accounts.json
 model_prefs.json
+working_models.json
 prompt_history.txt
 *.png
 screenshots/.last_elements.json

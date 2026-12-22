@@ -10,7 +10,8 @@ Gemini CLI is a Python command-line application for using Gemini models and loca
 - `skills/`: skill and instruction documents used by the application.
 - `pi/`: Pi integration setup.
 - `md/`: development documentation and feature guides.
-- `model_prefs.json`: stores CLI preferences (`codex_reasoning_effort`, etc.) and `model_usage_counts`; **Gemini Live (`statusbar/gemini-live-app/server.js`) depends on `model_usage_counts` directly** to populate its CLI model dropdown live. Keep that key and object shape intact when editing `model_prefs.json`.
+- `working_models.json` (gitignored, written by `/test`): single source of truth for passing Gemini models plus discovered `codex:*` models (sorted by `model_usage_counts` desc). Consumed by `GeminiProxyHandler` (`GET /v1beta/models`), **Terminal TUI** (`GET /api/ai/models`), and **Gemini Live** (`statusbar/gemini-live-app/server.js`). Keep its `{ "updated_at": "...", "models": [{ "id", "displayName", "provider", "uses" }] }` shape intact.
+- `model_prefs.json`: stores CLI preferences (`codex_reasoning_effort`, etc.) and `model_usage_counts`; **Gemini Live** and **Terminal TUI** fall back to `model_usage_counts` when `working_models.json` does not exist yet.
 - **Cross-project dependents (see `md/INTEGRATIONS.md`):**
   - **Terminal TUI (`C:\Users\nahid\delta\ms1\Terminal_TUI`)** depends on `gemini_cli.py --proxy` (`http://127.0.0.1:8765`, `GET /v1beta/models` and `POST /v1beta/models/<model>:(generateContent|streamGenerateContent)`) for all Gemini and `codex:*` AI suggestions, `/api/ai-command`, and model dropdowns. Keep those routes, `candidates[0].content.parts[0].text` response shape, and URL-decoded `codex:*` routing intact.
   - **Pi** depends on the same `--proxy` endpoint and `/test` syncing into `~/.pi/agent/models.json` & `settings.json`.

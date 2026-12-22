@@ -68,8 +68,20 @@ function resolveSystemInstruction(personaId, customPrompt) {
   if (personaId && PERSONA_PROMPTS[personaId]) return PERSONA_PROMPTS[personaId];
   return PERSONA_PROMPTS.default;
 }
+const cliWorkingModelsPath = process.env.GEMINI_CLI_WORKING_MODELS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/working_models.json';
 const cliModelPrefsPath = process.env.GEMINI_CLI_MODEL_PREFS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json';
 function loadCliModels() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(cliWorkingModelsPath, 'utf8'));
+    const items = Array.isArray(raw) ? raw : (Array.isArray(raw.models) ? raw.models : []);
+    const models = items
+      .filter(m => m && typeof (m.id || m.name) === 'string' && String(m.id || m.name).trim())
+      .map(m => {
+        const id = String(m.id || m.name).trim().replace(/^models\//, '');
+        return { id, name: m.displayName || id };
+      });
+    if (models.length) return models;
+  } catch {}
   try {
     const prefs = JSON.parse(fs.readFileSync(cliModelPrefsPath, 'utf8'));
     const usage = prefs.model_usage_counts || {};

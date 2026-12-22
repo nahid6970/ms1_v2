@@ -11570,15 +11570,48 @@ def api_ai_hidden_models():
     return jsonify({'success': True, 'hidden': saved})
 
 
+DEFAULT_GEMINI_CLI_WORKING_MODELS = os.environ.get(
+    'GEMINI_CLI_WORKING_MODELS_PATH',
+    r'C:\Users\nahid\delta\ms1\Gemini_CLI\working_models.json',
+)
 DEFAULT_GEMINI_CLI_MODEL_PREFS = os.environ.get(
     'GEMINI_CLI_MODEL_PREFS_PATH',
     r'C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json',
 )
-_MODEL_USAGE_CACHE = []
 
 
 def _load_models_from_usage_counts():
-    """Load non-hidden Gemini and codex:* models from Gemini_CLI/model_prefs.json model_usage_counts (sorted desc)."""
+    """Load working models from Gemini_CLI/working_models.json (written by /test).
+
+    Falls back to model_prefs.json model_usage_counts minus hidden_models if
+    working_models.json does not exist yet.
+    """
+    if os.path.isfile(DEFAULT_GEMINI_CLI_WORKING_MODELS):
+        try:
+            with open(DEFAULT_GEMINI_CLI_WORKING_MODELS, 'r', encoding='utf-8') as f:
+                raw = json.load(f) or {}
+            items = raw.get('models', []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+            out = []
+            seen = set()
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                val = str(item.get('id') or item.get('name') or '').strip().removeprefix('models/')
+                if not val or val in seen:
+                    continue
+                seen.add(val)
+                is_codex = val.lower().startswith('codex:')
+                out.append({
+                    'val': val,
+                    'label': str(item.get('displayName') or (f"{val[6:]} (Codex)" if is_codex else val)),
+                    'provider': str(item.get('provider') or ('codex' if is_codex else 'gemini')).lower(),
+                    'uses': int(item.get('uses') or 0),
+                })
+            if out:
+                return out
+        except Exception:
+            pass
+
     if not os.path.isfile(DEFAULT_GEMINI_CLI_MODEL_PREFS):
         return []
     try:
@@ -11615,19 +11648,14 @@ def _load_models_from_usage_counts():
         return []
 
 
-# Snapshot at Terminal_TUI startup (refreshed on restart)
-_MODEL_USAGE_CACHE = _load_models_from_usage_counts()
-
-
 @app.route('/api/ai/models', methods=['GET'])
 def api_ai_models():
-    """Return models collected from Gemini_CLI/model_prefs.json model_usage_counts at app startup.
+    """Return working Gemini and codex:* models from Gemini_CLI/working_models.json (written by /test).
 
-    Also appends any extra codex:* models from the live proxy if available.
+    Falls back to model_usage_counts minus hidden_models if working_models.json does not exist yet.
     """
-    models = list(_MODEL_USAGE_CACHE)
-    if not models:
-        models = _load_models_from_usage_counts()
+    source = 'working_models' if os.path.isfile(DEFAULT_GEMINI_CLI_WORKING_MODELS) else 'model_usage_counts'
+    models = _load_models_from_usage_counts()
     seen = {m['val'] for m in models}
     proxy_url, proxy_key, proxy_enabled = _get_gemini_proxy_config()
     if proxy_enabled and proxy_url and proxy_key:
@@ -11654,8 +11682,8 @@ def api_ai_models():
         except Exception:
             pass
     if models:
-        return jsonify({'models': models, 'source': 'model_usage_counts'})
-    return jsonify({'models': [], 'source': 'model_usage_counts', 'error': 'No models found in model_usage_counts.'}), 200
+        return jsonify({'models': models, 'source': source})
+    return jsonify({'models': [], 'source': source, 'error': 'No working models found. Run /test in Gemini CLI.'}), 200
 
 
 @app.route('/api/ai-usage', methods=['GET'])
