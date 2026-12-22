@@ -1,5 +1,14 @@
 # Recent Development Log
 
+## [2026-12-22] - Switch to `working_models.json`, Server-Side `hidden_models.json`, and Unify Suggestion Dropdowns
+
+- Updated `_load_models_from_usage_counts()` / `GET /api/ai/models` in `app.py` to read `C:\Users\nahid\delta\ms1\Gemini_CLI\working_models.json` (written by `/test`, overridable via `GEMINI_CLI_WORKING_MODELS_PATH`), falling back to `model_prefs.json` `model_usage_counts` minus `hidden_models`.
+- Added server-side hidden model persistence in gitignored `hidden_models.json` (`GET/POST /api/ai/hidden-models`) with one-time migration from `localStorage` so eye-icon hides stay in sync across `localhost:5577` and LAN IPs.
+- Added shared `.ai-suggest-model-select` styling and `_populateAISuggestModelSelect()` helper (grouped under **Gemini (Failover)** and **Codex CLI**) across Git, Rclone, Code Merger (`#cm-ai-model-select`), Agent Session Title (`#agent-session-title-model-select`), and GitHub Projects (`#github-projects-ai-model-select`).
+- Removed remaining blocking client-side `No Gemini API key` checks on suggestion buttons and updated `_populateAISuggestModelSelect()` to fetch `/api/ai/models` with `{ cache: 'no-store' }`.
+
+**Files Modified:** `app.py`, `templates/index.html`, `.gitignore`, `md/AI_CONTEXT.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-22] - Drop `ai_tools.py` and Share `Gemini_CLI` Tool Catalog / Executor
 
 - Removed `Terminal_TUI/ai_tools.py`.

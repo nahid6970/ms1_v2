@@ -6,7 +6,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 - **Connection:** Direct Python subprocess spawn from `C:\Users\nahid\delta\ms1\statusbar\gemini-live-app\server.js`.
 - **Hardcoded paths (with env var overrides):**
-  - Model list (primary): `C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json` → `model_usage_counts` (`GEMINI_CLI_MODEL_PREFS_PATH`), read live on connect/send and sorted by usage count descending. **Do not rename or change the `model_usage_counts` structure without updating `gemini-live-app/server.js`.**
+  - Model list (primary): `C:/Users/nahid/delta/ms1/Gemini_CLI/working_models.json` (`GEMINI_CLI_WORKING_MODELS_PATH`, written by `/test`), with fallback to `C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json` → `model_usage_counts` (`GEMINI_CLI_MODEL_PREFS_PATH`). **Do not rename or change either shape without updating `gemini-live-app/server.js`.**
   - Model catalog (fallback): `C:/Users/nahid/delta/ms1/Gemini_CLI/pi/models.json` (`GEMINI_CLI_MODELS_PATH`)
   - CLI script: `C:/Users/nahid/delta/ms1/Gemini_CLI/gemini_cli.py` (`GEMINI_CLI_SCRIPT`)
   - Default fallback project root: `C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli` (overridden by `cli_project_root` in `gemini_live_config.json`)
@@ -27,7 +27,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 - **Connection:** `C:\Users\nahid\delta\ms1\Terminal_TUI\app.py` calls the local HTTP proxy on `http://127.0.0.1:8765` (overridable via `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars or `tui_config.json` `gemini_proxy: {enabled, url, key}`).
 - **Endpoints Terminal TUI depends on:**
-  - `GET /v1beta/models?key=<proxy_key>` — returns `{ "models": [{ "name": "models/<id>", "displayName": "...", "supportedGenerationMethods": ["generateContent"], "provider": "gemini"|"codex" }] }` built from `model_prefs.json` `model_usage_counts` (sorted by usage descending), plus any extra discovered `codex:*` models from `list_codex_models()`.
+  - `GET /v1beta/models?key=<proxy_key>` — returns `{ "models": [{ "name": "models/<id>", "displayName": "...", "supportedGenerationMethods": ["generateContent"], "provider": "gemini"|"codex" }] }` built from `working_models.json` (written by `/test`, sorted by usage descending), falling back to `model_prefs.json` `model_usage_counts` minus `hidden_models`, plus any extra discovered `codex:*` models from `list_codex_models()`.
   - `POST /v1beta/models/<model>:generateContent?key=<proxy_key>` (and `:streamGenerateContent`) — used by:
     - `/api/agent/session-title/suggest`
     - `/api/project/<project>/git/suggest-commit`

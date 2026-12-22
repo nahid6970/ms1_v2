@@ -23,7 +23,8 @@ A **web-based multi-workspace terminal dashboard** for Windows. Each workspace m
 ## External AI Dependency (`Gemini_CLI` Proxy)
 Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (Gemini branch), and model dropdowns through the local failover proxy in **`C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`** (default `http://127.0.0.1:8765`).
 - Override via env vars `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` or `tui_config.json` `gemini_proxy: {enabled, url, key}`.
-- Model listing: `GET /api/ai/models` -> proxy `GET /v1beta/models?key=...` (returns both Gemini and `codex:*` models).
+- Model listing: `GET /api/ai/models` reads `C:\Users\nahid\delta\ms1\Gemini_CLI\working_models.json` (written by `/test`, overridable via `GEMINI_CLI_WORKING_MODELS_PATH`, falling back to `model_prefs.json` `model_usage_counts` minus `hidden_models`), plus any extra `codex:*` models from the proxy.
+- Shared hidden models: eye-icon visibility toggles persist server-side in gitignored `hidden_models.json` via `GET/POST /api/ai/hidden-models` (synced across `localhost` and LAN IPs).
 - Generation: `_build_gemini_generate_url()` -> proxy `POST /v1beta/models/<model>:generateContent?key=...` (Gemini account failover + read-only ephemeral `codex:*` runs).
 - Keep the proxy running in the background; to bypass it temporarily, set `"gemini_proxy": {"enabled": false}` in `tui_config.json`.
 - Tool execution: `/api/ai-command` dynamically loads `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (overridable via `GEMINI_CLI_SCRIPT`) to reuse its `FUNCTIONS` schema catalog and `execute_tool()` (`Terminal_TUI/ai_tools.py` has been removed).

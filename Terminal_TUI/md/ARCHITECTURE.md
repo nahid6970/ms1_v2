@@ -342,6 +342,7 @@ Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion
   - Rclone ignorelist suggestions (`#rclone-ai-model-select` via `populateRcloneAIModelDropdown()`)
   - Code Merger file suggestions (`#cm-ai-model-select` via `populateCodeMergerAIModelDropdown()`)
   - Agent session title suggestions (`#agent-session-title-model-select` via `populateAgentSessionTitleModelDropdown()`)
+  - GitHub Projects modal AI commit suggestions (`#github-projects-ai-model-select` via `populateGitHubProjectsAIModelDropdown()`, shares `git-ai-commit-model`)
 - **Suggestion & command endpoints routed through `_build_gemini_generate_url()`:**
   - `/api/agent/session-title/suggest`
   - `/api/project/<project>/git/suggest-commit`

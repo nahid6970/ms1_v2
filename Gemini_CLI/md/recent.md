@@ -5,6 +5,15 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-22] - Add `working_models.json` (written by `/test`) + guard DeskDive disable flag for multi-profile Codex
+**What We Accomplished:**
+- Added `WORKING_MODELS_FILE`, `load_working_models()`, and `write_working_models()` in `gemini_cli.py`, and added `working_models.json` to `.gitignore`.
+- Updated `/test` to write `working_models.json` atomically with passing Gemini models plus discovered `codex:*` models (sorted by `model_usage_counts` descending).
+- Updated `GeminiProxyHandler.do_GET()` (`/v1beta/models`) to read `working_models.json` first (falling back to `model_usage_counts` minus `hidden_models`).
+- Added `_codex_config_has_deskdive()` and updated `_build_codex_mcp_config_args()` to pass `-c mcp_servers.deskdive.enabled=false` only when `[mcp_servers.deskdive]` exists in the active `$CODEX_HOME/config.toml` (fixing `invalid transport in mcp_servers.deskdive` on profiles without DeskDive).
+- Updated **Gemini Live** (`statusbar/gemini-live-app/server.js`) `loadCliModels()` to prefer `working_models.json` (`GEMINI_CLI_WORKING_MODELS_PATH`).
+**Files Modified:** `gemini_cli.py`, `.gitignore`, `md/AI_CONTEXT.md`, `md/INTEGRATIONS.md`, `md/recent.md` (and `statusbar/gemini-live-app/server.js`).
+
 ## [2026-12-22] - Proxy `GET /v1beta/models` + read-only ephemeral `codex:*` routing (Terminal TUI integration)
 **What We Accomplished:**
 - Added `sandbox_mode` and `ephemeral` options to `CodexExecClient.run_turn()` in `gemini_cli.py` so proxied Codex turns run without `--dangerously-bypass-approvals-and-sandbox` or persisted session files.
