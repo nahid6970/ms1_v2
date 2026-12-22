@@ -5,6 +5,15 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-22] - Proxy `GET /v1beta/models` + read-only ephemeral `codex:*` routing (Terminal TUI integration)
+**What We Accomplished:**
+- Added `sandbox_mode` and `ephemeral` options to `CodexExecClient.run_turn()` in `gemini_cli.py` so proxied Codex turns run without `--dangerously-bypass-approvals-and-sandbox` or persisted session files.
+- Added `_extract_gemini_payload_prompt()` and `_run_codex_proxy_request()` to handle `codex:*` requests in `GeminiProxyHandler` (`enable_mcp=False`, `enable_deskdive=False`, `no_memory=True`, `sandbox_mode="read-only"`, `ephemeral=True`), incrementing `model_usage_counts` and returning Gemini-compatible `candidates[0].content.parts[0].text` JSON (or SSE for `streamGenerateContent`).
+- Added `_check_auth()` and `do_GET()` for `/v1(?:beta)?/models` in `GeminiProxyHandler`, returning non-hidden Gemini models (with `model_usage_counts` fallback) plus discovered `codex:*` models from `list_codex_models()`.
+- Documented the **Terminal TUI** cross-project dependency in `md/INTEGRATIONS.md` and `md/AI_CONTEXT.md`.
+- Verified with `python -m py_compile gemini_cli.py`.
+**Files Modified:** `gemini_cli.py`, `md/INTEGRATIONS.md`, `md/AI_CONTEXT.md`, `md/recent.md`.
+
 ## [2026-12-22] - DeskDive `/tool` toggle + skip occluded desktop icons in screenshots
 **What We Accomplished:**
 - Added a `deskdive` toggle entry to `tools.json` under **OS & GUI Automation** so DeskDive MCP can be enabled/disabled from `/tool` (persisted in `model_prefs.json` `disabled_tools`).

@@ -23,11 +23,28 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 - **Usage tracking:** **Yes (added 2026-12-19).** `GeminiFailoverRouter.generate()` and `GeminiFailoverRouter.open_stream()` call `record_proxy_model_usage(model)` on success, incrementing `model_usage_counts` in `model_prefs.json` atomically under `_MODEL_PREFS_LOCK`.
   - Restart any running `gemini_cli.py --proxy` process after updating `gemini_cli.py`.
 
-## 3. Internal CLI State
+## 3. Terminal TUI (`--proxy` mode)
+
+- **Connection:** `C:\Users\nahid\delta\ms1\Terminal_TUI\app.py` calls the local HTTP proxy on `http://127.0.0.1:8765` (overridable via `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars or `tui_config.json` `gemini_proxy: {enabled, url, key}`).
+- **Endpoints Terminal TUI depends on:**
+  - `GET /v1beta/models?key=<proxy_key>` — returns `{ "models": [{ "name": "models/<id>", "displayName": "...", "supportedGenerationMethods": ["generateContent"], "provider": "gemini"|"codex" }] }`. Gemini models are filtered against `model_prefs.json` `hidden_models` (with fallback to `model_usage_counts`); `codex:*` models are appended from `list_codex_models()`.
+  - `POST /v1beta/models/<model>:generateContent?key=<proxy_key>` (and `:streamGenerateContent`) — used by:
+    - `/api/agent/session-title/suggest`
+    - `/api/project/<project>/git/suggest-commit`
+    - `/api/project/<project>/git/suggest-ignore`
+    - `/api/project/<project>/code-merger/suggest-files`
+    - `/api/project/<project>/rclone/suggest-ignore`
+    - `/api/ai-command` (Gemini branch; skips Gemini tool declarations for `codex:*` models)
+- **Codex routing inside the proxy:** When the URL-decoded model name starts with `codex:`, `GeminiProxyHandler` calls `_run_codex_proxy_request()` -> `CodexExecClient.run_turn()` in a temp directory with `enable_mcp=False`, `enable_deskdive=False`, `no_memory=True`, `sandbox_mode="read-only"`, and `ephemeral=True`, then returns a standard Gemini `candidates[0].content.parts[0].text` JSON response (or SSE chunk for `streamGenerateContent`).
+- **Gemini failover:** Non-Codex models continue to route through `GeminiFailoverRouter` (circular rotation across `api_accounts.lock` on retryable quota/429/503 errors).
+- **Usage tracking:** **Yes.** Both Gemini and `codex:*` proxy calls increment `model_usage_counts` in `model_prefs.json`.
+- **Restart note:** Restart any background `gemini_cli.py --proxy` process after changing `GeminiProxyHandler`, `GeminiFailoverRouter`, or `CodexExecClient`.
+
+## 4. Internal CLI State
 
 - `gemini_cli.py` resolves `model_prefs.json` and `api_accounts.lock` **relative to its own script location** (`Path(__file__).with_name(...)`), so they move cleanly with the `Gemini_CLI` folder.
 
-## 4. Codex CLI models and Gemini CLI MCP tools
+## 5. Codex CLI models and Gemini CLI MCP tools
 
 - **Connection:** `gemini_cli.py` starts the local `codex` executable for each Codex turn using `codex exec --json`. Codex uses its own local authentication and configuration under `~/.codex`; Gemini API credentials are not used for Codex model requests.
 - **Model discovery:** Codex model IDs are read from `~/.codex/models_cache.json` and shown in the `/mm` picker with the `codex:` prefix. Keep Codex installed and available on `PATH` or in a standard install location.
@@ -39,11 +56,11 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 Moving the repository does not require a separate Codex MCP registration update because the server path is derived from `gemini_cli.py`. Keep `gemini_cli.py` and `codex_mcp_server.py` together.
 
-## 5. What Breaks If You Move Projects
+## 6. What Breaks If You Move Projects
 
 | Moved folder | Impact | What to update |
 | --- | --- | --- |
-| `C:\Users\nahid\delta\ms1\Gemini_CLI` | Gemini Live CLI mode cannot find `gemini_cli.py` or `pi/models.json`. Pi breaks only in whatever script/shortcut starts `gemini_cli.py --proxy`. `model_prefs.json` & `api_accounts.lock` move cleanly with it. | Update the two paths in `gemini-live-app/server.js` (or set `GEMINI_CLI_SCRIPT` and `GEMINI_CLI_MODELS_PATH`) and rebuild `Gemini Live.exe`. Update your `--proxy` launch command. |
+| `C:\Users\nahid\delta\ms1\Gemini_CLI` | Gemini Live CLI mode cannot find `gemini_cli.py` or `pi/models.json`. Pi and **Terminal TUI** break if the background `gemini_cli.py --proxy` launch command is not updated. `model_prefs.json` & `api_accounts.lock` move cleanly with it. | Update the two paths in `gemini-live-app/server.js` (or set `GEMINI_CLI_SCRIPT` and `GEMINI_CLI_MODELS_PATH`) and rebuild `Gemini Live.exe`. Update your `--proxy` launch command (Terminal TUI only depends on the HTTP URL/key, not the folder path). |
 | `gemini-live-app` / `release/win-unpacked` | Packaged app cannot find `gemini_live_config.json` (no API key or CLI password). | Keep `win-unpacked` in its relative position, set `GEMINI_LIVE_CONFIG_PATH`, or update the relative path in `electron/main.cjs`. |
 | `C:\Users\nahid\delta\ms1\Terminal_TUI\gemini_terminal_cli` | Only affects the default fallback project root when `cli_project_root` is unset. | Pick a new folder in Gemini Live **Settings → CLI project folder**. |
 | `C:\Users\<user>\.pi\agent` | `/test` sync targets `Path.home() / ".pi" / "agent"`. | Update `PI_AGENT_DIR` in `gemini_cli.py` only if you relocate it. |

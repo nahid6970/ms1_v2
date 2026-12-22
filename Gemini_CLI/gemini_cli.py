@@ -5361,6 +5361,8 @@ class CodexExecClient:
         enable_deskdive: bool = True,
         no_memory: bool = False,
         raw_output: bool = False,
+        sandbox_mode: Optional[str] = None,
+        ephemeral: bool = False,
         on_event: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         import tempfile
@@ -5378,9 +5380,14 @@ class CodexExecClient:
             cmd: List[str] = [self.codex_bin, "exec"]
             if thread_id:
                 cmd.append("resume")
+            cmd.append("--json")
+            if sandbox_mode:
+                cmd.extend(["--sandbox", sandbox_mode])
+            else:
+                cmd.append("--dangerously-bypass-approvals-and-sandbox")
+            if ephemeral:
+                cmd.append("--ephemeral")
             cmd.extend([
-                "--json",
-                "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check",
                 "-m", slug,
                 "-o", str(last_msg_file),
@@ -5677,6 +5684,79 @@ class GeminiFailoverRouter:
         raise RuntimeError("No Gemini account was available.")
 
 
+def _extract_gemini_payload_prompt(payload: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """Extract (system_instruction, user_prompt) from a Gemini generateContent JSON payload."""
+    system_parts: List[str] = []
+    sys_obj = payload.get("systemInstruction")
+    if isinstance(sys_obj, dict):
+        for part in sys_obj.get("parts", []) or []:
+            if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"].strip():
+                system_parts.append(part["text"].strip())
+    system_instruction = "\n\n".join(system_parts) if system_parts else None
+
+    transcript_lines: List[str] = []
+    contents = payload.get("contents")
+    if isinstance(contents, list):
+        for item in contents:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "user").strip().lower()
+            parts_text: List[str] = []
+            for part in item.get("parts", []) or []:
+                if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]:
+                    parts_text.append(part["text"])
+            if not parts_text:
+                continue
+            joined = "\n".join(parts_text)
+            if len(contents) == 1 and role == "user":
+                transcript_lines.append(joined)
+            else:
+                label = "ASSISTANT" if role in {"model", "assistant"} else "USER"
+                transcript_lines.append(f"[{label}]\n{joined}")
+    prompt_text = "\n\n".join(transcript_lines).strip()
+    return system_instruction, prompt_text
+
+
+def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Run a read-only, ephemeral Codex text turn and wrap it as a Gemini generateContent response."""
+    import tempfile
+
+    system_instruction, prompt_text = _extract_gemini_payload_prompt(payload)
+    if not prompt_text:
+        raise ValueError("Request payload did not contain any prompt text.")
+
+    proxy_log("event=attempt mode=codex", account="codex-cli", model=model_name)
+    client = CodexExecClient()
+    with tempfile.TemporaryDirectory(prefix="codex_proxy_") as tmp_dir:
+        result = client.run_turn(
+            model=model_name,
+            prompt=prompt_text,
+            cwd=Path(tmp_dir),
+            system_instruction=system_instruction,
+            enable_mcp=False,
+            enable_deskdive=False,
+            no_memory=True,
+            raw_output=True,
+            sandbox_mode="read-only",
+            ephemeral=True,
+        )
+    reply_text = str(result.get("text") or "")
+    record_proxy_model_usage(model_name)
+    proxy_log("event=success mode=codex", account="codex-cli", model=model_name)
+    return {
+        "candidates": [
+            {
+                "content": {
+                    "role": "model",
+                    "parts": [{"text": reply_text}],
+                },
+                "finishReason": "STOP",
+            }
+        ],
+        "modelVersion": model_name,
+    }
+
+
 class GeminiProxyHandler(BaseHTTPRequestHandler):
     router: GeminiFailoverRouter
     proxy_key: str
@@ -5692,12 +5772,105 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded)
 
-    def do_POST(self) -> None:
-        parsed = urllib.parse.urlparse(self.path)
+    def _check_auth(self, parsed: urllib.parse.ParseResult) -> bool:
         query = urllib.parse.parse_qs(parsed.query)
         supplied_key = query.get("key", [""])[0] or self.headers.get("x-goog-api-key", "")
         if supplied_key != self.proxy_key:
             self._send_json(401, {"error": {"message": "Invalid local proxy key", "status": "UNAUTHENTICATED"}})
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if not self._check_auth(parsed):
+            return
+        if not re.fullmatch(r"/v1(?:beta)?/models/?", parsed.path):
+            self._send_json(404, {"error": {"message": "Unsupported Gemini proxy path"}})
+            return
+
+        models: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+
+        # 1. Include Gemini models from upstream (using the active account with failover)
+        try:
+            with self.router.lock:
+                start = self.router.index
+                ordered = self.router.names[start:] + self.router.names[:start]
+            prefs = load_model_prefs()
+            hidden = {
+                str(m).strip().removeprefix("models/")
+                for m in (prefs.get("hidden_models") or [])
+                if str(m).strip()
+            }
+            for name in ordered:
+                try:
+                    upstream_models = GeminiClient(self.router.accounts[name], "gemini-2.5-flash").list_models()
+                    for m in upstream_models:
+                        raw_name = str(m.get("name") or "").strip()
+                        slug = raw_name.removeprefix("models/")
+                        if not slug or slug in hidden or slug in seen:
+                            continue
+                        methods = m.get("supportedGenerationMethods") or []
+                        if methods and "generateContent" not in methods:
+                            continue
+                        seen.add(slug)
+                        models.append({
+                            "name": f"models/{slug}",
+                            "displayName": str(m.get("displayName") or slug),
+                            "supportedGenerationMethods": methods or ["generateContent"],
+                            "provider": "gemini",
+                        })
+                    break
+                except Exception as exc:
+                    proxy_log(f"event=list_models_error reason={str(exc)[:120]}", account=name)
+        except Exception as exc:
+            proxy_log(f"event=list_models_error reason={str(exc)[:120]}")
+
+        # 2. Fallback to model_usage_counts if upstream listing returned nothing
+        if not models:
+            try:
+                prefs = load_model_prefs()
+                hidden = {
+                    str(m).strip().removeprefix("models/")
+                    for m in (prefs.get("hidden_models") or [])
+                    if str(m).strip()
+                }
+                for key in sorted((prefs.get("model_usage_counts") or {}).keys()):
+                    slug = str(key).strip().removeprefix("models/")
+                    if not slug or is_codex_model(slug) or slug in hidden or slug in seen:
+                        continue
+                    seen.add(slug)
+                    models.append({
+                        "name": f"models/{slug}",
+                        "displayName": slug,
+                        "supportedGenerationMethods": ["generateContent"],
+                        "provider": "gemini",
+                    })
+            except Exception:
+                pass
+
+        # 3. Append discovered Codex CLI models (e.g. codex:gpt-5-codex)
+        try:
+            for m in list_codex_models():
+                raw_name = str(m.get("name") or "").strip()
+                slug = raw_name.removeprefix("models/")
+                if not slug or slug in seen:
+                    continue
+                seen.add(slug)
+                models.append({
+                    "name": f"models/{slug}",
+                    "displayName": str(m.get("displayName") or slug),
+                    "supportedGenerationMethods": ["generateContent"],
+                    "provider": "codex",
+                })
+        except Exception as exc:
+            proxy_log(f"event=list_codex_models_error reason={str(exc)[:120]}")
+
+        self._send_json(200, {"models": models})
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if not self._check_auth(parsed):
             return
 
         match = re.fullmatch(r"/v1(?:beta)?/models/([^/:]+):(generateContent|streamGenerateContent)", parsed.path)
@@ -5712,7 +5885,23 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("Request body must be a JSON object.")
-            model_name, action = match.group(1), match.group(2)
+            model_name, action = urllib.parse.unquote(match.group(1)).strip(), match.group(2)
+            if is_codex_model(model_name):
+                response = _run_codex_proxy_request(model_name, payload)
+                if action == "streamGenerateContent":
+                    sse = f"data: {json.dumps(response, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.close_connection = True
+                    self.wfile.write(sse)
+                    self.wfile.flush()
+                    return
+                self._send_json(200, response)
+                return
+
             if action == "streamGenerateContent":
                 upstream, _account = self.router.open_stream(model_name, payload)
                 content_type = upstream.headers.get("Content-Type", "text/event-stream")
