@@ -123,6 +123,13 @@
 
 **Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`
 
+## [2026-12-22] - Prioritize Active Rclone Sync Queue Items
+
+- Rclone Projects sorts projects needing attention first, followed by the currently syncing project, queued syncs, and finally the remaining projects.
+- Queue order stays visible as the queue advances because the list is re-sorted whenever the modal renders.
+
+**Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`
+
 ## [2026-12-09] - Rescue Repositories with Corrupt Git Config
 
 - Detect repository metadata from `.git` directly when Git status fails to parse a damaged `.git/config`, keeping the Git status control available instead of showing Initialize Git.

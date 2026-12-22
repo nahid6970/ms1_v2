@@ -11452,12 +11452,15 @@ npm run build:app</pre>
                 return;
             }
             linked.sort((a, b) => {
-                const statusA = rcloneProjectStatusByName.get(a.name);
-                const statusB = rcloneProjectStatusByName.get(b.name);
-                const hasChangesA = !!(statusA?.error || Number(statusA?.differences) > 0 || Number(statusA?.errors) > 0 || Number(statusA?.missing) > 0);
-                const hasChangesB = !!(statusB?.error || Number(statusB?.differences) > 0 || Number(statusB?.errors) > 0 || Number(statusB?.missing) > 0);
-                if (hasChangesA !== hasChangesB) return hasChangesA ? -1 : 1;
-                return 0;
+                const priority = project => {
+                    const syncState = rcloneModalSyncStatusByName.get(project.name)?.state;
+                    const status = rcloneProjectStatusByName.get(project.name);
+                    if (status?.error || Number(status?.differences) > 0 || Number(status?.errors) > 0 || Number(status?.missing) > 0) return 0;
+                    if (syncState === 'syncing') return 1;
+                    if (syncState === 'queued') return 2;
+                    return 3;
+                };
+                return priority(a) - priority(b);
             });
             list.innerHTML = linked.map(project => {
                 const status = rcloneProjectStatusByName.get(project.name);
