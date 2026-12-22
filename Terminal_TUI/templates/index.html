@@ -1167,15 +1167,15 @@
         #workspace-bar {
             display: flex;
             align-items: center;
-            gap: 4px;
-            padding: 5px 8px;
-            background-color: #080c14;
+            gap: 3px;
+            padding: 3px 8px;
+            background-color: var(--bg-sidebar);
             border-bottom: 1px solid var(--border-color);
             overflow-x: auto;
             overflow-y: hidden;
             scrollbar-width: none;
             flex-shrink: 0;
-            min-height: 34px;
+            min-height: 28px;
         }
         #workspace-bar::-webkit-scrollbar { display: none; }
         #workspace-bar.hidden { display: none; }
@@ -1184,30 +1184,30 @@
             display: flex;
             align-items: center;
             gap: 5px;
-            padding: 3px 10px;
-            border-radius: 4px;
-            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-size: 0.72rem;
             font-weight: 500;
             cursor: pointer;
             user-select: none;
             white-space: nowrap;
-            transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+            transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
             border: 1px solid transparent;
-            color: var(--text-secondary);
+            color: var(--text-muted);
             background: transparent;
             letter-spacing: 0.01em;
         }
         .ws-bar-chip:hover {
-            background: rgba(255,255,255,0.06);
+            background: var(--bg-card-hover);
             color: var(--text-primary);
         }
         .ws-bar-chip.active {
-            background: rgba(59,130,246,0.13);
-            color: var(--accent-color);
-            border-color: rgba(59,130,246,0.3);
+            background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+            color: var(--text-primary);
+            border-color: color-mix(in srgb, var(--accent-color) 32%, transparent);
             font-weight: 600;
-            box-shadow: 0 2px 10px rgba(37,99,235,.12);
-            transform: translateY(-1px);
+            box-shadow: none;
+            transform: none;
         }
         #terminal-parent { transition: opacity .18s ease, transform .18s ease, filter .18s ease; }
         .terminal-container-wrapper.workspace-switching #terminal-parent { opacity: .55; transform: translateY(2px); filter: blur(.4px); }
@@ -1221,9 +1221,10 @@
         /* Terminal Tab Bar */
         .terminal-tabs-container {
             display: flex;
-            gap: 4px;
-            background-color: #0b0f19;
-            padding: 6px 0 0 0;
+            align-items: center;
+            gap: 2px;
+            background-color: var(--bg-sidebar);
+            padding: 4px 6px 0 6px;
             border-bottom: 1px solid var(--border-color);
             width: 100%;
             flex-shrink: 0;
@@ -1239,33 +1240,36 @@
         .terminal-tab {
             display: flex;
             align-items: center;
-            gap: 8px;
-            padding: 6px 12px;
-            background-color: #121824;
-            border: 1px solid var(--border-color);
+            gap: 6px;
+            padding: 4px 10px;
+            background-color: transparent;
+            border: 1px solid transparent;
             border-bottom: none;
-            border-top-left-radius: 0;
-            border-top-right-radius: 0;
-            color: var(--text-secondary);
-            font-size: 0.82rem;
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+            color: var(--text-muted);
+            font-size: 0.76rem;
+            line-height: 1.3;
             cursor: pointer;
-            transition: all 0.2s ease;
+            transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
             user-select: none;
+            white-space: nowrap;
         }
 
         .terminal-tab:hover {
-            background-color: #1a2233;
+            background-color: var(--bg-card-hover);
             color: var(--text-primary);
         }
 
         .terminal-tab.active {
             background-color: var(--bg-main);
-            color: var(--accent-color);
+            color: var(--text-primary);
             border-color: var(--border-color);
+            border-top: 2px solid var(--accent-color);
             border-bottom: 1px solid var(--bg-main);
             margin-bottom: -1px;
-            font-weight: 500;
-            box-shadow: 0 -2px 8px rgba(37, 99, 235, 0.15);
+            font-weight: 600;
+            box-shadow: none;
         }
 
         .terminal-tab-close {
@@ -1274,37 +1278,50 @@
             justify-content: center;
             width: 14px;
             height: 14px;
-            border-radius: 50%;
+            border-radius: 4px;
             font-size: 11px;
-            color: var(--text-secondary);
-            transition: all 0.15s;
+            color: var(--text-muted);
+            opacity: 0.6;
+            transition: all 0.14s ease;
+        }
+
+        .terminal-tab:hover .terminal-tab-close,
+        .terminal-tab.active .terminal-tab-close {
+            opacity: 1;
         }
 
         .terminal-tab-close:hover {
-            background-color: rgba(248, 113, 113, 0.2);
+            background-color: rgba(248, 113, 113, 0.18);
             color: #f87171;
         }
 
         .terminal-tab-notification {
-            width: 8px;
-            height: 8px;
-            flex: 0 0 8px;
+            width: 7px;
+            height: 7px;
+            flex: 0 0 7px;
             border-radius: 50%;
             background: #f59e0b;
-            box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+            box-shadow: 0 0 6px rgba(245, 158, 11, 0.65);
         }
 
         .terminal-tab-add {
-            min-width: 34px;
+            min-width: 26px;
+            height: 24px;
             justify-content: center;
-            padding: 6px 11px;
-            font-size: 1rem;
+            padding: 0 6px;
+            margin-bottom: 2px;
+            border-radius: 5px;
+            font-size: 0.92rem;
             line-height: 1;
-            color: var(--text-secondary);
+            color: var(--text-muted);
+            background: transparent;
+            border: 1px solid transparent;
         }
 
         .terminal-tab-add:hover {
-            color: var(--accent-color);
+            color: var(--text-primary);
+            background-color: var(--bg-card-hover);
+            border-color: var(--border-color);
         }
 
         #terminal-parent.split-tabs .terminal-pane .terminal-pane-close {
@@ -2288,12 +2305,44 @@
 
         /* Status bar icon buttons */
         .sbicon-btn {
-            background: none; border: 1px solid var(--border-color); border-radius: 4px;
-            padding: 2px 5px; cursor: pointer; color: var(--text-secondary); display: flex;
-            align-items: center; justify-content: center; transition: all 0.15s; height: 20px; width: 20px;
+            background: transparent; border: 1px solid transparent; border-radius: 5px;
+            padding: 0; cursor: pointer; color: var(--text-secondary); display: flex;
+            align-items: center; justify-content: center; transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; height: 22px; width: 22px;
         }
-        .sbicon-btn:hover { color: var(--text-primary); border-color: var(--accent-color); background: rgba(37,99,235,0.1); }
-        .sbicon-btn.active { color: var(--accent-color); border-color: var(--accent-color); }
+        .sbicon-btn:hover { background: var(--bg-card-hover); border-color: var(--border-color); }
+        .sbicon-btn.active { background: color-mix(in srgb, var(--accent-color) 15%, transparent); color: var(--accent-color); border-color: color-mix(in srgb, var(--accent-color) 35%, transparent); }
+        #subprocess-monitor > div:nth-of-type(2) {
+            gap: 2px !important;
+        }
+        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn,
+        #subprocess-monitor > div:nth-of-type(2) #autoscroll-toggle-btn {
+            border-color: transparent !important;
+            background: transparent !important;
+            border-radius: 5px !important;
+        }
+        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn:hover,
+        #subprocess-monitor > div:nth-of-type(2) #autoscroll-toggle-btn:hover {
+            background: var(--bg-card-hover) !important;
+            border-color: var(--border-color) !important;
+        }
+        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn.active {
+            background: color-mix(in srgb, var(--accent-color) 15%, transparent) !important;
+            border-color: color-mix(in srgb, var(--accent-color) 35%, transparent) !important;
+        }
+        #subprocess-monitor > div:nth-of-type(2) #autoscroll-toggle-btn {
+            height: 22px;
+            min-width: 22px;
+            padding: 0 4px !important;
+            justify-content: center;
+        }
+        #subprocess-monitor > div:nth-of-type(2) > span[title="CPU Usage"] {
+            margin-left: 6px;
+            padding-left: 8px;
+            border-left: 1px solid var(--border-color);
+        }
+        #subprocess-monitor > div:nth-of-type(2) > span[title="RAM Usage"] {
+            margin-left: 6px;
+        }
         #rclone-btn.active { color: #60a5fa; border-color: #60a5fa; background: rgba(96,165,250,0.12); }
         .agent-session-picker-trigger {
             height: 34px;
