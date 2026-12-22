@@ -3277,7 +3277,21 @@ class MainWindow(QMainWindow):
         self.btn_close.setToolTip("Close Launcher")
         self.btn_close.clicked.connect(self.close)
 
+        self.btn_toggle_quick = CyberButton("", script_data={
+            "type": "script",
+            "color": CP_PANEL,
+            "border_width": 1,
+            "border_color": CP_DIM,
+            "icon_width": 20,
+            "icon_height": 20,
+            "icon_position": "center",
+        }, config=self.config)
+        self.btn_toggle_quick.setFixedSize(45, 35)
+        self.btn_toggle_quick.clicked.connect(self.toggle_quick_bar)
+        self._update_quick_toggle_btn(self.config.get("show_quick_bar", True))
+
         header.addWidget(self.inp_search) # Add search here
+        header.addWidget(self.btn_toggle_quick)
         header.addWidget(self.btn_add_script)
         header.addWidget(self.btn_add_folder)
         header.addWidget(self.btn_cfg)
@@ -3451,6 +3465,43 @@ class MainWindow(QMainWindow):
         self.config["quick_bar_mode"] = mode
         self.save_config()
 
+    def toggle_quick_bar(self):
+        self.config["show_quick_bar"] = not self.config.get("show_quick_bar", True)
+        self.save_config()
+
+    def _update_quick_toggle_btn(self, visible):
+        if not hasattr(self, "btn_toggle_quick"):
+            return
+        if visible:
+            bg = CP_YELLOW
+            hover_bg = CP_CYAN
+            stroke = "#000000"
+            hover_stroke = "#000000"
+            brd_c = CP_YELLOW
+            tip = "Hide Quick Bar"
+        else:
+            bg = CP_PANEL
+            hover_bg = CP_DIM
+            stroke = CP_SUBTEXT
+            hover_stroke = "#FFFFFF"
+            brd_c = CP_DIM
+            tip = "Show Quick Bar"
+        svg_pin = (
+            f'<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">'
+            f'<path d="M12 17V22M5 17H19L17 14V6H7V14L5 17Z" stroke="{stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+            f'<path d="M9 6V3H15V6" stroke="{stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+            f'</svg>'
+        )
+        self.btn_toggle_quick.script["color"] = bg
+        self.btn_toggle_quick.script["hover_color"] = hover_bg
+        self.btn_toggle_quick.script["border_width"] = 1
+        self.btn_toggle_quick.script["border_color"] = brd_c
+        self.btn_toggle_quick.script["svg_content"] = svg_pin
+        self.btn_toggle_quick.script["svg_hover_map"] = {stroke: hover_stroke}
+        self.btn_toggle_quick.setToolTip(tip)
+        self.btn_toggle_quick.update_style()
+        self.btn_toggle_quick.update()
+
     def toggle_pin_item(self, script):
         script["pinned"] = not script.get("pinned", False)
         self.save_config()
@@ -3459,7 +3510,10 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "quick_bar_container"):
             return
 
-        if not self.config.get("show_quick_bar", True):
+        show_bar = self.config.get("show_quick_bar", True)
+        self._update_quick_toggle_btn(show_bar)
+
+        if not show_bar:
             self.quick_bar_container.hide()
             return
 
@@ -4284,7 +4338,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.setStyleSheet(f"QMenu {{ background-color: {CP_PANEL}; color: {CP_TEXT}; border: 1px solid {CP_CYAN}; }} QMenu::item:selected {{ background-color: {CP_CYAN}; color: {CP_BG}; }}")
         
-        pin_label = "Unpin from Quick Bar" if script.get("pinned") else "Pin to Quick Bar"
+        pin_label = "Unpin" if script.get("pinned") else "Pin -> Quick"
         menu.addAction(pin_label).triggered.connect(lambda: self.toggle_pin_item(script))
         menu.addAction("Edit").triggered.connect(lambda: self.open_edit(script))
         menu.addAction("Reset Styles").triggered.connect(lambda: self.reset_item_styles(script))
