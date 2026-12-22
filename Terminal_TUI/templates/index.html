@@ -539,31 +539,18 @@
             background-color: var(--bg-card-hover);
         }
 
-        .project-card.has-custom-theme {
-            background-color: var(--card-bg-color);
-            background-color: color-mix(in srgb, var(--card-bg-color) 82%, var(--bg-sidebar));
-            border-color: color-mix(in srgb, var(--card-accent-color, var(--card-text-color, var(--text-primary))) 16%, transparent);
-            color: var(--card-text-color, var(--text-primary));
+        .project-card.has-row-tint {
+            background-color: color-mix(in srgb, var(--row-tint) 11%, transparent);
+            border-left-color: color-mix(in srgb, var(--row-tint) 72%, transparent);
         }
 
-        .project-card.has-custom-theme .project-title {
-            color: var(--card-text-color, var(--text-primary));
+        .project-card.has-row-tint:hover {
+            background-color: color-mix(in srgb, var(--row-tint) 19%, transparent);
+            border-left-color: var(--row-tint);
         }
 
-        .project-card.has-custom-theme .project-path {
-            color: var(--card-path-color, var(--card-text-color, var(--text-secondary)));
-            opacity: 0.78;
-        }
-
-        .project-card.has-custom-theme .category-badge {
-            color: var(--card-text-color, var(--text-secondary));
-            background-color: color-mix(in srgb, var(--card-accent-color, #ffffff) 16%, transparent);
-            border-color: color-mix(in srgb, var(--card-accent-color, #ffffff) 26%, transparent);
-        }
-
-        .project-card.has-custom-theme:hover {
-            background-color: color-mix(in srgb, var(--card-bg-color) 88%, #ffffff 12%);
-            border-color: color-mix(in srgb, var(--card-accent-color, var(--card-text-color, var(--text-primary))) 38%, transparent);
+        .project-card.has-row-text .project-title {
+            color: var(--row-text);
         }
 
         .project-card.active {
@@ -573,10 +560,10 @@
             box-shadow: none;
         }
 
-        .project-card.has-custom-theme.active {
-            background-color: color-mix(in srgb, var(--card-bg-color) 88%, var(--card-accent-color, var(--accent-color)) 12%);
-            border-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 48%, transparent);
-            border-left-color: var(--card-accent-color, var(--accent-color));
+        .project-card.has-row-tint.active {
+            background-color: color-mix(in srgb, var(--row-tint) 22%, transparent);
+            border-color: color-mix(in srgb, var(--row-tint) 38%, transparent);
+            border-left-color: var(--row-tint);
         }
 
         .project-card.dragging {
@@ -910,20 +897,16 @@
         #workspace-selector-options-list > .workspace-selector-project-option:hover {
             background-color: var(--bg-card-hover);
         }
-        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme {
-            background-color: var(--ws-bg);
-            background-color: color-mix(in srgb, var(--ws-bg) 82%, var(--bg-sidebar));
-            border: 1px solid color-mix(in srgb, var(--ws-accent, var(--ws-text, var(--text-primary))) 15%, transparent);
-            border-left: 2px solid color-mix(in srgb, var(--ws-accent, transparent) 60%, transparent);
-            color: var(--ws-text, var(--text-primary));
+        #workspace-selector-options-list > .workspace-selector-project-option.has-row-tint {
+            background-color: color-mix(in srgb, var(--row-tint) 11%, transparent);
+            border-left-color: color-mix(in srgb, var(--row-tint) 72%, transparent);
         }
-        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme:hover {
-            background-color: color-mix(in srgb, var(--ws-bg) 88%, #ffffff 12%);
-            border-color: color-mix(in srgb, var(--ws-accent, var(--ws-text, var(--text-primary))) 38%, transparent);
+        #workspace-selector-options-list > .workspace-selector-project-option.has-row-tint:hover {
+            background-color: color-mix(in srgb, var(--row-tint) 19%, transparent);
+            border-left-color: var(--row-tint);
         }
-        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme .ws-opt-category {
-            color: var(--ws-text, var(--text-muted));
-            opacity: 0.68;
+        #workspace-selector-options-list > .workspace-selector-project-option.has-row-text .ws-opt-name {
+            color: var(--row-text);
         }
         #workspace-selector-options-list > .workspace-selector-project-option.is-current {
             font-weight: 600;
@@ -931,17 +914,16 @@
             background-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 14%, transparent);
             border-left-color: var(--ws-accent, var(--accent-color));
         }
-        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme.is-current {
-            background-color: color-mix(in srgb, var(--ws-bg) 88%, var(--ws-accent, var(--accent-color)) 12%);
-            border-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 48%, transparent);
-            border-left-color: var(--ws-accent, var(--accent-color));
+        #workspace-selector-options-list > .workspace-selector-project-option.has-row-tint.is-current {
+            background-color: color-mix(in srgb, var(--row-tint) 22%, transparent);
+            border-left-color: var(--row-tint);
         }
         #workspace-selector-options-list > .workspace-selector-project-option.is-current:hover {
             background-color: rgba(99, 102, 241, 0.18);
             background-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 20%, transparent);
         }
-        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme.is-current:hover {
-            background-color: color-mix(in srgb, var(--ws-bg) 82%, var(--ws-accent, var(--accent-color)) 18%);
+        #workspace-selector-options-list > .workspace-selector-project-option.has-row-tint.is-current:hover {
+            background-color: color-mix(in srgb, var(--row-tint) 28%, transparent);
         }
         #workspace-selector-options-list > .workspace-selector-project-option.dragging {
             opacity: .45;
@@ -6247,6 +6229,41 @@ npm run build:app</pre>
         }
 
         // Render sidebar list
+        function _hexLuminance(hex) {
+            if (!hex || typeof hex !== 'string') return null;
+            const clean = hex.trim().replace('#', '');
+            const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+            if (full.length !== 6) return null;
+            const r = parseInt(full.slice(0, 2), 16);
+            const g = parseInt(full.slice(2, 4), 16);
+            const b = parseInt(full.slice(4, 6), 16);
+            if ([r, g, b].some(Number.isNaN)) return null;
+            return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        }
+
+        function applyCompactProjectThemeVars(el, ct) {
+            if (!ct) return { tintColor: null, dotColor: null };
+            const bgLum = _hexLuminance(ct.bgColor);
+            const textLum = _hexLuminance(ct.textColor);
+            const defaultBg = (ct.bgColor || '').trim().toLowerCase();
+            // Skip tinting for the standard dark slate card color so default rows stay clean
+            const isCustomBg = bgLum !== null && defaultBg !== '#161c26' && defaultBg !== '#000610';
+            const tintColor = isCustomBg ? ct.bgColor : null;
+            if (tintColor) {
+                el.classList.add('has-row-tint');
+                el.style.setProperty('--row-tint', tintColor);
+            }
+            // Only apply custom text color if it remains readable on dark rows
+            if (ct.textColor && textLum !== null && textLum >= 0.45 && ct.textColor.trim().toLowerCase() !== '#f1f5f9') {
+                el.classList.add('has-row-text');
+                el.style.setProperty('--row-text', ct.textColor);
+            }
+            return {
+                tintColor,
+                dotColor: tintColor || ct.accentColor || null
+            };
+        }
+
         function renderSidebar(searchQuery = '') {
             const container = document.getElementById('project-list-container');
             container.innerHTML = '';
@@ -6340,14 +6357,11 @@ npm run build:app</pre>
                     renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
                 };
                 
-                // Apply compact custom theme colors via CSS variables
-                if (proj.cardTheme) {
-                    card.classList.add('has-custom-theme');
-                    if (proj.cardTheme.bgColor) card.style.setProperty('--card-bg-color', proj.cardTheme.bgColor);
-                    if (proj.cardTheme.textColor) card.style.setProperty('--card-text-color', proj.cardTheme.textColor);
-                    if (proj.cardTheme.pathColor) card.style.setProperty('--card-path-color', proj.cardTheme.pathColor);
-                    if (proj.cardTheme.accentColor) card.style.setProperty('--card-accent-color', proj.cardTheme.accentColor);
+                // Apply subtle flat accent & readable group color tint
+                if (proj.cardTheme && proj.cardTheme.accentColor) {
+                    card.style.setProperty('--card-accent-color', proj.cardTheme.accentColor);
                 }
+                const compactTheme = applyCompactProjectThemeVars(card, proj.cardTheme);
                 card.style.backgroundColor = '';
                 card.style.borderColor = '';
                 card.style.boxShadow = '';
@@ -6374,13 +6388,14 @@ npm run build:app</pre>
 
                 // Status / color swatch dot
                 const dot = document.createElement('span');
+                const swatchColor = compactTheme.dotColor;
                 if (proj.is_active) {
-                    const dotColor = (proj.cardTheme && proj.cardTheme.accentColor) ? proj.cardTheme.accentColor : '#10b981';
+                    const dotColor = swatchColor || '#10b981';
                     dot.className = 'active-dot';
                     dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};box-shadow:0 0 5px ${dotColor};flex-shrink:0;`;
                     dot.title = 'Running session';
                 } else {
-                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${(proj.cardTheme && proj.cardTheme.accentColor) ? proj.cardTheme.accentColor : 'rgba(148,163,184,0.28)'};opacity:${(proj.cardTheme && proj.cardTheme.accentColor) ? '0.55' : '1'};flex-shrink:0;`;
+                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${swatchColor || 'rgba(148,163,184,0.28)'};opacity:${swatchColor ? (compactTheme.tintColor ? '0.9' : '0.55') : '1'};flex-shrink:0;`;
                 }
                 title.appendChild(dot);
 
@@ -14256,12 +14271,9 @@ npm run build:app</pre>
                 const accent = ct && ct.accentColor ? ct.accentColor : null;
 
                 const opt = document.createElement('div');
-                opt.className = 'workspace-selector-project-option'
-                    + (isCurrent ? ' is-current' : '')
-                    + (ct ? ' has-custom-theme' : '');
-                if (ct && ct.bgColor) opt.style.setProperty('--ws-bg', ct.bgColor);
-                if (ct && ct.textColor) opt.style.setProperty('--ws-text', ct.textColor);
+                opt.className = 'workspace-selector-project-option' + (isCurrent ? ' is-current' : '');
                 if (accent) opt.style.setProperty('--ws-accent', accent);
+                const compactTheme = applyCompactProjectThemeVars(opt, ct);
                 opt.dataset.testid = 'workspace-selector-project';
                 opt.dataset.projectName = proj.name;
                 opt.dataset.name = proj.name;
@@ -14302,14 +14314,15 @@ npm run build:app</pre>
                 // Status / color swatch dot
                 const dot = document.createElement('span');
                 dot.className = 'ws-opt-dot';
+                const swatchColor = compactTheme.dotColor;
                 if (proj.is_active) {
-                    const dotColor = accent || '#10b981';
+                    const dotColor = swatchColor || '#10b981';
                     dot.style.background = dotColor;
                     dot.style.boxShadow = `0 0 5px ${dotColor}`;
                     dot.title = 'Session running';
-                } else if (accent) {
-                    dot.style.background = accent;
-                    dot.style.opacity = '0.55';
+                } else if (swatchColor) {
+                    dot.style.background = swatchColor;
+                    dot.style.opacity = compactTheme.tintColor ? '0.9' : '0.55';
                 } else {
                     dot.style.background = 'rgba(148,163,184,0.28)';
                 }
