@@ -1,9 +1,10 @@
 # Recent Development Log
-## [2026-12-23] - Add Custom Scrollbar Styling for AI Documentation Preview Modal
+## [2026-12-23] - Add Diff/Edit Toggle to AI Documentation Preview Modal
 
-- Added custom dark-themed scrollbar CSS for `#git-docs-ai-preview-modal .modal-content` and its children in `templates/index.html` to ensure consistent UI aesthetics when reviewing long AI-generated documentation proposals.
+- Added a toggle button (`#git-docs-ai-view-toggle`) to the AI documentation preview modal in `templates/index.html`, allowing users to switch between a color-coded diff view (for proposed changes) and an editable textarea.
+- Added `#git-docs-ai-preview-rendered` to display the diff view with syntax highlighting for additions, deletions, and hunk headers.
 
-**Files Modified:** `templates/index.html`, `md/UI_UX.md`, `md/RECENT.md`.
+**Files Modified:** `templates/index.html`, `md/RECENT.md`.
 
 
 ## [2026-12-23] - Preserve Existing Markdown When Applying AI Documentation Updates

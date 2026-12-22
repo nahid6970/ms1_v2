@@ -100,7 +100,8 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ```
 - `display: grid; grid-template-columns: 1fr 1fr`
 - Each card: `border: 1px solid var(--border-color)`, `border-radius: 10px`
-- Hover: `borderColor → accent`, `backgroundColor → card-hover`
+- Scrollbars: Custom thin, dark-themed scrollbars (e.g., `#git-docs-ai-preview-modal .modal-content`) to maintain UI consistency in long-content modals.
+- AI Documentation Preview: Toggle button (`#git-docs-ai-view-toggle`) allows switching between a color-coded diff view (for proposed changes) and an editable textarea.
 - Used for: Split layout selector, Run Script mode selector
 
 ### Status Bar Popovers
