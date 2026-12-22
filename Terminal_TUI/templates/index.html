@@ -4379,9 +4379,10 @@
                     </select>
                 </div>
 
-                <button onclick="openAIModelTesterModal()" title="Run batch diagnostics test on all models of this provider" style="padding: 6px 10px; background: rgba(59, 130, 246, 0.12); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--accent-color); font-size: 0.72rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s; padding-bottom: 6px;" onmouseenter="this.style.background='var(--accent-color)'; this.style.color='#ffffff'" onmouseleave="this.style.background='rgba(59, 130, 246, 0.12)'; this.style.color='var(--accent-color)'">
+                <button id="ai-test-all-models-btn" onclick="openAIModelTesterModal()" title="Run batch diagnostics test on all models of this provider" style="padding: 6px 10px; background: rgba(59, 130, 246, 0.12); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--accent-color); font-size: 0.72rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s; padding-bottom: 6px;" onmouseenter="this.style.background='var(--accent-color)'; this.style.color='#ffffff'" onmouseleave="this.style.background='rgba(59, 130, 246, 0.12)'; this.style.color='var(--accent-color)'">
                     🧪 Test All Models
                 </button>
+                <span id="ai-gemini-cli-proxy-badge" style="display:none; padding: 5px 10px; background: rgba(168, 85, 247, 0.12); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 6px; color: #c084fc; font-size: 0.7rem; font-weight: 500;">Managed by Gemini CLI (/test &amp; Failover Proxy)</span>
             </div>
 
             <!-- Search bar to filter models -->
@@ -22203,10 +22204,22 @@ Always wrap your **entire response** in a single markdown code block.`;
             renderFilterModelsList();
             fetchDynamicModels(provider);
 
-            // API Keys are managed in the API accounts manager (openAIAccountsManager)
+            // Hide legacy API Settings / Test All Models / account selector for Gemini (managed by Gemini_CLI proxy + /test)
+            const isGemini = provider === 'gemini';
+            const apiKeysContainer = document.getElementById('ai-modal-api-keys-container');
+            if (apiKeysContainer) apiKeysContainer.style.display = isGemini ? 'none' : '';
+            const testAllBtn = document.getElementById('ai-test-all-models-btn');
+            if (testAllBtn) testAllBtn.style.display = isGemini ? 'none' : 'flex';
+            const proxyBadge = document.getElementById('ai-gemini-cli-proxy-badge');
+            if (proxyBadge) proxyBadge.style.display = isGemini ? 'inline-flex' : 'none';
 
-            // Populate account label selector for this provider
-            populateModalLabelSelector(provider);
+            // Populate account label selector for non-Gemini providers
+            if (isGemini) {
+                const selectorContainer = document.getElementById('ai-modal-label-selector');
+                if (selectorContainer) selectorContainer.style.display = 'none';
+            } else {
+                populateModalLabelSelector(provider);
+            }
         }
 
         function populateModalLabelSelector(provider) {
@@ -23322,6 +23335,8 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         function populateAIAccountLabelDropdown() {
             const provider = document.getElementById('ai-provider-select').value;
+            const containerWrap = document.getElementById('ai-acc-label-dd-container');
+            if (containerWrap) containerWrap.style.display = provider === 'gemini' ? 'none' : '';
             const container = document.getElementById('ai-acc-label-dd-menu');
             const triggerLabel = document.getElementById('ai-acc-label-dd-label');
             if (!container || !triggerLabel) return;
