@@ -92,6 +92,7 @@ export default defineSchema({
     folder_picker: v.optional(v.boolean()),
     folder_path: v.optional(v.string()),
     thumbnail_refresh_enabled: v.optional(v.boolean()),
+    open_in_new_window: v.optional(v.boolean()),
   }),
 
   sidebar_buttons: defineTable({

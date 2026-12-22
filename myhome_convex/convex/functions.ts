@@ -142,6 +142,7 @@ export const addLink = mutation({
     folder_picker: v.optional(v.boolean()),
     folder_path: v.optional(v.string()),
     thumbnail_refresh_enabled: v.optional(v.boolean()),
+    open_in_new_window: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const data = { ...args };
@@ -247,6 +248,7 @@ export const updateLink = mutation({
     folder_picker: v.optional(v.boolean()),
     folder_path: v.optional(v.string()),
     thumbnail_refresh_enabled: v.optional(v.boolean()),
+    open_in_new_window: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { id, ...data } = args;

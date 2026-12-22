@@ -1766,13 +1766,13 @@ async function isUrlReachable(url, timeoutMs = 5000) {
   }
 }
 
-async function handleFallbackUrls(urls) {
+async function handleFallbackUrls(urls, options = {}) {
   if (!urls || urls.length === 0) return;
   
   // 1. Check if the primary URL (urls[0]) is reachable
   const primaryReachable = await isUrlReachable(urls[0]);
   if (primaryReachable) {
-    handleUrlOpening(urls[0]);
+    handleUrlOpening(urls[0], options);
     return;
   }
   
@@ -1793,27 +1793,44 @@ async function handleFallbackUrls(urls) {
   for (let i = 0; i < candidateUrls.length; i++) {
     const url = candidateUrls[i];
     if (i === candidateUrls.length - 1) {
-      handleUrlOpening(url);
+      handleUrlOpening(url, options);
       return;
     }
     const reachable = await isUrlReachable(url);
     if (reachable) {
-      handleUrlOpening(url);
+      handleUrlOpening(url, options);
       return;
     }
     console.log(`Fallback URL check failed for: ${url}. Trying next candidate...`);
   }
 }
 
-async function handleUrlOpening(url) {
+function openUrlInTarget(url, target, openInNewWindow) {
+  if (openInNewWindow) {
+    const w = Math.min(1200, window.screen.availWidth || 1200);
+    const h = Math.min(800, window.screen.availHeight || 800);
+    const left = Math.max(0, Math.round(((window.screen.availWidth || w) - w) / 2));
+    const top = Math.max(0, Math.round(((window.screen.availHeight || h) - h) / 2));
+    window.open(
+      url,
+      '_blank',
+      `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=yes,toolbar=yes,location=yes,status=yes,resizable=yes,scrollbars=yes`
+    );
+    return;
+  }
+  window.open(url, target);
+}
+
+async function handleUrlOpening(url, options = {}) {
   if (!url) return;
 
+  const openInNewWindow = !!options.openInNewWindow;
   const openSameTab = (function() { try { return JSON.parse(localStorage.getItem('myhome-settings') || '{}').openSameTab; } catch(e) { return false; } })();
   const target = openSameTab ? '_self' : '_blank';
 
   const hostedProjectUrl = window.getHostedProjectUrl?.(url);
   if (hostedProjectUrl) {
-    window.open(hostedProjectUrl, target);
+    openUrlInTarget(hostedProjectUrl, target, openInNewWindow);
     return;
   }
   
@@ -1824,7 +1841,7 @@ async function handleUrlOpening(url) {
     const path = url.replace('file:///', '').replace(/\//g, '\\');
     window.location.href = 'openfile:' + path;
   } else {
-    window.open(url, target);
+    openUrlInTarget(url, target, openInNewWindow);
   }
 }
 
@@ -2047,10 +2064,11 @@ function createLinkItem(link, index) {
     }
 
     const urlsToTry = (link.urls && link.urls.length > 0) ? link.urls : [link.url].filter(Boolean);
+    const openOptions = { openInNewWindow: !!link.open_in_new_window };
     if (urlsToTry.length > 1) {
-      await handleFallbackUrls(urlsToTry);
+      await handleFallbackUrls(urlsToTry, openOptions);
     } else if (urlsToTry.length === 1) {
-      handleUrlOpening(urlsToTry[0]);
+      handleUrlOpening(urlsToTry[0], openOptions);
     }
   };
 
@@ -2154,7 +2172,7 @@ function createLinkItem(link, index) {
           label: `Open URL ${i + 1}`,
           title: u,
           icon: '🔗',
-          action: () => handleUrlOpening(u)
+          action: () => handleUrlOpening(u, { openInNewWindow: !!link.open_in_new_window })
         });
       });
     }
@@ -2560,6 +2578,7 @@ function openEditLinkPopup(link, index) {
   document.getElementById('edit-link-folder-path').value = link.folder_path || '';
   updateFolderChipColor('edit-link-folder-path', 'edit-link-folder-picker');
   document.getElementById('edit-link-thumbnail-refresh-enabled').checked = !!link.thumbnail_refresh_enabled;
+  document.getElementById('edit-link-open-in-new-window').checked = !!link.open_in_new_window;
 
   const typeRadios = document.querySelectorAll('input[name="edit-link-type"]');
   typeRadios.forEach(r => r.checked = r.value === link.default_type);
@@ -2686,6 +2705,7 @@ document.getElementById('edit-link-form').addEventListener('submit', async (e) =
     folder_picker: document.getElementById('edit-link-folder-picker').checked,
     folder_path: document.getElementById('edit-link-folder-path').value,
     thumbnail_refresh_enabled: document.getElementById('edit-link-thumbnail-refresh-enabled').checked,
+    open_in_new_window: document.getElementById('edit-link-open-in-new-window').checked,
     ...compactObject(reminderDraft)
   };
 
