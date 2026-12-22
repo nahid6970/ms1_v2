@@ -241,12 +241,15 @@
             box-sizing: border-box;
         }
         .ai-suggest-dd-group {
-            padding: 5px 8px 3px;
+            padding: 6px 8px 3px;
             font-size: 0.62rem;
             font-weight: 700;
             letter-spacing: 0.04em;
             text-transform: uppercase;
-            color: #94a3b8;
+            color: #c084fc;
+        }
+        .ai-suggest-dd-group.codex {
+            color: #38bdf8;
         }
         .ai-suggest-dd-opt {
             padding: 6px 8px;
@@ -19603,7 +19606,8 @@ npm run build:app</pre>
             Array.from(sel.children).forEach(child => {
                 if (child.tagName === 'OPTGROUP') {
                     const grp = document.createElement('div');
-                    grp.className = 'ai-suggest-dd-group';
+                    const isCodexGroup = /codex/i.test(child.label || '');
+                    grp.className = 'ai-suggest-dd-group' + (isCodexGroup ? ' codex' : '');
                     grp.textContent = child.label || '';
                     menu.appendChild(grp);
                     Array.from(child.children).forEach(addOptionRow);
