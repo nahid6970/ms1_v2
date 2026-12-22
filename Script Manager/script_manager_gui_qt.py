@@ -118,6 +118,7 @@ CP_GREEN = "#00ff21"        # Success Green
 CP_ORANGE = "#ff934b"       # Warning Orange
 
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_launcher_config.json")
+STATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_launcher_stats.json")
 
 # Preset modules for Ctrl+Click actions (easy to expand in the future)
 CTRL_COMMAND_MODULES = [
@@ -669,7 +670,7 @@ class CyberButton(QPushButton):
             icon_h = 0
         
         # Get icon position and text alignment
-        icon_position = self.script.get("icon_position", "top")
+        icon_position = self.script.get("_runtime_icon_pos", self.script.get("icon_position", "top"))
         text_align = self.script.get("_runtime_text_align", self.script.get("text_align", "center"))
         
         # Prepare content
@@ -1445,6 +1446,11 @@ class EditDialog(QDialog):
         self.chk_pass_lock = QCheckBox("Password Lock")
         self.chk_pass_lock.setChecked(self.script.get("require_password", False))
         row2.addWidget(self.chk_pass_lock)
+
+        self.chk_pinned = QCheckBox("Pinned")
+        self.chk_pinned.setChecked(self.script.get("pinned", False))
+        self.chk_pinned.setToolTip("Pin this item to the Quick Access Bar")
+        row2.addWidget(self.chk_pinned)
         row2.addStretch() 
         l_exec.addLayout(row2)
 
@@ -2358,6 +2364,7 @@ class EditDialog(QDialog):
         
         self.script["edit_on_click"] = self.chk_edit_on_click.isChecked()
         self.script["require_password"] = self.chk_pass_lock.isChecked()
+        self.script["pinned"] = self.chk_pinned.isChecked()
         self.script["font_family"] = self.cmb_font.currentText()
         self.script["font_size"] = self.spn_size.value()
         self.script["is_bold"] = self.chk_bold.isChecked()
@@ -2732,8 +2739,40 @@ class SettingsDialog(QDialog):
         self.chk_search_left_align.setChecked(self.config.get("search_left_align", False))
         l_search_custom.addRow("Text Alignment:", self.chk_search_left_align)
 
+        self.chk_search_include_folders = QCheckBox("Include Folders in search results")
+        self.chk_search_include_folders.setChecked(self.config.get("search_include_folders", True))
+        l_search_custom.addRow("Folder Search:", self.chk_search_include_folders)
+
         grp_search_custom.setLayout(l_search_custom)
         right_panel.addWidget(grp_search_custom)
+
+        # Quick Access Bar (Pinned / Recent / Most-Used)
+        grp_quick = QGroupBox("QUICK BAR (PINNED / RECENT / MOST-USED)")
+        grp_quick.setStyleSheet(f"QGroupBox {{ border: 1px solid {CP_DIM}; margin-top: 10px; padding-top: 10px; color: {CP_YELLOW}; font-weight: bold; }}")
+        l_quick = QFormLayout()
+
+        self.chk_show_quick_bar = QCheckBox("Show Quick Access Bar")
+        self.chk_show_quick_bar.setChecked(self.config.get("show_quick_bar", True))
+        l_quick.addRow("Visibility:", self.chk_show_quick_bar)
+
+        self.cmb_quick_bar_mode = QComboBox()
+        self.cmb_quick_bar_mode.addItems(["pinned", "recent", "most_used"])
+        self.cmb_quick_bar_mode.setCurrentText(self.config.get("quick_bar_mode", "pinned"))
+        self.cmb_quick_bar_mode.setStyleSheet(f"background: {CP_PANEL}; color: {CP_CYAN}; border: 1px solid {CP_DIM}; padding: 4px;")
+        l_quick.addRow("Active View:", self.cmb_quick_bar_mode)
+
+        self.spn_quick_bar_limit = QSpinBox()
+        self.spn_quick_bar_limit.setRange(3, 30)
+        self.spn_quick_bar_limit.setValue(self.config.get("quick_bar_limit", 10))
+        l_quick.addRow("Max Items:", self.spn_quick_bar_limit)
+
+        btn_clear_stats = QPushButton("Clear Recent / Most-Used History")
+        btn_clear_stats.setStyleSheet(f"background-color: {CP_RED}; color: white; padding: 6px;")
+        btn_clear_stats.clicked.connect(self.clear_stats_clicked)
+        l_quick.addRow("History:", btn_clear_stats)
+
+        grp_quick.setLayout(l_quick)
+        right_panel.addWidget(grp_quick)
 
         # Multi-block comment defaults
         grp_mb = QGroupBox("MULTI-BLOCK DEFAULTS")
@@ -2822,6 +2861,18 @@ class SettingsDialog(QDialog):
             QPushButton:hover {{ background: {CP_DIM}44; border: 1px solid {self.win_border}; }}
         """)
 
+    def clear_stats_clicked(self):
+        parent = self.parent()
+        if hasattr(parent, "clear_usage_stats"):
+            reply = QMessageBox.question(
+                self,
+                "Clear Usage History",
+                "Clear all Recent and Most-Used launch statistics?\n(Pinned items will not be affected.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                parent.clear_usage_stats()
+
     def save(self):
         self.config["columns"] = self.spn_cols.value()
         self.config["search_columns"] = self.spn_search_cols.value()
@@ -2835,6 +2886,10 @@ class SettingsDialog(QDialog):
         self.config["search_list_height"] = self.spn_search_list_h.value()
         self.config["search_list_columns"] = self.spn_search_list_cols.value()
         self.config["search_left_align"] = self.chk_search_left_align.isChecked()
+        self.config["search_include_folders"] = self.chk_search_include_folders.isChecked()
+        self.config["show_quick_bar"] = self.chk_show_quick_bar.isChecked()
+        self.config["quick_bar_mode"] = self.cmb_quick_bar_mode.currentText()
+        self.config["quick_bar_limit"] = self.spn_quick_bar_limit.value()
 
         self.config["default_btn_height"] = self.spn_btn_h.value()
         self.config["default_font_family"] = self.cmb_font.currentText()
@@ -2882,11 +2937,13 @@ class MainWindow(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
         self.config = {}
+        self.stats = {"counts": {}, "recent": []}
         self.view_stack = [] 
         self.active_tag_filter = None
         self.drag_pos = QPoint()
         
         self.load_config()
+        self.load_stats()
         self.setup_icon()
         
         # Clipboard for Cut/Paste
@@ -2976,6 +3033,123 @@ class MainWindow(QMainWindow):
             return int(obj)
         return obj
 
+    def _strip_runtime_keys(self, obj):
+        """Return a copy of config data without temporary _runtime_* keys."""
+        if isinstance(obj, dict):
+            return {
+                k: self._strip_runtime_keys(v)
+                for k, v in obj.items()
+                if not k.startswith("_runtime_")
+            }
+        if isinstance(obj, list):
+            return [self._strip_runtime_keys(i) for i in obj]
+        return obj
+
+    def _clean_display_name(self, name):
+        clean = (name or "Unnamed").replace("<br>", " ").replace("<br/>", " ").replace("<BR>", " ")
+        return " ".join(clean.split())
+
+    def _get_item_key(self, item, folder_path=""):
+        item_id = item.get("id")
+        if item_id:
+            return str(item_id)
+        item_type = item.get("type", "script")
+        name = self._clean_display_name(item.get("name", ""))
+        path = item.get("path", "")
+        return f"{item_type}|{name}|{path}|{folder_path}"
+
+    def _index_all_entries(self, item_list=None, parent_chain=None):
+        """Recursively collect all items with their ancestor chain, path, and stats key."""
+        if item_list is None:
+            item_list = self.config.get("scripts", [])
+        if parent_chain is None:
+            parent_chain = []
+        entries = []
+        folder_path = " / ".join(self._clean_display_name(f.get("name", "")) for f in parent_chain)
+        for item in item_list:
+            entries.append({
+                "item": item,
+                "chain": list(parent_chain),
+                "folder_path": folder_path,
+                "key": self._get_item_key(item, folder_path),
+            })
+            if item.get("type") == "folder" and "scripts" in item:
+                entries.extend(self._index_all_entries(item["scripts"], parent_chain + [item]))
+        return entries
+
+    def _find_folder_chain(self, current_list, target_folder, chain=None):
+        if chain is None:
+            chain = []
+        for item in current_list:
+            if item.get("type") == "folder":
+                next_chain = chain + [item]
+                if item is target_folder:
+                    return next_chain
+                found = self._find_folder_chain(item.get("scripts", []), target_folder, next_chain)
+                if found is not None:
+                    return found
+        return None
+
+    def _find_folder_chain_for_item(self, current_list, target_item, chain):
+        for item in current_list:
+            if item is target_item:
+                return chain
+            if item.get("type") == "folder" and "scripts" in item:
+                res = self._find_folder_chain_for_item(item["scripts"], target_item, chain + [item])
+                if res is not None:
+                    return res
+        return None
+
+    def load_stats(self):
+        if os.path.exists(STATS_FILE):
+            try:
+                with open(STATS_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    counts = data.get("counts", {})
+                    recent = data.get("recent", [])
+                    self.stats = {
+                        "counts": counts if isinstance(counts, dict) else {},
+                        "recent": recent if isinstance(recent, list) else [],
+                    }
+                    return
+            except Exception:
+                pass
+        self.stats = {"counts": {}, "recent": []}
+
+    def save_stats(self):
+        try:
+            os.makedirs(os.path.dirname(STATS_FILE), exist_ok=True)
+            tmp_path = STATS_FILE + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(self.stats, f, indent=4)
+            os.replace(tmp_path, STATS_FILE)
+        except Exception as e:
+            print(f"Error saving stats: {e}")
+
+    def clear_usage_stats(self):
+        self.stats = {"counts": {}, "recent": []}
+        self.save_stats()
+        if hasattr(self, "quick_bar_container"):
+            self.update_quick_bar()
+
+    def record_launch(self, script):
+        if script.get("type") == "folder":
+            return
+        chain = self._find_folder_chain_for_item(self.config.get("scripts", []), script, [])
+        folder_path = " / ".join(self._clean_display_name(f.get("name", "")) for f in (chain or []))
+        key = self._get_item_key(script, folder_path)
+        counts = self.stats.setdefault("counts", {})
+        counts[key] = int(counts.get(key, 0)) + 1
+        recent = self.stats.setdefault("recent", [])
+        if key in recent:
+            recent.remove(key)
+        recent.insert(0, key)
+        max_keep = max(30, int(self.config.get("quick_bar_limit", 10)) * 2)
+        self.stats["recent"] = recent[:max_keep]
+        self.save_stats()
+        QTimer.singleShot(0, self.update_quick_bar)
+
     def load_config(self):
         if os.path.exists(CONFIG_FILE):
             try:
@@ -2988,7 +3162,7 @@ class MainWindow(QMainWindow):
         try:
             os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
             with open(CONFIG_FILE, "w", encoding='utf-8') as f:
-                json.dump(self.config, f, indent=4)
+                json.dump(self._strip_runtime_keys(self.config), f, indent=4)
             self.refresh_grid()
             
             # Apply immediate global effects
@@ -3007,12 +3181,11 @@ class MainWindow(QMainWindow):
                 self.btn_cfg.script["svg_content"] = SVG_CFG
                 self.btn_cfg.update_style()
 
-            if self.config.get("always_on_top", False):
-                self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-            else:
-                self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, False)
-
-            self.show()
+            want_on_top = bool(self.config.get("always_on_top", False))
+            is_on_top = bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+            if want_on_top != is_on_top:
+                self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, want_on_top)
+                self.show()
             
         except Exception as e:
             print(f"Error saving config: {e}")
@@ -3111,6 +3284,48 @@ class MainWindow(QMainWindow):
         header.addWidget(self.btn_close)
         
         self.main_layout.addLayout(header)
+
+        # Quick Access Bar (Pinned / Recent / Most-Used)
+        self.quick_bar_container = QWidget()
+        self.quick_bar_container.setFixedHeight(34)
+        quick_outer = QHBoxLayout(self.quick_bar_container)
+        quick_outer.setContentsMargins(0, 0, 0, 0)
+        quick_outer.setSpacing(6)
+
+        self.quick_mode_btns = {}
+        mode_defs = [
+            ("pinned", "★ PIN"),
+            ("recent", "⏱ RECENT"),
+            ("most_used", "🔥 TOP"),
+        ]
+        for mode_key, mode_label in mode_defs:
+            mbtn = QPushButton(mode_label)
+            mbtn.setCursor(Qt.CursorShape.PointingHandCursor)
+            mbtn.setFixedHeight(26)
+            mbtn.clicked.connect(partial(self.set_quick_bar_mode, mode_key))
+            self.quick_mode_btns[mode_key] = mbtn
+            quick_outer.addWidget(mbtn)
+
+        sep_lbl = QLabel("|")
+        sep_lbl.setStyleSheet(f"color: {CP_DIM}; font-family: 'Consolas'; font-weight: bold;")
+        quick_outer.addWidget(sep_lbl)
+
+        self.quick_bar_scroll = QScrollArea()
+        self.quick_bar_scroll.setWidgetResizable(True)
+        self.quick_bar_scroll.setFixedHeight(32)
+        self.quick_bar_scroll.setStyleSheet("background: transparent; border: none;")
+        self.quick_bar_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.quick_bar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self.quick_bar_widget = QWidget()
+        self.quick_bar_layout = QHBoxLayout(self.quick_bar_widget)
+        self.quick_bar_layout.setContentsMargins(0, 0, 0, 0)
+        self.quick_bar_layout.setSpacing(6)
+        self.quick_bar_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.quick_bar_scroll.setWidget(self.quick_bar_widget)
+
+        quick_outer.addWidget(self.quick_bar_scroll, stretch=1)
+        self.main_layout.addWidget(self.quick_bar_container)
 
         # Tag Filter Bar
         self.tag_bar_scroll = QScrollArea()
@@ -3232,6 +3447,118 @@ class MainWindow(QMainWindow):
                     _collect(item["scripts"])
         _collect(root_items)
 
+    def set_quick_bar_mode(self, mode):
+        self.config["quick_bar_mode"] = mode
+        self.save_config()
+
+    def toggle_pin_item(self, script):
+        script["pinned"] = not script.get("pinned", False)
+        self.save_config()
+
+    def update_quick_bar(self):
+        if not hasattr(self, "quick_bar_container"):
+            return
+
+        if not self.config.get("show_quick_bar", True):
+            self.quick_bar_container.hide()
+            return
+
+        self.quick_bar_container.show()
+        mode = self.config.get("quick_bar_mode", "pinned")
+        if mode not in ("pinned", "recent", "most_used"):
+            mode = "pinned"
+        limit = int(self.config.get("quick_bar_limit", 10))
+
+        for mode_key, mbtn in self.quick_mode_btns.items():
+            is_active = (mode_key == mode)
+            bg_c = CP_YELLOW if is_active else CP_PANEL
+            fg_c = "black" if is_active else CP_SUBTEXT
+            brd_c = CP_YELLOW if is_active else CP_DIM
+            mbtn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {bg_c}; color: {fg_c};
+                    border: 1px solid {brd_c}; border-radius: 3px;
+                    padding: 2px 8px; font-family: 'Consolas'; font-size: 8.5pt; font-weight: bold;
+                }}
+                QPushButton:hover {{ border: 1px solid {CP_CYAN}; color: {'black' if is_active else CP_TEXT}; }}
+            """)
+
+        self.clear_layout(self.quick_bar_layout)
+        all_entries = self._index_all_entries()
+        by_key = {entry["key"]: entry for entry in all_entries}
+        counts = self.stats.get("counts", {})
+        selected = []
+
+        if mode == "pinned":
+            selected = [e for e in all_entries if e["item"].get("pinned")][:limit]
+        elif mode == "recent":
+            for k in self.stats.get("recent", []):
+                if k in by_key:
+                    selected.append(by_key[k])
+                if len(selected) >= limit:
+                    break
+        elif mode == "most_used":
+            ranked = sorted(
+                ((k, int(v)) for k, v in counts.items() if k in by_key and int(v) > 0),
+                key=lambda kv: kv[1],
+                reverse=True,
+            )
+            for k, _ in ranked[:limit]:
+                selected.append(by_key[k])
+
+        if not selected:
+            empty_msgs = {
+                "pinned": "No pinned items (right-click item -> Pin)",
+                "recent": "No recent launches yet",
+                "most_used": "No usage data yet",
+            }
+            lbl = QLabel(empty_msgs[mode])
+            lbl.setStyleSheet(f"color: {CP_SUBTEXT}; font-family: 'Consolas'; font-size: 9pt; font-style: italic;")
+            self.quick_bar_layout.addWidget(lbl)
+            return
+
+        for entry in selected:
+            item = entry["item"]
+            is_folder = (item.get("type") == "folder")
+            name = self._clean_display_name(item.get("name", "Unnamed"))
+            if is_folder:
+                label = f"📁 {name}"
+                accent = CP_YELLOW
+            elif mode == "most_used":
+                cnt = int(counts.get(entry["key"], 0))
+                label = f"{name} [{cnt}]"
+                accent = CP_GREEN
+            else:
+                label = name
+                accent = CP_CYAN
+
+            if len(label) > 26:
+                label = label[:23] + "..."
+
+            chip = QPushButton(label)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setFixedHeight(26)
+            location = f"ROOT / {entry['folder_path']}" if entry["folder_path"] else "ROOT"
+            tip = f"{self._clean_display_name(item.get('name', ''))}\nLocation: {location}"
+            if not is_folder:
+                cnt = int(counts.get(entry["key"], 0))
+                if cnt > 0:
+                    tip += f"\nLaunches: {cnt}"
+            chip.setToolTip(tip)
+            chip.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {CP_PANEL}; color: {CP_TEXT};
+                    border: 1px solid {CP_DIM}; border-left: 3px solid {accent};
+                    border-radius: 3px; padding: 2px 9px;
+                    font-family: 'Consolas'; font-size: 9pt; font-weight: bold;
+                }}
+                QPushButton:hover {{ border: 1px solid {accent}; color: {accent}; }}
+            """)
+            chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            chip.clicked.connect(partial(self.handle_click, item))
+            chip.customContextMenuRequested.connect(partial(self.show_context_menu, chip, item))
+            self.quick_bar_layout.addWidget(chip)
+
     def set_tag_filter(self, tag):
         self.active_tag_filter = tag
         self.refresh_grid()
@@ -3285,26 +3612,33 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(partial(self.set_tag_filter, None if is_active else tag))
             self.tag_bar_layout.addWidget(btn)
 
-    def collect_all_items(self, item_list, results):
-        """Recursively collect all items matching search and tag filters"""
+    def collect_all_items(self, item_list, results, folder_results=None, parent_chain=None):
+        """Recursively collect all scripts (and optionally folders) matching search and tag filters."""
+        if parent_chain is None:
+            parent_chain = []
         query = self.inp_search.text().lower().strip()
         is_tag_query = query.startswith("#")
         clean_q = query[1:] if is_tag_query else query
+        include_folders = self.config.get("search_include_folders", True)
 
         for item in item_list:
-            if item.get("type") != "folder":
-                name_match = (not is_tag_query) and (clean_q in item.get("name", "").lower())
-                tag_match = self.item_has_tag(item, clean_q)
-                
-                if name_match or tag_match or not clean_q:
-                    if self.active_tag_filter:
-                        if self.item_has_tag(item, self.active_tag_filter):
-                            results.append(item)
-                    else:
-                        results.append(item)
-            
-            if item.get("type") == "folder" and "scripts" in item:
-                self.collect_all_items(item["scripts"], results)
+            is_folder = (item.get("type") == "folder")
+            name_clean = self._clean_display_name(item.get("name", "")).lower()
+            name_match = (not is_tag_query) and (clean_q in name_clean)
+            tag_match = self.item_has_tag(item, clean_q)
+            query_ok = name_match or tag_match or not clean_q
+            tag_filter_ok = (not self.active_tag_filter) or self.item_has_tag(item, self.active_tag_filter)
+
+            if is_folder:
+                if include_folders and folder_results is not None and query_ok and tag_filter_ok:
+                    folder_results.append({
+                        "item": item,
+                        "path": " / ".join(self._clean_display_name(f.get("name", "")) for f in parent_chain),
+                    })
+                if "scripts" in item:
+                    self.collect_all_items(item["scripts"], results, folder_results, parent_chain + [item])
+            elif query_ok and tag_filter_ok:
+                results.append(item)
 
     def handle_search(self, text):
         self.refresh_grid()
@@ -3321,6 +3655,7 @@ class MainWindow(QMainWindow):
             for item in items:
                 item.pop("_runtime_icon_w", None)
                 item.pop("_runtime_icon_h", None)
+                item.pop("_runtime_icon_pos", None)
                 item.pop("_runtime_text_align", None)
                 if "scripts" in item:
                     clear_runtime_keys(item["scripts"])
@@ -3363,6 +3698,7 @@ class MainWindow(QMainWindow):
         root_btn = create_bc_btn("ROOT", lambda: navigate_to(-1))
         self.breadcrumb_layout.addWidget(root_btn)
 
+        self.update_quick_bar()
         self.update_tag_bar()
 
         # CHECK SEARCH STATE
@@ -3376,9 +3712,10 @@ class MainWindow(QMainWindow):
             lbl_search.setStyleSheet(f"color: {CP_CYAN}; font-family: 'Consolas'; font-size: 14pt; font-weight: bold;")
             self.breadcrumb_layout.addWidget(lbl_search)
             
-            # Flattened list of matching items
+            # Flattened lists of matching folders and scripts
             scripts = []
-            self.collect_all_items(self.config.get("scripts", []), scripts)
+            folder_entries = []
+            self.collect_all_items(self.config.get("scripts", []), scripts, folder_entries)
             
             # Partition matching scripts: visual box items vs text-only list items
             visual_scripts = []
@@ -3406,96 +3743,155 @@ class MainWindow(QMainWindow):
             list_h = self.config.get("search_list_height", 40)
             list_cols = self.config.get("search_list_columns", 3)
 
-            # 1. Create a widget for the visual boxes
-            visual_widget = QWidget()
-            visual_grid = QGridLayout(visual_widget)
-            visual_grid.setContentsMargins(0, 0, 0, 0)
-            visual_grid.setSpacing(10)
-            visual_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-
-            # 2. Create a widget for the list items
-            list_widget = QWidget()
-            list_grid = QGridLayout(list_widget)
-            list_grid.setContentsMargins(0, 0, 0, 0)
-            list_grid.setSpacing(10)
-            list_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-
-            r_v, c_v = 0, 0
             search_left_align = self.config.get("search_left_align", False)
+            row_idx = 0
 
-            # Render Visual Box scripts
-            for script in visual_scripts:
-                # Force icons and heights overrides
-                script["_runtime_icon_w"] = box_icon_size
-                script["_runtime_icon_h"] = box_icon_size
-                script.pop("_runtime_text_align", None)
-                
-                name = script.get("name", "Unnamed").replace("<br>", " ").replace("<br/>", " ").replace("<BR>", " ")
-                name = " ".join(name.split())
-                btn = CyberButton(name, script_data=script, config=self.config)
-                btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-                btn.setMaximumWidth(box_w)
-                btn.setFixedHeight(box_h)
-                btn.setMinimumWidth(50)
-                
-                # Apply font
-                f = QFont(script.get("font_family", def_font), script.get("font_size", def_fs))
-                f.setBold(script.get("is_bold", def_bold))
-                f.setItalic(script.get("is_italic", def_italic))
-                btn.setFont(f)
-                btn.clicked.connect(partial(self.handle_click, script))
-                btn.customContextMenuRequested.connect(partial(self.show_context_menu, btn, script))
-                visual_grid.addWidget(btn, r_v, c_v, 1, 1)
-                
-                c_v += 1
-                if c_v >= box_cols:
-                    c_v = 0
-                    r_v += 1
-            
-            r_l, c_l = 0, 0
+            # 0. Matching Folders section
+            if folder_entries:
+                f_header = QLabel(f"FOLDERS ({len(folder_entries)})")
+                f_header.setStyleSheet(f"color: {CP_YELLOW}; font-family: 'Consolas'; font-size: 11pt; font-weight: bold; margin-bottom: 4px;")
+                self.grid.addWidget(f_header, row_idx, 0, 1, 1)
+                row_idx += 1
 
-            # Render Text-only List scripts
-            for script in list_scripts:
-                # Clear any runtime overrides to make sure they render clean
-                script.pop("_runtime_icon_w", None)
-                script.pop("_runtime_icon_h", None)
-                if search_left_align:
-                    script["_runtime_text_align"] = "left"
-                else:
+                folder_widget = QWidget()
+                folder_grid = QGridLayout(folder_widget)
+                folder_grid.setContentsMargins(0, 0, 0, 0)
+                folder_grid.setSpacing(10)
+                folder_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+                r_f, c_f = 0, 0
+                for entry in folder_entries:
+                    folder = entry["item"]
+                    has_icon = bool(folder.get("icon_path", "").strip() or folder.get("svg_content", "").strip() or folder.get("nf_char", "").strip())
+                    if has_icon:
+                        folder["_runtime_icon_w"] = 24
+                        folder["_runtime_icon_h"] = 24
+                        folder["_runtime_icon_pos"] = "left"
+                    folder["_runtime_text_align"] = "left"
+
+                    fname = self._clean_display_name(folder.get("name", "Unnamed"))
+                    child_count = len(folder.get("scripts", []))
+                    display_text = f"{fname} ({child_count})" if has_icon else f"📁 {fname} ({child_count})"
+
+                    btn = CyberButton(display_text, script_data=folder, config=self.config)
+                    btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                    btn.setMaximumWidth(list_w)
+                    btn.setFixedHeight(max(44, list_h))
+                    btn.setMinimumWidth(80)
+                    loc = f"ROOT / {entry['path']}" if entry["path"] else "ROOT"
+                    btn.setToolTip(f"{fname} ({child_count} items)\nLocation: {loc}")
+
+                    f = QFont(folder.get("font_family", def_font), folder.get("font_size", def_fs))
+                    f.setBold(folder.get("is_bold", def_bold))
+                    f.setItalic(folder.get("is_italic", def_italic))
+                    btn.setFont(f)
+
+                    btn.clicked.connect(partial(self.handle_click, folder))
+                    btn.customContextMenuRequested.connect(partial(self.show_context_menu, btn, folder))
+                    folder_grid.addWidget(btn, r_f, c_f, 1, 1)
+
+                    c_f += 1
+                    if c_f >= list_cols:
+                        c_f = 0
+                        r_f += 1
+
+                self.grid.addWidget(folder_widget, row_idx, 0, 1, 1)
+                row_idx += 1
+
+            # 1. Visual Box scripts
+            if visual_scripts:
+                if folder_entries:
+                    v_header = QLabel(f"APPS & VISUAL ({len(visual_scripts)})")
+                    v_header.setStyleSheet(f"color: {CP_CYAN}; font-family: 'Consolas'; font-size: 11pt; font-weight: bold; margin-top: 12px; margin-bottom: 4px;")
+                    self.grid.addWidget(v_header, row_idx, 0, 1, 1)
+                    row_idx += 1
+
+                visual_widget = QWidget()
+                visual_grid = QGridLayout(visual_widget)
+                visual_grid.setContentsMargins(0, 0, 0, 0)
+                visual_grid.setSpacing(10)
+                visual_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+                r_v, c_v = 0, 0
+                for script in visual_scripts:
+                    script["_runtime_icon_w"] = box_icon_size
+                    script["_runtime_icon_h"] = box_icon_size
                     script.pop("_runtime_text_align", None)
-                
-                name = script.get("name", "Unnamed").replace("<br>", " ").replace("<br/>", " ").replace("<BR>", " ")
-                name = " ".join(name.split())
-                btn = CyberButton(name, script_data=script, config=self.config)
-                btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-                btn.setMaximumWidth(list_w)
-                btn.setFixedHeight(list_h)
-                btn.setMinimumWidth(50)
-                
-                # Apply font
-                f = QFont(script.get("font_family", def_font), script.get("font_size", def_fs))
-                f.setBold(script.get("is_bold", def_bold))
-                f.setItalic(script.get("is_italic", def_italic))
-                btn.setFont(f)
+                    
+                    name = self._clean_display_name(script.get("name", "Unnamed"))
+                    btn = CyberButton(name, script_data=script, config=self.config)
+                    btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                    btn.setMaximumWidth(box_w)
+                    btn.setFixedHeight(box_h)
+                    btn.setMinimumWidth(50)
+                    
+                    f = QFont(script.get("font_family", def_font), script.get("font_size", def_fs))
+                    f.setBold(script.get("is_bold", def_bold))
+                    f.setItalic(script.get("is_italic", def_italic))
+                    btn.setFont(f)
+                    btn.clicked.connect(partial(self.handle_click, script))
+                    btn.customContextMenuRequested.connect(partial(self.show_context_menu, btn, script))
+                    visual_grid.addWidget(btn, r_v, c_v, 1, 1)
+                    
+                    c_v += 1
+                    if c_v >= box_cols:
+                        c_v = 0
+                        r_v += 1
 
-                btn.clicked.connect(partial(self.handle_click, script))
-                btn.customContextMenuRequested.connect(partial(self.show_context_menu, btn, script))
-                list_grid.addWidget(btn, r_l, c_l, 1, 1)
+                self.grid.addWidget(visual_widget, row_idx, 0, 1, 1)
+                row_idx += 1
 
-                c_l += 1
-                if c_l >= list_cols:
-                    c_l = 0
-                    r_l += 1
-            
-            # Add sub-widgets to main grid layout
-            self.grid.addWidget(visual_widget, 0, 0, 1, 1)
-            if visual_scripts and list_scripts:
-                divider = QLabel("SCRIPTS & ACTIONS")
-                divider.setStyleSheet(f"color: {CP_DIM}; font-family: 'Consolas'; font-size: 11pt; font-weight: bold; margin-top: 15px; margin-bottom: 5px;")
-                self.grid.addWidget(divider, 1, 0, 1, 1)
-                self.grid.addWidget(list_widget, 2, 0, 1, 1)
-            else:
-                self.grid.addWidget(list_widget, 1, 0, 1, 1)
+            # 2. Text-only List scripts
+            if list_scripts:
+                if folder_entries or visual_scripts:
+                    divider = QLabel(f"SCRIPTS & ACTIONS ({len(list_scripts)})")
+                    divider.setStyleSheet(f"color: {CP_DIM}; font-family: 'Consolas'; font-size: 11pt; font-weight: bold; margin-top: 12px; margin-bottom: 4px;")
+                    self.grid.addWidget(divider, row_idx, 0, 1, 1)
+                    row_idx += 1
+
+                list_widget = QWidget()
+                list_grid = QGridLayout(list_widget)
+                list_grid.setContentsMargins(0, 0, 0, 0)
+                list_grid.setSpacing(10)
+                list_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+                r_l, c_l = 0, 0
+                for script in list_scripts:
+                    script.pop("_runtime_icon_w", None)
+                    script.pop("_runtime_icon_h", None)
+                    if search_left_align:
+                        script["_runtime_text_align"] = "left"
+                    else:
+                        script.pop("_runtime_text_align", None)
+                    
+                    name = self._clean_display_name(script.get("name", "Unnamed"))
+                    btn = CyberButton(name, script_data=script, config=self.config)
+                    btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                    btn.setMaximumWidth(list_w)
+                    btn.setFixedHeight(list_h)
+                    btn.setMinimumWidth(50)
+                    
+                    f = QFont(script.get("font_family", def_font), script.get("font_size", def_fs))
+                    f.setBold(script.get("is_bold", def_bold))
+                    f.setItalic(script.get("is_italic", def_italic))
+                    btn.setFont(f)
+
+                    btn.clicked.connect(partial(self.handle_click, script))
+                    btn.customContextMenuRequested.connect(partial(self.show_context_menu, btn, script))
+                    list_grid.addWidget(btn, r_l, c_l, 1, 1)
+
+                    c_l += 1
+                    if c_l >= list_cols:
+                        c_l = 0
+                        r_l += 1
+
+                self.grid.addWidget(list_widget, row_idx, 0, 1, 1)
+                row_idx += 1
+
+            if not folder_entries and not visual_scripts and not list_scripts:
+                lbl_empty = QLabel("No matching folders or scripts found.")
+                lbl_empty.setStyleSheet(f"color: {CP_SUBTEXT}; font-family: 'Consolas'; font-size: 11pt; font-style: italic; padding: 12px;")
+                self.grid.addWidget(lbl_empty, 0, 0, 1, 1)
             
             return
             
@@ -3647,7 +4043,16 @@ class MainWindow(QMainWindow):
             return
 
         if script.get("type") == "folder":
-            self.view_stack.append(script)
+            chain = self._find_folder_chain(self.config.get("scripts", []), script)
+            if chain is not None:
+                self.view_stack = chain
+            else:
+                self.view_stack.append(script)
+            if self.inp_search.text().strip():
+                self.inp_search.blockSignals(True)
+                self.inp_search.clear()
+                self.inp_search.blockSignals(False)
+            self.active_tag_filter = None
             self.refresh_grid()
         else:
             self.launch_script(script)
@@ -3735,8 +4140,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.critical(self, "System Error", f"Failed to execute {executable}:\n{str(e)}")
 
     def launch_script(self, script):
-        # Handle Inline
-        if script.get("use_inline"):
+        # Handle Inline / Multi-Block
+        if script.get("use_inline") or script.get("use_multi_block"):
+            self.record_launch(script)
             self.launch_inline(script)
             if script.get("kill_window"): self.close()
             return
@@ -3745,6 +4151,7 @@ class MainWindow(QMainWindow):
         hide = script.get("hide_terminal", False)
         
         if not path: return
+        self.record_launch(script)
         cwd = os.path.dirname(path) if os.path.isfile(path) else None
         
         new_term = script.get("new_terminal", False)
@@ -3877,6 +4284,8 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.setStyleSheet(f"QMenu {{ background-color: {CP_PANEL}; color: {CP_TEXT}; border: 1px solid {CP_CYAN}; }} QMenu::item:selected {{ background-color: {CP_CYAN}; color: {CP_BG}; }}")
         
+        pin_label = "Unpin from Quick Bar" if script.get("pinned") else "Pin to Quick Bar"
+        menu.addAction(pin_label).triggered.connect(lambda: self.toggle_pin_item(script))
         menu.addAction("Edit").triggered.connect(lambda: self.open_edit(script))
         menu.addAction("Reset Styles").triggered.connect(lambda: self.reset_item_styles(script))
         menu.addAction("Duplicate").triggered.connect(lambda: self.duplicate_item(script))

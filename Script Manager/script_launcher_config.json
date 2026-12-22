@@ -77,11 +77,6 @@
     ],
     "scripts": [
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "color": "#1d1d2b",
@@ -106,11 +101,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -152,11 +142,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -193,11 +178,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -234,11 +214,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -275,11 +250,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -316,11 +286,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -357,11 +322,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -398,11 +358,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -439,11 +394,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -480,11 +430,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -521,11 +466,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -562,11 +502,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -603,11 +538,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -649,11 +579,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -690,11 +615,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -731,11 +651,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -772,11 +687,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -818,11 +728,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -859,11 +764,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -905,11 +805,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -946,11 +841,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -992,11 +882,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1033,11 +918,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1079,11 +959,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1120,11 +995,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1161,11 +1031,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1208,11 +1073,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1255,11 +1115,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1302,11 +1157,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1349,11 +1199,6 @@
                     "hover_text_color": "#ff5500"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 20,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -1446,11 +1291,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1486,11 +1326,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1526,11 +1361,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1566,11 +1396,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1606,11 +1431,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1646,11 +1466,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "color": "#00557f",
                     "text_align": "left",
                     "transparent_bg": true
@@ -1686,11 +1501,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1726,11 +1536,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1766,11 +1571,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1806,11 +1606,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1846,11 +1641,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1886,11 +1676,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1926,11 +1711,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -1966,11 +1746,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2006,11 +1781,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2046,11 +1816,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2086,11 +1851,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2126,11 +1886,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2166,11 +1921,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2206,11 +1956,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2246,11 +1991,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2286,11 +2026,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2326,11 +2061,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2366,11 +2096,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "color": "#00557f",
                     "transparent_bg": true
@@ -2407,11 +2132,6 @@
                     "corner_radius": 0,
                     "border_width": 0,
                     "text_align": "left",
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "color": "#00557f",
                     "transparent_bg": true
                 },
@@ -2434,11 +2154,6 @@
                     "require_password": false,
                     "col_span": 1,
                     "row_span": 1,
-                    "_runtime_height": 20,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "text_align": "left",
                     "transparent_bg": true,
                     "tags": [],
@@ -2468,11 +2183,6 @@
             "border_width": 1,
             "grid_columns": 2,
             "grid_btn_height": 20,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "text_align": "center",
             "transparent_bg": false,
             "text_color": "#ffff7f",
@@ -2508,11 +2218,6 @@
             "border_width": 1,
             "grid_columns": 4,
             "grid_btn_height": 250,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "tags": [],
             "edit_on_click": false,
             "text_align": "center",
@@ -2545,11 +2250,6 @@
             "border_width": 1,
             "grid_columns": 4,
             "grid_btn_height": 250,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "tags": [],
             "edit_on_click": false,
             "text_align": "center",
@@ -2560,11 +2260,6 @@
             "hover_transparent_bg": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -2586,11 +2281,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -2633,11 +2323,6 @@
             "edit_on_click": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -2686,12 +2371,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 250,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 },
                 {
                     "name": "Font install",
@@ -2752,11 +2432,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 100,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "auto_wrap": false,
                     "hover_transparent_bg": false
                 }
@@ -2775,11 +2450,6 @@
             "edit_on_click": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "child_height": 100,
             "child_width": 0,
@@ -2802,11 +2472,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -2825,11 +2490,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -2848,11 +2508,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "hide_terminal": false,
                     "name": "IMG-Dimension",
@@ -2862,11 +2517,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "name": "Merge",
                     "path": "C:/@delta/ms1/scripts/ffmpeg/merge.ps1",
@@ -2907,11 +2557,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "name": "Trim",
                     "path": "C:/@delta/ms1/scripts/ffmpeg/trim.ps1",
@@ -2920,11 +2565,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "hide_terminal": false,
                     "name": "VID-Dimension",
@@ -2934,11 +2574,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -2971,11 +2606,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3009,11 +2639,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3048,11 +2673,6 @@
                     "transparent_bg": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3086,11 +2706,6 @@
                     "text_align": "center"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3138,11 +2753,6 @@
             "auto_wrap": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -3163,11 +2773,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3201,11 +2806,6 @@
                     "color": "#1d1d2b"
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3239,11 +2839,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3277,11 +2872,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3315,11 +2905,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3353,11 +2938,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "Adwaita Mono",
-                    "_runtime_font_size": 12,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3412,11 +2992,6 @@
             "edit_on_click": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -3436,11 +3011,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3458,11 +3028,6 @@
                     "use_inline": true
                 },
                 {
-                    "_runtime_font_family": "Consolas",
-                    "_runtime_font_size": 12,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3488,11 +3053,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3510,11 +3070,6 @@
                     "use_inline": true
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3545,11 +3100,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -3567,11 +3117,6 @@
                     "use_inline": true
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -3616,11 +3161,6 @@
             "edit_on_click": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "col_span": 1,
             "grid_btn_height": 250,
             "grid_columns": 4,
@@ -3628,11 +3168,6 @@
             "row_span": 1,
             "scripts": [
                 {
-                    "_runtime_font_family": "Consolas",
-                    "_runtime_font_size": 12,
-                    "_runtime_height": 100,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_color": "#94fb6f",
                     "border_width": 2,
                     "col_span": 1,
@@ -3725,11 +3260,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -3791,11 +3321,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -3856,11 +3381,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -3921,11 +3441,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -3987,11 +3502,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4052,11 +3562,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4130,11 +3635,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4209,11 +3709,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4275,11 +3770,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4341,11 +3831,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4407,11 +3892,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4473,11 +3953,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4539,11 +4014,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 1,
-                    "_runtime_height": 150,
-                    "_runtime_font_size": 30,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "use_multi_block": true,
                     "inline_blocks": [
                         {
@@ -4594,11 +4064,6 @@
             "border_width": 1,
             "grid_columns": 4,
             "grid_btn_height": 150,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "text_color": "#ffff7f",
             "hover_color": "#1d1d2b",
             "hover_text_color": "#ff5500",
@@ -4608,11 +4073,6 @@
             "auto_wrap": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -4664,11 +4124,6 @@
                     "type": "script",
                     "use_inline": true,
                     "width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "transparent_bg": true,
                     "text_align": "left"
                 },
@@ -4704,12 +4159,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 },
                 {
                     "name": "Disable Hibernation + Fast startup for Wake on lan [fix]",
@@ -4743,12 +4193,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 },
                 {
                     "name": "IDM Reset [fix]",
@@ -4782,12 +4227,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 },
                 {
                     "name": "SSHD [fix]",
@@ -4822,11 +4262,6 @@
                     "height": 0,
                     "corner_radius": 0,
                     "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "tags": [],
                     "use_multi_block": true,
                     "inline_blocks": [
@@ -4909,12 +4344,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 },
                 {
                     "name": "Git Fix",
@@ -4954,12 +4384,7 @@
                     "width": 0,
                     "height": 0,
                     "corner_radius": 0,
-                    "border_width": 0,
-                    "_runtime_height": 35,
-                    "_runtime_font_size": 14,
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false
+                    "border_width": 0
                 }
             ],
             "svg_content": "",
@@ -4976,11 +4401,6 @@
             "type": "folder",
             "scripts": [
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "color": "#000000",
@@ -5014,11 +4434,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "color": "#1c253e",
@@ -5054,11 +4469,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5079,11 +4489,6 @@
                     "row_span": 1,
                     "scripts": [
                         {
-                            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                            "_runtime_font_size": 14,
-                            "_runtime_height": 100,
-                            "_runtime_is_bold": true,
-                            "_runtime_is_italic": false,
                             "border_width": 0,
                             "col_span": 1,
                             "corner_radius": 0,
@@ -5115,11 +4520,6 @@
                             "width": 0
                         },
                         {
-                            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                            "_runtime_font_size": 14,
-                            "_runtime_height": 100,
-                            "_runtime_is_bold": true,
-                            "_runtime_is_italic": false,
                             "border_width": 0,
                             "col_span": 1,
                             "corner_radius": 0,
@@ -5151,11 +4551,6 @@
                             "width": 0
                         },
                         {
-                            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                            "_runtime_font_size": 14,
-                            "_runtime_height": 100,
-                            "_runtime_is_bold": true,
-                            "_runtime_is_italic": false,
                             "border_width": 0,
                             "col_span": 1,
                             "corner_radius": 0,
@@ -5187,11 +4582,6 @@
                             "width": 0
                         },
                         {
-                            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                            "_runtime_font_size": 14,
-                            "_runtime_height": 100,
-                            "_runtime_is_bold": true,
-                            "_runtime_is_italic": false,
                             "border_width": 0,
                             "col_span": 1,
                             "corner_radius": 0,
@@ -5227,11 +4617,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5264,11 +4649,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5305,11 +4685,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5342,11 +4717,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5379,11 +4749,6 @@
                     "require_password": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5417,11 +4782,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5458,11 +4818,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5496,11 +4851,6 @@
                     "require_password": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5533,11 +4883,6 @@
                     "require_password": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5578,11 +4923,6 @@
                     "hover_transparent_bg": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "col_span": 1,
                     "ctrl_left_cmd": "",
                     "ctrl_right_cmd": "",
@@ -5615,11 +4955,6 @@
                     "border_width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5652,11 +4987,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5697,11 +5027,6 @@
                     "hover_transparent_bg": false
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5734,11 +5059,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5770,11 +5090,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5806,11 +5121,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5842,11 +5152,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 250,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5878,11 +5183,6 @@
                     "width": 0
                 },
                 {
-                    "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-                    "_runtime_font_size": 14,
-                    "_runtime_height": 100,
-                    "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
                     "border_width": 0,
                     "col_span": 1,
                     "corner_radius": 0,
@@ -5927,11 +5227,6 @@
             "require_password": false,
             "grid_columns": 4,
             "grid_btn_height": 250,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "svg_hover_map": {},
             "svg_content": "<svg viewBox=\"-3 0 32 32\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:sketch=\"http://www.bohemiancoding.com/sketch/ns\" fill=\"#FF0000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <title>trash</title> <desc>Created with Sketch Beta.</desc> <defs> </defs> <g id=\"Page-1\" stroke=\"none\" stroke-width=\"1\" fill=\"none\" fill-rule=\"evenodd\" sketch:type=\"MSPage\"> <g id=\"Icon-Set-Filled\" sketch:type=\"MSLayerGroup\" transform=\"translate(-261.000000, -205.000000)\" fill=\"#FF0000\"> <path d=\"M268,220 C268,219.448 268.448,219 269,219 C269.552,219 270,219.448 270,220 L270,232 C270,232.553 269.552,233 269,233 C268.448,233 268,232.553 268,232 L268,220 L268,220 Z M273,220 C273,219.448 273.448,219 274,219 C274.552,219 275,219.448 275,220 L275,232 C275,232.553 274.552,233 274,233 C273.448,233 273,232.553 273,232 L273,220 L273,220 Z M278,220 C278,219.448 278.448,219 279,219 C279.552,219 280,219.448 280,220 L280,232 C280,232.553 279.552,233 279,233 C278.448,233 278,232.553 278,232 L278,220 L278,220 Z M263,233 C263,235.209 264.791,237 267,237 L281,237 C283.209,237 285,235.209 285,233 L285,217 L263,217 L263,233 L263,233 Z M277,209 L271,209 L271,208 C271,207.447 271.448,207 272,207 L276,207 C276.552,207 277,207.447 277,208 L277,209 L277,209 Z M285,209 L279,209 L279,207 C279,205.896 278.104,205 277,205 L271,205 C269.896,205 269,205.896 269,207 L269,209 L263,209 C261.896,209 261,209.896 261,211 L261,213 C261,214.104 261.895,214.999 262.999,215 L285.002,215 C286.105,214.999 287,214.104 287,213 L287,211 C287,209.896 286.104,209 285,209 L285,209 Z\" id=\"trash\" sketch:type=\"MSShapeGroup\"> </path> </g> </g> </g></svg>",
             "transparent_bg": true,
@@ -5956,11 +5251,6 @@
             "icon_position": "center"
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -6000,11 +5290,6 @@
             "transparent_bg": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6039,11 +5324,6 @@
             "svg_content": "<svg fill=\"#FFFFFF\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 52 52\" enable-background=\"new 0 0 52 52\" xml:space=\"preserve\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <path d=\"M42.6,17.8c2.4,0,7.2-2,7.2-8.4c0-6.4-4.6-6.8-6.1-6.8c-2.8,0-5.6,2-8.1,6.3c-2.5,4.4-5.3,9.1-5.3,9.1 l-0.1,0c-0.6-3.1-1.1-5.6-1.3-6.7c-0.5-2.7-3.6-8.4-9.9-8.4c-6.4,0-12.2,3.7-12.2,3.7l0,0C5.8,7.3,5.1,8.5,5.1,9.9 c0,2.1,1.7,3.9,3.9,3.9c0.6,0,1.2-0.2,1.7-0.4l0,0c0,0,4.8-2.7,5.9,0c0.3,0.8,0.6,1.7,0.9,2.7c1.2,4.2,2.4,9.1,3.3,13.5l-4.2,6 c0,0-4.7-1.7-7.1-1.7s-7.2,2-7.2,8.4s4.6,6.8,6.1,6.8c2.8,0,5.6-2,8.1-6.3c2.5-4.4,5.3-9.1,5.3-9.1c0.8,4,1.5,7.1,1.9,8.5 c1.6,4.5,5.3,7.2,10.1,7.2c0,0,5,0,10.9-3.3c1.4-0.6,2.4-2,2.4-3.6c0-2.1-1.7-3.9-3.9-3.9c-0.6,0-1.2,0.2-1.7,0.4l0,0 c0,0-4.2,2.4-5.6,0.5c-1-2-1.9-4.6-2.6-7.8c-0.6-2.8-1.3-6.2-2-9.5l4.3-6.2C35.5,16.1,40.2,17.8,42.6,17.8z\"></path> </g></svg>"
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6076,11 +5356,6 @@
             "require_password": false
         },
         {
-            "_runtime_font_family": "Arial",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6114,11 +5389,6 @@
             "require_password": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 1,
             "col_span": 1,
             "corner_radius": 0,
@@ -6157,11 +5427,6 @@
             "border_color": "#dff017"
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6198,11 +5463,6 @@
             }
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6246,11 +5506,6 @@
             "hover_transparent_bg": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6290,14 +5545,10 @@
             "text_align": "center",
             "auto_wrap": false,
             "transparent_bg": false,
-            "hover_transparent_bg": false
+            "hover_transparent_bg": false,
+            "pinned": true
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6330,11 +5581,6 @@
             "require_password": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6375,11 +5621,6 @@
             "hover_transparent_bg": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_color": "#ff0000",
             "border_width": 2,
             "col_span": 1,
@@ -6416,11 +5657,6 @@
             "width": 0
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6453,11 +5689,6 @@
             "require_password": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6489,11 +5720,6 @@
             "width": 0
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6525,11 +5751,6 @@
             "width": 0
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6564,11 +5785,6 @@
             "width": 0
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6605,11 +5821,6 @@
             "transparent_bg": false
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "corner_radius": 0,
@@ -6671,12 +5882,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "diff",
@@ -6709,11 +5915,6 @@
             "height": 0,
             "corner_radius": 0,
             "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "tags": [],
             "use_multi_block": false,
             "inline_blocks": [],
@@ -6754,20 +5955,10 @@
             "height": 0,
             "corner_radius": 0,
             "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "color": "#55ff7f",
             "text_color": "#000000"
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_width": 0,
             "col_span": 1,
             "color": "#00ff7f",
@@ -6831,19 +6022,9 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_font_size": 14,
-            "_runtime_height": 100,
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false,
             "border_color": "#d91e12",
             "border_width": 3,
             "col_span": 1,
@@ -6926,12 +6107,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "SSH Setup",
@@ -6971,12 +6147,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "Defender Disable",
@@ -7016,12 +6187,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "Wiztree",
@@ -7061,12 +6227,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "RSS",
@@ -7106,12 +6267,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "Visual Studio",
@@ -7151,12 +6307,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         },
         {
             "name": "Messenger <br> App",
@@ -7196,12 +6347,7 @@
             "width": 0,
             "height": 0,
             "corner_radius": 0,
-            "border_width": 0,
-            "_runtime_height": 100,
-            "_runtime_font_size": 14,
-            "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
-            "_runtime_is_bold": true,
-            "_runtime_is_italic": false
+            "border_width": 0
         }
     ],
     "settings": {
@@ -7235,5 +6381,6 @@
     "multiblock_comment_size": 14,
     "multiblock_comment_color": "#FF5500",
     "default_auto_wrap": false,
-    "show_tags": true
+    "show_tags": true,
+    "quick_bar_mode": "pinned"
 }
