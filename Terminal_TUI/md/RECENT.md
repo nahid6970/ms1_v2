@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-23] - Add Custom Scrollbar Styling for AI Documentation Preview Modal
+
+- Added custom dark-themed scrollbar CSS for `#git-docs-ai-preview-modal .modal-content` and its children in `templates/index.html` to ensure consistent UI aesthetics when reviewing long AI-generated documentation proposals.
+
+**Files Modified:** `templates/index.html`, `md/UI_UX.md`, `md/RECENT.md`.
+
 
 ## [2026-12-23] - Preserve Existing Markdown When Applying AI Documentation Updates
 

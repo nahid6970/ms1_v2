@@ -86,6 +86,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ### Modals
 - **Overlay**: `.modal-overlay` — full-screen dark backdrop, `z-index: 1000+`
 - **Content**: `.modal-content` — centered card with `max-width`, `padding: 24px`, `border-radius: 12px`
+- **Scrollbars**: Custom thin, dark-themed scrollbars (e.g., `#git-docs-ai-preview-modal .modal-content`) to maintain UI consistency in long-content modals.
 - **Show/hide**: `.classList.add('show')` / `.remove('show')`
 - **Close**: Click overlay (outside content), ✕ button, or Escape key
 
