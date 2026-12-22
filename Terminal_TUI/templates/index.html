@@ -539,11 +539,44 @@
             background-color: var(--bg-card-hover);
         }
 
+        .project-card.has-custom-theme {
+            background-color: var(--card-bg-color);
+            background-color: color-mix(in srgb, var(--card-bg-color) 82%, var(--bg-sidebar));
+            border-color: color-mix(in srgb, var(--card-accent-color, var(--card-text-color, var(--text-primary))) 16%, transparent);
+            color: var(--card-text-color, var(--text-primary));
+        }
+
+        .project-card.has-custom-theme .project-title {
+            color: var(--card-text-color, var(--text-primary));
+        }
+
+        .project-card.has-custom-theme .project-path {
+            color: var(--card-path-color, var(--card-text-color, var(--text-secondary)));
+            opacity: 0.78;
+        }
+
+        .project-card.has-custom-theme .category-badge {
+            color: var(--card-text-color, var(--text-secondary));
+            background-color: color-mix(in srgb, var(--card-accent-color, #ffffff) 16%, transparent);
+            border-color: color-mix(in srgb, var(--card-accent-color, #ffffff) 26%, transparent);
+        }
+
+        .project-card.has-custom-theme:hover {
+            background-color: color-mix(in srgb, var(--card-bg-color) 88%, #ffffff 12%);
+            border-color: color-mix(in srgb, var(--card-accent-color, var(--card-text-color, var(--text-primary))) 38%, transparent);
+        }
+
         .project-card.active {
             background-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 13%, transparent);
             border-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 24%, transparent);
             border-left-color: var(--card-accent-color, var(--accent-color));
             box-shadow: none;
+        }
+
+        .project-card.has-custom-theme.active {
+            background-color: color-mix(in srgb, var(--card-bg-color) 88%, var(--card-accent-color, var(--accent-color)) 12%);
+            border-color: color-mix(in srgb, var(--card-accent-color, var(--accent-color)) 48%, transparent);
+            border-left-color: var(--card-accent-color, var(--accent-color));
         }
 
         .project-card.dragging {
@@ -877,15 +910,38 @@
         #workspace-selector-options-list > .workspace-selector-project-option:hover {
             background-color: var(--bg-card-hover);
         }
+        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme {
+            background-color: var(--ws-bg);
+            background-color: color-mix(in srgb, var(--ws-bg) 82%, var(--bg-sidebar));
+            border: 1px solid color-mix(in srgb, var(--ws-accent, var(--ws-text, var(--text-primary))) 15%, transparent);
+            border-left: 2px solid color-mix(in srgb, var(--ws-accent, transparent) 60%, transparent);
+            color: var(--ws-text, var(--text-primary));
+        }
+        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme:hover {
+            background-color: color-mix(in srgb, var(--ws-bg) 88%, #ffffff 12%);
+            border-color: color-mix(in srgb, var(--ws-accent, var(--ws-text, var(--text-primary))) 38%, transparent);
+        }
+        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme .ws-opt-category {
+            color: var(--ws-text, var(--text-muted));
+            opacity: 0.68;
+        }
         #workspace-selector-options-list > .workspace-selector-project-option.is-current {
             font-weight: 600;
             background-color: rgba(99, 102, 241, 0.12);
             background-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 14%, transparent);
             border-left-color: var(--ws-accent, var(--accent-color));
         }
+        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme.is-current {
+            background-color: color-mix(in srgb, var(--ws-bg) 88%, var(--ws-accent, var(--accent-color)) 12%);
+            border-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 48%, transparent);
+            border-left-color: var(--ws-accent, var(--accent-color));
+        }
         #workspace-selector-options-list > .workspace-selector-project-option.is-current:hover {
             background-color: rgba(99, 102, 241, 0.18);
             background-color: color-mix(in srgb, var(--ws-accent, var(--accent-color)) 20%, transparent);
+        }
+        #workspace-selector-options-list > .workspace-selector-project-option.has-custom-theme.is-current:hover {
+            background-color: color-mix(in srgb, var(--ws-bg) 82%, var(--ws-accent, var(--accent-color)) 18%);
         }
         #workspace-selector-options-list > .workspace-selector-project-option.dragging {
             opacity: .45;
@@ -6284,10 +6340,13 @@ npm run build:app</pre>
                     renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
                 };
                 
-                // Apply subtle flat accent styling
-                const isCardActive = activeProject === proj.name;
-                if (proj.cardTheme && proj.cardTheme.accentColor) {
-                    card.style.setProperty('--card-accent-color', proj.cardTheme.accentColor);
+                // Apply compact custom theme colors via CSS variables
+                if (proj.cardTheme) {
+                    card.classList.add('has-custom-theme');
+                    if (proj.cardTheme.bgColor) card.style.setProperty('--card-bg-color', proj.cardTheme.bgColor);
+                    if (proj.cardTheme.textColor) card.style.setProperty('--card-text-color', proj.cardTheme.textColor);
+                    if (proj.cardTheme.pathColor) card.style.setProperty('--card-path-color', proj.cardTheme.pathColor);
+                    if (proj.cardTheme.accentColor) card.style.setProperty('--card-accent-color', proj.cardTheme.accentColor);
                 }
                 card.style.backgroundColor = '';
                 card.style.borderColor = '';
@@ -14197,7 +14256,11 @@ npm run build:app</pre>
                 const accent = ct && ct.accentColor ? ct.accentColor : null;
 
                 const opt = document.createElement('div');
-                opt.className = 'workspace-selector-project-option' + (isCurrent ? ' is-current' : '');
+                opt.className = 'workspace-selector-project-option'
+                    + (isCurrent ? ' is-current' : '')
+                    + (ct ? ' has-custom-theme' : '');
+                if (ct && ct.bgColor) opt.style.setProperty('--ws-bg', ct.bgColor);
+                if (ct && ct.textColor) opt.style.setProperty('--ws-text', ct.textColor);
                 if (accent) opt.style.setProperty('--ws-accent', accent);
                 opt.dataset.testid = 'workspace-selector-project';
                 opt.dataset.projectName = proj.name;
