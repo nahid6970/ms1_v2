@@ -350,6 +350,7 @@ Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion
   - `/api/project/<project>/rclone/suggest-ignore`
   - `/api/ai-command` (Gemini branch; `codex:*` skips Gemini tool schemas)
 - **Timeout behavior:** `codex:*` requests use longer timeouts (120–150s) than Gemini requests (30–90s).
+- **Shared tool catalog & execution:** `/api/ai-command` no longer uses a local `ai_tools.py` (removed). `_load_gemini_cli_tools()` imports `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (override via `GEMINI_CLI_SCRIPT`) once under a lock and reuses `FUNCTIONS` + `execute_tool()` via `_get_shared_gemini_tools()`, `_get_shared_openai_tools()`, and `_execute_shared_tool()`.
 - **Direct fallback:** Setting `"gemini_proxy": { "enabled": false }` in `tui_config.json` falls back to `generativelanguage.googleapis.com` using the supplied `api_key`.
 
 ## WebSocket Handlers (namespace /pty)

@@ -345,6 +345,96 @@ def _build_gemini_generate_url(model: str, api_key: str = '') -> tuple:
     return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}", False
 
 
+DEFAULT_GEMINI_CLI_SCRIPT = os.environ.get(
+    'GEMINI_CLI_SCRIPT',
+    r'C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py',
+)
+_GEMINI_CLI_MODULE = None
+_GEMINI_CLI_MODULE_LOCK = threading.Lock()
+
+
+def _load_gemini_cli_tools():
+    """Import Gemini_CLI's gemini_cli.py once so Terminal_TUI shares its tool catalog and executor."""
+    global _GEMINI_CLI_MODULE
+    if _GEMINI_CLI_MODULE is not None:
+        return _GEMINI_CLI_MODULE
+    with _GEMINI_CLI_MODULE_LOCK:
+        if _GEMINI_CLI_MODULE is not None:
+            return _GEMINI_CLI_MODULE
+        import importlib.util
+        script_path = os.path.abspath(DEFAULT_GEMINI_CLI_SCRIPT)
+        if not os.path.isfile(script_path):
+            raise RuntimeError(f"Gemini_CLI script not found at {script_path}")
+        spec = importlib.util.spec_from_file_location('gemini_cli_shared_tools', script_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not load spec for {script_path}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _GEMINI_CLI_MODULE = mod
+        return mod
+
+
+def _gemini_schema_to_json_schema(schema):
+    """Convert Gemini uppercase schema types (OBJECT/STRING/INTEGER/...) to standard JSON Schema."""
+    if isinstance(schema, dict):
+        out = {}
+        for k, v in schema.items():
+            if k == 'type' and isinstance(v, str):
+                out[k] = v.lower()
+            else:
+                out[k] = _gemini_schema_to_json_schema(v)
+        return out
+    if isinstance(schema, list):
+        return [_gemini_schema_to_json_schema(item) for item in schema]
+    return schema
+
+
+def _get_shared_gemini_tools(enabled_list):
+    """Return Gemini functionDeclarations from Gemini_CLI filtered by enabled_list."""
+    if not enabled_list:
+        return []
+    gcli = _load_gemini_cli_tools()
+    enabled_set = set(enabled_list)
+    decls = [
+        decl for name, decl in gcli.FUNCTIONS.items()
+        if name in enabled_set
+    ]
+    return [{"functionDeclarations": decls}] if decls else []
+
+
+def _get_shared_openai_tools(enabled_list):
+    """Return OpenAI-format tool definitions converted from Gemini_CLI.FUNCTIONS."""
+    if not enabled_list:
+        return []
+    gcli = _load_gemini_cli_tools()
+    enabled_set = set(enabled_list)
+    tools = []
+    for name, decl in gcli.FUNCTIONS.items():
+        if name not in enabled_set:
+            continue
+        tools.append({
+            "type": "function",
+            "function": {
+                "name": decl.get("name", name),
+                "description": decl.get("description", ""),
+                "parameters": _gemini_schema_to_json_schema(decl.get("parameters", {"type": "OBJECT", "properties": {}})),
+            },
+        })
+    return tools
+
+
+def _execute_shared_tool(tool_name, arguments, tavily_api_key=None, cwd=None):
+    """Execute a tool via Gemini_CLI's shared execute_tool()."""
+    from pathlib import Path
+    gcli = _load_gemini_cli_tools()
+    tavily_accounts = {"default": tavily_api_key} if tavily_api_key else None
+    target_cwd = Path(cwd) if cwd else Path.cwd()
+    try:
+        return gcli.execute_tool(tool_name, dict(arguments or {}), cwd=target_cwd, tavily_accounts=tavily_accounts)
+    except Exception as exc:
+        return f"Error executing {tool_name}: {exc}"
+
+
 def _has_ai_proxy_or_key(api_key: str) -> bool:
     """True if either the local Gemini proxy is enabled with a key or a direct API key was supplied."""
     _proxy_url, proxy_key, proxy_enabled = _get_gemini_proxy_config()
@@ -10959,7 +11049,6 @@ def api_ai_command():
     system_instruction = f"{base_instruction}\nInitial working directory: {project_path}"
     
     import requests
-    import ai_tools
     rate_limits = None
     usage_metadata = None
     tools_used = []
@@ -10987,7 +11076,7 @@ def api_ai_command():
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}"
         }
-        enabled_tools = ai_tools.get_enabled_openai_tools(tools_enabled)
+        enabled_tools = _get_shared_openai_tools(tools_enabled)
         payload = {
             "model": model,
             "messages": messages,
@@ -11039,7 +11128,7 @@ def api_ai_command():
                         socketio.emit('ai-status', {'text': f'Running: {func_name}...'}, namespace='/pty')
                         socketio.emit('ai-activity-step', {'name': func_name, 'args': args}, namespace='/pty')
 
-                    result_str = ai_tools.execute_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
+                    result_str = _execute_shared_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
                     tools_used.append(func_name)
                     tool_logs.append({"name": func_name, "args": args, "result": result_str[:2000] + ("..." if len(result_str) > 2000 else "")})
                     payload["messages"].append({
@@ -11084,7 +11173,7 @@ def api_ai_command():
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}"
         }
-        enabled_tools = ai_tools.get_enabled_openai_tools(tools_enabled)
+        enabled_tools = _get_shared_openai_tools(tools_enabled)
         payload = {
             "model": model,
             "messages": messages,
@@ -11126,7 +11215,7 @@ def api_ai_command():
                         args = json.loads(tc.get("function", {}).get("arguments", "{}"))
                     except:
                         args = {}
-                    result_str = ai_tools.execute_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
+                    result_str = _execute_shared_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
                     tools_used.append(func_name)
                     tool_logs.append({"name": func_name, "args": args, "result": result_str[:2000] + ("..." if len(result_str) > 2000 else "")})
                     payload["messages"].append({
@@ -11171,7 +11260,7 @@ def api_ai_command():
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}"
         }
-        enabled_tools = ai_tools.get_enabled_openai_tools(tools_enabled)
+        enabled_tools = _get_shared_openai_tools(tools_enabled)
         payload = {
             "model": model,
             "messages": messages,
@@ -11213,7 +11302,7 @@ def api_ai_command():
                         args = json.loads(tc.get("function", {}).get("arguments", "{}"))
                     except:
                         args = {}
-                    result_str = ai_tools.execute_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
+                    result_str = _execute_shared_tool(func_name, args, tavily_api_key=tavily_api_key, cwd=project_path)
                     tools_used.append(func_name)
                     tool_logs.append({"name": func_name, "args": args, "result": result_str[:2000] + ("..." if len(result_str) > 2000 else "")})
                     payload["messages"].append({
@@ -11260,7 +11349,7 @@ def api_ai_command():
             })
             
         is_codex_model_req = model.lower().startswith('codex:')
-        enabled_tools = [] if is_codex_model_req else ai_tools.get_enabled_gemini_tools(tools_enabled)
+        enabled_tools = [] if is_codex_model_req else _get_shared_gemini_tools(tools_enabled)
         url, _use_proxy = _build_gemini_generate_url(model, api_key)
         headers = {'Content-Type': 'application/json'}
         payload = {
@@ -11345,7 +11434,7 @@ def api_ai_command():
                         socketio.emit('ai-status', {'text': f'Running: {fname}...'}, namespace='/pty')
                         socketio.emit('ai-activity-step', {'name': fname, 'args': fargs}, namespace='/pty')
 
-                    res_str = ai_tools.execute_tool(fname, fargs, tavily_api_key=tavily_api_key, cwd=project_path)
+                    res_str = _execute_shared_tool(fname, fargs, tavily_api_key=tavily_api_key, cwd=project_path)
                     tools_used.append(fname)
                     tool_logs.append({"name": fname, "args": fargs, "result": res_str[:2000] + ("..." if len(res_str) > 2000 else "")})
                     tool_responses.append({

@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-22] - Drop `ai_tools.py` and Share `Gemini_CLI` Tool Catalog / Executor
+
+- Removed `Terminal_TUI/ai_tools.py`.
+- Added `_load_gemini_cli_tools()`, `_gemini_schema_to_json_schema()`, `_get_shared_gemini_tools()`, `_get_shared_openai_tools()`, and `_execute_shared_tool()` in `app.py` to lazily import `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (overridable via `GEMINI_CLI_SCRIPT`) and reuse its `FUNCTIONS` declarations and `execute_tool()` across all providers in `/api/ai-command`.
+- Updated `md/AI_CONTEXT.md`, `md/ARCHITECTURE.md`, and `Gemini_CLI/md/INTEGRATIONS.md` to document the new shared-module dependency.
+
+**Files Modified:** `app.py`, `md/AI_CONTEXT.md`, `md/ARCHITECTURE.md`, `md/RECENT.md` (removed `ai_tools.py`).
+
 ## [2026-12-22] - Route Gemini & `codex:*` Suggestions and Model Dropdowns Through `Gemini_CLI` Proxy
 
 - Added `_get_gemini_proxy_config()`, `_is_valid_ai_model_name()`, `_build_gemini_generate_url()`, and `_has_ai_proxy_or_key()` in `app.py` (configurable via `GEMINI_PROXY_URL`/`GEMINI_PROXY_KEY` env vars or `tui_config.json` `gemini_proxy: {enabled, url, key}`, defaulting to `http://127.0.0.1:8765`, `pi-local-secret`, `enabled: true`).

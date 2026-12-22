@@ -26,6 +26,7 @@ Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (
 - Model listing: `GET /api/ai/models` -> proxy `GET /v1beta/models?key=...` (returns both Gemini and `codex:*` models).
 - Generation: `_build_gemini_generate_url()` -> proxy `POST /v1beta/models/<model>:generateContent?key=...` (Gemini account failover + read-only ephemeral `codex:*` runs).
 - Keep the proxy running in the background; to bypass it temporarily, set `"gemini_proxy": {"enabled": false}` in `tui_config.json`.
+- Tool execution: `/api/ai-command` dynamically loads `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (overridable via `GEMINI_CLI_SCRIPT`) to reuse its `FUNCTIONS` schema catalog and `execute_tool()` (`Terminal_TUI/ai_tools.py` has been removed).
 - Cross-project integration details: `C:\Users\nahid\delta\ms1\Gemini_CLI\md\INTEGRATIONS.md`.
 
 ## Critical Invariants
