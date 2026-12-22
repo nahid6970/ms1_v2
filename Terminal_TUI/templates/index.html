@@ -2314,13 +2314,13 @@
         #subprocess-monitor > div:nth-of-type(2) {
             gap: 2px !important;
         }
-        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn,
+        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn:not([style*="background"]),
         #subprocess-monitor > div:nth-of-type(2) #autoscroll-toggle-btn {
             border-color: transparent !important;
             background: transparent !important;
             border-radius: 5px !important;
         }
-        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn:hover,
+        #subprocess-monitor > div:nth-of-type(2) .sbicon-btn:not([style*="background"]):hover,
         #subprocess-monitor > div:nth-of-type(2) #autoscroll-toggle-btn:hover {
             background: var(--bg-card-hover) !important;
             border-color: var(--border-color) !important;
