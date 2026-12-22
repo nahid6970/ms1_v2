@@ -25,7 +25,9 @@ This was **error-prone** because:
 
 ```python
 def detect_ui_elements() -> List[Dict[str, Any]]:
-    # Detects windows, buttons, text fields, etc.
+    # Detects visible desktop icons and active foreground window controls.
+    # Skips desktop icons when the foreground window is maximized, and filters
+    # remaining icons with WindowFromPoint so occluded icons are not annotated.
     # Returns: [{'type': 'Button', 'name': 'OK', 'rect': (x, y, w, h)}, ...]
 ```
 

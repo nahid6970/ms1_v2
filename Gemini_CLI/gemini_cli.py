@@ -2119,25 +2119,56 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
     try:
         import uiautomation as auto
 
-        # Desktop icons (SysListView32)
+        # Desktop icons (SysListView32) - only include icons actually visible (not covered by windows)
         try:
-            desktop = auto.Control(searchDepth=2, ClassName='SysListView32', Name='Desktop')
-            if not desktop.Exists(0.5, 0.1):
-                desktop = auto.PaneControl(Name='Program Manager').ListControl(ClassName='SysListView32')
-            if desktop.Exists(0.5, 0.1):
-                for icon in desktop.GetChildren():
-                    try:
-                        name = (icon.Name or "").strip()
-                        r = icon.BoundingRectangle
-                        w, h = r.width(), r.height()
-                        if name and w > 0 and h > 0:
-                            elements.append({
-                                'type': 'DesktopIcon',
-                                'name': name,
-                                'rect': (int(r.left), int(r.top), int(w), int(h)),
-                            })
-                    except Exception:
-                        continue
+            import ctypes
+            from ctypes.wintypes import POINT
+
+            user32 = ctypes.windll.user32
+            GA_ROOT = 2
+
+            def _get_win_class(hwnd) -> str:
+                if not hwnd:
+                    return ""
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(hwnd, buf, 256)
+                return buf.value or ""
+
+            def _is_desktop_hwnd(hwnd) -> bool:
+                if not hwnd:
+                    return False
+                cls = _get_win_class(hwnd)
+                if cls in ("Progman", "WorkerW", "SHELLDLL_DefView"):
+                    return True
+                root = user32.GetAncestor(hwnd, GA_ROOT)
+                return _get_win_class(root) in ("Progman", "WorkerW")
+
+            fg_hwnd = user32.GetForegroundWindow()
+            fg_maximized = bool(fg_hwnd and not _is_desktop_hwnd(fg_hwnd) and user32.IsZoomed(fg_hwnd))
+
+            if not fg_maximized:
+                desktop = auto.Control(searchDepth=2, ClassName='SysListView32', Name='Desktop')
+                if not desktop.Exists(0.5, 0.1):
+                    desktop = auto.PaneControl(Name='Program Manager').ListControl(ClassName='SysListView32')
+                if desktop.Exists(0.5, 0.1):
+                    for icon in desktop.GetChildren():
+                        try:
+                            name = (icon.Name or "").strip()
+                            r = icon.BoundingRectangle
+                            w, h = r.width(), r.height()
+                            if name and w > 0 and h > 0:
+                                cx = int(r.left + w // 2)
+                                cy = int(r.top + h // 2)
+                                hit_hwnd = user32.WindowFromPoint(POINT(cx, cy))
+                                if not _is_desktop_hwnd(hit_hwnd):
+                                    continue
+                                elements.append({
+                                    'type': 'DesktopIcon',
+                                    'name': name,
+                                    'rect': (int(r.left), int(r.top), int(w), int(h)),
+                                })
+                        except Exception:
+                            continue
         except Exception:
             pass
 
@@ -5282,9 +5313,10 @@ def _build_codex_mcp_config_args(
     *,
     no_memory: bool = False,
     enable_mcp: bool = True,
+    enable_deskdive: bool = True,
 ) -> List[str]:
     if not enable_mcp or not CODEX_MCP_SERVER_SCRIPT.exists():
-        return []
+        return [] if enable_mcp and enable_deskdive else ["-c", "mcp_servers.deskdive.enabled=false"]
     py_exe = sys.executable
     script_path = str(CODEX_MCP_SERVER_SCRIPT.resolve())
     prefix = f"mcp_servers.{CODEX_MCP_SERVER_NAME}"
@@ -5292,18 +5324,21 @@ def _build_codex_mcp_config_args(
     if no_memory:
         env_parts.append('CODEX_MCP_NO_MEMORY = "1"')
     env_toml = "{" + ", ".join(env_parts) + "}"
+    deskdive_args: List[str] = []
+    if enable_deskdive and DESKDIVE_BIN.is_file():
+        deskdive_args = [
+            "-c", 'mcp_servers.deskdive.command=' + json.dumps(str(DESKDIVE_BIN)),
+            "-c", 'mcp_servers.deskdive.args=["mcp"]',
+            "-c", 'mcp_servers.deskdive.enabled=true',
+        ]
+    else:
+        # Explicitly disable to override any global [mcp_servers.deskdive] in ~/.codex/config.toml
+        deskdive_args = ["-c", "mcp_servers.deskdive.enabled=false"]
     return [
         "-c", f"{prefix}.command={json.dumps(py_exe)}",
         "-c", f"{prefix}.args=[{json.dumps(script_path)}]",
         "-c", f"{prefix}.env={env_toml}",
-        *(
-            [
-                "-c", 'mcp_servers.deskdive.command=' + json.dumps(str(DESKDIVE_BIN)),
-                "-c", 'mcp_servers.deskdive.args=["mcp"]',
-            ]
-            if DESKDIVE_BIN.is_file()
-            else []
-        ),
+        *deskdive_args,
     ]
 
 
@@ -5323,6 +5358,7 @@ class CodexExecClient:
         thread_id: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
         enable_mcp: bool = True,
+        enable_deskdive: bool = True,
         no_memory: bool = False,
         raw_output: bool = False,
         on_event: Optional[Callable[[str], None]] = None,
@@ -5358,6 +5394,7 @@ class CodexExecClient:
                     cwd,
                     no_memory=no_memory,
                     enable_mcp=enable_mcp,
+                    enable_deskdive=enable_deskdive,
                 )
             )
             if thread_id:
@@ -5387,10 +5424,11 @@ class CodexExecClient:
                         "When you call `take_screenshot` or `inspect_image`, the image is returned "
                         "directly in the MCP tool response for visual inspection."
                     )
-                    if DESKDIVE_BIN.is_file():
+                    if enable_deskdive and DESKDIVE_BIN.is_file():
                         mcp_note += (
-                            " DeskDive MCP is also available as `deskdive`; use its `desktop_observe` and "
-                            "`desktop_act` tools for PC control, and use its local confirmation flow for risky actions."
+                            " DeskDive MCP is also available as `deskdive` (`desktop_observe` / `desktop_act`); "
+                            "only call it when the user explicitly asks to inspect or control the PC screen/GUI, "
+                            "never for greetings or plain text questions."
                         )
                 full_prompt = (
                     f"[SYSTEM INSTRUCTIONS]\n{system_instruction.strip()}{mcp_note}\n\n"
@@ -8886,6 +8924,7 @@ def main() -> int:
                     thread_id=codex_thread_id,
                     reasoning_effort=codex_reasoning_effort,
                     enable_mcp=not args.no_tools,
+                    enable_deskdive="deskdive" not in disabled_tools,
                     no_memory=args.no_memory,
                     raw_output=args.raw_output,
                     on_event=info,

@@ -5,6 +5,14 @@ Session history is maintained without archiving. Existing entries were retained 
 - [recent.md](recent.md)
 - [Recentfixes.md](Recentfixes.md)
 
+## [2026-12-22] - DeskDive `/tool` toggle + skip occluded desktop icons in screenshots
+**What We Accomplished:**
+- Added a `deskdive` toggle entry to `tools.json` under **OS & GUI Automation** so DeskDive MCP can be enabled/disabled from `/tool` (persisted in `model_prefs.json` `disabled_tools`).
+- Updated `_build_codex_mcp_config_args()`, `CodexExecClient.run_turn()`, and `run_turn()` in `gemini_cli.py` to pass `-c mcp_servers.deskdive.enabled=false` when `deskdive` is disabled or `--no-tools` is used (overriding any global `[mcp_servers.deskdive]` in `~/.codex/config.toml`), and tightened the Codex MCP hint so DeskDive is only called when explicitly asked to inspect or control the PC screen/GUI.
+- Updated `detect_ui_elements()` in `gemini_cli.py` to skip desktop icons when the foreground window is maximized (`user32.IsZoomed`) and otherwise check `user32.WindowFromPoint` so only desktop icons actually visible (hit window in `Progman`/`WorkerW`/`SHELLDLL_DefView`) are annotated.
+- Verified with `py_compile` and `tools.json` JSON/count check (**57** entries).
+**Files Modified:** `tools.json`, `gemini_cli.py`, `deskdive-setup-fix.md`, `md/recent.md`, `md/PROBLEMS_AND_FIXES.md`, `md/SCREENSHOT_IMPROVEMENTS.md`.
+
 ## [2026-12-21] - Gemini `tools.json` sync + dynamic `screen_paint_draw` guidance
 **What We Accomplished:**
 - Added all 12 missing tools (`double_click`, `double_click_element`, `right_click`, `right_click_element`, `list_windows`, `focus_window`, `get_clipboard`, `set_clipboard`, `wait_ms`, `screen_paint`, `screen_paint_draw`, `screen_paint_control`) to `tools.json` so Gemini models receive them alongside Codex MCP (**56** tools in sync between `FUNCTIONS` and `tools.json`).

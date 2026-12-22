@@ -122,9 +122,11 @@ These are **two separate modes**:
 > DeskDive cannot call your ChatGPT/Codex CLI subscription directly as a `brain` inside `deskdive run` (that would require `OPENAI_API_KEY` + an `openai`/`openai-compat` provider in `deskdive.toml`).
 
 ### Inside `Gemini_CLI`
-- **Codex models (`codex:*` via `/mm`):** already wired in `gemini_cli.py`. Unless `--no-tools` is passed, it automatically attaches:
+- **Codex models (`codex:*` via `/mm`):** wired in `gemini_cli.py`. Unless `--no-tools` is passed, it automatically attaches:
   - `gemini_cli_tools` (`codex_mcp_server.py`)
-  - `deskdive` (`deskdive.exe mcp` — `desktop_observe`, `desktop_act`)
+  - `deskdive` (`deskdive.exe mcp` — `desktop_observe`, `desktop_act`), toggleable via `/tool` → **OS & GUI Automation** → `deskdive`
+- **Disabling DeskDive in `/tool`:** when `deskdive` is turned off (saved in `disabled_tools` in `model_prefs.json`) or `--no-tools` is passed, `gemini_cli.py` passes `-c mcp_servers.deskdive.enabled=false` to override any global `[mcp_servers.deskdive]` entry in `C:\Users\nahid\.codex\config.toml`. Run `/reset` (or `/codex reset`) after toggling so a fresh Codex thread picks up the change.
+- **Prompt hint:** when enabled, Codex is instructed to call `deskdive` only when explicitly asked to inspect or control the PC screen/GUI (never for greetings or plain text questions).
 - **Gemini models in `Gemini_CLI`:** not yet wired to DeskDive MCP (they currently use the built-in Python GUI/vision tools).
 
 ---

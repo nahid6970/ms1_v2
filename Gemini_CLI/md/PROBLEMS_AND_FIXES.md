@@ -18,4 +18,9 @@ This index points to existing fix reports. Their original detail is preserved in
 ## Other fixes and implementation notes
 - [Final command interception fix](FINAL_FIX_COMMAND_INTERCEPTION.md)
 - [Screenshot improvements](SCREENSHOT_IMPROVEMENTS.md)
+- [DeskDive setup & `/tool` toggle](../deskdive-setup-fix.md)
 - [Recent fixes history](Recentfixes.md)
+
+### 2026-12-22: DeskDive triggering on greetings & hidden desktop icons highlighted
+- **DeskDive MCP toggle:** Added `deskdive` to `tools.json` (**OS & GUI Automation**) and updated `gemini_cli.py` to pass `-c mcp_servers.deskdive.enabled=false` when disabled in `/tool` or with `--no-tools` (overrides global `~/.codex/config.toml`), plus tightened the MCP hint to avoid calling DeskDive for greetings/plain text. Run `/reset` after toggling to apply to a Codex thread.
+- **Occluded desktop icons:** Updated `detect_ui_elements()` in `gemini_cli.py` to skip desktop icons when the foreground window is maximized (`IsZoomed`) and otherwise verify each icon's center hits the desktop (`WindowFromPoint` in `Progman`/`WorkerW`/`SHELLDLL_DefView`).
