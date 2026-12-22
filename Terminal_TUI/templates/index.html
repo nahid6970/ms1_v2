@@ -122,6 +122,62 @@
             top: calc(100% + 3px) !important;
         }
 
+        /* Shared modern styling for AI suggestion model dropdowns (Git, Rclone, Code Merger) */
+        .ai-suggest-model-select {
+            appearance: none;
+            -webkit-appearance: none;
+            background-color: rgba(15, 23, 42, 0.88);
+            background-image:
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c084fc' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"),
+                linear-gradient(135deg, rgba(168, 85, 247, 0.14), rgba(59, 130, 246, 0.06));
+            background-repeat: no-repeat, no-repeat;
+            background-position: right 7px center, 0 0;
+            background-size: 12px 12px, 100% 100%;
+            border: 1px solid rgba(168, 85, 247, 0.38);
+            border-radius: 7px;
+            color: #e9d5ff;
+            font-size: 0.72rem;
+            font-weight: 500;
+            font-family: inherit;
+            line-height: 1.2;
+            padding: 0 24px 0 9px;
+            height: 26px;
+            outline: none;
+            cursor: pointer;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            overflow: hidden;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+        }
+        .ai-suggest-model-select:hover {
+            background-color: rgba(30, 41, 59, 0.95);
+            border-color: rgba(192, 132, 252, 0.72);
+            color: #f5f3ff;
+        }
+        .ai-suggest-model-select:focus {
+            border-color: #a855f7;
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.25);
+            color: #ffffff;
+        }
+        .ai-suggest-model-select optgroup {
+            background: #0f172a;
+            color: #c084fc;
+            font-weight: 700;
+            font-style: normal;
+            font-size: 0.68rem;
+            padding: 4px 6px;
+        }
+        .ai-suggest-model-select option {
+            background: #0f172a;
+            color: #e2e8f0;
+            font-weight: 400;
+            padding: 6px 8px;
+        }
+        .ai-suggest-model-select option:checked {
+            background: #4c1d95;
+            color: #ffffff;
+        }
+
         /* AI Copilot Submit/Stop Button Styling */
         #ai-copilot-submit {
             padding: 5px;
@@ -2929,6 +2985,7 @@
             <div style="padding:0 12px 10px; display:flex; gap:6px; align-items:center; flex-shrink:0;">
                 <button onclick="cmGeneratePrompt()" style="flex:1; padding:6px 0; background:#0e7490; border:none; border-radius:6px; color:white; font-size:0.78rem; font-weight:600; cursor:pointer; transition:background 0.15s;" onmouseenter="this.style.background='#0891b2'" onmouseleave="this.style.background='#0e7490'">⚡ Generate Prompt</button>
                 <button id="cm-copy-btn" onclick="cmCopyPrompt()" style="padding:6px 12px; background:none; border:1px solid var(--border-color); border-radius:6px; color:var(--text-secondary); font-size:0.78rem; cursor:pointer; transition:all 0.15s;" onmouseenter="this.style.borderColor='var(--accent-color)'; this.style.color='var(--text-primary)'" onmouseleave="this.style.borderColor='var(--border-color)'; this.style.color='var(--text-secondary)'">Copy</button>
+                <select id="cm-ai-model-select" class="ai-suggest-model-select" title="AI model for Code Merger file suggestions" style="height:30px; max-width:160px; flex-shrink:0;"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option></select>
                 <div id="cm-ai-suggest-wrap" style="position:relative; flex-shrink:0;">
                     <button id="cm-ai-suggest-btn" onclick="cmToggleAiSuggestMenu(event)" title="AI scan project files and auto-check important ones" style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:6px; color:#a855f7; font-size:0.9rem; padding:0; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:30px; width:34px;" onmouseenter="this.style.background='rgba(168,85,247,0.22)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
                         <span id="cm-ai-suggest-icon">✨</span>
@@ -3157,7 +3214,7 @@
                 <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
                     <label style="font-size:0.78rem; font-weight:500; color:var(--text-secondary);">Ignorelist <span style="font-size:0.7rem; color:var(--text-muted); font-weight:400;">(filter file)</span></label>
                     <div style="display:flex; gap:5px; align-items:center;">
-                        <select id="rclone-ai-model-select" title="Gemini model for ignorelist suggestions" style="background:var(--bg-main); border:1px solid rgba(168,85,247,0.35); border-radius:5px; color:var(--text-primary); font-size:0.68rem; padding:2px 5px; outline:none; cursor:pointer; max-width:145px; height:24px;"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option></select>
+                        <select id="rclone-ai-model-select" class="ai-suggest-model-select" title="AI model for ignorelist suggestions" style="height:24px; max-width:160px; font-size:0.68rem;"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option></select>
                         <button id="rclone-ai-suggest-btn" onclick="rcloneSuggestIgnore()" title="AI suggest patterns from workspace scan" style="background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:5px; color:#a855f7; font-size:0.9rem; padding:1px 7px; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:24px; width:28px;" onmouseenter="this.style.background='rgba(168,85,247,0.22)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
                             <span id="rclone-ai-suggest-icon">✨</span>
                         </button>
@@ -5615,7 +5672,7 @@ npm run build:app</pre>
                 <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 6px; gap:6px;">
                     <label style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); flex-shrink:0;">Commit Message</label>
                     <div style="display:flex; align-items:center; gap:5px; margin-left:auto;">
-                        <select id="git-ai-model-select" title="Gemini model for AI commit suggestion" style="background:var(--bg-main); border:1px solid rgba(168,85,247,0.35); border-radius:5px; color:var(--text-primary); font-size:0.72rem; padding:3px 6px; outline:none; cursor:pointer; max-width:180px; height:26px;"></select>
+                        <select id="git-ai-model-select" class="ai-suggest-model-select" title="AI model for Git suggestions" style="height:26px; max-width:190px;"></select>
                         <button id="git-modal-ai-suggest-btn" onclick="suggestGitCommitMessage()" title="AI suggest commit message" style="background: rgba(168,85,247,0.1); border: 1px solid rgba(168,85,247,0.35); color: #a855f7; cursor: pointer; font-size: 1rem; padding: 0 7px; border-radius: 5px; transition: all 0.2s; display:flex; align-items:center; justify-content:center; line-height:1; height:26px; width:28px;" onmouseenter="this.style.backgroundColor='rgba(168,85,247,0.22)'; this.style.borderColor='rgba(168,85,247,0.6)'" onmouseleave="this.style.backgroundColor='rgba(168,85,247,0.1)'; this.style.borderColor='rgba(168,85,247,0.35)'">
                             <span id="git-ai-suggest-icon">✨</span>
                         </button>
@@ -19357,34 +19414,58 @@ npm run build:app</pre>
             }
         }
 
-        function populateRcloneAIModelDropdown() {
-            const sel = document.getElementById('rclone-ai-model-select');
+        function _populateAISuggestModelSelect(sel, storageKey, shouldRefreshFn) {
             if (!sel) return;
             const fallback = [
-                { val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-                { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-                { val: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }
+                { val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'gemini' },
+                { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', provider: 'gemini' },
+                { val: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'gemini' }
             ];
             function _fillSelect(models) {
                 const prev = sel.value;
                 const hidden = (typeof getHiddenModels === 'function') ? (getHiddenModels().gemini || []) : [];
-                const visible = models.filter(m => !hidden.includes(m.val));
+                const visible = (models || []).filter(m => m && m.val && !hidden.includes(m.val));
                 const list = visible.length ? visible : fallback;
-                const preferred = localStorage.getItem('rclone-ai-model') || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
+                const saved = localStorage.getItem(storageKey);
+                const preferred = saved || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
+
                 sel.innerHTML = '';
-                list.forEach(model => {
-                    const option = document.createElement('option');
-                    option.value = model.val;
-                    option.textContent = model.label || model.val;
-                    sel.appendChild(option);
-                });
+                const codexModels = list.filter(m => String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:'));
+                const geminiModels = list.filter(m => !(String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:')));
+
+                const appendOptions = (parent, items) => {
+                    items.forEach(model => {
+                        const opt = document.createElement('option');
+                        opt.value = model.val;
+                        opt.textContent = model.label || model.val;
+                        parent.appendChild(opt);
+                    });
+                };
+
+                if (codexModels.length && geminiModels.length) {
+                    const gGroup = document.createElement('optgroup');
+                    gGroup.label = 'Gemini (Failover)';
+                    appendOptions(gGroup, geminiModels);
+                    sel.appendChild(gGroup);
+
+                    const cGroup = document.createElement('optgroup');
+                    cGroup.label = 'Codex CLI';
+                    appendOptions(cGroup, codexModels);
+                    sel.appendChild(cGroup);
+                } else {
+                    appendOptions(sel, list);
+                }
+
                 if (list.some(m => m.val === preferred)) sel.value = preferred;
                 else if (prev && list.some(m => m.val === prev)) sel.value = prev;
-                sel.onchange = () => localStorage.setItem('rclone-ai-model', sel.value);
+                else if (list.length > 0) sel.value = list[0].val;
+
+                sel.onchange = () => localStorage.setItem(storageKey, sel.value);
             }
-            const models = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
+
+            const cached = (typeof DYNAMIC_AI_MODELS !== 'undefined' && DYNAMIC_AI_MODELS.gemini?.length)
                 ? DYNAMIC_AI_MODELS.gemini : fallback;
-            _fillSelect(models);
+            _fillSelect(cached);
 
             fetch('/api/ai/models')
                 .then(r => r.ok ? r.json() : null)
@@ -19395,10 +19476,25 @@ npm run build:app</pre>
                             DYNAMIC_AI_MODELS['gemini'] = fetched;
                             try { localStorage.setItem('ai-dynamic-models', JSON.stringify(DYNAMIC_AI_MODELS)); } catch(e) {}
                         }
-                        _fillSelect(fetched);
+                        if (!shouldRefreshFn || shouldRefreshFn()) {
+                            _fillSelect(fetched);
+                        }
                     }
                 })
                 .catch(() => {});
+        }
+
+        function populateRcloneAIModelDropdown() {
+            const sel = document.getElementById('rclone-ai-model-select');
+            _populateAISuggestModelSelect(sel, 'rclone-ai-model');
+        }
+
+        function populateCodeMergerAIModelDropdown() {
+            const sel = document.getElementById('cm-ai-model-select');
+            _populateAISuggestModelSelect(sel, 'cm-ai-model', () => {
+                const pop = document.getElementById('code-merger-popover');
+                return pop && pop.classList.contains('show');
+            });
         }
         async function rcloneSavePatterns(patterns) {
             const project = activeProject;
@@ -19602,6 +19698,7 @@ npm run build:app</pre>
                 const lbl = document.getElementById('cm-project-label');
                 if (lbl) lbl.textContent = activeProject ? `// ${activeProject}` : '';
                 // Load per-workspace exclude patterns, then files
+                populateCodeMergerAIModelDropdown();
                 cmLoadExcludePatterns();
                 cmLoadFiles();
                 _popoverOutside('code-merger-popover', 'code-merger-btn', closeCodeMergerPopover);
@@ -20056,7 +20153,9 @@ Always wrap your **entire response** in a single markdown code block.`;
             const btn = document.getElementById('cm-ai-suggest-btn');
             const iconEl = document.getElementById('cm-ai-suggest-icon');
             const task = (document.getElementById('cm-task-input')?.value || '').trim();
-            const model = localStorage.getItem('rclone-ai-model')
+            const model = document.getElementById('cm-ai-model-select')?.value
+                || localStorage.getItem('cm-ai-model')
+                || localStorage.getItem('rclone-ai-model')
                 || localStorage.getItem('git-ai-commit-model')
                 || localStorage.getItem('ai-model-gemini')
                 || 'gemini-2.5-flash';
@@ -25142,63 +25241,10 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         function populateGitAIModelDropdown() {
             const sel = document.getElementById('git-ai-model-select');
-            if (!sel) return;
-
-            const FALLBACK_MODELS = [
-                { val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-                { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-                { val: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' },
-                { val: 'gemini-2.5-pro',   label: 'Gemini 2.5 Pro' },
-                { val: 'gemini-1.5-pro',   label: 'Gemini 1.5 Pro' }
-            ];
-
-            function _fillSelect(models) {
-                const prev = sel.value;
-                sel.innerHTML = '';
-                models.forEach(m => {
-                    const opt = document.createElement('option');
-                    opt.value = m.val;
-                    opt.textContent = m.label || m.val;
-                    sel.appendChild(opt);
-                });
-                // Restore preference: saved > copilot selection > first
-                const saved = localStorage.getItem('git-ai-commit-model');
-                const copilot = localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
-                const preferred = saved || copilot;
-                if (models.some(m => m.val === preferred)) {
-                    sel.value = preferred;
-                } else if (prev && models.some(m => m.val === prev)) {
-                    sel.value = prev;
-                } else if (models.length > 0) {
-                    sel.value = models[0].val;
-                }
-                sel.onchange = () => localStorage.setItem('git-ai-commit-model', sel.value);
-            }
-
-            // Use already-loaded dynamic list if available (fills instantly)
-            const dynamic = (typeof DYNAMIC_AI_MODELS !== 'undefined') ? (DYNAMIC_AI_MODELS['gemini'] || []) : [];
-            const hiddenList = (typeof getHiddenModels === 'function') ? (getHiddenModels()['gemini'] || []) : [];
-            const filterHidden = models => models.filter(m => !hiddenList.includes(m.val));
-            _fillSelect(filterHidden(dynamic.length > 0 ? dynamic : FALLBACK_MODELS));
-
-            // Always fire a background fetch to get the freshest list from the local Gemini_CLI proxy
-            fetch('/api/ai/models')
-                .then(r => r.ok ? r.json() : null)
-                .then(data => {
-                    const fetched = Array.isArray(data?.models) ? data.models : [];
-                    if (fetched.length > 0) {
-                        if (typeof DYNAMIC_AI_MODELS !== 'undefined') {
-                            DYNAMIC_AI_MODELS['gemini'] = fetched;
-                            try { localStorage.setItem('ai-dynamic-models', JSON.stringify(DYNAMIC_AI_MODELS)); } catch(e) {}
-                        }
-                        // Repopulate if the modal is still open
-                        if (document.getElementById('git-modal') && document.getElementById('git-modal').classList.contains('show')) {
-                            const freshHidden = (typeof getHiddenModels === 'function') ? (getHiddenModels()['gemini'] || []) : [];
-                            _fillSelect(fetched.filter(m => !freshHidden.includes(m.val)));
-                        }
-                    }
-                })
-                .catch(() => {}); // silently ignore fetch errors
+            _populateAISuggestModelSelect(sel, 'git-ai-commit-model', () => {
+                const gitModal = document.getElementById('git-modal');
+                return gitModal && gitModal.classList.contains('show');
+            });
         }
 
         async function suggestGitCommitMessage() {
