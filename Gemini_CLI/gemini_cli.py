@@ -5791,65 +5791,31 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
         models: List[Dict[str, Any]] = []
         seen: set[str] = set()
 
-        # 1. Include Gemini models from upstream (using the active account with failover)
+        # 1. Primary source: Gemini_CLI model_prefs.json -> model_usage_counts (sorted by usage desc)
         try:
-            with self.router.lock:
-                start = self.router.index
-                ordered = self.router.names[start:] + self.router.names[:start]
             prefs = load_model_prefs()
-            hidden = {
-                str(m).strip().removeprefix("models/")
-                for m in (prefs.get("hidden_models") or [])
-                if str(m).strip()
-            }
-            for name in ordered:
-                try:
-                    upstream_models = GeminiClient(self.router.accounts[name], "gemini-2.5-flash").list_models()
-                    for m in upstream_models:
-                        raw_name = str(m.get("name") or "").strip()
-                        slug = raw_name.removeprefix("models/")
-                        if not slug or slug in hidden or slug in seen:
-                            continue
-                        methods = m.get("supportedGenerationMethods") or []
-                        if methods and "generateContent" not in methods:
-                            continue
-                        seen.add(slug)
-                        models.append({
-                            "name": f"models/{slug}",
-                            "displayName": str(m.get("displayName") or slug),
-                            "supportedGenerationMethods": methods or ["generateContent"],
-                            "provider": "gemini",
-                        })
-                    break
-                except Exception as exc:
-                    proxy_log(f"event=list_models_error reason={str(exc)[:120]}", account=name)
+            usage_counts = prefs.get("model_usage_counts") or {}
+            if isinstance(usage_counts, dict):
+                sorted_usage = sorted(
+                    usage_counts.items(),
+                    key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()),
+                )
+                for key, _count in sorted_usage:
+                    slug = str(key).strip().removeprefix("models/")
+                    if not slug or slug in seen:
+                        continue
+                    seen.add(slug)
+                    is_codex = is_codex_model(slug)
+                    models.append({
+                        "name": f"models/{slug}",
+                        "displayName": f"{strip_codex_model_prefix(slug)} (Codex)" if is_codex else slug,
+                        "supportedGenerationMethods": ["generateContent"],
+                        "provider": "codex" if is_codex else "gemini",
+                    })
         except Exception as exc:
             proxy_log(f"event=list_models_error reason={str(exc)[:120]}")
 
-        # 2. Fallback to model_usage_counts if upstream listing returned nothing
-        if not models:
-            try:
-                prefs = load_model_prefs()
-                hidden = {
-                    str(m).strip().removeprefix("models/")
-                    for m in (prefs.get("hidden_models") or [])
-                    if str(m).strip()
-                }
-                for key in sorted((prefs.get("model_usage_counts") or {}).keys()):
-                    slug = str(key).strip().removeprefix("models/")
-                    if not slug or is_codex_model(slug) or slug in hidden or slug in seen:
-                        continue
-                    seen.add(slug)
-                    models.append({
-                        "name": f"models/{slug}",
-                        "displayName": slug,
-                        "supportedGenerationMethods": ["generateContent"],
-                        "provider": "gemini",
-                    })
-            except Exception:
-                pass
-
-        # 3. Append discovered Codex CLI models (e.g. codex:gpt-5-codex)
+        # 2. Also append any newly discovered Codex CLI models not yet in model_usage_counts
         try:
             for m in list_codex_models():
                 raw_name = str(m.get("name") or "").strip()

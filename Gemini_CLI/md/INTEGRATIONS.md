@@ -27,7 +27,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 - **Connection:** `C:\Users\nahid\delta\ms1\Terminal_TUI\app.py` calls the local HTTP proxy on `http://127.0.0.1:8765` (overridable via `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` env vars or `tui_config.json` `gemini_proxy: {enabled, url, key}`).
 - **Endpoints Terminal TUI depends on:**
-  - `GET /v1beta/models?key=<proxy_key>` — returns `{ "models": [{ "name": "models/<id>", "displayName": "...", "supportedGenerationMethods": ["generateContent"], "provider": "gemini"|"codex" }] }`. Gemini models are filtered against `model_prefs.json` `hidden_models` (with fallback to `model_usage_counts`); `codex:*` models are appended from `list_codex_models()`.
+  - `GET /v1beta/models?key=<proxy_key>` — returns `{ "models": [{ "name": "models/<id>", "displayName": "...", "supportedGenerationMethods": ["generateContent"], "provider": "gemini"|"codex" }] }` built from `model_prefs.json` `model_usage_counts` (sorted by usage descending), plus any extra discovered `codex:*` models from `list_codex_models()`.
   - `POST /v1beta/models/<model>:generateContent?key=<proxy_key>` (and `:streamGenerateContent`) — used by:
     - `/api/agent/session-title/suggest`
     - `/api/project/<project>/git/suggest-commit`
