@@ -1015,7 +1015,13 @@ class CodeEditor(QPlainTextEdit):
 
     def lineNumberAreaPaintEvent(self, event):
         painter = QPainter(self.line_number_area)
-        painter.fillRect(event.rect(), QColor(CP_PANEL))
+        bg = QColor("#090b0f")
+        painter.fillRect(event.rect(), bg)
+
+        # Subtle right separator between gutter and code
+        painter.setPen(QColor("#1e2330"))
+        rx = self.line_number_area.width() - 1
+        painter.drawLine(rx, event.rect().top(), rx, event.rect().bottom())
 
         block = self.firstVisibleBlock()
         blockNumber = block.blockNumber()
@@ -1025,10 +1031,10 @@ class CodeEditor(QPlainTextEdit):
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
                 number = str(blockNumber + 1)
-                painter.setPen(QColor(CP_SUBTEXT))
+                painter.setPen(QColor("#525b6e"))
                 painter.setFont(self.font())
                 line_h = self.fontMetrics().height()
-                painter.drawText(0, top, self.line_number_area.width() - 5, line_h, Qt.AlignmentFlag.AlignRight, number)
+                painter.drawText(0, top, self.line_number_area.width() - 7, line_h, Qt.AlignmentFlag.AlignRight, number)
 
             block = block.next()
             top = bottom
@@ -1036,6 +1042,24 @@ class CodeEditor(QPlainTextEdit):
             blockNumber += 1
 
 class CodeBlockWidget(QWidget):
+    _SVG_UP = '<svg viewBox="0 0 24 24" fill="none"><path d="M6 15L12 9L18 15" stroke="#c8d2e3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    _SVG_DOWN = '<svg viewBox="0 0 24 24" fill="none"><path d="M6 9L12 15L18 9" stroke="#c8d2e3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    _SVG_COPY = '<svg viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="11" height="11" rx="2" stroke="#c8d2e3" stroke-width="2.1"/><path d="M5 15H4C2.9 15 2 14.1 2 13V4C2 2.9 2.9 2 4 2H13C14.1 2 15 2.9 15 4V5" stroke="#c8d2e3" stroke-width="2.1" stroke-linecap="round"/></svg>'
+    _SVG_CHECK = '<svg viewBox="0 0 24 24" fill="none"><path d="M5 13L9.5 17.5L19 7" stroke="#00ff66" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    _SVG_RUN = '<svg viewBox="0 0 24 24" fill="none"><path d="M8 5.5V18.5L19 12L8 5.5Z" fill="#00ff66" stroke="#00ff66" stroke-width="1.4" stroke-linejoin="round"/></svg>'
+    _SVG_DEL = '<svg viewBox="0 0 24 24" fill="none"><path d="M7 7L17 17M17 7L7 17" stroke="#ff4d70" stroke-width="2.4" stroke-linecap="round"/></svg>'
+
+    @staticmethod
+    def _make_svg_icon(svg_str, size=28):
+        pix = QPixmap(size, size)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer = QSvgRenderer(QByteArray(svg_str.encode("utf-8")))
+        renderer.render(painter)
+        painter.end()
+        return QIcon(pix)
+
     def __init__(self, parent=None, run_callback=None, comment="", type_="cmd", code="", comment_size=None, comment_color=None, config=None):
         super().__init__(parent)
         self.run_callback = run_callback
@@ -1047,68 +1071,127 @@ class CodeBlockWidget(QWidget):
         self.comment_color = comment_color if comment_color is not None else default_color
 
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"CodeBlockWidget {{ border: 1px solid {CP_DIM}; background-color: {CP_PANEL}; border-radius: 4px; }}")
+        self.setStyleSheet(
+            "CodeBlockWidget { border: 1px solid #252a36; background-color: #0e1015; border-radius: 6px; }"
+        )
         
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(6)
         
         # Header layout
         header_lay = QHBoxLayout()
         header_lay.setContentsMargins(0, 0, 0, 0)
-        header_lay.setSpacing(4)
+        header_lay.setSpacing(5)
+        header_lay.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         
         self.comment_input = QLineEdit()
-        self.comment_input.setPlaceholderText("Comment / Header")
+        self.comment_input.setPlaceholderText("Comment / Header...")
         self.comment_input.setText(comment)
-        self.comment_input.setMinimumHeight(32)
         
         self.type_cmb = QComboBox()
         self.type_cmb.addItems(["cmd", "powershell", "pwsh", "python"])
         self.type_cmb.setCurrentText(type_)
-        self.type_cmb.setFixedWidth(95)
-        self.type_cmb.setFixedHeight(26)
-        self.type_cmb.setStyleSheet(f"background-color: {CP_BG}; color: {CP_CYAN}; border: 1px solid {CP_DIM}; padding: 2px 4px;")
+        self.type_cmb.setFixedWidth(96)
+        self.type_cmb.setFixedHeight(28)
+        self.type_cmb.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.type_cmb.setStyleSheet(
+            f"QComboBox {{ background-color: #161a24; color: {CP_CYAN}; border: 1px solid #2a303e; "
+            f"border-radius: 4px; padding: 2px 8px; font-size: 9pt; font-weight: bold; }}"
+            f"QComboBox:hover {{ border-color: {CP_CYAN}; }}"
+            f"QComboBox::drop-down {{ border: none; width: 18px; }}"
+        )
 
         self.comment_size_spn = QSpinBox()
         self.comment_size_spn.setRange(6, 40)
         self.comment_size_spn.setValue(comment_size if comment_size is not None else default_size)
-        self.comment_size_spn.setFixedWidth(50)
-        self.comment_size_spn.setFixedHeight(26)
+        self.comment_size_spn.setFixedWidth(40)
+        self.comment_size_spn.setFixedHeight(28)
+        self.comment_size_spn.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.comment_size_spn.setToolTip("Comment Font Size")
-        self.comment_size_spn.setStyleSheet(f"background-color: {CP_BG}; color: {CP_CYAN}; border: 1px solid {CP_DIM}; padding: 2px;")
+        self.comment_size_spn.setStyleSheet(
+            f"QSpinBox {{ background-color: #161a24; color: #c8d2e3; border: 1px solid #2a303e; "
+            f"border-radius: 4px; padding: 2px; font-size: 9pt; font-weight: bold; }}"
+            f"QSpinBox:hover {{ border-color: {CP_CYAN}; }}"
+            f"QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}"
+        )
 
         self.btn_comment_color = QPushButton("A")
-        self.btn_comment_color.setFixedSize(26, 26)
+        self.btn_comment_color.setFixedSize(28, 28)
+        self.btn_comment_color.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_comment_color.setToolTip("Comment Font Color")
         self.btn_comment_color.clicked.connect(self.pick_comment_color)
 
         self.update_comment_style()
-        self.comment_size_spn.valueChanged.connect(self.update_comment_style)
+        self.comment_size_spn.valueChanged.connect(self.on_comment_size_changed)
 
-        btn_up = QPushButton("▲")
-        btn_up.setFixedSize(26, 26)
+        ghost_style = (
+            f"QPushButton {{ background-color: #161a24; border: 1px solid #2a303e; border-radius: 4px; padding: 0px; }}"
+            f"QPushButton:hover {{ background-color: #1f2838; border: 1px solid {CP_CYAN}; }}"
+            f"QPushButton:pressed {{ background-color: #121722; }}"
+        )
+        self._copy_default_style = ghost_style
+
+        self.btn_copy = QPushButton()
+        self.btn_copy.setFixedSize(28, 28)
+        self.btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_copy.setIcon(self._make_svg_icon(self._SVG_COPY))
+        self.btn_copy.setIconSize(QSize(13, 13))
+        self.btn_copy.setToolTip("Copy block code")
+        self.btn_copy.setStyleSheet(ghost_style)
+        self.btn_copy.clicked.connect(self.copy_code)
+
+        btn_up = QPushButton()
+        btn_up.setFixedSize(28, 28)
+        btn_up.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_up.setIcon(self._make_svg_icon(self._SVG_UP))
+        btn_up.setIconSize(QSize(13, 13))
         btn_up.setToolTip("Move block up")
-        btn_up.setStyleSheet(f"QPushButton {{ background-color: {CP_PANEL}; color: {CP_CYAN}; border: 1px solid {CP_DIM}; font-size: 8pt; font-weight: bold; padding: 0px; border-radius: 3px; }} QPushButton:hover {{ background-color: {CP_DIM}; }}")
+        btn_up.setStyleSheet(ghost_style)
         btn_up.clicked.connect(self.move_up)
 
-        btn_run = QPushButton("▶")
-        btn_run.setFixedSize(26, 26)
+        btn_down = QPushButton()
+        btn_down.setFixedSize(28, 28)
+        btn_down.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_down.setIcon(self._make_svg_icon(self._SVG_DOWN))
+        btn_down.setIconSize(QSize(13, 13))
+        btn_down.setToolTip("Move block down")
+        btn_down.setStyleSheet(ghost_style)
+        btn_down.clicked.connect(self.move_down)
+
+        btn_run = QPushButton()
+        btn_run.setFixedSize(30, 28)
+        btn_run.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_run.setIcon(self._make_svg_icon(self._SVG_RUN))
+        btn_run.setIconSize(QSize(13, 13))
         btn_run.setToolTip("Run this block individually")
-        btn_run.setStyleSheet(f"QPushButton {{ background-color: {CP_GREEN}; color: black; font-weight: bold; font-size: 8pt; border: none; padding: 0px; border-radius: 3px; }} QPushButton:hover {{ background-color: #00cc1b; }}")
+        btn_run.setStyleSheet(
+            "QPushButton { background-color: #0d2616; border: 1px solid #1e6b36; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background-color: #153d22; border: 1px solid #00ff66; }"
+            "QPushButton:pressed { background-color: #091c10; }"
+        )
         btn_run.clicked.connect(self.run_code)
         
-        btn_del = QPushButton("✕")
-        btn_del.setFixedSize(26, 26)
+        btn_del = QPushButton()
+        btn_del.setFixedSize(28, 28)
+        btn_del.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_del.setIcon(self._make_svg_icon(self._SVG_DEL))
+        btn_del.setIconSize(QSize(12, 12))
         btn_del.setToolTip("Delete this block")
-        btn_del.setStyleSheet(f"QPushButton {{ background-color: {CP_RED}; color: white; font-weight: bold; font-size: 10pt; border: none; padding: 0px; border-radius: 3px; }} QPushButton:hover {{ background-color: #d30f36; }}")
+        btn_del.setStyleSheet(
+            "QPushButton { background-color: #241016; border: 1px solid #5c2231; border-radius: 4px; padding: 0px; }"
+            "QPushButton:hover { background-color: #3d1521; border: 1px solid #ff003c; }"
+            "QPushButton:pressed { background-color: #1a0b10; }"
+        )
         btn_del.clicked.connect(self.delete_block)
         
-        header_lay.addWidget(self.comment_input)
+        header_lay.addWidget(self.comment_input, stretch=1)
         header_lay.addWidget(self.type_cmb)
         header_lay.addWidget(self.comment_size_spn)
         header_lay.addWidget(self.btn_comment_color)
+        header_lay.addWidget(self.btn_copy)
         header_lay.addWidget(btn_up)
+        header_lay.addWidget(btn_down)
         header_lay.addWidget(btn_run)
         header_lay.addWidget(btn_del)
         
@@ -1116,7 +1199,11 @@ class CodeBlockWidget(QWidget):
         self.txt_edit = CodeEditor()
         self.txt_edit.setPlainText(code)
         self.txt_edit.setFont(QFont("Consolas", 10))
-        self.txt_edit.setStyleSheet(f"background-color: {CP_BG}; color: {CP_TEXT}; border: 1px solid {CP_DIM};")
+        self.txt_edit.setStyleSheet(
+            "QPlainTextEdit { background-color: #090b0f; color: #e2e8f0; border: 1px solid #1e2330; "
+            "border-radius: 4px; padding: 4px 6px; selection-background-color: #00F0FF; selection-color: black; }"
+            "QPlainTextEdit:focus { border: 1px solid #2e4a5e; }"
+        )
         self.txt_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.txt_edit.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.txt_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1142,6 +1229,10 @@ class CodeBlockWidget(QWidget):
         super().resizeEvent(event)
         QTimer.singleShot(0, self.adjust_height)
 
+    def on_comment_size_changed(self):
+        self.update_comment_style()
+        self.adjust_height()
+
     def adjust_height(self):
         doc = self.txt_edit.document()
         font_metrics = QFontMetrics(self.txt_edit.font())
@@ -1159,22 +1250,32 @@ class CodeBlockWidget(QWidget):
             
         total_lines = max(doc.blockCount(), total_lines)
         
-        content_height = total_lines * line_height + 24
-        content_height = max(45, content_height)
+        content_height = max(44, total_lines * line_height + 20)
+        header_height = max(30, self.comment_input.height(), self.comment_size_spn.value() + 14)
         
         self.txt_edit.setFixedHeight(content_height)
-        self.setFixedHeight(content_height + 48)
+        self.setFixedHeight(content_height + header_height + 22)
         self.updateGeometry()
 
     def update_comment_style(self):
         c = self.comment_color or CP_YELLOW
         s = self.comment_size_spn.value()
-        self.comment_input.setStyleSheet(f"background-color: {CP_BG}; color: {c}; border: 1px solid {CP_DIM}; padding: 4px; font-size: {s}pt;")
-        # Adjust minimum height of comment input based on font size to prevent clipping
-        self.comment_input.setMinimumHeight(max(32, s + 14))
+        self.comment_input.setStyleSheet(
+            f"QLineEdit {{ background-color: transparent; color: {c}; border: none; "
+            f"border-bottom: 1px solid #252a36; padding: 2px 4px; font-size: {s}pt; font-weight: bold; }}"
+            f"QLineEdit:focus {{ border-bottom: 1px solid {CP_CYAN}; background-color: #12151d; border-radius: 3px; }}"
+        )
+        h = max(30, s + 14)
+        self.comment_input.setFixedHeight(h)
+
+        # Keep dark comment colors legible on the swatch button
         lc = QColor(c).lightness() if QColor(c).isValid() else 255
-        fg = 'black' if lc > 128 else 'white'
-        self.btn_comment_color.setStyleSheet(f"background-color: {c}; color: {fg}; border: 1px solid {CP_DIM}; font-weight: bold; font-size: 10pt; padding: 0px; border-radius: 3px;")
+        swatch_bg = "#d8dee9" if lc < 60 else "#161a24"
+        self.btn_comment_color.setStyleSheet(
+            f"QPushButton {{ background-color: {swatch_bg}; color: {c}; border: 1px solid #2a303e; "
+            f"border-bottom: 3px solid {c}; border-radius: 4px; font-weight: bold; font-size: 10pt; padding: 0px; }}"
+            f"QPushButton:hover {{ border: 1px solid {c}; border-bottom: 3px solid {c}; }}"
+        )
 
     def pick_comment_color(self):
         curr = self.comment_color or CP_YELLOW
@@ -1182,6 +1283,21 @@ class CodeBlockWidget(QWidget):
         if c.isValid():
             self.comment_color = c.name().upper()
             self.update_comment_style()
+
+    def copy_code(self):
+        QApplication.clipboard().setText(self.txt_edit.toPlainText())
+        self.btn_copy.setIcon(self._make_svg_icon(self._SVG_CHECK))
+        self.btn_copy.setStyleSheet(
+            "QPushButton { background-color: #0d2616; border: 1px solid #00ff66; border-radius: 4px; padding: 0px; }"
+        )
+        QTimer.singleShot(1200, self._reset_copy_btn)
+
+    def _reset_copy_btn(self):
+        try:
+            self.btn_copy.setIcon(self._make_svg_icon(self._SVG_COPY))
+            self.btn_copy.setStyleSheet(self._copy_default_style)
+        except RuntimeError:
+            pass
 
     def move_up(self):
         parent_widget = self.parentWidget()
@@ -1191,6 +1307,15 @@ class CodeBlockWidget(QWidget):
             if idx > 0:
                 layout.removeWidget(self)
                 layout.insertWidget(idx - 1, self)
+
+    def move_down(self):
+        parent_widget = self.parentWidget()
+        if parent_widget and parent_widget.layout():
+            layout = parent_widget.layout()
+            idx = layout.indexOf(self)
+            if idx < layout.count() - 1:
+                layout.removeWidget(self)
+                layout.insertWidget(idx + 1, self)
 
     def run_code(self):
         if self.run_callback:
@@ -1817,8 +1942,13 @@ class EditDialog(QDialog):
             multi_header.addWidget(QLabel("Multi-Block Scripts:"))
             
             btn_add_block = QPushButton("+ Add Block")
-            btn_add_block.setFixedWidth(100)
-            btn_add_block.setStyleSheet(f"background-color: {CP_CYAN}; color: black; font-weight: bold; border: none; padding: 4px;")
+            btn_add_block.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_add_block.setFixedHeight(28)
+            btn_add_block.setStyleSheet(
+                f"QPushButton {{ background-color: #0b242a; color: {CP_CYAN}; border: 1px solid {CP_CYAN}; "
+                f"border-radius: 4px; font-weight: bold; font-size: 9pt; padding: 0px 14px; }}"
+                f"QPushButton:hover {{ background-color: {CP_CYAN}; color: #050505; }}"
+            )
             btn_add_block.clicked.connect(lambda: self.add_multi_block())
             multi_header.addWidget(btn_add_block)
             
@@ -1862,7 +1992,8 @@ class EditDialog(QDialog):
             self.blocks_widget = QWidget()
             self.blocks_widget.setStyleSheet(f"background-color: {CP_BG};")
             self.blocks_layout = QVBoxLayout(self.blocks_widget)
-            self.blocks_layout.setContentsMargins(5, 5, 5, 5)
+            self.blocks_layout.setContentsMargins(6, 6, 6, 6)
+            self.blocks_layout.setSpacing(8)
             self.blocks_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             
             self.blocks_scroll.setWidget(self.blocks_widget)
