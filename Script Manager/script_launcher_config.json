@@ -4748,8 +4748,7 @@
                     "_runtime_font_size": 14,
                     "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
                     "_runtime_is_bold": true,
-                    "_runtime_is_italic": false,
-                    "_runtime_text_align": "left"
+                    "_runtime_is_italic": false
                 },
                 {
                     "name": "IDM Reset [fix]",
@@ -5569,7 +5568,6 @@
                     "type": "script",
                     "use_inline": false,
                     "width": 0,
-                    "_runtime_text_align": "left",
                     "tags": [],
                     "use_multi_block": false,
                     "inline_blocks": [],
@@ -5841,8 +5839,7 @@
                     "run_admin": false,
                     "type": "script",
                     "use_inline": false,
-                    "width": 0,
-                    "_runtime_text_align": "left"
+                    "width": 0
                 },
                 {
                     "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
@@ -6225,7 +6222,7 @@
             "is_bold": true,
             "is_italic": false,
             "keep_open": false,
-            "kill_window": false,
+            "kill_window": true,
             "name": "mklink",
             "new_terminal": true,
             "nf_char": "\uf0c1",
@@ -6244,7 +6241,9 @@
             "inline_blocks": [],
             "edit_on_click": false,
             "text_align": "center",
-            "transparent_bg": false
+            "transparent_bg": false,
+            "auto_wrap": false,
+            "hover_transparent_bg": false
         },
         {
             "_runtime_font_family": "JetBrainsMono Nerd Font Propo",
