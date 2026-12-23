@@ -109,7 +109,6 @@ CODEX_MODEL_PREFIX = "codex:"
 CODEX_MODELS_CACHE_FILE = Path.home() / ".codex" / "models_cache.json"
 CODEX_MCP_SERVER_SCRIPT = Path(__file__).with_name("codex_mcp_server.py")
 CODEX_MCP_SERVER_NAME = "gemini_cli_tools"
-DESKDIVE_BIN = Path(os.environ.get("DESKDIVE_BIN", str(Path.home() / "AppData/Local/DeskDive/bin/deskdive.exe")))
 CODEX_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_CODEX_REASONING_EFFORT = "medium"
 
@@ -5311,30 +5310,14 @@ def list_codex_models() -> List[Dict[str, Any]]:
     return models
 
 
-def _codex_config_has_deskdive() -> bool:
-    """Return True if the active Codex config.toml defines [mcp_servers.deskdive]."""
-    codex_home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
-    cfg_path = codex_home / "config.toml"
-    if not cfg_path.is_file():
-        return False
-    try:
-        content = cfg_path.read_text(encoding="utf-8", errors="replace")
-        return bool(re.search(r"^\s*\[mcp_servers\.deskdive\]\s*$", content, flags=re.MULTILINE))
-    except Exception:
-        return False
-
-
 def _build_codex_mcp_config_args(
     cwd: Path,
     *,
     no_memory: bool = False,
     enable_mcp: bool = True,
-    enable_deskdive: bool = True,
 ) -> List[str]:
-    has_deskdive_cfg = _codex_config_has_deskdive()
-    disable_deskdive_args = ["-c", "mcp_servers.deskdive.enabled=false"] if has_deskdive_cfg else []
     if not enable_mcp or not CODEX_MCP_SERVER_SCRIPT.exists():
-        return [] if (enable_mcp and enable_deskdive) else disable_deskdive_args
+        return []
     py_exe = sys.executable
     script_path = str(CODEX_MCP_SERVER_SCRIPT.resolve())
     prefix = f"mcp_servers.{CODEX_MCP_SERVER_NAME}"
@@ -5342,22 +5325,10 @@ def _build_codex_mcp_config_args(
     if no_memory:
         env_parts.append('CODEX_MCP_NO_MEMORY = "1"')
     env_toml = "{" + ", ".join(env_parts) + "}"
-    deskdive_args: List[str] = []
-    if enable_deskdive and DESKDIVE_BIN.is_file():
-        deskdive_args = [
-            "-c", 'mcp_servers.deskdive.command=' + json.dumps(str(DESKDIVE_BIN)),
-            "-c", 'mcp_servers.deskdive.args=["mcp"]',
-            "-c", 'mcp_servers.deskdive.enabled=true',
-        ]
-    else:
-        # Only override if [mcp_servers.deskdive] exists in the active config.toml;
-        # otherwise Codex errors with "invalid transport in mcp_servers.deskdive".
-        deskdive_args = disable_deskdive_args
     return [
         "-c", f"{prefix}.command={json.dumps(py_exe)}",
         "-c", f"{prefix}.args=[{json.dumps(script_path)}]",
         "-c", f"{prefix}.env={env_toml}",
-        *deskdive_args,
     ]
 
 
@@ -5377,7 +5348,6 @@ class CodexExecClient:
         thread_id: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
         enable_mcp: bool = True,
-        enable_deskdive: bool = True,
         no_memory: bool = False,
         raw_output: bool = False,
         sandbox_mode: Optional[str] = None,
@@ -5420,7 +5390,6 @@ class CodexExecClient:
                     cwd,
                     no_memory=no_memory,
                     enable_mcp=enable_mcp,
-                    enable_deskdive=enable_deskdive,
                 )
             )
             if thread_id:
@@ -5450,12 +5419,6 @@ class CodexExecClient:
                         "When you call `take_screenshot` or `inspect_image`, the image is returned "
                         "directly in the MCP tool response for visual inspection."
                     )
-                    if enable_deskdive and DESKDIVE_BIN.is_file():
-                        mcp_note += (
-                            " DeskDive MCP is also available as `deskdive` (`desktop_observe` / `desktop_act`); "
-                            "only call it when the user explicitly asks to inspect or control the PC screen/GUI, "
-                            "never for greetings or plain text questions."
-                        )
                 full_prompt = (
                     f"[SYSTEM INSTRUCTIONS]\n{system_instruction.strip()}{mcp_note}\n\n"
                     f"[USER REQUEST]\n{prompt}"
@@ -5908,7 +5871,6 @@ def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[s
             cwd=Path(req_cwd).resolve(),
             system_instruction=system_instruction,
             enable_mcp=False,
-            enable_deskdive=False,
             no_memory=True,
             raw_output=True,
             sandbox_mode=req_sandbox,
@@ -5922,7 +5884,6 @@ def _run_codex_proxy_request(model_name: str, payload: Dict[str, Any]) -> Dict[s
                 cwd=Path(tmp_dir),
                 system_instruction=system_instruction,
                 enable_mcp=False,
-                enable_deskdive=False,
                 no_memory=True,
                 raw_output=True,
                 sandbox_mode="read-only",
@@ -9363,7 +9324,6 @@ def main() -> int:
                     thread_id=codex_thread_id,
                     reasoning_effort=codex_reasoning_effort,
                     enable_mcp=not args.no_tools,
-                    enable_deskdive="deskdive" not in disabled_tools,
                     no_memory=args.no_memory,
                     raw_output=args.raw_output,
                     on_event=info,

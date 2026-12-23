@@ -334,11 +334,5 @@
     "category": "OS & GUI Automation",
     "rating": "Interactive (Overlay Control)",
     "description": "Control the open Screen Paint overlay: clear, undo, redo, save (PNG), or close."
-  },
-  {
-    "name": "deskdive",
-    "category": "OS & GUI Automation",
-    "rating": "Codex MCP (Optional)",
-    "description": "Enable or disable the DeskDive MCP server (`desktop_observe` / `desktop_act`) when using `codex:*` models. When disabled, passes `mcp_servers.deskdive.enabled=false` to override ~/.codex/config.toml."
   }
 ]

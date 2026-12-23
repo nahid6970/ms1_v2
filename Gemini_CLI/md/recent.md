@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-23] - Remove DeskDive tools and Codex MCP registration
+**What We Accomplished:**
+- Removed `DESKDIVE_BIN`, `_codex_config_has_deskdive()`, all `enable_deskdive` parameters/flags, and the DeskDive MCP prompt hint from `gemini_cli.py`.
+- Removed the `deskdive` entry from `tools.json` and cleared `deskdive` from `disabled_tools` in `model_prefs.json`.
+- Removed `[mcp_servers.deskdive]` from `C:\Users\nahid\.codex\config.toml`.
+- Updated `md/INTEGRATIONS.md`, `md/PROBLEMS_AND_FIXES.md`, and `md/recent.md`.
+**Files Modified:** `gemini_cli.py`, `tools.json`, `md/INTEGRATIONS.md`, `md/PROBLEMS_AND_FIXES.md`, `md/recent.md` (plus local `model_prefs.json` and `~/.codex/config.toml`).
+
 ## [2026-12-23] - Allow trusted proxy callers to select Codex workspace and sandbox
 **What We Accomplished:**
 - Extended `_run_codex_proxy_request()` to honor optional `_codex_cwd` and `_codex_sandbox` request fields, allowing local callers such as Terminal TUI to run ephemeral Codex turns in an existing workspace with either `read-only` or `workspace-write` sandbox access.
