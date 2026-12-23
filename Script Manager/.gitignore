@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+script_launcher_stats.json
 
 # C extensions
 *.so
