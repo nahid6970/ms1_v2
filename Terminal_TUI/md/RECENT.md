@@ -1,4 +1,12 @@
 # Recent Development Log
+## [2026-12-23] - Redesign Settings Interface and Add Search
+
+- Reworked the Settings modal into a structured, scrollable layout with grouped sections, cards, responsive field grids, and a compact category navigation.
+- Added a settings search field with clear and match-count controls; matching settings sections and their navigation items are highlighted while nonmatching items are subdued.
+- Updated the modal header, spacing, controls, and responsive behavior for the redesigned interface.
+
+**Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-23] - Route Applied AI Documentation Updates to Git Diff
 
 - Removed the dedicated AI documentation review/edit modal and its Escape handling.

@@ -1,5 +1,10 @@
 # Feature Specifications
 
+## Settings Interface Search
+**Status:** ✅ Complete
+**Description:** The Settings modal uses a compact category navigation and grouped, scrollable sections with cards and responsive field grids. Search filters and highlights matching settings, marks categories with matches, dims categories without matches, and shows a result count with a clear control.
+**Implementation:** `templates/index.html` — Settings modal layout, category navigation, and settings search controls.
+
 ## Vite + React + Electron Starter
 **Status:** ✅ Complete
 **Description:** The framework selector scaffolds projects relative to the active terminal's current directory. It also offers a Vite + React desktop app for Windows using Electron, with a companion packaging guide.
