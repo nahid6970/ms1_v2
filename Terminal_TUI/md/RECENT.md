@@ -1,4 +1,12 @@
 # Recent Development Log
+## [2026-12-23] - Route Applied AI Documentation Updates to Git Diff
+
+- Removed the dedicated AI documentation review/edit modal and its Escape handling.
+- After the AI docs flow writes Markdown directly, the Git UI opens the standard Git diff modal against `HEAD`; if files were not applied, the status explains that a diff is available after writing.
+- Added helpers to display proposed Markdown content in the Git diff modal, including new-file content and line-level changes.
+
+**Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-23] - Add Diff/Edit Toggle to AI Documentation Preview Modal
 
 - Added a toggle button (`#git-docs-ai-view-toggle`) to the AI documentation preview modal in `templates/index.html`, allowing users to switch between a color-coded diff view (for proposed changes) and an editable textarea.

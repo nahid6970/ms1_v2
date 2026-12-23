@@ -86,7 +86,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ### Modals
 - **Overlay**: `.modal-overlay` — full-screen dark backdrop, `z-index: 1000+`
 - **Content**: `.modal-content` — centered card with `max-width`, `padding: 24px`, `border-radius: 12px`
-- **Scrollbars**: Custom thin, dark-themed scrollbars (e.g., `#git-docs-ai-preview-modal .modal-content`) to maintain UI consistency in long-content modals.
+- **Scrollbars**: Custom thin, dark-themed scrollbars on long-content modal panels, including the Git diff modal.
 - **Show/hide**: `.classList.add('show')` / `.remove('show')`
 - **Close**: Click overlay (outside content), ✕ button, or Escape key
 
@@ -100,8 +100,8 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ```
 - `display: grid; grid-template-columns: 1fr 1fr`
 - Each card: `border: 1px solid var(--border-color)`, `border-radius: 10px`
-- Scrollbars: Custom thin, dark-themed scrollbars (e.g., `#git-docs-ai-preview-modal .modal-content`) to maintain UI consistency in long-content modals.
-- AI Documentation Preview: Toggle button (`#git-docs-ai-view-toggle`) allows switching between a color-coded diff view (for proposed changes) and an editable textarea.
+- Scrollbars: Custom thin, dark-themed scrollbars on long-content modal panels, including the Git diff modal.
+- AI Documentation Updates: Once updates are written to the workspace, the standard Git diff modal presents the resulting changes for review.
 - Used for: Split layout selector, Run Script mode selector
 
 ### Status Bar Popovers
