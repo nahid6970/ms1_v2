@@ -115,6 +115,7 @@ python .\gemini_terminal_cli\gemini_cli.py /system .\system_instruction.md
 - `/reset` - clear conversation
 - `/summ` - summarize & condense conversation into a structured briefing to reduce token usage for subsequent turns
 - `/mm` - open the model picker (includes Gemini models and discovered `codex:*` models)
+- `/usage [account]` - open the interactive per-account model usage viewer (`account_usage.json`) with `ALL ACCOUNTS` summary, live model preview, `Enter` drill-down, `S` sort cycling (`Today`/`Overall`/`Name`), and `R` live refresh
 - `/codex` - show Codex CLI status, set reasoning effort, or reset thread (`status`, `effort [level]`, `reset`)
 - `/effort [level]` - pick or set Codex reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) interactively or directly
 - `/paint` - launch the transparent PyQt6 screen paint/annotation overlay (`screen_paint.py`); AI agents can draw live via `screen_paint_draw` and control it via `screen_paint_control`

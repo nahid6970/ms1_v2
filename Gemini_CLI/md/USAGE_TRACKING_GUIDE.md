@@ -34,14 +34,33 @@ C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json
 
 ## How to View Usage Counts
 
-### Method 1: In `/mm` Model Picker
+### Method 1: In `/usage` Interactive Viewer (Per-Account Today & Overall)
+```bash
+$ python gemini_cli.py --password 182358
+> /usage
+# Opens an interactive table matching /mm and /tool:
+# - ALL ACCOUNTS summary row + per-account Today, Overall, Top Model, Bar, and active (*) marker
+# - Live bottom preview pane showing the selected account's top models
+# - Enter: drill down into full per-model share (%) and bar breakdown (or run /usage <account>)
+# - S: cycle sort (Today -> Overall -> Name)
+# - R: refresh live from account_usage.json
+# - Esc/Q: back/close (falls back to plain text when non-TTY)
+```
+
+Per-account daily & overall counts are stored separately in:
+```
+C:\Users\nahid\delta\ms1\Gemini_CLI\account_usage.json
+```
+(auto-resets each account's `today` bucket when the date changes; gitignored).
+
+### Method 2: In `/mm` Model Picker
 ```bash
 $ python gemini_cli.py --password 182358
 > /mm
 # Each model shows usage: [📊 920] [⚡ fast]
 ```
 
-### Method 2: Check File Directly
+### Method 3: Check File Directly
 ```powershell
 # Windows PowerShell
 (Get-Content C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json | ConvertFrom-Json).model_usage_counts
@@ -50,7 +69,7 @@ $ python gemini_cli.py --password 182358
 cat C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json | jq .model_usage_counts
 ```
 
-### Method 3: Check Specific Model
+### Method 4: Check Specific Model
 ```powershell
 $prefs = Get-Content C:\Users\nahid\delta\ms1\Gemini_CLI\model_prefs.json | ConvertFrom-Json
 $prefs.model_usage_counts.'gemini-3.5-flash-lite'

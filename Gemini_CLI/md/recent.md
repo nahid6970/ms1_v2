@@ -1,12 +1,21 @@
 # Recent Development Log
 
+## [2026-12-23] - Color-coded, compact `--proxy` terminal output
+**What We Accomplished:**
+- Added `_PROXY_LOG_LOCK`, `_stderr_ansi_wrap()`, `_shorten_proxy_error_reason()`, `_format_proxy_kv()`, and `_write_proxy_line()` in `gemini_cli.py`.
+- Updated `proxy_log()` to emit aligned, color-coded single-line entries (`TRY` cyan, `SWAP` yellow, `OK` green, `ERR` red/yellow with shortened quota/503 reasons and stripped docs URLs, `WARN` red, respecting `NO_COLOR` and non-TTY streams).
+- Updated `GeminiProxyHandler.log_message()` to format HTTP responses as aligned `HTTP <status> <method> <path>` rows (with status colors and masked `?key=` values).
+- Replaced the plain `--proxy` startup lines with a bordered box banner showing the URL, account count/list, event legend, and stop hint (with ASCII fallback on non-UTF-8 consoles).
+**Files Modified:** `gemini_cli.py`, `md/recent.md`.
+
 ## [2026-12-23] - Interactive `/usage` viewer matching `/mm` & `/tool` style
 **What We Accomplished:**
 - Added `_usage_bar()`, `_build_usage_account_rows()`, `_build_usage_model_rows()`, `_show_usage_account_detail()`, and `show_usage_interactive()` in `gemini_cli.py`.
 - Reuses `interactive_select` (with a new `"reload"` sentinel return in `on_key`) to display an interactive account table with `ALL ACCOUNTS` summary row, Today/Overall totals, top model, proportional bar, active account highlight, and a live bottom preview pane showing the selected account's models.
 - Supports `Enter` drill-down into full per-model share/bar breakdown, `S` sort cycling (`Today` / `Overall` / `Name`), `R` live refresh from `account_usage.json`, `/usage <account>` direct filtering, and automatic plain-text fallback when non-TTY.
 - Updated `/usage` autocomplete/help description and wired `/usage` to `show_usage_interactive()`.
-**Files Modified:** `gemini_cli.py`, `md/recent.md`.
+- Updated `README.md`, `md/AI_CONTEXT.md`, `md/FEATURES.md`, and `md/USAGE_TRACKING_GUIDE.md` to document `account_usage.json` and the interactive `/usage` viewer.
+**Files Modified:** `gemini_cli.py`, `README.md`, `md/AI_CONTEXT.md`, `md/FEATURES.md`, `md/USAGE_TRACKING_GUIDE.md`, `md/recent.md`.
 
 ## [2026-12-23] - Remove DeskDive tools and Codex MCP registration
 **What We Accomplished:**

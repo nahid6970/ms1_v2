@@ -5552,15 +5552,136 @@ class CodexExecClient:
                 pass
 
 
+_PROXY_LOG_LOCK = Lock()
+
+
+def _stderr_ansi_wrap(text: str, code: str) -> str:
+    if os.environ.get("NO_COLOR") or not sys.stderr.isatty():
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+def _shorten_proxy_error_reason(status: str, reason: str) -> str:
+    """Turn verbose Google/upstream error text into a concise, scannable summary."""
+    clean = re.sub(r"\s+", " ", str(reason or "")).strip()
+    lower = clean.lower()
+    if status == "429" or "exceeded your current quota" in lower or "quota" in lower and "billing" in lower:
+        if "retry in" in lower:
+            m = re.search(r"retry in ([0-9.]+s)", clean, flags=re.IGNORECASE)
+            if m:
+                return f"quota exceeded (retry in {m.group(1)})"
+        return "quota exceeded"
+    if status == "429" or "rate limit" in lower or "too many requests" in lower:
+        return "rate limited"
+    if status == "503" and "high demand" in lower:
+        return "high demand (temporary)"
+    if status == "503" and "overloaded" in lower:
+        return "model overloaded (temporary)"
+    if status == "404":
+        return "model/endpoint not found"
+    if status == "401" or status == "403":
+        return "auth/permission error"
+    # Strip trailing docs URL noise and cap length so rows stay readable.
+    clean = re.sub(r"\s*For more information on this error,.*$", "", clean, flags=re.IGNORECASE).strip()
+    clean = re.sub(r"https?://\S+", "", clean).strip()
+    clean = re.sub(r"\s+", " ", clean)
+    if len(clean) > 84:
+        clean = clean[:81].rstrip() + "..."
+    return clean or "upstream error"
+
+
+def _format_proxy_kv(message: str) -> Dict[str, str]:
+    """Parse simple event=foo key=val fields from proxy_log messages."""
+    parsed: Dict[str, str] = {}
+    if not message.startswith("event="):
+        return parsed
+    if " reason=" in message:
+        head, reason = message.split(" reason=", 1)
+        parsed["reason"] = reason.strip()
+    else:
+        head = message
+    for tok in head.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            parsed[k.strip()] = v.strip()
+    return parsed
+
+
+def _write_proxy_line(line: str) -> None:
+    with _PROXY_LOG_LOCK:
+        sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+
+
 def proxy_log(message: str, account: Optional[str] = None, model: Optional[str] = None) -> None:
-    """Write proxy diagnostics without credentials or request contents."""
-    timestamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    label = "gemini-proxy"
-    if account and model:
-        safe_model = re.sub(r"[^A-Za-z0-9_.-]", "_", model)
-        label = f"gemini-proxy-{account}-{safe_model}"
-    sys.stderr.write(f"[{label}] {timestamp} {message}\n")
-    sys.stderr.flush()
+    """Write color-coded, compact proxy diagnostics without credentials or request contents."""
+    ts_str = dt.datetime.now().strftime("%H:%M:%S")
+    ts_col = _stderr_ansi_wrap(ts_str, "90")
+    kv = _format_proxy_kv(message)
+    event = kv.get("event", "")
+    utf8 = "utf" in (getattr(sys.stderr, "encoding", "") or "").lower()
+    arrow = "→" if utf8 else "->"
+
+    # Account badge (fixed width so columns line up cleanly)
+    acc_raw = str(account or "").strip()
+    if acc_raw:
+        acc_text = f"[{acc_raw}]"
+        acc_padded = f"{acc_text:<11}"
+        acc_color = "35" if acc_raw == "codex-cli" else "36"
+        acc_col = _stderr_ansi_wrap(acc_padded, acc_color)
+    else:
+        acc_col = " " * 11
+
+    # Model column
+    mod_raw = str(model or "").strip().removeprefix("models/")
+    mod_disp = mod_raw[:24] if mod_raw else ""
+    mod_col = _stderr_ansi_wrap(f"{mod_disp:<24}", "97") if mod_disp else (" " * 24)
+
+    if event == "attempt":
+        badge = _stderr_ansi_wrap(f"{'TRY':<5}", "1;36")
+        mode = kv.get("mode", "")
+        extra = f"sandbox={kv['sandbox']}" if kv.get("sandbox") else ""
+        detail = _stderr_ansi_wrap(" ".join(x for x in (mode, extra) if x), "90")
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {detail}")
+        return
+
+    if event == "success":
+        badge = _stderr_ansi_wrap(f"{'OK':<5}", "1;32")
+        mode = kv.get("mode", "")
+        detail = _stderr_ansi_wrap(mode, "32")
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {detail}")
+        return
+
+    if event == "failover":
+        badge = _stderr_ansi_wrap(f"{'SWAP':<5}", "1;33")
+        src = kv.get("from", "?")
+        dst = kv.get("to", "?")
+        mode = kv.get("mode", "")
+        detail = _stderr_ansi_wrap(f"{src} {arrow} {dst}", "33")
+        if mode:
+            detail += _stderr_ansi_wrap(f"  ({mode})", "90")
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {detail}")
+        return
+
+    if event == "upstream_error":
+        status = kv.get("status", "ERR")
+        reason = _shorten_proxy_error_reason(status, kv.get("reason", ""))
+        badge_color = "1;33" if status in {"429", "503"} else "1;31"
+        badge = _stderr_ansi_wrap(f"{'ERR':<5}", badge_color)
+        status_col = _stderr_ansi_wrap(status, badge_color)
+        reason_col = _stderr_ansi_wrap(reason, "33" if status in {"429", "503"} else "31")
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {status_col} {reason_col}")
+        return
+
+    if event.endswith("_error"):
+        badge = _stderr_ansi_wrap(f"{'WARN':<5}", "1;31")
+        label = event.replace("_", " ")
+        reason = _shorten_proxy_error_reason("", kv.get("reason", ""))
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {_stderr_ansi_wrap(label + ': ' + reason, '31')}")
+        return
+
+    badge = _stderr_ansi_wrap(f"{'INFO':<5}", "94")
+    _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {message}")
 
 
 _MODEL_PREFS_LOCK = Lock()
@@ -6405,7 +6526,28 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
     proxy_key: str
 
     def log_message(self, format: str, *args: Any) -> None:
-        sys.stderr.write("[gemini-proxy] " + (format % args) + "\n")
+        raw = (format % args).strip()
+        ts_col = _stderr_ansi_wrap(dt.datetime.now().strftime("%H:%M:%S"), "90")
+        m = re.match(r'^"(\S+)\s+(\S+)\s+HTTP/[^"]+"\s+(\d{3})\s+.*$', raw)
+        if m:
+            method, path, status = m.group(1), m.group(2), m.group(3)
+            if status.startswith("2"):
+                st_col = _stderr_ansi_wrap(status, "1;32")
+            elif status.startswith("4"):
+                st_col = _stderr_ansi_wrap(status, "1;33")
+            elif status.startswith("5"):
+                st_col = _stderr_ansi_wrap(status, "1;31")
+            else:
+                st_col = _stderr_ansi_wrap(status, "97")
+            badge = _stderr_ansi_wrap(f"{'HTTP':<5}", "90")
+            meth_col = _stderr_ansi_wrap(f"{method:<4}", "36")
+            # Strip noisy ?key=... if ever present and shorten query for readability
+            safe_path = re.sub(r"([?&]key=)[^&]+", r"\1***", path)
+            path_col = _stderr_ansi_wrap(safe_path, "90")
+            _write_proxy_line(f"{ts_col}  {badge}  {st_col}  {meth_col}  {path_col}")
+            return
+        badge = _stderr_ansi_wrap(f"{'HTTP':<5}", "90")
+        _write_proxy_line(f"{ts_col}  {badge}  {_stderr_ansi_wrap(raw, '90')}")
 
     def _send_json(self, status: int, body: Dict[str, Any]) -> None:
         encoded = json.dumps(body).encode("utf-8")
@@ -6580,9 +6722,41 @@ def run_gemini_proxy(host: str, port: int, proxy_key: str, password: Optional[st
         print(f"Could not start Gemini proxy on {host}:{port}: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Gemini failover proxy listening on http://{host}:{port}")
-    print(f"Loaded {len(router.names)} API account(s): {', '.join(router.names)}")
-    print("Press Ctrl+C to stop.")
+    utf8 = _stdout_supports_utf8()
+    tl, tr, bl, br, hz, vt = ("╭", "╮", "╰", "╯", "─", "│") if utf8 else ("+", "+", "+", "+", "-", "|")
+    url = f"http://{host}:{port}"
+    acc_list = ", ".join(router.names)
+    box_rows = [
+        ("Title", "Gemini Failover Proxy"),
+        ("URL", url),
+        ("Accounts", f"{len(router.names)} loaded  [{acc_list}]"),
+        ("Legend", "TRY attempt  |  SWAP failover  |  OK success  |  ERR upstream  |  HTTP response"),
+        ("Stop", "Press Ctrl+C"),
+    ]
+    inner_w = max(
+        60,
+        len(box_rows[0][1]) + 4,
+        *(len(f"  {k:<9} {v}  ") for k, v in box_rows[1:]),
+    )
+    print(_ansi_wrap(f"{tl}{hz * inner_w}{tr}", "36"))
+    title_pad = inner_w - 2 - len(box_rows[0][1])
+    print(f"{_ansi_wrap(vt, '36')}  {_ansi_wrap(box_rows[0][1], '1;36')}{' ' * title_pad}{_ansi_wrap(vt, '36')}")
+    print(_ansi_wrap(f"{vt}{' ' * inner_w}{vt}", "36"))
+    for label, value in box_rows[1:]:
+        raw_len = 2 + 9 + 1 + len(value)
+        pad = max(0, inner_w - raw_len)
+        label_col = _ansi_wrap(f"{label:<9}", "1;90")
+        if label == "URL":
+            val_col = _ansi_wrap(value, "1;97")
+        elif label == "Accounts":
+            val_col = _ansi_wrap(value, "32")
+        elif label == "Legend":
+            val_col = _ansi_wrap(value, "90")
+        else:
+            val_col = _ansi_wrap(value, "90")
+        print(f"{_ansi_wrap(vt, '36')}  {label_col} {val_col}{' ' * pad}{_ansi_wrap(vt, '36')}")
+    print(_ansi_wrap(f"{bl}{hz * inner_w}{br}", "36"))
+    print()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -8,8 +8,8 @@ The detailed documents below are preserved as the source of feature behavior and
 **Documentation:** [Browser automation guide](BROWSER_AUTOMATION_GUIDE.md), [integration plan](AGENT_BROWSER_INTEGRATION.md), [form inspection setup](BROWSER_FORM_INSPECTION_SETUP.md), [ready notes](BROWSER_AUTOMATION_READY.md), [accessibility references](ACCESSIBILITY_REF_SOLUTION.md).
 
 ## Usage tracking and refresh
-**Status:** Implemented according to existing guides
-**Description:** Model usage tracking and refreshing displayed usage counts.
+**Status:** Implemented (`gemini_cli.py`)
+**Description:** Global model usage tracking in `model_prefs.json` and per-account today/overall usage tracking in `account_usage.json` (gitignored). `/usage [account]` opens an interactive table viewer matching `/mm` and `/tool` with an `ALL ACCOUNTS` summary row, live model preview footer, `Enter` drill-down (with share `%` and bars), `S` sort cycling (`Today`/`Overall`/`Name`), `R` live refresh, ASCII bar fallback for non-UTF-8 terminals, and plain-text fallback when non-TTY.
 **Documentation:** [Usage tracking guide](USAGE_TRACKING_GUIDE.md), [reload fix](USAGE_RELOAD_FIX.md), [refresh key feature](REFRESH_KEY_FEATURE.md), [refresh fix notes](REFRESH_FIX_FINAL.md).
 
 ## Screenshot and desktop interaction
