@@ -14,7 +14,8 @@
 - Updated `proxy_log()` to emit aligned, color-coded single-line entries (`TRY` cyan, `SWAP` yellow, `OK` green, `ERR` red/yellow with shortened quota/503 reasons and stripped docs URLs, `WARN` red, respecting `NO_COLOR` and non-TTY streams).
 - Updated `GeminiProxyHandler.log_message()` to format HTTP responses as aligned `HTTP <status> <method> <path>` rows (with status colors and masked `?key=` values).
 - Replaced the plain `--proxy` startup lines with a bordered box banner showing the URL, account count/list, event legend, and stop hint (with ASCII fallback on non-UTF-8 consoles).
-**Files Modified:** `gemini_cli.py`, `md/recent.md`.
+- Fixed mid-stream client disconnects (`ConnectionAbortedError` / `BrokenPipeError` / `ConnectionResetError`) in `GeminiProxyHandler.do_POST()` so they log a clean `DROP` line instead of attempting a second `HTTP 500` response and crashing with a double traceback.
+**Files Modified:** `gemini_cli.py`, `md/PROBLEMS_AND_FIXES.md`, `md/recent.md`.
 
 ## [2026-12-23] - Interactive `/usage` viewer matching `/mm` & `/tool` style
 **What We Accomplished:**

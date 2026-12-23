@@ -5673,6 +5673,11 @@ def proxy_log(message: str, account: Optional[str] = None, model: Optional[str] 
         _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {status_col} {reason_col}")
         return
 
+    if event == "client_disconnected":
+        badge = _stderr_ansi_wrap(f"{'DROP':<5}", "90")
+        _write_proxy_line(f"{ts_col}  {badge}  {acc_col} {mod_col}  {_stderr_ansi_wrap('client closed stream', '90')}")
+        return
+
     if event.endswith("_error"):
         badge = _stderr_ansi_wrap(f"{'WARN':<5}", "1;31")
         label = event.replace("_", " ")
@@ -6735,6 +6740,8 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": {"message": "Unsupported Gemini proxy path"}})
             return
 
+        headers_sent = False
+        model_name: Optional[str] = None
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 20 * 1024 * 1024:
@@ -6752,6 +6759,7 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
                     self.send_header("Cache-Control", "no-cache")
                     self.send_header("Connection", "close")
                     self.end_headers()
+                    headers_sent = True
                     self.close_connection = True
                     self.wfile.write(sse)
                     self.wfile.flush()
@@ -6767,6 +6775,7 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "close")
                 self.end_headers()
+                headers_sent = True
                 self.close_connection = True
                 try:
                     while True:
@@ -6781,12 +6790,21 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
 
             response, _account = self.router.generate(model_name, payload)
             self._send_json(200, response)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            proxy_log("event=client_disconnected", model=model_name)
+            self.close_connection = True
         except GeminiUpstreamError as exc:
-            self._send_json(exc.status, exc.body)
+            if not headers_sent:
+                self._send_json(exc.status, exc.body)
         except ValueError as exc:
-            self._send_json(400, {"error": {"message": str(exc), "status": "INVALID_ARGUMENT"}})
+            if not headers_sent:
+                self._send_json(400, {"error": {"message": str(exc), "status": "INVALID_ARGUMENT"}})
         except Exception as exc:
-            self._send_json(500, {"error": {"message": str(exc), "status": "INTERNAL"}})
+            if not headers_sent:
+                self._send_json(500, {"error": {"message": str(exc), "status": "INTERNAL"}})
+            else:
+                proxy_log(f"event=stream_error reason={str(exc)[:120]}", model=model_name)
+                self.close_connection = True
 
 
 def run_gemini_proxy(host: str, port: int, proxy_key: str, password: Optional[str]) -> int:

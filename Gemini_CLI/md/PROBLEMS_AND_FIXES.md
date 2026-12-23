@@ -21,6 +21,10 @@ This index points to existing fix reports. Their original detail is preserved in
 - [DeskDive setup & `/tool` toggle](../deskdive-setup-fix.md)
 - [Recent fixes history](Recentfixes.md)
 
+### 2026-12-23: `--proxy` `ConnectionAbortedError` traceback on mid-stream client disconnect
+- **Root cause:** When a client closed an SSE stream early (`[WinError 10053]`), `do_POST()` caught it in `except Exception` and tried to call `_send_json(500, ...)` even though `200` headers were already sent, printing a noisy double traceback and misleading `HTTP 500`.
+- **Fix:** Tracked `headers_sent` in `GeminiProxyHandler.do_POST()`, caught `(BrokenPipeError, ConnectionResetError, ConnectionAbortedError)` to close the connection cleanly with a compact `DROP` log line, and skipped `_send_json()` whenever headers have already been sent.
+
 ### 2026-12-23: Removed DeskDive integration & Codex MCP entry
 - **Root cause:** DeskDive caused repeated issues across runs and multi-profile Codex configs.
 - **Fix:** Removed DeskDive wiring from `gemini_cli.py`, removed the `deskdive` entry from `tools.json`, removed `deskdive` from `model_prefs.json` `disabled_tools`, and deleted `[mcp_servers.deskdive]` from `C:\Users\nahid\.codex\config.toml`.
