@@ -17,6 +17,7 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 - Keep the `BrowserWindow` reference and Vite `base: './'` for packaged files.
 - Frameless header is draggable; interactive controls must use `-webkit-app-region: no-drag`.
 - Rebuild the executable after source changes; close it first if release files are locked.
+- Settings includes **Build Gemini Live**, which closes Gemini Live, opens a visible Command Prompt in the `gemini-live-app` project directory, and runs `npm run build:app`. The terminal waits briefly for the app process to exit and stays open after the build so its output remains visible.
 
 ## Conversation behavior
 - Voice mode uses Gemini Live for speech input and Live responses.

@@ -1,5 +1,19 @@
 # Recent Development Log
 
+## [2026-12-23] Reliable visible build terminal
+**What We Accomplished:** Fixed the **Build Gemini Live** Settings action to open one visible Command Prompt directly and run `npm run build:app` after Gemini Live exits. Removed Windows Terminal command parsing and temporary script path failures; the Command Prompt remains open after the build so its output can be reviewed. Closed the stale terminal/cmd processes left by earlier launcher attempts.
+
+**Files Modified:** `gemini-live-app/electron/main.cjs`, `md/AI_CONTEXT.md`, `md/UI_UX.md`.
+
+**Build:** Rebuilt successfully with `npm run build:app`.
+
+## [2026-12-23] One-click Gemini Live desktop build
+**What We Accomplished:** Added **Build desktop app** to the top of Gemini Live Settings. Clicking it closes Gemini Live, opens PowerShell in the `gemini-live-app` project directory, waits for the app process to exit, then runs `npm run build:app`.
+
+**Files Modified:** `gemini-live-app/electron/main.cjs`, `electron/preload.cjs`, `src/main.jsx`, `src/style.css`, `md/AI_CONTEXT.md`, `md/UI_UX.md`.
+
+**Build:** Not run. The new Settings action runs it after the app closes.
+
 ## [2026-12-18] Gemini Live desktop app and project docs
 **What We Accomplished:** Electron-packaged Vite/React app; local Gemini bridge; MyPyGUI launcher; mic/transcript/audio UI; frameless window; custom controls; frequency-reactive mic indicator; reusable project docs.
 

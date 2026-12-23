@@ -2085,6 +2085,17 @@ function App() {
         <div id="font-settings-dialog" className="font-picker-backdrop" onClick={() => setFontDialog(false)}>
           <section className="font-picker" onClick={e => e.stopPropagation()}>
             <div className="font-picker-title">Settings</div>
+            <div id="build-app-setting" className="model-setting">
+              <span>Build desktop app</span>
+              <button
+                id="build-app-button"
+                type="button"
+                className="build-app-button"
+                onClick={() => window.electronAPI?.buildApp()}
+              >
+                Build Gemini Live
+              </button>
+            </div>
             <div id="response-model-setting" className="model-setting">
               <span>{mode === 'voice' ? 'Live voice model' : mode === 'cli' ? 'CLI response model' : 'Text response model'}</span>
               {(() => {

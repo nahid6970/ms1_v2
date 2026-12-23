@@ -5,6 +5,21 @@ const path = require('node:path');
 let bridge = null;
 let mainWindow = null;
 let savedBounds = null;
+let buildOnQuit = false;
+
+function launchBuildTerminal() {
+  const projectDir = app.isPackaged
+    ? path.resolve(path.dirname(process.execPath), '..', '..')
+    : app.getAppPath();
+  const command = `title Build Gemini Live & timeout /t 2 /nobreak >nul & cd /d "${projectDir}" & npm run build:app & echo. & echo Build finished. Press any key to close this window. & pause >nul`;
+  const terminal = spawn('cmd.exe', ['/d', '/k', command], {
+    cwd: projectDir,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  });
+  terminal.unref();
+}
 
 function createWindow() {
   const w = new BrowserWindow({
@@ -47,6 +62,10 @@ function createWindow() {
 }
 
 ipcMain.on('window:close', event => BrowserWindow.fromWebContents(event.sender)?.close());
+ipcMain.on('build:app', () => {
+  buildOnQuit = true;
+  app.quit();
+});
 ipcMain.on('window:setAlwaysOnTop', (event, value) => BrowserWindow.fromWebContents(event.sender)?.setAlwaysOnTop(!!value));
 ipcMain.on('window:setMiniMode', (event, mini) => {
   const w = BrowserWindow.fromWebContents(event.sender);
@@ -151,4 +170,5 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   if (bridge) bridge.kill();
+  if (buildOnQuit) launchBuildTerminal();
 });

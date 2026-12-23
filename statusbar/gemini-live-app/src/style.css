@@ -39,6 +39,7 @@ header{padding-right:4px}
 .tool-status{flex:none;align-self:center;display:flex;align-items:center;gap:9px;margin:0 17px 10px;padding:7px 13px;border:1px solid #31513c;border-radius:18px;background:#14231a;color:#b9ffd3;font-size:12px;animation:enter .18s}.tool-spinner{width:13px;height:13px;border:2px solid #47614e;border-top-color:#28ee85;border-radius:50%;animation:toolspin .7s linear infinite}@keyframes toolspin{to{transform:rotate(360deg)}}
 
 .project-folder-row{display:flex;gap:8px;align-items:center}.project-folder-row code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;color:#dce8df;background:#0e1410;padding:8px;border-radius:6px}.project-folder-row button{flex:none;border:1px solid #35443a;border-radius:6px;background:#183824;color:#b9ffd3;padding:8px;cursor:pointer}
+.build-app-button{width:100%;min-height:36px;padding:7px 10px;border:1px solid #2a7d4c;border-radius:7px;background:#183824;color:#b9ffd3;font:600 12px/1.3 var(--app-font,'Segoe UI'),sans-serif;cursor:pointer;text-align:left}.build-app-button:hover{background:#214b30;color:#e4ffed}
 
 .project-folder-row .choose-folder-icon{width:34px;height:34px;padding:7px;display:grid;place-items:center}.choose-folder-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
