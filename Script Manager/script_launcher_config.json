@@ -6382,6 +6382,6 @@
     "multiblock_comment_color": "#FF5500",
     "default_auto_wrap": false,
     "show_tags": true,
-    "quick_bar_mode": "pinned",
+    "quick_bar_mode": "most_used",
     "show_quick_bar": true
 }
