@@ -5983,15 +5983,15 @@ def _show_usage_account_detail(
         w = get_widths(rows)
         reset_info = _get_quota_reset_info()
         summary = (
-            f"  {_ansi_wrap('Account:', '1;36')} {account_name}   "
-            f"{_ansi_wrap('Today:', '1;36')} {today_total}   "
-            f"{_ansi_wrap('Overall:', '1;36')} {overall_total}   "
-            f"{_ansi_wrap('Quota Day:', '1;36')} {today_str} ({reset_info['tz_label']})   "
+            f"  {_ansi_wrap('Account:', '1;36')} {account_name}  "
+            f"{_ansi_wrap('Today:', '1;36')} {today_total}  "
+            f"{_ansi_wrap('All:', '1;36')} {overall_total}  "
+            f"{_ansi_wrap('Day:', '1;36')} {today_str} ({reset_info['tz_label']})  "
             f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(cur_sort, 'Today')}"
         )
         reset_line = (
-            f"  {_ansi_wrap('Reset:', '90')} daily {reset_info['reset_bdt']} "
-            f"(midnight {reset_info['tz_label']})  |  next in {reset_info['countdown']}"
+            f"  Reset: {reset_info['reset_bdt']} ({reset_info['tz_label']}) "
+            f"in {reset_info['countdown']}  |  PDT 1 PM / PST 2 PM"
         )
         h_idx = _ansi_wrap(f"{'#':>2}", "1;36")
         h_mod = _ansi_wrap(f"{'Model':<{w['model']}}", "1;36")
@@ -6116,20 +6116,21 @@ def show_usage_interactive(filter_account: str = "", active_account: str = "") -
         )
 
         reset_info = _get_quota_reset_info()
-        filter_badge = f"   {_ansi_wrap('Filter:', '1;36')} {filter_account}" if filter_account else ""
-        updated_badge = f"   {_ansi_wrap('Updated:', '90')} {_ansi_wrap(updated_at, '90')}" if updated_at else ""
+        updated_short = updated_at.split(" ", 1)[1] if " " in updated_at else updated_at
+        filter_badge = f"  {_ansi_wrap('Filter:', '1;36')} {filter_account}" if filter_account else ""
+        updated_badge = f" | Upd {updated_short}" if updated_short else ""
         summary_line = (
-            f"  {_ansi_wrap('Usage Overview', '1;36')}  "
-            f"{_ansi_wrap('Today:', '1;36')} {grand_today}   "
-            f"{_ansi_wrap('Overall:', '1;36')} {grand_overall}   "
-            f"{_ansi_wrap('Accounts:', '1;36')} {len(non_all_rows)}   "
-            f"{_ansi_wrap('Quota Day:', '1;36')} {today_str} ({reset_info['tz_label']})   "
+            f"  {_ansi_wrap('Usage', '1;36')}  "
+            f"{_ansi_wrap('Today:', '1;36')} {grand_today}  "
+            f"{_ansi_wrap('All:', '1;36')} {grand_overall}  "
+            f"{_ansi_wrap('Accts:', '1;36')} {len(non_all_rows)}  "
+            f"{_ansi_wrap('Day:', '1;36')} {today_str} ({reset_info['tz_label']})  "
             f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(sort_mode, 'Today')}"
-            f"{filter_badge}{updated_badge}"
+            f"{filter_badge}"
         )
         reset_line = _ansi_wrap(
-            f"  Reset: daily {reset_info['reset_bdt']} (midnight {reset_info['tz_label']})  |  "
-            f"next in {reset_info['countdown']}  |  PDT: 1:00 PM BDT / PST: 2:00 PM BDT",
+            f"  Reset: {reset_info['reset_bdt']} ({reset_info['tz_label']}) in {reset_info['countdown']}"
+            f" | PDT 1 PM / PST 2 PM{updated_badge}",
             "90",
         )
 
