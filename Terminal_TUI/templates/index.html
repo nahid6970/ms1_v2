@@ -6011,41 +6011,6 @@ npm run build:app</pre>
         </div>
     </div>
 
-    <!-- AI .md Docs Preview Modal -->
-    <div class="modal-overlay" id="git-docs-ai-preview-modal" style="z-index:710;">
-        <div class="modal-content" style="width:880px; max-width:96vw; max-height:90dvh; padding:0; overflow:hidden; display:flex; flex-direction:column;">
-            <div style="padding:15px 20px; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
-                <div>
-                    <h2 style="font-size:1rem; font-weight:600; color:var(--text-primary); margin:0;">Review AI Documentation Updates</h2>
-                    <div id="git-docs-ai-preview-meta" style="font-size:0.72rem; color:var(--text-secondary); margin-top:4px;"></div>
-                </div>
-                <button type="button" onclick="closeGitDocsPreview()" style="background:none; border:none; font-size:1.25rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 5px;">&times;</button>
-            </div>
-            <div style="flex:1; min-height:320px; display:flex; overflow:hidden;">
-                <div id="git-docs-ai-file-list" style="width:245px; flex-shrink:0; border-right:1px solid var(--border-color); background:var(--bg-sidebar); overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:4px;"></div>
-                <div style="flex:1; min-width:0; display:flex; flex-direction:column; padding:12px 16px; gap:8px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                        <div id="git-docs-ai-active-summary" style="font-size:0.75rem; color:var(--text-secondary); flex:1; min-width:0;"></div>
-                        <button id="git-docs-ai-view-toggle" onclick="toggleGitDocsViewMode()" title="Toggle between diff view and edit mode" style="display:none; padding:4px 8px; background:var(--bg-sidebar); border:1px solid var(--border-color); border-radius:4px; color:var(--text-secondary); font-size:0.7rem; cursor:pointer; white-space:nowrap;">
-                            <span id="git-docs-ai-view-toggle-text">Edit</span>
-                        </button>
-                    </div>
-                    <div style="position:relative; flex:1; display:flex; flex-direction:column;">
-                        <div id="git-docs-ai-preview-rendered" style="flex:1; min-height:260px; padding:12px; box-sizing:border-box; background:var(--bg-main); border:1px solid var(--border-color); border-radius:8px; font:0.78rem/1.55 'Fira Code',monospace; white-space:pre; overflow:auto; display:none;"></div>
-                        <textarea id="git-docs-ai-preview-content" spellcheck="false" aria-label="Proposed markdown content" style="flex:1; min-height:260px; padding:12px; resize:none; box-sizing:border-box; background:var(--bg-main); border:1px solid var(--border-color); border-radius:8px; color:var(--text-primary); font:0.78rem/1.55 'Fira Code',monospace; outline:none; white-space:pre; overflow:auto;"></textarea>
-                    </div>
-                </div>
-            </div>
-            <div style="padding:10px 20px 16px; border-top:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; gap:10px;">
-                <div id="git-docs-ai-save-status" style="font-size:0.76rem; color:var(--text-secondary);"></div>
-                <div style="display:flex; gap:8px;">
-                    <button type="button" class="btn btn-secondary" onclick="closeGitDocsPreview()">Cancel</button>
-                    <button type="button" id="git-docs-ai-save-btn" class="btn btn-primary" onclick="saveGitDocsProposal()">Apply Selected</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- Git Diff Modal -->
     <div class="modal-overlay" id="git-diff-modal">
         <div class="modal-content" style="width:860px; max-width:97vw; max-height:90vh; padding:0; display:flex; flex-direction:column; overflow:hidden;">
@@ -6432,7 +6397,6 @@ npm run build:app</pre>
                 else if (id === 'manager-modal') closeManagerModal();
                 else if (id === 'git-modal') closeGitModal();
                 else if (id === 'gitignore-ai-preview-modal') closeGitIgnorePreview();
-                else if (id === 'git-docs-ai-preview-modal') closeGitDocsPreview();
                 else if (id === 'rclone-popover') closeRclonePopover();
                 else if (id === 'custom-btn-modal') closeCustomButtonModal();
                 else if (id === 'file-viewer-modal') closeFileViewer();
@@ -25782,8 +25746,6 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         let _gitDocsProposals = [];
         let _gitDocsProposalProject = null;
-        let _gitDocsActiveIdx = 0;
-        let _gitDocsShowDiff = true; // Show diff view by default
 
         function closeGitDocsMenu() {
             const menu = document.getElementById('git-docs-ai-menu');
@@ -25884,7 +25846,7 @@ Always wrap your **entire response** in a single markdown code block.`;
                 }
 
                 _gitDocsProposalProject = project;
-                _gitDocsProposals = updates.map(u => ({
+                _gitDocsProposals = updates.map((u, i) => ({
                     path: u.path,
                     exists: !!u.exists,
                     action: u.action || 'replace',
@@ -25892,22 +25854,18 @@ Always wrap your **entire response** in a single markdown code block.`;
                     content: u.content || '',
                     checked: true,
                 }));
-                _gitDocsActiveIdx = -1;
 
-                const modeLabel = mode === 'last_commit' ? 'Last commit (HEAD)' : (mode === 'custom' ? 'Custom prompt' : 'Uncommitted changes');
-                document.getElementById('git-docs-ai-preview-meta').textContent = `${project} • ${modeLabel} • Model: ${model} • ${updates.length} file(s)`;
-                document.getElementById('git-docs-ai-save-status').style.color = data.applied ? '#4ade80' : 'var(--text-secondary)';
-                document.getElementById('git-docs-ai-save-status').textContent = data.applied
-                    ? 'Applied directly via workspace tools. You can still edit & re-save below.'
-                    : 'Review or edit each .md file before applying.';
-                const saveBtn = document.getElementById('git-docs-ai-save-btn');
-                if (saveBtn) saveBtn.textContent = data.applied ? 'Save Edits' : 'Apply Selected';
-                selectGitDocsPreviewFile(0);
-                document.getElementById('git-docs-ai-preview-modal').classList.add('show');
-                status.style.color = '#22c55e';
-                status.textContent = data.applied
-                    ? `Updated ${updates.length} .md file(s) via AI tools.`
-                    : `Proposed updates for ${updates.length} .md file(s) ready for review.`;
+                // Show in real git diff modal
+                if (data.applied) {
+                    // Files were already written, show actual git diff (all uncommitted changes)
+                    openGitDiffModal('HEAD', '', project);
+                    status.style.color = '#22c55e';
+                    status.textContent = `Updated ${updates.length} .md file(s) via AI tools. Showing git diff.`;
+                } else {
+                    // Files not written yet
+                    status.style.color = '#fbbf24';
+                    status.textContent = 'Files not applied yet. Git diff only works after changes are written.';
+                }
             } catch (error) {
                 status.style.color = '#ef4444';
                 status.textContent = `AI Docs failed: ${error.message}`;
@@ -25915,6 +25873,167 @@ Always wrap your **entire response** in a single markdown code block.`;
                 button.disabled = false;
                 icon.textContent = '✨';
             }
+        }
+
+        function showGitDocsInDiffModal(project, updates, originalContents, mode, model, applied) {
+            // Build a fake diff structure that the git diff modal can display
+            const modal = document.getElementById('git-diff-modal');
+            const label = document.getElementById('git-diff-label');
+            const statsEl = document.getElementById('git-diff-stats');
+            const fileList = document.getElementById('git-diff-file-list');
+            const content = document.getElementById('git-diff-content');
+
+            const modeLabel = mode === 'last_commit' ? 'Last commit (HEAD)' : (mode === 'custom' ? 'Custom prompt' : 'Uncommitted changes');
+            label.innerText = `AI Docs: ${project} • ${modeLabel} • ${model}`;
+            statsEl.innerText = `${updates.length} .md file${updates.length !== 1 ? 's' : ''}`;
+            
+            fileList.innerHTML = '';
+            const statusColor = { 'M': '#f59e0b', 'A': '#34d399' };
+            const statusLabel = { 'M': 'M', 'A': 'A' };
+            
+            updates.forEach((u, idx) => {
+                const status = u.exists ? 'M' : 'A';
+                const row = document.createElement('div');
+                const sc = statusColor[status] || '#94a3b8';
+                row.style.cssText = `padding:5px 10px; cursor:pointer; display:flex; align-items:center; gap:6px; font-size:0.72rem; font-family:'Fira Code',monospace; transition:background 0.1s; border-left:2px solid transparent;`;
+                row.innerHTML = `<span style="color:${sc};font-weight:700;flex-shrink:0;">${statusLabel[status]}</span><span style="color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${u.path}">${u.path.split('/').pop()}</span>`;
+                row.title = u.path;
+                row.onmouseenter = () => { if (!row.classList.contains('active-diff-file')) row.style.backgroundColor = 'rgba(255,255,255,0.05)'; };
+                row.onmouseleave = () => { if (!row.classList.contains('active-diff-file')) row.style.backgroundColor = ''; };
+                row.onclick = () => {
+                    fileList.querySelectorAll('.active-diff-file').forEach(r => {
+                        r.classList.remove('active-diff-file');
+                        r.style.backgroundColor = '';
+                        r.style.borderLeftColor = 'transparent';
+                    });
+                    row.classList.add('active-diff-file');
+                    row.style.backgroundColor = 'rgba(56,189,248,0.08)';
+                    row.style.borderLeftColor = '#38bdf8';
+                    renderAIDocsDiff(u.content, originalContents[idx], u.path);
+                };
+                fileList.appendChild(row);
+            });
+
+            // Auto-select first file
+            if (fileList.firstChild) fileList.firstChild.click();
+            
+            modal.classList.add('show');
+        }
+
+        function renderAIDocsDiff(newContent, oldContent, filename) {
+            const content = document.getElementById('git-diff-content');
+            if (!oldContent || oldContent.trim() === '') {
+                // New file - just show the content
+                content.innerHTML = `<div style="padding:8px 12px; color:#64748b; font-size:0.72rem; font-family:'Fira Code',monospace; border-bottom:1px solid var(--border-color);">New file: ${filename}</div>` +
+                    `<pre style="margin:0; padding:12px 16px; font-family:'Fira Code',monospace; font-size:0.76rem; line-height:1.5; white-space:pre-wrap; word-break:break-all; color:var(--text-primary);">${newContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>`;
+                return;
+            }
+
+            // Generate unified diff format with context (like git diff)
+            const oldLines = (oldContent || '').split('\n');
+            const newLines = (newContent || '').split('\n');
+            const html = [];
+            
+            html.push(`<div style="padding:8px 12px; color:#64748b; font-size:0.72rem; font-family:'Fira Code',monospace; border-bottom:1px solid var(--border-color);">File: ${filename}</div>`);
+            
+            const contextLines = 3;
+            let lineNumOld = 1;
+            let lineNumNew = 1;
+            let i = 0;
+            
+            // Skip identical lines at the start
+            while (i < Math.min(oldLines.length, newLines.length) && oldLines[i] === newLines[i]) {
+                i++;
+                lineNumOld++;
+                lineNumNew++;
+            }
+            
+            if (i >= Math.max(oldLines.length, newLines.length)) {
+                // No changes
+                content.innerHTML = `<div style="padding:12px 16px; color:var(--text-secondary); font-size:0.75rem; font-style:italic;">No changes detected</div>`;
+                return;
+            }
+            
+            // Show changes with context
+            while (i < Math.max(oldLines.length, newLines.length)) {
+                // Find next difference
+                const startDiff = i;
+                
+                // Skip to find where changes start (already at a difference)
+                // Find where changes end
+                let endDiff = i;
+                while (endDiff < Math.max(oldLines.length, newLines.length)) {
+                    if (endDiff < Math.min(oldLines.length, newLines.length) && oldLines[endDiff] === newLines[endDiff]) {
+                        // Check if there's another change within context range
+                        let foundMore = false;
+                        for (let j = 1; j <= contextLines * 2 && endDiff + j < Math.max(oldLines.length, newLines.length); j++) {
+                            if (endDiff + j >= oldLines.length || endDiff + j >= newLines.length || 
+                                oldLines[endDiff + j] !== newLines[endDiff + j]) {
+                                foundMore = true;
+                                break;
+                            }
+                        }
+                        if (!foundMore) break;
+                    }
+                    endDiff++;
+                }
+                
+                // Add context before (if not at start)
+                const contextStart = Math.max(startDiff - contextLines, 0);
+                if (contextStart > 0 && startDiff > 0) {
+                    html.push(`<div style="padding:4px 12px; color:#64748b; font-size:0.7rem; text-align:center;">...</div>`);
+                }
+                
+                for (let j = contextStart; j < startDiff; j++) {
+                    if (j < oldLines.length) {
+                        const escaped = (' ' + oldLines[j]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const oldNum = lineNumOld - (startDiff - j);
+                        const newNum = lineNumNew - (startDiff - j);
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px;"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${oldNum}</span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${newNum}</span><span style="color:var(--text-muted);">${escaped}</span></div>`);
+                    }
+                }
+                
+                // Show the actual changes
+                for (let j = startDiff; j < endDiff; j++) {
+                    const oldLine = oldLines[j];
+                    const newLine = newLines[j];
+                    
+                    if (oldLine === undefined && newLine !== undefined) {
+                        // Added line
+                        const escaped = ('+' + newLine).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px; background:rgba(52,211,153,0.1);"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;"></span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumNew++}</span><span style="color:#34d399;">${escaped}</span></div>`);
+                    } else if (oldLine !== undefined && newLine === undefined) {
+                        // Deleted line
+                        const escaped = ('-' + oldLine).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px; background:rgba(248,113,113,0.1);"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumOld++}</span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;"></span><span style="color:#f87171;">${escaped}</span></div>`);
+                    } else if (oldLine !== newLine) {
+                        // Changed line - show as delete + add
+                        const escapedOld = ('-' + oldLine).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const escapedNew = ('+' + newLine).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px; background:rgba(248,113,113,0.1);"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumOld++}</span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;"></span><span style="color:#f87171;">${escapedOld}</span></div>`);
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px; background:rgba(52,211,153,0.1);"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;"></span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumNew++}</span><span style="color:#34d399;">${escapedNew}</span></div>`);
+                    } else {
+                        // Unchanged line in the middle of a hunk
+                        const escaped = (' ' + oldLine).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px;"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumOld++}</span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumNew++}</span><span style="color:var(--text-muted);">${escaped}</span></div>`);
+                    }
+                }
+                
+                // Add context after
+                const contextEnd = Math.min(Math.max(oldLines.length, newLines.length), endDiff + contextLines);
+                for (let j = endDiff; j < contextEnd; j++) {
+                    const line = j < oldLines.length ? oldLines[j] : newLines[j];
+                    if (line !== undefined) {
+                        const escaped = (' ' + line).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="display:grid; grid-template-columns:40px 40px 1fr; font-size:0.76rem; font-family:'Fira Code',monospace; line-height:1.5; padding:0 8px;"><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumOld++}</span><span style="color:#94a3b8; text-align:right; padding-right:8px; user-select:none;">${lineNumNew++}</span><span style="color:var(--text-muted);">${escaped}</span></div>`);
+                    }
+                }
+                
+                // Move to next section
+                i = endDiff + contextLines;
+            }
+            
+            content.innerHTML = html.join('');
         }
 
         function closeGitDocsPreview() {
@@ -25977,48 +26096,133 @@ Always wrap your **entire response** in a single markdown code block.`;
             if (summaryEl) {
                 summaryEl.textContent = `${item.path}${item.summary ? ' — ' + item.summary : ''}`;
             }
+            
             if (ta && item.content) {
                 ta.value = item.content || '';
-                // Check if content looks like a diff
-                const lines = (item.content || '').split('\n');
-                const hasDiffLines = lines.some(l => /^[+\-]/.test(l) && !/^[+\-]{3}/.test(l));
                 
-                if (hasDiffLines && rendered) {
-                    // Show toggle button
+                // Only show diff if we have original content AND it's not empty
+                const hasOriginal = item.originalContent !== undefined && 
+                                   item.originalContent !== null && 
+                                   item.originalContent.trim().length > 0;
+                
+                if (hasOriginal && _gitDocsShowDiff) {
                     if (toggleBtn) toggleBtn.style.display = 'block';
                     
-                    if (_gitDocsShowDiff) {
-                        // Render as colored diff
-                        const html = lines.map(line => {
-                            const escaped = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                            if (line.startsWith('+') && !line.startsWith('+++')) {
-                                return `<div style="color:#22c55e;background:rgba(34,197,94,0.1);padding:0 4px;">${escaped}</div>`;
-                            } else if (line.startsWith('-') && !line.startsWith('---')) {
-                                return `<div style="color:#ef4444;background:rgba(239,68,68,0.1);padding:0 4px;">${escaped}</div>`;
-                            } else if (line.startsWith('@@')) {
-                                return `<div style="color:#38bdf8;background:rgba(56,189,248,0.1);padding:0 4px;">${escaped}</div>`;
-                            } else {
-                                return `<div style="color:var(--text-primary);padding:0 4px;">${escaped}</div>`;
-                            }
-                        }).join('');
-                        rendered.innerHTML = html;
+                    // Generate simple line-by-line diff
+                    const oldLines = (item.originalContent || '').split('\n');
+                    const newLines = (item.content || '').split('\n');
+                    const diffHtml = generateSimpleDiff(oldLines, newLines);
+                    
+                    if (rendered) {
+                        rendered.innerHTML = diffHtml;
                         rendered.style.display = 'block';
-                        ta.style.display = 'none';
-                        if (toggleText) toggleText.textContent = 'Edit';
-                    } else {
-                        // Show editable textarea
-                        if (rendered) rendered.style.display = 'none';
-                        ta.style.display = 'block';
-                        if (toggleText) toggleText.textContent = 'Diff View';
                     }
+                    ta.style.display = 'none';
+                    if (toggleText) toggleText.textContent = 'Edit';
+                } else if (hasOriginal && !_gitDocsShowDiff) {
+                    // Edit mode
+                    if (toggleBtn) toggleBtn.style.display = 'block';
+                    if (rendered) rendered.style.display = 'none';
+                    ta.style.display = 'block';
+                    if (toggleText) toggleText.textContent = 'Diff View';
                 } else {
-                    // No diff lines - hide toggle and show textarea
+                    // No original content or empty - just show new content in edit mode
                     if (toggleBtn) toggleBtn.style.display = 'none';
                     if (rendered) rendered.style.display = 'none';
                     ta.style.display = 'block';
                 }
             }
             renderGitDocsPreviewList();
+        }
+
+        function generateSimpleDiff(oldLines, newLines) {
+            // Generate a unified diff format showing only changed sections with 3 lines of context
+            const html = [];
+            const contextLines = 3;
+            let i = 0;
+            
+            while (i < Math.max(oldLines.length, newLines.length)) {
+                // Find next difference
+                while (i < Math.min(oldLines.length, newLines.length) && oldLines[i] === newLines[i]) {
+                    i++;
+                }
+                
+                if (i >= Math.max(oldLines.length, newLines.length)) break;
+                
+                // Found a difference - find the range
+                const startDiff = i;
+                let endDiff = i;
+                
+                // Extend range to include all consecutive changes
+                while (endDiff < Math.max(oldLines.length, newLines.length)) {
+                    if (endDiff < Math.min(oldLines.length, newLines.length) && oldLines[endDiff] === newLines[endDiff]) {
+                        // Check if there's another change within context range
+                        let foundMore = false;
+                        for (let j = 1; j <= contextLines * 2 && endDiff + j < Math.max(oldLines.length, newLines.length); j++) {
+                            if (endDiff + j >= oldLines.length || endDiff + j >= newLines.length || 
+                                oldLines[endDiff + j] !== newLines[endDiff + j]) {
+                                foundMore = true;
+                                break;
+                            }
+                        }
+                        if (!foundMore) break;
+                    }
+                    endDiff++;
+                }
+                
+                // Add context before
+                const contextStart = Math.max(0, startDiff - contextLines);
+                for (let j = contextStart; j < startDiff; j++) {
+                    if (j < oldLines.length) {
+                        const escaped = (oldLines[j] || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#94a3b8;padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;color:#64748b;"> </span>${escaped}</div>`);
+                    }
+                }
+                
+                // Show the actual changes
+                for (let j = startDiff; j < endDiff; j++) {
+                    const oldLine = oldLines[j];
+                    const newLine = newLines[j];
+                    
+                    if (oldLine === undefined && newLine !== undefined) {
+                        // Added line
+                        const escaped = newLine.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#22c55e;background:rgba(34,197,94,0.12);padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;font-weight:600;">+</span>${escaped}</div>`);
+                    } else if (oldLine !== undefined && newLine === undefined) {
+                        // Removed line
+                        const escaped = oldLine.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#ef4444;background:rgba(239,68,68,0.12);padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;font-weight:600;">-</span>${escaped}</div>`);
+                    } else if (oldLine !== newLine) {
+                        // Changed line - show both
+                        const escapedOld = oldLine.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const escapedNew = newLine.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#ef4444;background:rgba(239,68,68,0.12);padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;font-weight:600;">-</span>${escapedOld}</div>`);
+                        html.push(`<div style="color:#22c55e;background:rgba(34,197,94,0.12);padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;font-weight:600;">+</span>${escapedNew}</div>`);
+                    } else {
+                        // Unchanged line in the middle of a hunk
+                        const escaped = oldLine.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#94a3b8;padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;color:#64748b;"> </span>${escaped}</div>`);
+                    }
+                }
+                
+                // Add context after
+                const contextEnd = Math.min(Math.max(oldLines.length, newLines.length), endDiff + contextLines);
+                for (let j = endDiff; j < contextEnd; j++) {
+                    const line = j < oldLines.length ? oldLines[j] : newLines[j];
+                    if (line !== undefined) {
+                        const escaped = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html.push(`<div style="color:#94a3b8;padding:0 4px;"><span style="display:inline-block;width:16px;user-select:none;color:#64748b;"> </span>${escaped}</div>`);
+                    }
+                }
+                
+                // Add separator if there's more
+                i = endDiff + contextLines;
+                if (i < Math.max(oldLines.length, newLines.length) - contextLines) {
+                    html.push(`<div style="color:#64748b;padding:4px;font-size:0.7rem;text-align:center;">···</div>`);
+                }
+            }
+            
+            return html.length > 0 ? html.join('') : '<div style="padding:12px;color:var(--text-muted);font-style:italic;">No changes</div>';
         }
 
         function toggleGitDocsViewMode() {
