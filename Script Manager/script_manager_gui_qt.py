@@ -3022,9 +3022,6 @@ class SettingsDialog(QDialog):
         self.config["show_quick_bar"] = self.chk_show_quick_bar.isChecked()
         self.config["quick_bar_mode"] = self.cmb_quick_bar_mode.currentText()
         self.config["quick_bar_limit"] = self.spn_quick_bar_limit.value()
-        parent = self.parent()
-        if hasattr(parent, "save_quick_bar_state"):
-            parent.save_quick_bar_state()
 
         self.config["default_btn_height"] = self.spn_btn_h.value()
         self.config["default_font_family"] = self.cmb_font.currentText()
@@ -3079,7 +3076,6 @@ class MainWindow(QMainWindow):
         
         self.load_config()
         self.load_stats()
-        self._migrate_quick_bar_state()
         self.setup_icon()
         
         # Clipboard for Cut/Paste
@@ -3248,37 +3244,10 @@ class MainWindow(QMainWindow):
                         "counts": counts if isinstance(counts, dict) else {},
                         "recent": recent if isinstance(recent, list) else [],
                     }
-                    quick_bar = data.get("quick_bar", {})
-                    if isinstance(quick_bar, dict):
-                        self.stats["quick_bar"] = quick_bar
                     return
             except Exception:
                 pass
         self.stats = {"counts": {}, "recent": []}
-
-    def _migrate_quick_bar_state(self):
-        """Move quick bar visibility and mode from config into launcher state."""
-        quick_bar = self.stats.setdefault("quick_bar", {})
-        changed = False
-        for key, default in (("show_quick_bar", True), ("quick_bar_mode", "pinned")):
-            if key in self.config:
-                if key not in quick_bar:
-                    quick_bar[key] = self.config[key]
-                del self.config[key]
-                changed = True
-            elif key in quick_bar:
-                self.config[key] = quick_bar[key]
-            else:
-                self.config[key] = default
-        if changed:
-            self.save_stats()
-            self.save_config()
-
-    def save_quick_bar_state(self):
-        quick_bar = self.stats.setdefault("quick_bar", {})
-        quick_bar["show_quick_bar"] = self.config.get("show_quick_bar", True)
-        quick_bar["quick_bar_mode"] = self.config.get("quick_bar_mode", "pinned")
-        self.save_stats()
 
     def save_stats(self):
         try:
@@ -3291,8 +3260,7 @@ class MainWindow(QMainWindow):
             print(f"Error saving stats: {e}")
 
     def clear_usage_stats(self):
-        quick_bar = self.stats.get("quick_bar", {})
-        self.stats = {"counts": {}, "recent": [], "quick_bar": quick_bar}
+        self.stats = {"counts": {}, "recent": []}
         self.save_stats()
         if hasattr(self, "quick_bar_container"):
             self.update_quick_bar()
@@ -3374,12 +3342,7 @@ class MainWindow(QMainWindow):
             import tempfile
             config_dir = os.path.dirname(os.path.abspath(CONFIG_FILE))
             os.makedirs(config_dir, exist_ok=True)
-            # These UI preferences live in script_launcher_stats.json.
-            config_payload = {
-                key: value for key, value in self.config.items()
-                if key not in ("show_quick_bar", "quick_bar_mode")
-            }
-            payload = self._strip_runtime_keys(config_payload)
+            payload = self._strip_runtime_keys(self.config)
 
             with tempfile.NamedTemporaryFile(
                 mode="w",
@@ -3709,13 +3672,11 @@ class MainWindow(QMainWindow):
 
     def set_quick_bar_mode(self, mode):
         self.config["quick_bar_mode"] = mode
-        self.save_quick_bar_state()
-        self.update_quick_bar()
+        self.save_config()
 
     def toggle_quick_bar(self):
         self.config["show_quick_bar"] = not self.config.get("show_quick_bar", True)
-        self.save_quick_bar_state()
-        self.update_quick_bar()
+        self.save_config()
 
     def _update_quick_toggle_btn(self, visible):
         if not hasattr(self, "btn_toggle_quick"):
