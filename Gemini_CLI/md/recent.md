@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-23] - Interactive `/usage` viewer matching `/mm` & `/tool` style
+**What We Accomplished:**
+- Added `_usage_bar()`, `_build_usage_account_rows()`, `_build_usage_model_rows()`, `_show_usage_account_detail()`, and `show_usage_interactive()` in `gemini_cli.py`.
+- Reuses `interactive_select` (with a new `"reload"` sentinel return in `on_key`) to display an interactive account table with `ALL ACCOUNTS` summary row, Today/Overall totals, top model, proportional bar, active account highlight, and a live bottom preview pane showing the selected account's models.
+- Supports `Enter` drill-down into full per-model share/bar breakdown, `S` sort cycling (`Today` / `Overall` / `Name`), `R` live refresh from `account_usage.json`, `/usage <account>` direct filtering, and automatic plain-text fallback when non-TTY.
+- Updated `/usage` autocomplete/help description and wired `/usage` to `show_usage_interactive()`.
+**Files Modified:** `gemini_cli.py`, `md/recent.md`.
+
 ## [2026-12-23] - Remove DeskDive tools and Codex MCP registration
 **What We Accomplished:**
 - Removed `DESKDIVE_BIN`, `_codex_config_has_deskdive()`, all `enable_deskdive` parameters/flags, and the DeskDive MCP prompt hint from `gemini_cli.py`.

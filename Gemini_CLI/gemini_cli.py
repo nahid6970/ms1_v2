@@ -1181,7 +1181,7 @@ if Completer is not None:
             ("/test", "Test Gemini models; hide only unsupported models"),
             ("/testapi", "Test saved API accounts with the selected model"),
             ("/api", "Open API account picker"),
-            ("/usage", "Show per-account today and overall model usage"),
+            ("/usage", "Open interactive per-account model usage viewer"),
             ("/settings", "Open interactive CLI settings"),
             ("/device", "Show automatically detected terminal OS"),
             ("/add_device", "Save or list named SSH devices"),
@@ -5634,6 +5634,426 @@ def load_account_usage() -> Dict[str, Any]:
         return {"accounts": {}}
 
 
+def _stdout_supports_utf8() -> bool:
+    enc = (getattr(sys.stdout, "encoding", "") or "").lower()
+    return "utf" in enc
+
+
+def _usage_bar(value: int, max_value: int, width: int = 12) -> str:
+    """Render a compact proportional progress bar."""
+    fill_ch, empty_ch = ("█", "░") if _stdout_supports_utf8() else ("#", "-")
+    if max_value <= 0 or value <= 0:
+        return empty_ch * width
+    filled = max(1, min(width, int(round((value / max_value) * width))))
+    return (fill_ch * filled) + (empty_ch * (width - filled))
+
+
+def _build_usage_account_rows(
+    data: Dict[str, Any],
+    *,
+    filter_account: str = "",
+    sort_mode: str = "today",
+) -> Tuple[List[Dict[str, Any]], int, int, str]:
+    """Build rows for the /usage interactive account overview."""
+    accounts_map = data.get("accounts") or {}
+    today_str = _today_iso_date()
+    filt = filter_account.strip().lower()
+
+    account_rows: List[Dict[str, Any]] = []
+    combined_today: Dict[str, int] = {}
+    combined_overall: Dict[str, int] = {}
+
+    for acc_name, entry in accounts_map.items():
+        if not isinstance(entry, dict):
+            continue
+        if filt and filt not in str(acc_name).lower():
+            continue
+        models_map = entry.get("models") if isinstance(entry.get("models"), dict) else {}
+        today_map = (
+            entry.get("today")
+            if (entry.get("today_date") == today_str and isinstance(entry.get("today"), dict))
+            else {}
+        )
+        t_clean = {str(k): int(v or 0) for k, v in today_map.items()}
+        o_clean = {str(k): int(v or 0) for k, v in models_map.items()}
+        for k, v in t_clean.items():
+            combined_today[k] = combined_today.get(k, 0) + v
+        for k, v in o_clean.items():
+            combined_overall[k] = combined_overall.get(k, 0) + v
+        today_total = sum(t_clean.values())
+        overall_total = sum(o_clean.values())
+        all_models = sorted(
+            set(o_clean.keys()) | set(t_clean.keys()),
+            key=lambda m: (-t_clean.get(m, 0), -o_clean.get(m, 0), m.lower()),
+        )
+        top_model = all_models[0] if all_models else "-"
+        account_rows.append({
+            "name": str(acc_name),
+            "today_total": today_total,
+            "overall_total": overall_total,
+            "today_map": t_clean,
+            "models_map": o_clean,
+            "top_model": top_model,
+            "model_count": len(all_models),
+            "is_all": False,
+        })
+
+    if sort_mode == "overall":
+        account_rows.sort(key=lambda r: (-r["overall_total"], -r["today_total"], r["name"].lower()))
+    elif sort_mode == "name":
+        account_rows.sort(key=lambda r: r["name"].lower())
+    else:
+        account_rows.sort(key=lambda r: (-r["today_total"], -r["overall_total"], r["name"].lower()))
+
+    grand_today = sum(combined_today.values())
+    grand_overall = sum(combined_overall.values())
+    if len(account_rows) > 1:
+        all_models_combined = sorted(
+            set(combined_overall.keys()) | set(combined_today.keys()),
+            key=lambda m: (-combined_today.get(m, 0), -combined_overall.get(m, 0), m.lower()),
+        )
+        summary_row = {
+            "name": "ALL ACCOUNTS",
+            "today_total": grand_today,
+            "overall_total": grand_overall,
+            "today_map": combined_today,
+            "models_map": combined_overall,
+            "top_model": all_models_combined[0] if all_models_combined else "-",
+            "model_count": len(all_models_combined),
+            "is_all": True,
+        }
+        rows = [summary_row, *account_rows]
+    else:
+        rows = account_rows
+    return rows, grand_today, grand_overall, today_str
+
+
+def _build_usage_model_rows(
+    row: Dict[str, Any],
+    *,
+    sort_mode: str = "today",
+) -> List[Dict[str, Any]]:
+    """Build per-model rows for the /usage account detail view."""
+    today_map = row.get("today_map") or {}
+    models_map = row.get("models_map") or {}
+    model_rows: List[Dict[str, Any]] = []
+    for m in set(models_map.keys()) | set(today_map.keys()):
+        model_rows.append({
+            "model": m,
+            "today": int(today_map.get(m, 0) or 0),
+            "overall": int(models_map.get(m, 0) or 0),
+        })
+    if sort_mode == "overall":
+        model_rows.sort(key=lambda r: (-r["overall"], -r["today"], r["model"].lower()))
+    elif sort_mode == "name":
+        model_rows.sort(key=lambda r: r["model"].lower())
+    else:
+        model_rows.sort(key=lambda r: (-r["today"], -r["overall"], r["model"].lower()))
+    return model_rows
+
+
+def _show_usage_account_detail(
+    account_name: str,
+    *,
+    filter_account: str = "",
+    is_all: bool = False,
+    sort_mode: str = "today",
+) -> str:
+    """Open interactive per-model breakdown table for one account (or ALL ACCOUNTS)."""
+    cur_sort = sort_mode
+    sort_labels = {"today": "Today", "overall": "Overall", "name": "Name"}
+
+    def load_detail() -> Tuple[List[Dict[str, Any]], int, int, str]:
+        data = load_account_usage()
+        rows, _, _, today_str = _build_usage_account_rows(
+            data,
+            filter_account=filter_account if is_all else "",
+            sort_mode=cur_sort,
+        )
+        target = next(
+            (r for r in rows if (r.get("is_all") if is_all else (not r.get("is_all") and r["name"] == account_name))),
+            None,
+        )
+        if not target:
+            return [], 0, 0, today_str
+        return _build_usage_model_rows(target, sort_mode=cur_sort), target["today_total"], target["overall_total"], today_str
+
+    model_rows, today_total, overall_total, today_str = load_detail()
+    if not model_rows:
+        warn(f"No model usage recorded for '{account_name}'.")
+        return cur_sort
+
+    bar_w = 14
+
+    def get_widths(rows: List[Dict[str, Any]]) -> Dict[str, int]:
+        m_w = max((len(str(r["model"])) for r in rows), default=12)
+        return {"model": min(max(m_w, 12), 38)}
+
+    def get_header(rows: List[Dict[str, Any]]) -> List[str]:
+        w = get_widths(rows)
+        summary = (
+            f"  {_ansi_wrap('Account:', '1;36')} {account_name}   "
+            f"{_ansi_wrap('Today:', '1;36')} {today_total}   "
+            f"{_ansi_wrap('Overall:', '1;36')} {overall_total}   "
+            f"{_ansi_wrap('Date:', '1;36')} {today_str}   "
+            f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(cur_sort, 'Today')}"
+        )
+        h_idx = _ansi_wrap(f"{'#':>2}", "1;36")
+        h_mod = _ansi_wrap(f"{'Model':<{w['model']}}", "1;36")
+        h_tod = _ansi_wrap(f"{'Today':>5}", "1;36")
+        h_all = _ansi_wrap(f"{'Overall':>7}", "1;36")
+        h_pct = _ansi_wrap(f"{'Share':>6}", "1;36")
+        h_bar = _ansi_wrap(f"{'Bar':<{bar_w}}", "1;36")
+        return [summary, "", f"  {h_idx}  {h_mod}  {h_tod}  {h_all}  {h_pct}  {h_bar}"]
+
+    while True:
+        widths = get_widths(model_rows)
+        metric_key = "overall" if cur_sort == "overall" else "today"
+        max_val = max((int(r[metric_key]) for r in model_rows), default=0) or max(
+            (int(r["overall"]) for r in model_rows), default=1
+        )
+        denom = overall_total if cur_sort == "overall" else (today_total or overall_total or 1)
+
+        def render_item(item: Dict[str, Any], index: int, selected: bool = False) -> str:
+            nonlocal widths
+            m_name = str(item["model"])
+            if len(m_name) > widths["model"]:
+                ell = "…" if _stdout_supports_utf8() else "..."
+                m_name = m_name[: widths["model"] - len(ell)] + ell
+            t_cnt = int(item["today"])
+            o_cnt = int(item["overall"])
+            val = int(item[metric_key]) if (cur_sort == "overall" or today_total > 0) else o_cnt
+            pct = (100.0 * val / denom) if denom > 0 else 0.0
+            bar = _usage_bar(val, max_val, width=bar_w)
+            marker = ">" if selected else " "
+            row_str = (
+                f"{marker} {index + 1:>2}  "
+                f"{m_name:<{widths['model']}}  "
+                f"{t_cnt:>5}  "
+                f"{o_cnt:>7}  "
+                f"{pct:>5.1f}%  "
+                f"{bar}"
+            )
+            if selected:
+                return _ansi_wrap(row_str, "48;5;24;97")
+            if t_cnt > 0:
+                return row_str
+            return _ansi_wrap(row_str, "2")
+
+        def handle_key(key: str, items: List[Dict[str, Any]], index: int) -> Optional[str]:
+            nonlocal cur_sort, model_rows, today_total, overall_total, today_str
+            kl = key.lower()
+            if kl == "r":
+                fresh, tt, ot, ts = load_detail()
+                model_rows, today_total, overall_total, today_str = fresh, tt, ot, ts
+                return "reload"
+            if kl == "s":
+                order = ("today", "overall", "name")
+                cur_sort = order[(order.index(cur_sort) + 1) % len(order)]
+                fresh, tt, ot, ts = load_detail()
+                model_rows, today_total, overall_total, today_str = fresh, tt, ot, ts
+                return "reload"
+            return None
+
+        chosen = interactive_select(
+            title_text="",
+            items=model_rows,
+            render_item=render_item,
+            header_lines=get_header(model_rows),
+            footer_lines=[
+                _ansi_wrap(
+                    "  Up/Down to browse, S to cycle sort (Today/Overall/Name), R to refresh, Esc/Q/Enter to go back.",
+                    "90",
+                )
+            ],
+            instructions="",
+            on_key=handle_key,
+        )
+        if isinstance(chosen, dict) and chosen.get("_reload"):
+            continue
+        return cur_sort
+
+
+def show_usage_interactive(filter_account: str = "", active_account: str = "") -> None:
+    """Interactive /usage viewer matching the /mm and /tool window style."""
+    if not (sys.stdout.isatty() and sys.stdin.isatty()):
+        print_account_usage_overview(filter_account, active_account=active_account)
+        return
+
+    sort_mode = "today"
+    sort_labels = {"today": "Today", "overall": "Overall", "name": "Name"}
+    bar_w = 12
+
+    data = load_account_usage()
+    rows, grand_today, grand_overall, today_str = _build_usage_account_rows(
+        data, filter_account=filter_account, sort_mode=sort_mode
+    )
+    if not rows:
+        if filter_account:
+            warn(f"No usage found matching account '{filter_account}'.")
+        else:
+            warn("No per-account model usage recorded yet. Make a request via CLI or --proxy first.")
+        return
+
+    # If user explicitly filtered to a single account, open its detail view right away.
+    non_all = [r for r in rows if not r.get("is_all")]
+    if filter_account and len(non_all) == 1:
+        _show_usage_account_detail(non_all[0]["name"], filter_account=filter_account, sort_mode=sort_mode)
+        return
+
+    while True:
+        data = load_account_usage()
+        rows, grand_today, grand_overall, today_str = _build_usage_account_rows(
+            data, filter_account=filter_account, sort_mode=sort_mode
+        )
+        if not rows:
+            warn("No per-account model usage recorded yet.")
+            return
+
+        non_all_rows = [r for r in rows if not r.get("is_all")]
+        name_w = min(max(max((len(r["name"]) for r in rows), default=10), 12), 20)
+        top_w = min(max(max((len(r["top_model"]) for r in rows), default=10), 12), 24)
+        updated_at = str(data.get("updated_at") or "").replace("T", " ")
+
+        metric_key = "overall_total" if sort_mode == "overall" else "today_total"
+        max_bar_val = max((int(r[metric_key]) for r in non_all_rows), default=0) or max(
+            (int(r["overall_total"]) for r in non_all_rows), default=1
+        )
+
+        filter_badge = f"   {_ansi_wrap('Filter:', '1;36')} {filter_account}" if filter_account else ""
+        updated_badge = f"   {_ansi_wrap('Updated:', '90')} {_ansi_wrap(updated_at, '90')}" if updated_at else ""
+        summary_line = (
+            f"  {_ansi_wrap('Usage Overview', '1;36')}  "
+            f"{_ansi_wrap('Today:', '1;36')} {grand_today}   "
+            f"{_ansi_wrap('Overall:', '1;36')} {grand_overall}   "
+            f"{_ansi_wrap('Accounts:', '1;36')} {len(non_all_rows)}   "
+            f"{_ansi_wrap('Date:', '1;36')} {today_str}   "
+            f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(sort_mode, 'Today')}"
+            f"{filter_badge}{updated_badge}"
+        )
+
+        h_idx = _ansi_wrap(f"{'#':>2}", "1;36")
+        h_acc = _ansi_wrap(f"{'Account':<{name_w}}", "1;36")
+        h_tod = _ansi_wrap(f"{'Today':>5}", "1;36")
+        h_all = _ansi_wrap(f"{'Overall':>7}", "1;36")
+        h_top = _ansi_wrap(f"{'Top Model':<{top_w}}", "1;36")
+        h_bar = _ansi_wrap(f"{'Bar':<{bar_w}}", "1;36")
+        h_cur = _ansi_wrap("Cur", "1;36")
+        header_lines = [
+            summary_line,
+            "",
+            f"  {h_idx}  {h_acc}  {h_tod}  {h_all}  {h_top}  {h_bar}  {h_cur}",
+        ]
+
+        def render_item(item: Dict[str, Any], index: int, selected: bool = False) -> str:
+            acc = str(item["name"])
+            ell = "…" if _stdout_supports_utf8() else "..."
+            if len(acc) > name_w:
+                acc = acc[: name_w - len(ell)] + ell
+            top_m = str(item["top_model"])
+            if len(top_m) > top_w:
+                top_m = top_m[: top_w - len(ell)] + ell
+            t_cnt = int(item["today_total"])
+            o_cnt = int(item["overall_total"])
+            is_all = bool(item.get("is_all"))
+            is_active = (not is_all) and bool(active_account) and item["name"].lower() == active_account.lower()
+            cur = "*" if is_active else " "
+            if is_all:
+                bar = ("─" if _stdout_supports_utf8() else "-") * bar_w
+            else:
+                bar_val = int(item[metric_key]) if (sort_mode == "overall" or grand_today > 0) else o_cnt
+                bar = _usage_bar(bar_val, max_bar_val, width=bar_w)
+            marker = ">" if selected else " "
+            row_str = (
+                f"{marker} {index + 1:>2}  "
+                f"{acc:<{name_w}}  "
+                f"{t_cnt:>5}  "
+                f"{o_cnt:>7}  "
+                f"{top_m:<{top_w}}  "
+                f"{bar}  "
+                f"{cur}"
+            )
+            if selected:
+                return _ansi_wrap(row_str, "48;5;24;97")
+            if is_all:
+                return _ansi_wrap(row_str, "1;36")
+            if is_active:
+                return _ansi_wrap(row_str, "32")
+            if t_cnt == 0:
+                return _ansi_wrap(row_str, "2")
+            return row_str
+
+        def render_footer(current: Dict[str, Any]) -> List[str]:
+            today_map = current.get("today_map") or {}
+            models_map = current.get("models_map") or {}
+            m_list = sorted(
+                set(models_map.keys()) | set(today_map.keys()),
+                key=lambda m: (-int(today_map.get(m, 0)), -int(models_map.get(m, 0)), m.lower()),
+            )
+            acc_label = str(current["name"])
+            rule = ("─" if _stdout_supports_utf8() else "-") * 78
+            preview_lines = [
+                _ansi_wrap("  " + rule, "90"),
+                f"  {_ansi_wrap(acc_label, '1;36')}  "
+                f"(Today: {current['today_total']}  |  Overall: {current['overall_total']}  |  Models: {len(m_list)})",
+            ]
+            if not m_list:
+                preview_lines.append("    (no models)")
+            else:
+                preview = m_list[:4]
+                mw = max(len(m) for m in preview)
+                m_max = max(
+                    (int(today_map.get(m, 0)) if current["today_total"] > 0 else int(models_map.get(m, 0)) for m in preview),
+                    default=1,
+                )
+                for m in preview:
+                    tc = int(today_map.get(m, 0))
+                    oc = int(models_map.get(m, 0))
+                    bv = tc if current["today_total"] > 0 else oc
+                    mb = _usage_bar(bv, m_max, width=10)
+                    preview_lines.append(f"    {m:<{mw}}   today: {tc:>4}   overall: {oc:>5}   {mb}")
+                if len(m_list) > 4:
+                    preview_lines.append(_ansi_wrap(f"    ... +{len(m_list) - 4} more (press Enter to view all)", "90"))
+            preview_lines.append(
+                _ansi_wrap(
+                    "  Up/Down to browse, Enter for full breakdown, S to cycle sort (Today/Overall/Name), R to refresh, Esc/Q to close.",
+                    "90",
+                )
+            )
+            return preview_lines
+
+        def handle_key(key: str, items: List[Dict[str, Any]], index: int) -> Optional[str]:
+            nonlocal sort_mode
+            kl = key.lower()
+            if kl == "r":
+                return "reload"
+            if kl == "s":
+                order = ("today", "overall", "name")
+                sort_mode = order[(order.index(sort_mode) + 1) % len(order)]
+                return "reload"
+            return None
+
+        chosen = interactive_select(
+            title_text="",
+            items=rows,
+            render_item=render_item,
+            header_lines=header_lines,
+            dynamic_footer=render_footer,
+            instructions="",
+            on_key=handle_key,
+        )
+        if chosen is None:
+            break
+        if chosen.get("_reload"):
+            continue
+        sort_mode = _show_usage_account_detail(
+            chosen["name"],
+            filter_account=filter_account,
+            is_all=bool(chosen.get("is_all")),
+            sort_mode=sort_mode,
+        )
+
+
 def print_account_usage_overview(filter_account: str = "", active_account: str = "") -> None:
     """Print per-account today & overall model usage overview."""
     data = load_account_usage()
@@ -7241,6 +7661,8 @@ def interactive_select(
             on_space(items[index], index)
         elif on_key is not None:
             res = on_key(key, items, index)
+            if res == "reload":
+                return {"_reload": True}
             if res == "deleted":
                 if not items:
                     return None
@@ -8103,7 +8525,7 @@ def print_help() -> None:
               /test                 Test Gemini models; hide only unsupported models
               /testapi              Test saved API accounts with the selected model
               /api                  Open the API account picker
-              /usage [account]      Show today & overall model usage per account
+              /usage [account]      Open interactive per-account usage viewer (R refresh, S sort)
               /device               Show detected terminal OS and input mode
               /add_device          List/add/remove named SSH devices
               /loops <n>            Set max tool-call loops
@@ -10107,7 +10529,7 @@ def main() -> int:
                     print(f"API check complete: {passed}/{len(accounts)} accounts passed for {client.model}.")
                     continue
                 if command == "/usage":
-                    print_account_usage_overview(remainder, active_account=active_api_account)
+                    show_usage_interactive(remainder, active_account=active_api_account)
                     continue
                 if command == "/api":
                     accounts = ensure_api_accounts_loaded()
