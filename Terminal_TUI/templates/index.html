@@ -1658,77 +1658,429 @@
         }
 
         #settings-modal .settings-dialog {
-            width: 920px !important;
+            width: 960px !important;
             max-width: 96vw !important;
-            height: min(780px, 92vh);
-            max-height: 92vh;
-            padding: 20px !important;
+            height: min(760px, 90vh);
+            max-height: 90vh;
+            padding: 16px 18px 14px !important;
             display: flex;
             flex-direction: column;
             overflow: hidden;
+            gap: 12px;
         }
-        #settings-layout { display: flex; flex: 1; min-height: 0; gap: 0; }
+        .settings-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            flex: none;
+            margin: 0 !important;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border-color);
+            flex-wrap: wrap;
+        }
+        .settings-header-title {
+            min-width: 0;
+        }
+        .settings-header-title h2 {
+            margin: 0;
+            font-size: 1.02rem;
+            line-height: 1.2;
+        }
+        .settings-header-title .settings-subtitle {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .settings-search-wrap {
+            position: relative;
+            flex: 1 1 260px;
+            max-width: 360px;
+            min-width: 180px;
+            display: flex;
+            align-items: center;
+        }
+        .settings-search-icon {
+            position: absolute;
+            left: 10px;
+            color: var(--text-muted);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+        }
+        #settings-search-input {
+            width: 100%;
+            height: 32px;
+            padding: 0 58px 0 32px;
+            font-size: 0.78rem;
+            background: var(--bg-main);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        #settings-search-input:focus {
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 20%, transparent);
+        }
+        #settings-search-clear {
+            position: absolute;
+            right: 6px;
+            height: 20px;
+            min-width: 20px;
+            padding: 0 4px;
+            border: 0;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+            line-height: 1;
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        #settings-search-clear:hover {
+            background: rgba(255, 255, 255, 0.16);
+            color: var(--text-primary);
+        }
+        #settings-search-count {
+            position: absolute;
+            right: 30px;
+            font-size: 0.66rem;
+            color: var(--text-muted);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+        .settings-header-close {
+            width: 30px;
+            height: 30px;
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 1.15rem;
+            line-height: 1;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+        .settings-header-close:hover {
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-primary);
+            border-color: color-mix(in srgb, var(--accent-color) 35%, var(--border-color));
+        }
+
+        #settings-layout { display: flex; flex: 1; min-height: 0; gap: 14px; }
         #settings-navigation {
-            flex: 0 0 225px;
-            min-width: 200px;
+            flex: 0 0 206px;
+            min-width: 190px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
-            padding: 12px;
-            margin-right: 18px;
-            background: color-mix(in srgb, var(--bg-sidebar) 75%, var(--bg-main));
+            gap: 3px;
+            padding: 8px;
+            margin: 0;
+            background: color-mix(in srgb, var(--bg-main) 60%, var(--bg-sidebar));
             border: 1px solid var(--border-color);
-            border-radius: 12px;
+            border-radius: 10px;
             overflow-y: auto;
             scrollbar-width: thin;
             scrollbar-color: var(--border-color) transparent;
         }
+        .settings-nav-heading {
+            font-size: 0.64rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 3px 8px 6px;
+            margin-bottom: 2px;
+            border-bottom: 1px solid var(--border-color);
+        }
         #settings-navigation .settings-nav-item {
             width: 100% !important;
             height: auto !important;
-            min-height: 42px;
+            min-height: 34px;
             flex: none;
             justify-content: flex-start !important;
-            gap: 12px;
-            padding: 10px 12px !important;
+            gap: 9px;
+            padding: 7px 10px !important;
             border: 1px solid transparent !important;
-            border-radius: 8px !important;
+            border-radius: 7px !important;
+            background: transparent;
             color: var(--text-secondary) !important;
             text-align: left;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
         }
         #settings-navigation .settings-nav-item:hover {
             background: color-mix(in srgb, var(--accent-color) 8%, var(--bg-sidebar)) !important;
             color: var(--text-primary) !important;
-            border-color: color-mix(in srgb, var(--accent-color) 15%, var(--border-color)) !important;
+            border-color: color-mix(in srgb, var(--accent-color) 18%, var(--border-color)) !important;
         }
-        #settings-navigation .settings-nav-item::after { content: attr(data-label); font-size: .8rem; font-weight: 500; }
+        #settings-navigation .settings-nav-item::after {
+            content: attr(data-label);
+            font-size: 0.76rem;
+            font-weight: 500;
+            line-height: 1.2;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         #settings-navigation .settings-nav-item.active {
             color: var(--accent-color) !important;
-            background: color-mix(in srgb, var(--accent-color) 16%, transparent) !important;
-            border-color: color-mix(in srgb, var(--accent-color) 30%, transparent) !important;
+            background: color-mix(in srgb, var(--accent-color) 14%, transparent) !important;
+            border-color: color-mix(in srgb, var(--accent-color) 32%, transparent) !important;
             font-weight: 600 !important;
-            box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-color) 15%, transparent);
         }
-        #settings-navigation .settings-nav-item svg { flex: none; transition: transform 0.2s; }
-        #settings-navigation .settings-nav-item:hover svg { transform: scale(1.08); }
+        #settings-navigation .settings-nav-item svg {
+            width: 16px;
+            height: 16px;
+            flex: none;
+            transition: transform 0.15s ease;
+        }
+        #settings-navigation .settings-nav-item:hover svg { transform: scale(1.06); }
+        #settings-navigation .settings-nav-item.search-has-match {
+            color: var(--text-primary) !important;
+            background: color-mix(in srgb, var(--accent-color) 7%, transparent) !important;
+        }
+        #settings-navigation .settings-nav-item.search-no-match {
+            opacity: 0.38;
+        }
+
         #settings-form {
             flex: 1;
             min-width: 0;
             min-height: 0;
             overflow-y: auto;
-            padding: 0 8px 0 0;
+            padding: 0 6px 0 0;
             display: flex;
             flex-direction: column;
+            gap: 10px;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border-color) transparent;
         }
+        #settings-form > .settings-section {
+            margin: 0 !important;
+            padding: 12px 14px;
+            background-color: var(--bg-main);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            min-width: 0;
+        }
+        .settings-section-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin: 0 0 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .settings-section-badge {
+            font-size: 0.63rem;
+            font-weight: 600;
+            text-transform: none;
+            letter-spacing: 0;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+            color: var(--accent-color);
+        }
+        .settings-card {
+            padding: 10px 12px;
+            background: var(--bg-sidebar);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            min-width: 0;
+        }
+        .settings-card + .settings-card {
+            margin-top: 10px;
+        }
+        .settings-card-title {
+            font-size: 0.71rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 8px;
+        }
+        .settings-help {
+            font-size: 0.68rem;
+            line-height: 1.4;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+        .settings-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 8px 12px;
+            align-items: center;
+            min-width: 0;
+        }
+        .settings-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+            gap: 8px;
+            min-width: 0;
+        }
+        .settings-field-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 10px;
+            background: var(--bg-sidebar);
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            min-width: 0;
+        }
+        .settings-field-card label {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin: 0;
+            line-height: 1.25;
+            min-width: 0;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .settings-field-card .settings-input-unit {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex: none;
+        }
+        .settings-input,
+        .settings-num,
+        .settings-select {
+            height: 28px;
+            padding: 2px 8px;
+            font-size: 0.78rem;
+            background-color: var(--bg-main);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 6px;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+        .settings-input:focus,
+        .settings-num:focus,
+        .settings-select:focus {
+            border-color: var(--accent-color);
+        }
+        .settings-num {
+            width: 60px;
+            text-align: center;
+            padding: 2px 4px;
+        }
+        .settings-unit {
+            font-size: 0.68rem;
+            color: var(--text-muted);
+        }
+        .settings-check {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 0.76rem;
+            line-height: 1.32;
+            color: var(--text-primary);
+            cursor: pointer;
+            user-select: none;
+            min-width: 0;
+            padding: 6px 8px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.015);
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            transition: background 0.12s ease, border-color 0.12s ease;
+        }
+        .settings-check:hover {
+            background: rgba(255, 255, 255, 0.04);
+            border-color: var(--border-color);
+        }
+        .settings-check input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            cursor: pointer;
+            accent-color: var(--accent-color);
+            margin: 1px 0 0;
+            flex: none;
+        }
+        .settings-check > span {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        .settings-inline-control {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            min-width: 0;
+        }
+        .settings-inline-control label {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+        .settings-form-row {
+            display: flex;
+            align-items: center;
+            gap: 10px 14px;
+            flex-wrap: wrap;
+            min-width: 0;
+        }
+        .settings-item-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding: 7px 10px;
+            background: var(--bg-sidebar);
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            min-width: 0;
+        }
+        .settings-search-empty {
+            display: none;
+            padding: 28px 16px;
+            text-align: center;
+            background: var(--bg-main);
+            border: 1px dashed var(--border-color);
+            border-radius: 10px;
+            color: var(--text-muted);
+            font-size: 0.8rem;
+        }
+        .settings-search-hit {
+            outline: 1px solid color-mix(in srgb, var(--accent-color) 45%, transparent);
+            outline-offset: 2px;
+            border-radius: 6px;
+        }
+        #settings-form .settings-search-hidden {
+            display: none !important;
+        }
+
         #settings-form .form-actions {
             position: sticky;
             bottom: 0;
-            z-index: 2;
+            z-index: 5;
             flex: none;
             margin-top: auto !important;
-            padding: 12px 0 2px !important;
+            padding: 10px 0 2px !important;
+            border-top: 1px solid var(--border-color);
             background: var(--bg-sidebar);
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
         }
         .settings-usage-cache-controls {
             display: grid;
@@ -1742,21 +2094,20 @@
         .settings-usage-cache-control label { flex:none; white-space:nowrap; font-size:.76rem; color:var(--text-secondary); }
         .settings-usage-cache-control select { flex:1; min-width:0; width:100%; }
 
-        @media (max-width: 680px) {
-            #settings-modal .settings-dialog { width: 96vw !important; height: 92vh; padding: 14px !important; }
-            #settings-layout { flex-direction: column; }
+        @media (max-width: 720px) {
+            #settings-modal .settings-dialog { width: 96vw !important; height: 92vh; padding: 12px !important; gap: 10px; }
+            .settings-search-wrap { flex: 1 1 100%; max-width: none; order: 3; }
+            #settings-layout { flex-direction: column; gap: 10px; }
             #settings-navigation {
                 flex: none;
                 min-width: 0;
                 flex-direction: row;
                 gap: 5px;
-                padding: 0 0 9px;
-                margin: 0 0 12px;
-                border-right: 0;
-                border-bottom: 1px solid var(--border-color);
+                padding: 6px;
                 overflow-x: auto;
                 overflow-y: hidden;
             }
+            .settings-nav-heading { display: none; }
             #settings-navigation .settings-nav-item { width: auto !important; min-width: max-content; }
             #settings-form { padding-right: 2px; }
         }
@@ -4628,107 +4979,130 @@
 
     <!-- Global App Settings Modal Dialog -->
     <div class="modal-overlay" id="settings-modal">
-        <div class="modal-content settings-dialog" style="width: 920px; max-width: 96vw; padding: 20px;">
-            <div class="modal-header" style="margin-bottom: 14px; flex:none;">
-                <h2>Global Settings</h2>
-                <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 4px;">Adjust workspace manager settings</div>
+        <div class="modal-content settings-dialog">
+            <div class="settings-header">
+                <div class="settings-header-title">
+                    <h2>Global Settings</h2>
+                    <div class="settings-subtitle">Configure terminal, layout, checks, and AI options</div>
+                </div>
+                <div class="settings-search-wrap" role="search">
+                    <span class="settings-search-icon" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    </span>
+                    <input type="text" id="settings-search-input" placeholder="Search settings…" aria-label="Search settings" oninput="filterSettingsItems(this.value)" onkeydown="if(event.key==='Escape'&&this.value){event.stopPropagation();clearSettingsSearch();}" autocomplete="off">
+                    <span id="settings-search-count" aria-live="polite"></span>
+                    <button type="button" id="settings-search-clear" onclick="clearSettingsSearch()" title="Clear search" aria-label="Clear search">×</button>
+                </div>
+                <button type="button" class="settings-header-close" onclick="closeSettingsModal()" title="Close settings" aria-label="Close settings">×</button>
             </div>
             <div id="settings-layout">
             <nav id="settings-navigation" aria-label="Settings sections">
-                <div style="font-size: 0.68rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 8px 8px 8px; margin-bottom: 2px; border-bottom: 1px solid var(--border-color);">Settings Menu</div>
-                <button type="button" class="settings-nav-item active" data-label="General & Typography" aria-label="General & Typography" id="settings-tab-btn-general" onclick="switchSettingsTab('general')" title="General & Typography" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <div class="settings-nav-heading">Categories</div>
+                <button type="button" class="settings-nav-item active" data-label="General & Typography" aria-label="General & Typography" id="settings-tab-btn-general" onclick="switchSettingsTab('general')" title="General & Typography">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Sidebar & Layout" aria-label="Sidebar & Layout" id="settings-tab-btn-layout" onclick="switchSettingsTab('layout')" title="Sidebar & Layout" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Sidebar & Layout" aria-label="Sidebar & Layout" id="settings-tab-btn-layout" onclick="switchSettingsTab('layout')" title="Sidebar & Layout">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Project Checks" aria-label="Project Check Settings" id="settings-tab-btn-project-checks" onclick="switchSettingsTab('project-checks')" title="Project Checks" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:1.5px solid var(--border-color);border-radius:8px;color:var(--text-secondary);cursor:pointer;transition:all .2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="m8 2 1 2M16 2l-1 2"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Project Checks" aria-label="Project Check Settings" id="settings-tab-btn-project-checks" onclick="switchSettingsTab('project-checks')" title="Project Checks">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="m8 2 1 2M16 2l-1 2"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Terminal Notifications" aria-label="Terminal Notifications" id="settings-tab-btn-notifications" onclick="switchSettingsTab('notifications')" title="Terminal Notifications" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:1.5px solid var(--border-color);border-radius:8px;color:var(--text-secondary);cursor:pointer;transition:all .2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Terminal Notifications" aria-label="Terminal Notifications" id="settings-tab-btn-notifications" onclick="switchSettingsTab('notifications')" title="Terminal Notifications">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Terminal & Editor" aria-label="Terminal & Editor Behavior" id="settings-tab-btn-behavior" onclick="switchSettingsTab('behavior')" title="Terminal & Editor Behavior" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Terminal & Editor" aria-label="Terminal & Editor Behavior" id="settings-tab-btn-behavior" onclick="switchSettingsTab('behavior')" title="Terminal & Editor Behavior">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Voice Recording" aria-label="Voice Recording Settings" id="settings-tab-btn-voice" onclick="switchSettingsTab('voice')" title="Voice Recording Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 19v4M8 23h8"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Voice Recording" aria-label="Voice Recording Settings" id="settings-tab-btn-voice" onclick="switchSettingsTab('voice')" title="Voice Recording Settings">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 19v4M8 23h8"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="AI Copilot" aria-label="AI Copilot Settings" id="settings-tab-btn-ai" onclick="switchSettingsTab('ai')" title="AI Copilot Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                <button type="button" class="settings-nav-item" data-label="AI Copilot" aria-label="AI Copilot Settings" id="settings-tab-btn-ai" onclick="switchSettingsTab('ai')" title="AI Copilot Settings">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="AI Usage & Accounts" id="settings-tab-btn-ai-usage" onclick="switchSettingsTab('ai-usage')" title="AI Usage & Accounts" aria-label="AI Usage and Accounts" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/><path d="M19 14V9h-5"/></svg>
+                <button type="button" class="settings-nav-item" data-label="AI Usage & Accounts" id="settings-tab-btn-ai-usage" onclick="switchSettingsTab('ai-usage')" title="AI Usage & Accounts" aria-label="AI Usage and Accounts">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/><path d="M19 14V9h-5"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Code Merger" aria-label="Code Merger Settings" id="settings-tab-btn-code-merger" onclick="switchSettingsTab('code-merger')" title="Code Merger Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/><path d="M16 6h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/><line x1="12" y1="3" x2="12" y2="21"/><polyline points="9 9 12 6 15 9"/><polyline points="9 15 12 18 15 15"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Code Merger" aria-label="Code Merger Settings" id="settings-tab-btn-code-merger" onclick="switchSettingsTab('code-merger')" title="Code Merger Settings">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/><path d="M16 6h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/><line x1="12" y1="3" x2="12" y2="21"/><polyline points="9 9 12 6 15 9"/><polyline points="9 15 12 18 15 15"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Workspace Badge" aria-label="Current Workspace Badge" id="settings-tab-btn-badge" onclick="switchSettingsTab('badge')" title="Current Workspace Badge" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Workspace Badge" aria-label="Current Workspace Badge" id="settings-tab-btn-badge" onclick="switchSettingsTab('badge')" title="Current Workspace Badge">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
-                <button type="button" class="settings-nav-item" data-label="Extension Icons" aria-label="Custom Extension Icons" id="settings-tab-btn-icons" onclick="switchSettingsTab('icons')" title="Custom Extension Icons" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 1.5px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <button type="button" class="settings-nav-item" data-label="Extension Icons" aria-label="Custom Extension Icons" id="settings-tab-btn-icons" onclick="switchSettingsTab('icons')" title="Custom Extension Icons">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                 </button>
             </nav>
             
             <form id="settings-form" onsubmit="handleSaveSettings(event)">
-                <div id="settings-sec-notifications" style="display:none;margin-bottom:16px;padding:12px;background-color:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:8px;">
-                    <div style="font-size:.75rem;font-weight:600;color:var(--text-secondary);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px;">Terminal Command Notifications</div>
-                    <div style="display:grid;gap:10px;padding:10px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;">
-                        <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-terminal-notifications-enabled" style="accent-color:var(--accent-color);"> Enable command notifications</label>
-                        <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-terminal-inapp-notifications" style="accent-color:var(--accent-color);"> Show notification GUI inside the terminal app</label>
-                        <div style="font-size:.75rem;color:var(--text-secondary);">Notify when a completed command meets either enabled rule:</div>
-                        <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-terminal-notify-output" style="accent-color:var(--accent-color);"> Command produced output</label>
-                        <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-terminal-notify-duration" style="accent-color:var(--accent-color);"> Command ran at least <input type="number" id="settings-terminal-notify-seconds" min="1" max="86400" step="1" value="10" style="width:72px;padding:4px 6px;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:5px;color:var(--text-primary);"> seconds</label>
-                        <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-terminal-browser-notifications" style="accent-color:var(--accent-color);"> Show desktop notifications</label>
-                        <button type="button" onclick="testTerminalCommandNotification()" style="justify-self:start;padding:5px 9px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.4);border-radius:5px;color:#60a5fa;font-size:.7rem;cursor:pointer;">Test notification</button>
-                        <div style="font-size:.68rem;color:var(--text-muted);">Enable command notifications first, then choose independently whether to show the in-terminal notification GUI and/or desktop notifications. The GUI includes a toast and background-tab marker. Desktop notifications require browser permission.</div>
+                <div id="settings-search-empty" class="settings-search-empty" role="status">No matching settings found. Try a different keyword.</div>
+
+                <div id="settings-sec-notifications" class="settings-section" style="display:none;">
+                    <div class="settings-section-title">Terminal Command Notifications</div>
+                    <div class="settings-card">
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-terminal-notifications-enabled"><span>Enable command notifications</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-terminal-inapp-notifications"><span>Show notification GUI in app</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-terminal-browser-notifications"><span>Show desktop notifications</span></label>
+                        </div>
+                    </div>
+                    <div class="settings-card">
+                        <div class="settings-card-title">Trigger Rules (either enabled rule)</div>
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-terminal-notify-output"><span>Command produced output</span></label>
+                            <label class="settings-check" data-setting-item style="align-items:center;"><input type="checkbox" id="settings-terminal-notify-duration"><span>Ran at least <input type="number" id="settings-terminal-notify-seconds" class="settings-num" min="1" max="86400" step="1" value="10" style="width:64px;height:24px;margin:0 3px;"> sec</span></label>
+                        </div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">
+                            <div class="settings-help" style="margin:0;flex:1 1 220px;">GUI shows a toast and background-tab dot. Desktop alerts require browser permission.</div>
+                            <button type="button" data-setting-item onclick="testTerminalCommandNotification()" style="padding:5px 10px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.4);border-radius:6px;color:#60a5fa;font-size:.72rem;cursor:pointer;flex:none;">Test notification</button>
+                        </div>
                     </div>
                 </div>
-                <div id="settings-sec-project-checks" style="display:none;margin-bottom:16px;padding:12px;background-color:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:8px;">
-                    <div style="font-size:.75rem;font-weight:600;color:var(--text-secondary);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px;">Project Checks & Notifications</div>
-                    <div style="display:grid;gap:12px;">
-                        <div style="padding:10px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;">
-                            <div style="display:flex;align-items:baseline;gap:6px;font-size:.78rem;font-weight:600;color:#facc15;margin-bottom:8px;">GitHub auto-check <span id="settings-github-check-countdown" role="status" style="font-size:.72rem;font-weight:400;">(Auto-check is disabled)</span></div>
-                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-github-autocheck-enabled" style="accent-color:#facc15;"> Enable</label>
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);">Interval (minutes)<input type="number" id="settings-github-autocheck-interval" min="1" max="1440" step="1" value="15" style="width:68px;padding:4px 6px;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:5px;color:var(--text-primary);"></label>
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);">Projects at once<input type="number" id="settings-github-check-concurrency" min="0" step="1" value="1" style="width:68px;padding:4px 6px;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:5px;color:var(--text-primary);"></label>
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-github-manual-check-all" style="accent-color:#facc15;"> Manual Check all ignores this limit</label>
-                                <div style="flex-basis:100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                                    <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-github-notifications-enabled" style="accent-color:#facc15;"> Desktop notifications</label>
-                                    <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-github-tray-notifications-enabled" style="accent-color:#facc15;"> Tray icon notification</label>
-                                    <button type="button" onclick="smokeTestProjectNotification('github')" style="padding:5px 9px;background:rgba(250,204,21,.1);border:1px solid rgba(250,204,21,.4);border-radius:5px;color:#facc15;font-size:.7rem;cursor:pointer;">Test notification</button>
-                                </div>
-                            </div>
-                            <div style="font-size:.68rem;color:var(--text-muted);margin-top:5px;">Use 0 to check all GitHub projects at once; 1 checks sequentially.</div>
+
+                <div id="settings-sec-project-checks" class="settings-section" style="display:none;">
+                    <div class="settings-section-title">Project Checks &amp; Notifications</div>
+                    <div class="settings-card">
+                        <div style="display:flex;align-items:baseline;gap:6px;font-size:.76rem;font-weight:700;color:#facc15;margin-bottom:8px;flex-wrap:wrap;">GitHub auto-check <span id="settings-github-check-countdown" role="status" style="font-size:.7rem;font-weight:400;">(Auto-check is disabled)</span></div>
+                        <div class="settings-form-row">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-github-autocheck-enabled" style="accent-color:#facc15;"><span>Enable</span></label>
+                            <div class="settings-inline-control" data-setting-item><label for="settings-github-autocheck-interval">Interval</label><input type="number" id="settings-github-autocheck-interval" class="settings-num" min="1" max="1440" step="1" value="15"><span class="settings-unit">min</span></div>
+                            <div class="settings-inline-control" data-setting-item><label for="settings-github-check-concurrency">Projects at once</label><input type="number" id="settings-github-check-concurrency" class="settings-num" min="0" step="1" value="1"></div>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-github-manual-check-all" style="accent-color:#facc15;"><span>Manual Check all ignores limit</span></label>
                         </div>
-                        <div style="padding:10px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;">
-                            <div style="display:flex;align-items:baseline;gap:6px;font-size:.78rem;font-weight:600;color:#60a5fa;margin-bottom:8px;">Rclone auto-check <span id="settings-rclone-check-countdown" role="status" style="font-size:.72rem;font-weight:400;">(Auto-check is disabled)</span></div>
-                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-rclone-autocheck-enabled" style="accent-color:#60a5fa;"> Enable</label>
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);">Interval (minutes)<input type="number" id="settings-rclone-autocheck-interval" min="1" max="1440" step="1" value="30" style="width:68px;padding:4px 6px;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:5px;color:var(--text-primary);"></label>
-                                <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);">Projects at once<input type="number" id="settings-rclone-check-concurrency" min="0" step="1" value="1" style="width:68px;padding:4px 6px;background:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:5px;color:var(--text-primary);"></label>
-                                <div style="flex-basis:100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                                    <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-rclone-notifications-enabled" style="accent-color:#60a5fa;"> Desktop notifications</label>
-                                    <label style="display:flex;align-items:center;gap:7px;font-size:.76rem;color:var(--text-secondary);"><input type="checkbox" id="settings-rclone-tray-notifications-enabled" style="accent-color:#60a5fa;"> Tray icon notification</label>
-                                    <button type="button" onclick="smokeTestProjectNotification('rclone')" style="padding:5px 9px;background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.4);border-radius:5px;color:#60a5fa;font-size:.7rem;cursor:pointer;">Test notification</button>
-                                </div>
-                            </div>
-                            <div style="font-size:.68rem;color:var(--text-muted);margin-top:5px;">Use 0 to check all Rclone projects at once; 1 checks sequentially.</div>
+                        <div class="settings-form-row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-github-notifications-enabled" style="accent-color:#facc15;"><span>Desktop notifications</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-github-tray-notifications-enabled" style="accent-color:#facc15;"><span>Tray icon notification</span></label>
+                            <button type="button" data-setting-item onclick="smokeTestProjectNotification('github')" style="padding:5px 10px;background:rgba(250,204,21,.1);border:1px solid rgba(250,204,21,.4);border-radius:6px;color:#facc15;font-size:.7rem;cursor:pointer;">Test notification</button>
                         </div>
-                        <div id="project-notification-test-status" role="status" style="font-size:.7rem;color:var(--text-muted);">When enabled, a desktop alert appears as soon as a completed check finds changes. The manager button also shows a red count badge.</div>
-                        <label style="display:flex;align-items:flex-start;gap:7px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-github-group-workspaces" style="accent-color:#a855f7;margin-top:2px;"> In AI Commit All, group workspaces that share the same Git repository</label>
-                        <div style="font-size:.68rem;color:var(--text-muted);margin-top:-8px;">Shows the repository once with each workspace folder beneath it. Changes go to the deepest matching workspace; files outside registered child workspaces are grouped into the parent workspace commit, which runs last.</div>
+                        <div class="settings-help">Use 0 to check all GitHub projects at once; 1 checks sequentially.</div>
+                    </div>
+                    <div class="settings-card">
+                        <div style="display:flex;align-items:baseline;gap:6px;font-size:.76rem;font-weight:700;color:#60a5fa;margin-bottom:8px;flex-wrap:wrap;">Rclone auto-check <span id="settings-rclone-check-countdown" role="status" style="font-size:.7rem;font-weight:400;">(Auto-check is disabled)</span></div>
+                        <div class="settings-form-row">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-rclone-autocheck-enabled" style="accent-color:#60a5fa;"><span>Enable</span></label>
+                            <div class="settings-inline-control" data-setting-item><label for="settings-rclone-autocheck-interval">Interval</label><input type="number" id="settings-rclone-autocheck-interval" class="settings-num" min="1" max="1440" step="1" value="30"><span class="settings-unit">min</span></div>
+                            <div class="settings-inline-control" data-setting-item><label for="settings-rclone-check-concurrency">Projects at once</label><input type="number" id="settings-rclone-check-concurrency" class="settings-num" min="0" step="1" value="1"></div>
+                        </div>
+                        <div class="settings-form-row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-rclone-notifications-enabled" style="accent-color:#60a5fa;"><span>Desktop notifications</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-rclone-tray-notifications-enabled" style="accent-color:#60a5fa;"><span>Tray icon notification</span></label>
+                            <button type="button" data-setting-item onclick="smokeTestProjectNotification('rclone')" style="padding:5px 10px;background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.4);border-radius:6px;color:#60a5fa;font-size:.7rem;cursor:pointer;">Test notification</button>
+                        </div>
+                        <div class="settings-help">Use 0 to check all Rclone projects at once; 1 checks sequentially.</div>
+                    </div>
+                    <div class="settings-card">
+                        <label class="settings-check" data-setting-item><input type="checkbox" id="settings-github-group-workspaces" style="accent-color:#a855f7;"><span><strong>Group AI Commit All by repository</strong><br><span style="font-size:.67rem;color:var(--text-muted);">Shows each Git root once with its workspaces beneath it; changes go to the deepest matching workspace and the parent runs last.</span></span></label>
+                        <div id="project-notification-test-status" role="status" class="settings-help">When enabled, a desktop alert appears when a completed check finds changes. The manager button also shows a red count badge.</div>
                     </div>
                 </div>
+
                 <!-- Tab 1: General Settings -->
-                <div id="settings-sec-general">
-                    <div class="form-group" style="margin-bottom: 20px;">
-                        <label style="font-size: 0.8rem; font-weight: 500; margin-bottom: 8px;">Terminal Font Family</label>
+                <div id="settings-sec-general" class="settings-section">
+                    <div class="settings-section-title">General &amp; Typography</div>
+                    <div class="settings-card" data-setting-item>
+                        <div class="settings-card-title">Terminal Font Family</div>
                         <div class="custom-select-container" id="settings-font-select-container" style="position: relative; width: 100%;">
                             <!-- Selected Value Header -->
-                            <div class="custom-select-trigger" id="settings-font-select-trigger" onclick="toggleCustomFontDropdown()" style="padding: 10px 14px; font-size: 0.9rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; user-select: none;">
+                            <div class="custom-select-trigger" id="settings-font-select-trigger" onclick="toggleCustomFontDropdown()" style="padding: 8px 12px; font-size: 0.84rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; user-select: none;">
                                 <span id="selected-font-label">Loading system fonts...</span>
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="font-select-arrow" style="transition: transform 0.2s;">
                                     <path d="M6 9l6 6 6-6"/>
@@ -4738,7 +5112,7 @@
                             <div class="custom-select-dropdown" id="settings-font-dropdown-list" style="position: absolute; top: calc(100% + 4px); left: 0; right: 0; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px; z-index: 1010; display: none; flex-direction: column; max-height: 220px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);">
                                 <!-- Search Box -->
                                 <div style="padding: 8px; border-bottom: 1px solid var(--border-color); display: flex;">
-                                    <input type="text" id="font-search-input" placeholder="Search fonts..." oninput="filterFontOptions()" style="width: 100%; height: 32px; padding: 6px 10px; font-size: 0.85rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;" autocomplete="off">
+                                    <input type="text" id="font-search-input" placeholder="Search fonts..." oninput="filterFontOptions()" style="width: 100%; height: 32px; padding: 6px 10px; font-size: 0.82rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;" autocomplete="off">
                                 </div>
                                 <!-- Options List -->
                                 <div id="font-options-list" style="overflow-y: auto; flex: 1; padding: 4px 0;">
@@ -4747,103 +5121,83 @@
                             </div>
                         </div>
                     </div>
-                    <div style="display: flex; flex-direction: row; gap: 12px; margin-bottom: 14px;">
-                        <div style="flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px;">
-                            <label for="settings-font-size" style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin: 0; line-height: 1.1; white-space: nowrap; margin-right: 8px;">Terminal Font Size</label>
-                            <input type="number" id="settings-font-size" min="8" max="32" value="14" style="width: 50px; height: 26px; padding: 2px 4px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;">
-                        </div>
-                        <div style="flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px;">
-                            <label for="settings-sidebar-width" style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin: 0; line-height: 1.1; white-space: nowrap; margin-right: 8px;">Sidebar Width</label>
-                            <input type="number" id="settings-sidebar-width" min="150" max="600" value="250" style="width: 50px; height: 26px; padding: 2px 4px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;">
-                        </div>
-                        <div style="flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px;">
-                            <label for="settings-dropdown-height" style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin: 0; line-height: 1.1; white-space: nowrap; margin-right: 8px;">Dropdown Height</label>
-                            <input type="number" id="settings-dropdown-height" min="100" max="800" step="10" style="width: 50px; height: 26px; padding: 2px 4px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;">
+                    <div class="settings-card">
+                        <div class="settings-card-title">Dimensions</div>
+                        <div class="settings-grid-3">
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-font-size">Font Size</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-font-size" class="settings-num" min="8" max="32" value="14"><span class="settings-unit">px</span></span>
+                            </div>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-sidebar-width">Sidebar Width</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-sidebar-width" class="settings-num" min="150" max="600" value="250"><span class="settings-unit">px</span></span>
+                            </div>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-dropdown-height">Dropdown Height</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-dropdown-height" class="settings-num" min="100" max="800" step="10"><span class="settings-unit">px</span></span>
+                            </div>
                         </div>
                     </div>
-                    <div style="margin-bottom:14px; padding:12px; background:var(--bg-sidebar); border:1px solid var(--border-color); border-radius:8px;">
-                        <div style="font-size:0.72rem; font-weight:600; color:var(--text-secondary); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">Rclone Button Colors</div>
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:12px;">
-                            <label for="settings-rclone-color-preset" style="font-size:0.78rem; color:var(--text-primary);">Preset</label>
-                            <select id="settings-rclone-color-preset" onchange="setRcloneButtonColorPreset(this.value)" style="height:30px; padding:3px 8px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); font-size:0.78rem;">
-                                <option value="blue">Blue</option><option value="purple">Purple</option><option value="green">Green</option><option value="amber">Amber</option><option value="rose">Rose</option><option value="custom">Custom</option>
-                            </select>
-                            <label for="settings-rclone-color-fg" style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-primary);">Foreground <input id="settings-rclone-color-fg" type="color" value="#60a5fa" oninput="saveRcloneButtonColors(true)" style="width:30px; height:26px; padding:0; border:0; background:none; cursor:pointer;"></label>
-                            <label for="settings-rclone-color-bg" style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-primary);">Background <input id="settings-rclone-color-bg" type="color" value="#1e3a5f" oninput="saveRcloneButtonColors(true)" style="width:30px; height:26px; padding:0; border:0; background:none; cursor:pointer;"></label>
+                    <div class="settings-card" data-setting-item>
+                        <div class="settings-card-title">Rclone Button Colors</div>
+                        <div class="settings-form-row">
+                            <div class="settings-inline-control">
+                                <label for="settings-rclone-color-preset">Preset</label>
+                                <select id="settings-rclone-color-preset" class="settings-select" onchange="setRcloneButtonColorPreset(this.value)">
+                                    <option value="blue">Blue</option><option value="purple">Purple</option><option value="green">Green</option><option value="amber">Amber</option><option value="rose">Rose</option><option value="custom">Custom</option>
+                                </select>
+                            </div>
+                            <label for="settings-rclone-color-fg" class="settings-inline-control" style="font-size:0.75rem;color:var(--text-primary);cursor:pointer;">Foreground <input id="settings-rclone-color-fg" type="color" value="#60a5fa" oninput="saveRcloneButtonColors(true)" style="width:28px;height:24px;padding:0;border:1px solid var(--border-color);border-radius:4px;background:none;cursor:pointer;"></label>
+                            <label for="settings-rclone-color-bg" class="settings-inline-control" style="font-size:0.75rem;color:var(--text-primary);cursor:pointer;">Background <input id="settings-rclone-color-bg" type="color" value="#1e3a5f" oninput="saveRcloneButtonColors(true)" style="width:28px;height:24px;padding:0;border:1px solid var(--border-color);border-radius:4px;background:none;cursor:pointer;"></label>
                         </div>
-                        <div style="font-size:0.68rem; color:var(--text-muted); margin-top:7px;">Applies when a destination is set. Changes are saved automatically.</div>
+                        <div class="settings-help">Applies when a destination is set. Changes are saved automatically.</div>
                     </div>
                 </div>
 
                 <!-- Tab 2: Sidebar & Layout -->
-                <div id="settings-sec-layout" style="display: none; margin-bottom: 14px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Sidebar &amp; Layout</div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-show-sidebar-workspaces" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-show-sidebar-workspaces" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show Workspaces in Sidebar</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-show-paths" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-show-paths" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show Paths in Sidebar</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-show-categories" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-show-categories" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show Category Tags</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-show-workspace-bar" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-show-workspace-bar" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show Workspace Bar</label>
+                <div id="settings-sec-layout" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">Sidebar &amp; Layout</div>
+                    <div class="settings-card">
+                        <div class="settings-card-title">Visibility</div>
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-sidebar-workspaces" checked><span>Show Workspaces in Sidebar</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-paths" checked><span>Show Paths in Sidebar</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-categories" checked><span>Show Category Tags</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-workspace-bar" checked><span>Show Workspace Bar</span></label>
                         </div>
                     </div>
-                    <div id="settings-project-specific-actions" style="margin-top:14px;padding:10px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;">
-                        <div style="font-size:.72rem;font-weight:600;color:var(--text-secondary);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px;">Project Toolbar Buttons</div>
-                        <div style="font-size:.68rem;color:var(--text-muted);margin-bottom:9px;">Choose which buttons appear beside the active workspace.</div>
-                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-bookmarks" checked style="accent-color:var(--accent-color);"> Bookmarked Commands</label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-framework" checked style="accent-color:var(--accent-color);"> Initialize Framework</label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-log" checked style="accent-color:var(--accent-color);"> Download Terminal Logs</label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-split" checked style="accent-color:var(--accent-color);"> Split Terminal</label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-scratchpad" checked style="accent-color:var(--accent-color);"> Workspace Notes</label>
-                            <label style="display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--text-primary);"><input type="checkbox" id="settings-show-project-action-ports" checked style="accent-color:var(--accent-color);"> Active Ports Monitor</label>
+                    <div id="settings-project-specific-actions" class="settings-card">
+                        <div class="settings-card-title">Project Toolbar Buttons</div>
+                        <div class="settings-help" style="margin:0 0 8px;">Choose which buttons appear beside the active workspace.</div>
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-bookmarks" checked><span>Bookmarked Commands</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-framework" checked><span>Initialize Framework</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-log" checked><span>Download Terminal Logs</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-split" checked><span>Split Terminal</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-scratchpad" checked><span>Workspace Notes</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-project-action-ports" checked><span>Active Ports Monitor</span></label>
                         </div>
                     </div>
                 </div>
 
                 <!-- Tab 3: Terminal & Editor Behavior -->
-                <div id="settings-sec-behavior" style="display: none; margin-bottom: 14px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Terminal &amp; Editor Behavior</div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-context-menu" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-context-menu" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show Right-Click Actions</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-use-real-dir-prompt" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-use-real-dir-prompt" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Use folder's actual name in prompt</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-auto-scroll" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-auto-scroll" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Auto-scroll to bottom</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-selector-btn-theme" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-selector-btn-theme" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Apply theme to selector button</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-diff-wrap" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-diff-wrap" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Wrap long lines in Diff &amp; Browse</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-show-git-commit-hash" checked style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-show-git-commit-hash" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show commit hashes in Git modal</label>
+                <div id="settings-sec-behavior" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">Terminal &amp; Editor Behavior</div>
+                    <div class="settings-card">
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-context-menu"><span>Show Right-Click Actions</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-use-real-dir-prompt"><span>Use folder's actual name in prompt</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-auto-scroll"><span>Auto-scroll to bottom</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-selector-btn-theme" checked><span>Apply theme to selector button</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-diff-wrap"><span>Wrap long lines in Diff &amp; Browse</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-show-git-commit-hash" checked><span>Show commit hashes in Git modal</span></label>
                         </div>
                     </div>
                 </div>
 
                 <!-- AI Usage and Account Settings -->
-                <div id="settings-sec-ai-usage" style="display:none;margin-bottom:14px;padding:12px;background-color:var(--bg-sidebar);border:1px solid var(--border-color);border-radius:8px;">
-                    <div style="font-size:.72rem;font-weight:600;color:var(--text-secondary);margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px;">AI Usage &amp; Accounts</div>
+                <div id="settings-sec-ai-usage" class="settings-section" style="display:none;">
+                    <div class="settings-section-title">AI Usage &amp; Accounts</div>
                     <div style="padding:10px 12px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:7px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
                             <div style="font-size:.72rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.4px;">Usage Refresh &amp; Caching</div>
@@ -4979,155 +5333,120 @@
                 </div>
 
                 <!-- Tab 4: Voice Recording Settings -->
-                <div id="settings-sec-voice" style="display: none; margin-bottom: 14px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Voice Recording Settings</div>
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                         <div style="display: flex; align-items: center; gap: 8px;">
-                             <input type="checkbox" id="settings-voice-continuous" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                             <label for="settings-voice-continuous" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Continuous Voice Recording</label>
-                         </div>
-                         <div style="display: flex; align-items: center; gap: 8px;">
-                             <input type="checkbox" id="settings-voice-use-python" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                             <label for="settings-voice-use-python" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Use Python Voice Engine (Non-Chrome)</label>
-                         </div>
-                         <div style="display: flex; align-items: center; gap: 8px;">
-                             <input type="checkbox" id="settings-voice-manual-stop" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                             <label for="settings-voice-manual-stop" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Manual Stop Recording (Click to stop)</label>
-                         </div>
+                <div id="settings-sec-voice" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">Voice Recording Settings</div>
+                    <div class="settings-card">
+                        <div class="settings-grid-2">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-voice-continuous"><span>Continuous Voice Recording</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-voice-use-python"><span>Use Python Voice Engine (Non-Chrome)</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-voice-manual-stop"><span>Manual Stop Recording (Click to stop)</span></label>
+                        </div>
                     </div>
                 </div>
 
                 <!-- Tab 5: AI Copilot Settings -->
-                <div id="settings-sec-ai" style="display: none; margin-bottom: 14px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">AI Copilot Settings</div>
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-ai-rich-markdown" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-ai-rich-markdown" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Rich Markdown</label>
+                <div id="settings-sec-ai" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">AI Copilot Settings</div>
+                    <div class="settings-card">
+                        <div class="settings-card-title">Display &amp; Dimensions</div>
+                        <div class="settings-grid-3">
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-ai-popover-width">Width</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-ai-popover-width" class="settings-num" step="10" value="380"><span class="settings-unit">px</span></span>
+                            </div>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-ai-popover-height">Max Height</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-ai-popover-height" class="settings-num" step="50" value="600"><span class="settings-unit">px</span></span>
+                            </div>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-ai-chat-font-size">Chat Font Size</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-ai-chat-font-size" class="settings-num" step="1" value="12"><span class="settings-unit">px</span></span>
+                            </div>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <label for="settings-ai-popover-height" style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">Max Height</label>
-                            <input type="number" id="settings-ai-popover-height" step="50" value="600"
-                                style="width: 64px; height: 26px; padding: 2px 6px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size: 0.72rem; color: var(--text-muted);">px</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <label for="settings-ai-popover-width" style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">Width</label>
-                            <input type="number" id="settings-ai-popover-width" step="10" value="380"
-                                style="width: 64px; height: 26px; padding: 2px 6px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size: 0.72rem; color: var(--text-muted); ">px</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <label for="settings-ai-chat-font-size" style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">Chat Font Size</label>
-                            <input type="number" id="settings-ai-chat-font-size" step="1" value="12"
-                                style="width: 54px; height: 26px; padding: 2px 6px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size: 0.72rem; color: var(--text-muted);">px</span>
+                        <div class="settings-grid-2" style="margin-top:8px;">
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-ai-rich-markdown"><span>Rich Markdown</span></label>
+                            <label class="settings-check" data-setting-item><input type="checkbox" id="settings-ai-dropdown-reverse"><span>Show AI Dropdowns Above Trigger</span></label>
                         </div>
                     </div>
-                    <!-- Custom Fallback Sign Settings -->
-                    <div style="display: flex; align-items: center; gap: 16px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-ai-custom-fallback-sign-toggle" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-ai-custom-fallback-sign-toggle" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Custom Fallback Usage Sign</label>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <label for="settings-ai-custom-fallback-sign-text" style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">Sign Text</label>
-                            <input type="text" id="settings-ai-custom-fallback-sign-text" value="∞" maxlength="10"
-                                style="width: 60px; height: 26px; padding: 2px 6px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
+                    <div class="settings-card" data-setting-item>
+                        <div class="settings-card-title">Fallback Usage Sign</div>
+                        <div class="settings-item-row" style="background:var(--bg-main);">
+                            <label class="settings-check" style="padding:2px 0;background:none;border:0;"><input type="checkbox" id="settings-ai-custom-fallback-sign-toggle"><span>Custom Fallback Usage Sign</span></label>
+                            <div class="settings-inline-control">
+                                <label for="settings-ai-custom-fallback-sign-text">Sign Text</label>
+                                <input type="text" id="settings-ai-custom-fallback-sign-text" class="settings-input" value="∞" maxlength="10" style="width:64px;text-align:center;">
+                            </div>
                         </div>
                     </div>
-                    <!-- Dropdown Direction Settings -->
-                    <div style="display: flex; align-items: center; gap: 16px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <input type="checkbox" id="settings-ai-dropdown-reverse" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 0; flex-shrink: 0;">
-                            <label for="settings-ai-dropdown-reverse" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show AI Dropdowns Above Trigger</label>
-                        </div>
-                    </div>
-                    <!-- Gemini CLI Proxy Settings -->
-                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05);">
-                        <label for="settings-gemini-proxy-auto-start" style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.78rem; color: var(--text-primary); cursor: pointer;">
-                            <input type="checkbox" id="settings-gemini-proxy-auto-start" onchange="saveGeminiProxyAutoStart(this.checked)" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 1px 0 0; flex-shrink: 0;">
-                            <span><strong>Auto-start Gemini CLI proxy</strong><br><span style="font-size: 0.68rem; color: var(--text-muted);">Automatically start <code>gemini_cli.py --proxy</code> at app launch and before proxied AI requests when it isn't running. Turning this off only stops auto-starting; it does not close a running proxy.</span></span>
+                    <div class="settings-card" data-setting-item>
+                        <div class="settings-card-title">Gemini CLI Proxy</div>
+                        <label class="settings-check" for="settings-gemini-proxy-auto-start">
+                            <input type="checkbox" id="settings-gemini-proxy-auto-start" onchange="saveGeminiProxyAutoStart(this.checked)">
+                            <span><strong>Auto-start Gemini CLI proxy</strong><br><span style="font-size:.67rem;color:var(--text-muted);">Automatically start <code>gemini_cli.py --proxy</code> at launch and before proxied AI requests when stopped. Turning this off only stops auto-starting; it does not close a running proxy.</span></span>
                         </label>
-                        <div id="settings-gemini-proxy-status" role="status" style="margin: 5px 0 0 24px; font-size: 0.66rem; color: var(--text-muted);">Checking Gemini CLI proxy status…</div>
+                        <div id="settings-gemini-proxy-status" role="status" class="settings-help" style="margin:5px 0 0 23px;">Checking Gemini CLI proxy status…</div>
                     </div>
                 </div>
 
                 <!-- Code Merger Settings -->
-                <div id="settings-sec-code-merger" style="display: none; margin-bottom: 16px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Code Merger Settings</div>
-                    <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <label for="settings-cm-popover-width" style="font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap;">Popover Width</label>
-                            <input type="number" id="settings-cm-popover-width" step="20" min="320" max="900" value="480"
-                                style="width: 64px; height: 26px; padding: 2px 6px; font-size: 0.8rem; background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 4px; outline: none; text-align: center;"
-                                onfocus="this.style.borderColor='#22d3ee'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size: 0.72rem; color: var(--text-muted);">px</span>
+                <div id="settings-sec-code-merger" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">Code Merger Settings</div>
+                    <div class="settings-card">
+                        <div class="settings-grid-3">
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-cm-popover-width">Popover Width</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-cm-popover-width" class="settings-num" step="20" min="320" max="900" value="480"><span class="settings-unit">px</span></span>
+                            </div>
                         </div>
                     </div>
                 </div>
 
                 <!-- Tab 6: Current Workspace Badge -->
-                <div id="settings-sec-badge" style="display: none; margin-bottom: 16px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;">Current Workspace Badge</div>
-                    <div style="display: flex; flex-direction: row; flex-wrap: wrap; gap: 16px; align-items: center;">
-                        <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 120px;">
-                            <label style="font-size: 0.78rem; color: var(--text-secondary); flex-shrink: 0;">Label text</label>
-                            <input type="text" id="settings-cur-badge-text" value="current" maxlength="20"
-                                style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:4px 8px; font-size:0.8rem; outline:none;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <label style="font-size: 0.78rem; color: var(--text-secondary); flex-shrink: 0;">Font size</label>
-                            <input type="number" id="settings-cur-badge-size" value="10" min="8" max="18" step="1"
-                                style="width:50px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:4px 8px; font-size:0.8rem; outline:none;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size:0.72rem; color:var(--text-muted); margin-left:-4px;">px</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <label style="font-size: 0.78rem; color: var(--text-secondary); flex-shrink: 0;">Radius</label>
-                            <input type="number" id="settings-cur-badge-radius" value="4" min="0" max="20" step="1"
-                                style="width:50px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:4px 8px; font-size:0.8rem; outline:none;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <span style="font-size:0.72rem; color:var(--text-muted); margin-left:-4px;">px</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 6px;">
-                            <input type="checkbox" id="settings-cur-badge-bold" checked style="width:14px; height:14px; cursor:pointer; accent-color:var(--accent-color); margin:0; flex-shrink:0;">
-                            <label for="settings-cur-badge-bold" style="font-size:0.78rem; color:var(--text-primary); cursor:pointer; user-select:none; margin:0;">Bold text</label>
+                <div id="settings-sec-badge" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">Current Workspace Badge</div>
+                    <div class="settings-card">
+                        <div class="settings-grid-2">
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-cur-badge-text">Label text</label>
+                                <input type="text" id="settings-cur-badge-text" class="settings-input" value="current" maxlength="20" style="width:130px;max-width:55%;">
+                            </div>
+                            <label class="settings-check" data-setting-item style="height:100%;align-items:center;"><input type="checkbox" id="settings-cur-badge-bold" checked><span>Bold text</span></label>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-cur-badge-size">Font size</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-cur-badge-size" class="settings-num" value="10" min="8" max="18" step="1"><span class="settings-unit">px</span></span>
+                            </div>
+                            <div class="settings-field-card" data-setting-item>
+                                <label for="settings-cur-badge-radius">Corner radius</label>
+                                <span class="settings-input-unit"><input type="number" id="settings-cur-badge-radius" class="settings-num" value="4" min="0" max="20" step="1"><span class="settings-unit">px</span></span>
+                            </div>
                         </div>
                     </div>
                 </div>
 
                 <!-- Tab 9: File Extension Icons -->
-                <div id="settings-sec-icons" style="display: none; margin-bottom: 16px; padding: 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px;">
-                    <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">File Extension Icons</div>
-                    <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 12px;">Map file extensions to custom SVG elements. Separate multiple extensions with commas.</div>
+                <div id="settings-sec-icons" class="settings-section" style="display: none;">
+                    <div class="settings-section-title">File Extension Icons</div>
+                    <div class="settings-help" style="margin:0 0 10px;">Map file extensions to custom SVG elements. Separate multiple extensions with commas.</div>
                     
                     <!-- List of existing mappings -->
-                    <div id="extension-icons-list" style="min-height: 160px; max-height: 240px; overflow-y: auto; margin-bottom: 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-main); display: flex; flex-direction: column;">
+                    <div id="extension-icons-list" style="min-height: 150px; max-height: 230px; overflow-y: auto; margin-bottom: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-sidebar); display: flex; flex-direction: column;">
                         <!-- Mappings will be injected here dynamically -->
                     </div>
                     
                     <!-- Add new mapping form -->
-                    <div style="padding: 10px; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">
-                        <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-primary);">Add New Icon Mapping</div>
-                        <div style="display: flex; gap: 8px; flex-direction: column;">
-                            <input type="text" id="new-ext-input" placeholder="Extensions (e.g. .txt, .log)" style="padding: 6px 10px; font-size: 0.8rem; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
-                            <textarea id="new-svg-input" placeholder="SVG Code (e.g. <svg>...</svg>)" style="height: 70px; padding: 6px 10px; font-size: 0.75rem; font-family: 'Fira Code', monospace; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none; resize: none;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"></textarea>
-                        </div>
-                        <button type="button" class="btn btn-primary" onclick="addExtensionIconMapping()" style="align-self: flex-end; padding: 5px 12px; font-size: 0.78rem;">Add Mapping</button>
+                    <div class="settings-card" data-setting-item style="display: flex; flex-direction: column; gap: 8px;">
+                        <div class="settings-card-title" style="margin-bottom:0;">Add New Icon Mapping</div>
+                        <input type="text" id="new-ext-input" class="settings-input" placeholder="Extensions (e.g. .txt, .log)" style="width:100%;">
+                        <textarea id="new-svg-input" placeholder="SVG Code (e.g. <svg>...</svg>)" style="height: 68px; padding: 6px 10px; font-size: 0.74rem; font-family: 'Fira Code', monospace; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none; resize: vertical;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"></textarea>
+                        <button type="button" class="btn btn-primary" onclick="addExtensionIconMapping()" style="align-self: flex-end; padding: 5px 12px; font-size: 0.76rem;">Add Mapping</button>
                     </div>
                 </div>
 
 
 
-                <div class="form-actions" style="margin-top: 10px; border-top: 1px solid var(--border-color); padding-top: 14px; gap: 8px; display: flex; justify-content: flex-end;">
-                    <button type="button" class="btn btn-secondary" onclick="closeSettingsModal()" style="padding: 6px 14px; font-size: 0.8rem;">Cancel</button>
-                    <button type="submit" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.8rem;">Save Settings</button>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeSettingsModal()" style="padding: 6px 14px; font-size: 0.78rem;">Cancel</button>
+                    <button type="submit" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.78rem;">Save Settings</button>
                 </div>
             </form>
             </div>
@@ -16842,12 +17161,20 @@ npm run build:app</pre>
             updateAutoScrollBtn();
         }
 
-        function switchSettingsTab(tabName) {
-            const tabs = ['general', 'layout', 'project-checks', 'notifications', 'behavior', 'voice', 'ai', 'ai-usage', 'code-merger', 'badge', 'icons'];
-            tabs.forEach(t => {
+        const SETTINGS_TABS = ['general', 'layout', 'project-checks', 'notifications', 'behavior', 'voice', 'ai', 'ai-usage', 'code-merger', 'badge', 'icons'];
+        let _activeSettingsTab = 'general';
+
+        function switchSettingsTab(tabName, options = {}) {
+            _activeSettingsTab = tabName;
+            const searchInput = document.getElementById('settings-search-input');
+            if (!options.keepSearch && searchInput && searchInput.value.trim()) {
+                searchInput.value = '';
+                filterSettingsItems('');
+            }
+            SETTINGS_TABS.forEach(t => {
                 const el = document.getElementById(`settings-sec-${t}`);
                 if (el) el.style.display = t === tabName ? 'block' : 'none';
-                
+
                 const btn = document.getElementById(`settings-tab-btn-${t}`);
                 if (btn) {
                     btn.classList.toggle('active', t === tabName);
@@ -16855,9 +17182,114 @@ npm run build:app</pre>
                     else btn.removeAttribute('aria-current');
                 }
             });
+            const emptyState = document.getElementById('settings-search-empty');
+            if (emptyState) emptyState.style.display = 'none';
             if (tabName === 'icons') {
                 renderExtensionIconsList();
             }
+        }
+
+        function clearSettingsSearch() {
+            const input = document.getElementById('settings-search-input');
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+            filterSettingsItems('');
+        }
+
+        function filterSettingsItems(rawQuery) {
+            const query = String(rawQuery || '').trim().toLowerCase();
+            const clearBtn = document.getElementById('settings-search-clear');
+            const countEl = document.getElementById('settings-search-count');
+            const emptyState = document.getElementById('settings-search-empty');
+
+            if (clearBtn) clearBtn.style.display = query ? 'inline-flex' : 'none';
+
+            if (!query) {
+                if (countEl) countEl.textContent = '';
+                if (emptyState) emptyState.style.display = 'none';
+                SETTINGS_TABS.forEach(t => {
+                    const sec = document.getElementById(`settings-sec-${t}`);
+                    const btn = document.getElementById(`settings-tab-btn-${t}`);
+                    if (btn) {
+                        btn.classList.remove('search-has-match', 'search-no-match');
+                    }
+                    if (!sec) return;
+                    sec.querySelectorAll('.settings-search-hidden').forEach(el => el.classList.remove('settings-search-hidden'));
+                    sec.querySelectorAll('.settings-search-hit').forEach(el => el.classList.remove('settings-search-hit'));
+                    sec.style.display = t === _activeSettingsTab ? 'block' : 'none';
+                });
+                return;
+            }
+
+            const terms = query.split(/\s+/).filter(Boolean);
+            let totalMatches = 0;
+
+            SETTINGS_TABS.forEach(t => {
+                const sec = document.getElementById(`settings-sec-${t}`);
+                const btn = document.getElementById(`settings-tab-btn-${t}`);
+                if (!sec) return;
+
+                const navLabel = (btn?.dataset.label || '').toLowerCase();
+                const sectionTitle = (sec.querySelector('.settings-section-title')?.textContent || '').toLowerCase();
+                const sectionHay = `${navLabel} ${sectionTitle}`;
+                const sectionMatch = terms.every(term => sectionHay.includes(term));
+
+                const items = Array.from(sec.querySelectorAll('[data-setting-item]'));
+                let secMatches = 0;
+
+                sec.querySelectorAll('.settings-search-hidden').forEach(el => el.classList.remove('settings-search-hidden'));
+                sec.querySelectorAll('.settings-search-hit').forEach(el => el.classList.remove('settings-search-hit'));
+
+                if (t === 'ai-usage') {
+                    const cards = Array.from(sec.querySelectorAll(':scope > div')).filter(d => !d.classList.contains('settings-section-title'));
+                    cards.forEach(card => {
+                        const text = `${sectionHay} ${card.textContent || ''}`.toLowerCase();
+                        if (sectionMatch || terms.every(term => text.includes(term))) {
+                            secMatches += 1;
+                            if (!sectionMatch) card.classList.add('settings-search-hit');
+                        } else {
+                            card.classList.add('settings-search-hidden');
+                        }
+                    });
+                } else if (items.length > 0) {
+                    items.forEach(item => {
+                        const card = item.closest('.settings-card');
+                        const cardTitle = (card?.querySelector('.settings-card-title')?.textContent || '').toLowerCase();
+                        const text = `${sectionHay} ${cardTitle} ${item.textContent || ''} ${item.getAttribute('placeholder') || ''}`.toLowerCase();
+                        const matched = sectionMatch || terms.every(term => text.includes(term));
+                        if (matched) {
+                            secMatches += 1;
+                            if (!sectionMatch) item.classList.add('settings-search-hit');
+                        } else {
+                            item.classList.add('settings-search-hidden');
+                        }
+                    });
+                    sec.querySelectorAll('.settings-card').forEach(card => {
+                        const cardItems = Array.from(card.querySelectorAll('[data-setting-item]'));
+                        if (cardItems.length > 0 && cardItems.every(el => el.classList.contains('settings-search-hidden'))) {
+                            card.classList.add('settings-search-hidden');
+                        }
+                    });
+                } else {
+                    const text = `${sectionHay} ${sec.textContent || ''}`.toLowerCase();
+                    if (sectionMatch || terms.every(term => text.includes(term))) {
+                        secMatches = 1;
+                    }
+                }
+
+                const hasMatch = secMatches > 0;
+                sec.style.display = hasMatch ? 'block' : 'none';
+                if (hasMatch) totalMatches += secMatches;
+                if (btn) {
+                    btn.classList.toggle('search-has-match', hasMatch);
+                    btn.classList.toggle('search-no-match', !hasMatch);
+                }
+            });
+
+            if (countEl) countEl.textContent = totalMatches === 1 ? '1 match' : `${totalMatches}`;
+            if (emptyState) emptyState.style.display = totalMatches === 0 ? 'block' : 'none';
         }
 
         function openSettingsModal() {
@@ -16959,7 +17391,12 @@ npm run build:app</pre>
             document.getElementById('settings-ai-chat-font-size').value = localStorage.getItem('ai-chat-font-size') || '12';
 
             document.getElementById('settings-modal').classList.add('show');
-            switchSettingsTab('general');
+            const settingsSearchInput = document.getElementById('settings-search-input');
+            if (settingsSearchInput) {
+                settingsSearchInput.value = '';
+                filterSettingsItems('');
+            }
+            switchSettingsTab('general', { keepSearch: true });
         }
 
         function closeSettingsModal() {
