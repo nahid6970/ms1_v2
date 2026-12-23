@@ -5688,8 +5688,77 @@ _MODEL_PREFS_LOCK = Lock()
 _ACCOUNT_USAGE_LOCK = Lock()
 
 
+_BDT_TZ = dt.timezone(dt.timedelta(hours=6), name="BDT")
+
+
+def _us_pacific_offset(utc_now: dt.datetime) -> Tuple[dt.timedelta, str, bool]:
+    """Fallback US Pacific DST rule (2nd Sun Mar 02:00 PST -> 1st Sun Nov 02:00 PDT)."""
+    y = utc_now.year
+    mar1 = dt.datetime(y, 3, 1, tzinfo=dt.timezone.utc)
+    # 2nd Sunday in March: 02:00 PST == 10:00 UTC
+    first_sun_mar = 1 + ((6 - mar1.weekday()) % 7)
+    dst_start = dt.datetime(y, 3, first_sun_mar + 7, 10, 0, tzinfo=dt.timezone.utc)
+    nov1 = dt.datetime(y, 11, 1, tzinfo=dt.timezone.utc)
+    # 1st Sunday in November: 02:00 PDT == 09:00 UTC
+    first_sun_nov = 1 + ((6 - nov1.weekday()) % 7)
+    dst_end = dt.datetime(y, 11, first_sun_nov, 9, 0, tzinfo=dt.timezone.utc)
+    if dst_start <= utc_now < dst_end:
+        return dt.timedelta(hours=-7), "PDT", True
+    return dt.timedelta(hours=-8), "PST", False
+
+
+def _pacific_now(utc_now: Optional[dt.datetime] = None) -> dt.datetime:
+    """Return current datetime in America/Los_Angeles (with pure-Python US DST fallback)."""
+    now_utc = utc_now.astimezone(dt.timezone.utc) if utc_now else dt.datetime.now(dt.timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+
+        return now_utc.astimezone(ZoneInfo("America/Los_Angeles"))
+    except Exception:
+        offset, label, _ = _us_pacific_offset(now_utc)
+        return now_utc.astimezone(dt.timezone(offset, name=label))
+
+
+def _get_quota_reset_info(utc_now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """Compute Google AI Studio daily quota day (midnight PT) and BDT reset timetable."""
+    now_utc = utc_now.astimezone(dt.timezone.utc) if utc_now else dt.datetime.now(dt.timezone.utc)
+    pt_now = _pacific_now(now_utc)
+    next_pt_date = pt_now.date() + dt.timedelta(days=1)
+    try:
+        from zoneinfo import ZoneInfo
+
+        pt_tz = ZoneInfo("America/Los_Angeles")
+        next_reset_pt = dt.datetime(next_pt_date.year, next_pt_date.month, next_pt_date.day, 0, 0, tzinfo=pt_tz)
+        tz_label = pt_now.tzname() or ("PDT" if bool(pt_now.dst()) else "PST")
+        is_dst = bool(pt_now.dst())
+    except Exception:
+        next_approx_utc = dt.datetime(next_pt_date.year, next_pt_date.month, next_pt_date.day, 8, 0, tzinfo=dt.timezone.utc)
+        next_off, _, _ = _us_pacific_offset(next_approx_utc)
+        next_reset_pt = dt.datetime(
+            next_pt_date.year, next_pt_date.month, next_pt_date.day, 0, 0, tzinfo=dt.timezone(next_off)
+        )
+        _, tz_label, is_dst = _us_pacific_offset(now_utc)
+
+    next_reset_bdt = next_reset_pt.astimezone(_BDT_TZ)
+    remaining_secs = max(0, int((next_reset_pt.astimezone(dt.timezone.utc) - now_utc).total_seconds()))
+    rem_h, rem_m = divmod(remaining_secs // 60, 60)
+    countdown = f"{rem_h}h {rem_m:02d}m"
+    # Display reset time in BDT based on the *next* reset (and current PT label)
+    reset_hour_12 = next_reset_bdt.strftime("%I:%M %p").lstrip("0")
+    reset_bdt_label = f"{reset_hour_12} BDT"
+    return {
+        "pt_date": pt_now.strftime("%Y-%m-%d"),
+        "tz_label": tz_label,
+        "is_dst": is_dst,
+        "reset_bdt": reset_bdt_label,
+        "next_reset_bdt": next_reset_bdt,
+        "countdown": countdown,
+    }
+
+
 def _today_iso_date() -> str:
-    return time.strftime("%Y-%m-%d")
+    """Return active quota day in Pacific Time (resets midnight PT / 1 PM PDT or 2 PM PST BDT)."""
+    return _pacific_now().strftime("%Y-%m-%d")
 
 
 def record_account_model_usage(account_name: str, model_name_value: str, amount: int = 1) -> None:
@@ -5912,12 +5981,17 @@ def _show_usage_account_detail(
 
     def get_header(rows: List[Dict[str, Any]]) -> List[str]:
         w = get_widths(rows)
+        reset_info = _get_quota_reset_info()
         summary = (
             f"  {_ansi_wrap('Account:', '1;36')} {account_name}   "
             f"{_ansi_wrap('Today:', '1;36')} {today_total}   "
             f"{_ansi_wrap('Overall:', '1;36')} {overall_total}   "
-            f"{_ansi_wrap('Date:', '1;36')} {today_str}   "
+            f"{_ansi_wrap('Quota Day:', '1;36')} {today_str} ({reset_info['tz_label']})   "
             f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(cur_sort, 'Today')}"
+        )
+        reset_line = (
+            f"  {_ansi_wrap('Reset:', '90')} daily {reset_info['reset_bdt']} "
+            f"(midnight {reset_info['tz_label']})  |  next in {reset_info['countdown']}"
         )
         h_idx = _ansi_wrap(f"{'#':>2}", "1;36")
         h_mod = _ansi_wrap(f"{'Model':<{w['model']}}", "1;36")
@@ -5925,7 +5999,7 @@ def _show_usage_account_detail(
         h_all = _ansi_wrap(f"{'Overall':>7}", "1;36")
         h_pct = _ansi_wrap(f"{'Share':>6}", "1;36")
         h_bar = _ansi_wrap(f"{'Bar':<{bar_w}}", "1;36")
-        return [summary, "", f"  {h_idx}  {h_mod}  {h_tod}  {h_all}  {h_pct}  {h_bar}"]
+        return [summary, _ansi_wrap(reset_line, "90"), "", f"  {h_idx}  {h_mod}  {h_tod}  {h_all}  {h_pct}  {h_bar}"]
 
     while True:
         widths = get_widths(model_rows)
@@ -6041,6 +6115,7 @@ def show_usage_interactive(filter_account: str = "", active_account: str = "") -
             (int(r["overall_total"]) for r in non_all_rows), default=1
         )
 
+        reset_info = _get_quota_reset_info()
         filter_badge = f"   {_ansi_wrap('Filter:', '1;36')} {filter_account}" if filter_account else ""
         updated_badge = f"   {_ansi_wrap('Updated:', '90')} {_ansi_wrap(updated_at, '90')}" if updated_at else ""
         summary_line = (
@@ -6048,9 +6123,14 @@ def show_usage_interactive(filter_account: str = "", active_account: str = "") -
             f"{_ansi_wrap('Today:', '1;36')} {grand_today}   "
             f"{_ansi_wrap('Overall:', '1;36')} {grand_overall}   "
             f"{_ansi_wrap('Accounts:', '1;36')} {len(non_all_rows)}   "
-            f"{_ansi_wrap('Date:', '1;36')} {today_str}   "
+            f"{_ansi_wrap('Quota Day:', '1;36')} {today_str} ({reset_info['tz_label']})   "
             f"{_ansi_wrap('Sort:', '1;36')} {sort_labels.get(sort_mode, 'Today')}"
             f"{filter_badge}{updated_badge}"
+        )
+        reset_line = _ansi_wrap(
+            f"  Reset: daily {reset_info['reset_bdt']} (midnight {reset_info['tz_label']})  |  "
+            f"next in {reset_info['countdown']}  |  PDT: 1:00 PM BDT / PST: 2:00 PM BDT",
+            "90",
         )
 
         h_idx = _ansi_wrap(f"{'#':>2}", "1;36")
@@ -6062,6 +6142,7 @@ def show_usage_interactive(filter_account: str = "", active_account: str = "") -
         h_cur = _ansi_wrap("Cur", "1;36")
         header_lines = [
             summary_line,
+            reset_line,
             "",
             f"  {h_idx}  {h_acc}  {h_tod}  {h_all}  {h_top}  {h_bar}  {h_cur}",
         ]
@@ -6193,8 +6274,13 @@ def print_account_usage_overview(filter_account: str = "", active_account: str =
         warn(f"No usage found matching account '{filter_account}'.")
         return
 
+    reset_info = _get_quota_reset_info()
     print()
-    title(f"Model Usage Per Account (Today: {today_str})")
+    title(f"Model Usage Per Account (Quota Day: {today_str} {reset_info['tz_label']})")
+    print(
+        f"Reset schedule: daily {reset_info['reset_bdt']} (midnight {reset_info['tz_label']}) "
+        f"| next in {reset_info['countdown']} (PDT: 1:00 PM BDT / PST: 2:00 PM BDT)"
+    )
     for acc_name, entry in matched:
         if not isinstance(entry, dict):
             continue

@@ -51,7 +51,7 @@ Per-account daily & overall counts are stored separately in:
 ```
 C:\Users\nahid\delta\ms1\Gemini_CLI\account_usage.json
 ```
-(auto-resets each account's `today` bucket when the date changes; gitignored).
+(auto-resets each account's `today` bucket at **midnight Pacific Time** — **1:00 PM BDT** during US DST/PDT and **2:00 PM BDT** during US Standard Time/PST, matching Google AI Studio's free API quota reset; gitignored).
 
 ### Method 2: In `/mm` Model Picker
 ```bash

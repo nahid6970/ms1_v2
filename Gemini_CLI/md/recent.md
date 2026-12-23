@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-23] - Switch `/usage` daily reset to Pacific midnight (BDT DST-aware timetable)
+**What We Accomplished:**
+- Added `_BDT_TZ`, `_us_pacific_offset()`, `_pacific_now()`, and `_get_quota_reset_info()` in `gemini_cli.py` (uses `ZoneInfo("America/Los_Angeles")` with a pure-Python US DST fallback).
+- Updated `_today_iso_date()` to track the active quota day in Pacific Time so `account_usage.json`'s `today` bucket resets automatically at midnight PT (`1:00 PM BDT` during US PDT / `2:00 PM BDT` during US PST).
+- Added the live reset timetable & countdown line (`Reset: daily ... BDT (midnight PST/PDT) | next in ...`) to `/usage` overview, detail view, and plain-text fallback.
+- Updated `md/USAGE_TRACKING_GUIDE.md` and `md/recent.md`.
+**Files Modified:** `gemini_cli.py`, `md/USAGE_TRACKING_GUIDE.md`, `md/recent.md`.
+
 ## [2026-12-23] - Color-coded, compact `--proxy` terminal output
 **What We Accomplished:**
 - Added `_PROXY_LOG_LOCK`, `_stderr_ansi_wrap()`, `_shorten_proxy_error_reason()`, `_format_proxy_kv()`, and `_write_proxy_line()` in `gemini_cli.py`.
