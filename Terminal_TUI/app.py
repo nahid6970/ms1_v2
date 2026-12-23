@@ -391,6 +391,14 @@ def _resolve_gemini_proxy_password() -> str:
     return ''
 
 
+def _get_gemini_proxy_auto_start() -> bool:
+    """Return True unless gemini_proxy.auto_start is explicitly set to False."""
+    cfg = get_config_val('gemini_proxy', default_factory=dict)
+    if isinstance(cfg, dict) and isinstance(cfg.get('auto_start'), bool):
+        return cfg['auto_start']
+    return True
+
+
 def _ensure_gemini_proxy_running() -> tuple:
     """Auto-check and, if needed, start the local Gemini_CLI --proxy process.
 
@@ -403,8 +411,7 @@ def _ensure_gemini_proxy_running() -> tuple:
     if _is_gemini_proxy_reachable(proxy_url):
         return True, 'running'
 
-    cfg = get_config_val('gemini_proxy', default_factory=dict)
-    if isinstance(cfg, dict) and cfg.get('auto_start', True) is False:
+    if not _get_gemini_proxy_auto_start():
         return False, 'auto_start_disabled'
 
     from urllib.parse import urlparse
@@ -12263,17 +12270,33 @@ def _load_models_from_usage_counts():
         return []
 
 
-@app.route('/api/ai/proxy-status', methods=['GET'])
+@app.route('/api/ai/proxy-status', methods=['GET', 'POST'])
 def api_ai_proxy_status():
-    """Check (and optionally auto-start if ?ensure=1) the local Gemini_CLI failover proxy."""
-    ensure = request.args.get('ensure', '0') in {'1', 'true', 'yes'}
+    """Check (or ?ensure=1 to auto-start) and update auto_start for the local Gemini_CLI proxy."""
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        if 'autoStart' not in payload or not isinstance(payload.get('autoStart'), bool):
+            return jsonify({'error': 'autoStart must be true or false.'}), 400
+        cfg = get_config_val('gemini_proxy', default_factory=dict)
+        updated = dict(cfg) if isinstance(cfg, dict) else {}
+        updated['auto_start'] = payload['autoStart']
+        set_config_val('gemini_proxy', updated)
+
+    ensure = request.method == 'GET' and request.args.get('ensure', '0') in {'1', 'true', 'yes'}
     proxy_url, _proxy_key, proxy_enabled = _get_gemini_proxy_config()
+    auto_start = _get_gemini_proxy_auto_start()
     if ensure:
         running, status = _ensure_gemini_proxy_running()
     else:
         running = _is_gemini_proxy_reachable(proxy_url) if (proxy_enabled and proxy_url) else False
-        status = 'running' if running else ('disabled' if not proxy_enabled else 'stopped')
-    return jsonify({'running': running, 'status': status, 'url': proxy_url, 'enabled': proxy_enabled})
+        status = 'running' if running else ('disabled' if not proxy_enabled else ('auto_start_disabled' if not auto_start else 'stopped'))
+    return jsonify({
+        'running': running,
+        'status': status,
+        'url': proxy_url,
+        'enabled': proxy_enabled,
+        'autoStart': auto_start,
+    })
 
 
 @app.route('/api/ai/models', methods=['GET'])

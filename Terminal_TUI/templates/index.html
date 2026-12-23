@@ -5047,6 +5047,14 @@
                             <label for="settings-ai-dropdown-reverse" style="font-size: 0.78rem; font-weight: 500; cursor: pointer; user-select: none; color: var(--text-primary); margin: 0; white-space: nowrap;">Show AI Dropdowns Above Trigger</label>
                         </div>
                     </div>
+                    <!-- Gemini CLI Proxy Settings -->
+                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05);">
+                        <label for="settings-gemini-proxy-auto-start" style="display: flex; align-items: flex-start; gap: 8px; font-size: 0.78rem; color: var(--text-primary); cursor: pointer;">
+                            <input type="checkbox" id="settings-gemini-proxy-auto-start" onchange="saveGeminiProxyAutoStart(this.checked)" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent-color); margin: 1px 0 0; flex-shrink: 0;">
+                            <span><strong>Auto-start Gemini CLI proxy</strong><br><span style="font-size: 0.68rem; color: var(--text-muted);">Automatically start <code>gemini_cli.py --proxy</code> at app launch and before proxied AI requests when it isn't running. Turning this off only stops auto-starting; it does not close a running proxy.</span></span>
+                        </label>
+                        <div id="settings-gemini-proxy-status" role="status" style="margin: 5px 0 0 24px; font-size: 0.66rem; color: var(--text-muted);">Checking Gemini CLI proxy status…</div>
+                    </div>
                 </div>
 
                 <!-- Code Merger Settings -->
@@ -7985,6 +7993,54 @@ npm run build:app</pre>
         let codexLimitsRefreshQueued = false;
         let kiroUsageLoadInFlight = false;
         let kiroUsageRefreshQueued = false;
+
+        function _formatGeminiProxyStatusText(data) {
+            const url = data.url ? ` (${data.url})` : '';
+            if (!data.enabled) return `Proxy is disabled in tui_config.json${url}.`;
+            if (data.running) return data.autoStart
+                ? `Proxy is running${url}. Auto-start is on.`
+                : `Proxy is running${url}. Auto-start is off.`;
+            return data.autoStart
+                ? `Proxy is stopped${url}. Auto-start is on.`
+                : `Proxy is stopped${url}. Auto-start is off.`;
+        }
+
+        async function loadGeminiProxySettings() {
+            const checkbox = document.getElementById('settings-gemini-proxy-auto-start');
+            const status = document.getElementById('settings-gemini-proxy-status');
+            if (!checkbox) return;
+            try {
+                const response = await fetch('/api/ai/proxy-status', { cache: 'no-store' });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load Gemini CLI proxy settings.');
+                checkbox.checked = data.autoStart !== false;
+                if (status) status.textContent = _formatGeminiProxyStatusText(data);
+            } catch (error) {
+                if (status) status.textContent = `Gemini CLI proxy status unavailable: ${String(error.message || error)}`;
+            }
+        }
+
+        async function saveGeminiProxyAutoStart(enabled) {
+            const checkbox = document.getElementById('settings-gemini-proxy-auto-start');
+            const status = document.getElementById('settings-gemini-proxy-status');
+            if (checkbox) checkbox.disabled = true;
+            try {
+                const response = await fetch('/api/ai/proxy-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ autoStart: Boolean(enabled) }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not save Gemini CLI proxy setting.');
+                if (checkbox) checkbox.checked = data.autoStart !== false;
+                if (status) status.textContent = _formatGeminiProxyStatusText(data);
+            } catch (error) {
+                if (checkbox) checkbox.checked = !enabled;
+                if (status) status.textContent = `Could not save setting: ${String(error.message || error)}`;
+            } finally {
+                if (checkbox) checkbox.disabled = false;
+            }
+        }
 
         async function loadAIResetWarmupSettings() {
             const checkbox = document.getElementById('settings-ai-reset-warmup-enabled');
@@ -16811,6 +16867,7 @@ npm run build:app</pre>
             loadCodexUsageAccounts().catch(() => {});
             loadAIResetWarmupSettings();
             loadDefaultCliAccountSettings();
+            loadGeminiProxySettings();
             const rcloneFg = localStorage.getItem('rclone-button-fg') || '#60a5fa';
             const rcloneBg = localStorage.getItem('rclone-button-bg') || '#1e3a5f';
             document.getElementById('settings-rclone-color-fg').value = rcloneFg;
