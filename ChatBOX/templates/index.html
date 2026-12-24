@@ -1027,9 +1027,15 @@
   }
   .c-select-btn:hover { background: #1c2027; color: #fff; }
   .c-select-btn svg { width: 14px; height: 14px; opacity: 0.9; }
-  .c-select-btn.access-full { color: #d1d5db; }
-  .c-select-btn.access-ask { color: #fbbf24; }
-  .c-select-btn.access-read { color: #38bdf8; }
+  .c-select-btn.access-full {
+    color: #fca5a5;
+    background: rgba(220, 38, 38, 0.12);
+    border: 1px solid rgba(248, 113, 113, 0.34);
+  }
+  .c-select-btn.access-full svg { color: #fb7185; }
+  .c-select-btn.access-full:hover { color: #fecaca; background: rgba(220, 38, 38, 0.2); border-color: rgba(248, 113, 113, 0.55); }
+  .c-select-btn.access-ask { color: #fbbf24; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); }
+  .c-select-btn.access-read { color: #7dd3fc; background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); }
 
   .pct-pill {
     display: inline-flex;
