@@ -4754,7 +4754,22 @@ class ScriptMonitorListDialog(QDialog):
             cmd = f'{runner} "{script_target}"'
             if args:
                 cmd = f'{cmd} {args}'
-            subprocess.Popen(cmd, shell=True)
+            runner_tokens = _tokenize_args(runner)
+            runner_exe = os.path.basename(runner_tokens[0]).lower() if runner_tokens else ""
+            is_windowless = runner_exe in ("pythonw", "pythonw.exe")
+            is_direct_python = runner_exe in ("python", "python.exe", "pythonw", "pythonw.exe", "py", "py.exe")
+            popen_kwargs = {}
+            if sys.platform == "win32":
+                if is_windowless:
+                    popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+                else:
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = 1  # SW_SHOWNORMAL
+                    popen_kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+                    popen_kwargs["startupinfo"] = si
+            use_shell = not (sys.platform == "win32" and is_direct_python)
+            subprocess.Popen(cmd, shell=use_shell, **popen_kwargs)
             logging.info(f"Launched script monitor action: {cmd}")
         except Exception as e:
             logging.error(f"Failed to launch script {script_path}: {e}")
