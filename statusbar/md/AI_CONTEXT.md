@@ -19,6 +19,10 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 - Rebuild the executable after source changes; close it first if release files are locked.
 - Settings includes **Build Gemini Live**, which closes Gemini Live, opens a visible Command Prompt in the `gemini-live-app` project directory, and runs `npm run build:app`. The terminal waits briefly for the app process to exit and stays open after the build so its output remains visible.
 
+## Script monitor
+- The status-bar script monitor stores per-script launch arguments in `script_args` and runner choices in `script_runners` in `mypygui_config.json`. Preserve and pass these settings for individual launches and **Run all stopped**.
+- Running detection uses the script target plus configured argument tokens; status labels include configured arguments. On Windows, direct Python runners use `Popen` without a shell so visible Python runners can open a new console and `pythonw` can remain windowless.
+
 ## Conversation behavior
 - Voice mode uses Gemini Live for speech input and Live responses.
 - Text mode still sends microphone audio to Gemini Live for transcription; transcripts and typed messages go to the selected text model, whose response is shown as text.

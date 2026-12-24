@@ -16,6 +16,11 @@
 ## MyPyGUI status-bar utilities
 **Status:** Existing project functionality. Main code is `mypygui_qt.py`; settings/config and long-form history are in the project root.
 
+### Script monitor
+- The monitor can launch configured scripts with per-script command-line arguments and runner selection. Arguments are saved in `script_args` in the local config and are passed by both individual **Run** actions and **Run all stopped**.
+- Running status checks the configured script target and arguments, so separate invocations of the same script can be tracked. The status text also shows configured arguments.
+- On Windows, Python runners open a visible console; `pythonw` starts without one. Direct Python launches avoid shell mediation so the console settings apply.
+
 ## Recent status-bar features (through `caa85d7`)
 - Voice Input menu launches Gemini Live; stale voice callback closures were fixed, typing lag was reduced, and duplicate/dead Python UI code was removed.
 - Gemini Live supports Voice, Text, and CLI modes, independent model selectors, persistent conversations with rename/delete, retry/regenerate and edit/resend, prompt history, mini mode, and model labels on assistant replies.

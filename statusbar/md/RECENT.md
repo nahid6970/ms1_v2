@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-24] Script monitor arguments and Python console handling
+**What We Accomplished:** Added an **Arguments** field to each monitored script so the monitor can save and pass command-line options when launching scripts, including through **Run all stopped**. Process detection now checks configured arguments as well as the script target, and the status display includes configured arguments. Added the Gemini CLI proxy script to the monitor configuration. Windows Python launches use a new console for visible runners, while `pythonw` uses no console; direct Python runners bypass the shell to apply those settings correctly.
+
+**Files Modified:** `statusbar/mypygui_qt.py`, `statusbar/mypygui_config.json`.
+
 ## [2026-12-23] Reliable visible build terminal
 **What We Accomplished:** Fixed the **Build Gemini Live** Settings action to open one visible Command Prompt directly and run `npm run build:app` after Gemini Live exits. Removed Windows Terminal command parsing and temporary script path failures; the Command Prompt remains open after the build so its output can be reviewed. Closed the stale terminal/cmd processes left by earlier launcher attempts.
 
