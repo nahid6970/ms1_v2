@@ -3113,5 +3113,15 @@
     },
     "script_runners": {
         "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "python"
-    }
+    },
+    "komorebi_auto_resize_enabled": true,
+    "komorebi_resize_rules": [
+        {
+            "enabled": true,
+            "kind": "Title",
+            "matching_strategy": "Contains",
+            "id": "Messenger | Facebook - Google Chrome",
+            "resize_file": ""
+        }
+    ]
 }

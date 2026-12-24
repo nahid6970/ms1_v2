@@ -23,6 +23,11 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 - The status-bar script monitor stores per-script launch arguments in `script_args` and runner choices in `script_runners` in `mypygui_config.json`. Preserve and pass these settings for individual launches and **Run all stopped**.
 - Running detection uses the script target plus configured argument tokens; status labels include configured arguments. On Windows, direct Python runners use `Popen` without a shell so visible Python runners can open a new console and `pythonw` can remain windowless.
 
+## Komorebi integration
+- `KomorebiWidget` subscribes to Komorebi events via a named pipe (`_komorebi_event_listener` → `_komorebi_handle_event_line`).
+- Auto-resize rules are stored in `mypygui_config.json` under `komorebi_auto_resize_enabled` (bool) and `komorebi_resize_rules` (list of `{enabled, kind, matching_strategy, id, resize_file}`), with saved layout snapshots under `komorebi_resizes/`.
+- `_komorebi_check_auto_resize(state)` runs on incoming event-pipe state snapshots (skipped when `is_paused` is true) and tracks active `(workspace_index, rule_index)` pairs with a 1.5s cooldown so dynamic title changes (e.g. unread counts) do not re-trigger `load-resize` continuously.
+
 ## Conversation behavior
 - Voice mode uses Gemini Live for speech input and Live responses.
 - Text mode still sends microphone audio to Gemini Live for transcription; transcripts and typed messages go to the selected text model, whose response is shown as text.

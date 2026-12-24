@@ -2051,6 +2051,117 @@ def _komorebi_item_sig(item):
         return None
 
 
+_KOMOREBI_RESIZE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "komorebi_resizes")
+_komorebi_resize_lock = threading.Lock()
+_komorebi_resize_last_applied = {}  # {(ws_idx, rule_idx): timestamp}
+_komorebi_resize_active_keys = set()  # {(ws_idx, rule_idx)} currently matched on workspace
+
+
+def _komorebi_get_resize_rules():
+    cfg = load_config()
+    enabled = bool(cfg.get("komorebi_auto_resize_enabled", True))
+    rules = cfg.get("komorebi_resize_rules", [])
+    if not isinstance(rules, list):
+        rules = []
+    return enabled, rules
+
+
+def _komorebi_match_rule(rule, win):
+    """Match a komorebi window dict {exe, title, class} against a resize rule."""
+    kind = (rule.get("kind") or "Title").lower()
+    if kind == "exe":
+        target = win.get("exe") or ""
+    elif kind == "class":
+        target = win.get("class") or ""
+    else:
+        target = win.get("title") or ""
+    pattern = rule.get("id") or ""
+    if not pattern or not target:
+        return False
+    strat = (rule.get("matching_strategy") or "Contains").lower()
+    if strat == "equals":
+        return target.lower() == pattern.lower()
+    if strat == "startswith":
+        return target.lower().startswith(pattern.lower())
+    if strat == "endswith":
+        return target.lower().endswith(pattern.lower())
+    if strat == "regex":
+        try:
+            return bool(re.search(pattern, target, re.IGNORECASE))
+        except re.error:
+            return False
+    return pattern.lower() in target.lower()
+
+
+def _komorebi_check_auto_resize(state):
+    """Inspect focused workspace windows in komorebi state and auto-apply
+    load-resize / quick-load-resize when an enabled rule newly matches."""
+    try:
+        enabled, rules = _komorebi_get_resize_rules()
+        if not enabled or not rules or not isinstance(state, dict):
+            return
+        if state.get("is_paused"):
+            return
+        monitors = state.get("monitors", {}).get("elements", [])
+        if not monitors:
+            return
+        screen = monitors[0]
+        wss = screen.get("workspaces", {}).get("elements", [])
+        focused_ws = screen.get("workspaces", {}).get("focused", 0)
+        if not (0 <= focused_ws < len(wss)):
+            return
+        ws = wss[focused_ws]
+        wins = []
+        for cont in ws.get("containers", {}).get("elements", []):
+            for w in cont.get("windows", {}).get("elements", []):
+                if isinstance(w, dict):
+                    wins.append({
+                        "exe": w.get("exe") or "",
+                        "title": w.get("title") or "",
+                        "class": w.get("class") or "",
+                    })
+        if not wins:
+            with _komorebi_resize_lock:
+                for k in list(_komorebi_resize_active_keys):
+                    if k[0] == focused_ws:
+                        _komorebi_resize_active_keys.discard(k)
+            return
+
+        now = time.time()
+        to_run = []
+        with _komorebi_resize_lock:
+            for idx, rule in enumerate(rules):
+                if not rule.get("enabled", True):
+                    _komorebi_resize_active_keys.discard((focused_ws, idx))
+                    continue
+                matched = any(_komorebi_match_rule(rule, w) for w in wins)
+                key = (focused_ws, idx)
+                if matched:
+                    if key not in _komorebi_resize_active_keys:
+                        _komorebi_resize_active_keys.add(key)
+                        last_t = _komorebi_resize_last_applied.get(key, 0.0)
+                        if now - last_t >= 1.5:
+                            _komorebi_resize_last_applied[key] = now
+                            to_run.append(rule)
+                else:
+                    _komorebi_resize_active_keys.discard(key)
+
+        for rule in to_run:
+            resize_file = (rule.get("resize_file") or "").strip()
+            if resize_file and os.path.isfile(resize_file):
+                cmd = ["komorebic", "load-resize", resize_file]
+            elif not resize_file:
+                cmd = ["komorebic", "quick-load-resize"]
+            else:
+                logging.warning(f"komorebi auto-resize file missing: {resize_file}")
+                continue
+            subprocess.Popen(cmd, creationflags=subprocess.CREATE_NO_WINDOW)
+            logging.info(f"komorebi auto-resize applied: {rule.get('kind')}={rule.get('id')} -> {cmd}")
+            break  # apply at most one resize per event tick
+    except Exception as e:
+        logging.debug(f"komorebi auto-resize check error: {e}")
+
+
 def _komorebi_handle_event_line(line):
     """Called from the listener thread for every komorebi event line.
     Pushes a parsed snapshot into the queue only when something actually
@@ -2063,6 +2174,7 @@ def _komorebi_handle_event_line(line):
             # Unknown/older message shape — fall back to a fresh state fetch
             check_komorebi_status(_komorebi_queue)
             return
+        _komorebi_check_auto_resize(state)
         item = _komorebi_parse_state(state)
         if item is None:
             check_komorebi_status(_komorebi_queue)
@@ -3251,6 +3363,288 @@ class _WindowAttributePicker(QDialog):
         self.accept()
 
 
+class _KomorebiAutoResizeDialog(QDialog):
+    """Manage auto-load-resize rules by window Title / Exe / Class.
+    Each rule can be toggled on/off independently and optionally points to
+    a saved resize JSON file (via `komorebic save-resize`); if blank, falls
+    back to `komorebic quick-load-resize`."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Komorebi Auto-Resize Rules")
+        self.setStyleSheet(DIALOG_QSS)
+        self.resize(760, 440)
+        v = QVBoxLayout(self)
+        v.setSpacing(8)
+
+        cfg = load_config()
+        self._rules = [dict(r) for r in (cfg.get("komorebi_resize_rules") or []) if isinstance(r, dict)]
+
+        top = QHBoxLayout()
+        self._global_chk = QCheckBox("Enable Auto-Load Resize globally")
+        self._global_chk.setChecked(bool(cfg.get("komorebi_auto_resize_enabled", True)))
+        top.addWidget(self._global_chk)
+        top.addStretch()
+        hint = QLabel("Matches focused workspace windows on Komorebi events")
+        hint.setStyleSheet("color: #8f9bae; font-size: 8pt;")
+        top.addWidget(hint)
+        v.addLayout(top)
+
+        self._table = QTableWidget(0, 5)
+        self._table.setHorizontalHeaderLabels(["ON", "KIND", "MATCH", "IDENTIFIER", "RESIZE FILE"])
+        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.setColumnWidth(0, 42)
+        self._table.setColumnWidth(1, 70)
+        self._table.setColumnWidth(2, 95)
+        self._table.setColumnWidth(3, 240)
+        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.verticalHeader().setVisible(False)
+        v.addWidget(self._table, stretch=1)
+
+        row_btns = QHBoxLayout()
+        btn_pick = QPushButton("🎯 Pick Window...")
+        btn_add = QPushButton("＋ Add Rule")
+        btn_edit = QPushButton("✎ Edit")
+        btn_save_cur = QPushButton("💾 Save Current Layout To Rule")
+        btn_del = QPushButton("✕ Delete")
+        btn_pick.clicked.connect(self._pick_window)
+        btn_add.clicked.connect(self._add_rule)
+        btn_edit.clicked.connect(self._edit_selected)
+        btn_save_cur.clicked.connect(self._save_current_for_selected)
+        btn_del.clicked.connect(self._delete_selected)
+        self._table.doubleClicked.connect(lambda _: self._edit_selected())
+        row_btns.addWidget(btn_pick)
+        row_btns.addWidget(btn_add)
+        row_btns.addWidget(btn_edit)
+        row_btns.addWidget(btn_save_cur)
+        row_btns.addStretch()
+        row_btns.addWidget(btn_del)
+        v.addLayout(row_btns)
+
+        foot = QHBoxLayout()
+        foot.addStretch()
+        btn_cancel = QPushButton("Cancel")
+        btn_save = QPushButton("Save")
+        btn_save.setDefault(True)
+        btn_cancel.clicked.connect(self.reject)
+        btn_save.clicked.connect(self._save_and_close)
+        foot.addWidget(btn_cancel)
+        foot.addWidget(btn_save)
+        v.addLayout(foot)
+
+        self._refresh_table()
+
+    def _refresh_table(self):
+        self._table.setRowCount(0)
+        for idx, r in enumerate(self._rules):
+            self._table.insertRow(idx)
+            chk = QCheckBox()
+            chk.setChecked(bool(r.get("enabled", True)))
+            chk.stateChanged.connect(lambda state, i=idx: self._toggle_row(i, state))
+            cell_w = QWidget()
+            cl = QHBoxLayout(cell_w)
+            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cl.addWidget(chk)
+            self._table.setCellWidget(idx, 0, cell_w)
+            self._table.setItem(idx, 1, QTableWidgetItem(r.get("kind", "Title")))
+            self._table.setItem(idx, 2, QTableWidgetItem(r.get("matching_strategy", "Contains")))
+            self._table.setItem(idx, 3, QTableWidgetItem(r.get("id", "")))
+            rf = r.get("resize_file", "") or "(quick-load-resize)"
+            self._table.setItem(idx, 4, QTableWidgetItem(rf))
+
+    def _toggle_row(self, idx, state):
+        if 0 <= idx < len(self._rules):
+            self._rules[idx]["enabled"] = (state == Qt.CheckState.Checked.value)
+
+    def _pick_window(self):
+        parent = self.parent()
+        if not hasattr(parent, "_capture_window_info"):
+            return
+        try:
+            import win32api  # noqa: F401
+        except ImportError:
+            QMessageBox.warning(self, "Pick Window", "pywin32 is not installed.")
+            return
+        timeout = _komorebi_capture_timeout()
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Capture Window")
+        msg.setStyleSheet(DIALOG_QSS)
+        msg.setText("Capture a window's Title / Exe / Class for an auto-resize rule:")
+        click_btn = msg.addButton("CLICK MODE", QMessageBox.ButtonRole.ActionRole)
+        time_btn = msg.addButton(f"TIMEOUT ({timeout}s)", QMessageBox.ButtonRole.ActionRole)
+        msg.addButton("CANCEL", QMessageBox.ButtonRole.RejectRole)
+        msg.exec()
+        if msg.clickedButton() not in (click_btn, time_btn):
+            return
+        dlg = _WindowCaptureDialog(
+            "click" if msg.clickedButton() is click_btn else "timeout",
+            timeout, self)
+        if not dlg.exec() or not dlg.captured:
+            return
+        info = parent._capture_window_info()
+        if not info:
+            QMessageBox.warning(self, "Capture Window", "Could not read target window.")
+            return
+        pick = _WindowAttributePicker(self, info)
+        if not pick.exec() or not pick.choice:
+            return
+        kind, val = pick.choice
+        if kind == "Path":
+            kind = "Exe"
+            val = info.get("Exe") or os.path.basename(val)
+        self._open_rule_editor(preset={"kind": kind, "id": val,
+                                       "matching_strategy": "Contains" if kind == "Title" else "Equals",
+                                       "enabled": True, "resize_file": ""})
+
+    def _add_rule(self):
+        self._open_rule_editor()
+
+    def _edit_selected(self):
+        row = self._table.currentRow()
+        if row < 0 or row >= len(self._rules):
+            return
+        self._open_rule_editor(edit_idx=row)
+
+    def _delete_selected(self):
+        row = self._table.currentRow()
+        if 0 <= row < len(self._rules):
+            self._rules.pop(row)
+            self._refresh_table()
+
+    def _save_current_for_selected(self):
+        row = self._table.currentRow()
+        if row < 0 or row >= len(self._rules):
+            QMessageBox.information(self, "Save Resize", "Select a rule row first.")
+            return
+        os.makedirs(_KOMOREBI_RESIZE_DIR, exist_ok=True)
+        rule = self._rules[row]
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "_", (rule.get("id") or "layout")).strip("_")[:40] or "layout"
+        default_path = rule.get("resize_file") or os.path.join(_KOMOREBI_RESIZE_DIR, f"{slug}.json")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Current Komorebi Resize Layout", default_path, "JSON Files (*.json)")
+        if not path:
+            return
+        try:
+            r = subprocess.run(["komorebic", "save-resize", path],
+                               capture_output=True, text=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=5)
+            if r.returncode != 0:
+                QMessageBox.warning(self, "Save Resize", r.stderr or "komorebic save-resize failed.")
+                return
+            self._rules[row]["resize_file"] = path
+            self._refresh_table()
+        except Exception as e:
+            QMessageBox.warning(self, "Save Resize", str(e))
+
+    def _open_rule_editor(self, edit_idx=None, preset=None):
+        rule = dict(self._rules[edit_idx]) if edit_idx is not None else dict(preset or {
+            "enabled": True, "kind": "Title", "matching_strategy": "Contains",
+            "id": "", "resize_file": ""
+        })
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Edit Auto-Resize Rule" if edit_idx is not None else "Add Auto-Resize Rule")
+        dlg.setStyleSheet(DIALOG_QSS)
+        dlg.setMinimumWidth(480)
+        form = QFormLayout(dlg)
+        form.setSpacing(8)
+
+        en_chk = QCheckBox("Rule enabled")
+        en_chk.setChecked(bool(rule.get("enabled", True)))
+        kind_cb = QComboBox()
+        kind_cb.addItems(["Title", "Exe", "Class"])
+        kind_cb.setCurrentText(rule.get("kind", "Title"))
+        strat_cb = QComboBox()
+        strat_cb.addItems(["Contains", "Equals", "StartsWith", "EndsWith", "Regex"])
+        strat_cb.setCurrentText(rule.get("matching_strategy", "Contains"))
+        id_le = QLineEdit(rule.get("id", ""))
+        id_le.setPlaceholderText("e.g. Messenger | Facebook  or  chrome.exe")
+
+        def _on_kind_changed(k):
+            if edit_idx is None and preset is None:
+                strat_cb.setCurrentText("Contains" if k == "Title" else "Equals")
+        kind_cb.currentTextChanged.connect(_on_kind_changed)
+
+        rf_row = QHBoxLayout()
+        rf_le = QLineEdit(rule.get("resize_file", ""))
+        rf_le.setPlaceholderText("Blank = quick-load-resize, or pick/save a .json file")
+        btn_browse = QPushButton("Browse...")
+        btn_snap = QPushButton("Save Current")
+
+        def _browse():
+            os.makedirs(_KOMOREBI_RESIZE_DIR, exist_ok=True)
+            p, _ = QFileDialog.getOpenFileName(dlg, "Select Resize JSON", rf_le.text() or _KOMOREBI_RESIZE_DIR, "JSON Files (*.json)")
+            if p:
+                rf_le.setText(p)
+
+        def _snap():
+            os.makedirs(_KOMOREBI_RESIZE_DIR, exist_ok=True)
+            slug = re.sub(r"[^A-Za-z0-9_-]+", "_", (id_le.text().strip() or "layout")).strip("_")[:40] or "layout"
+            default_p = rf_le.text().strip() or os.path.join(_KOMOREBI_RESIZE_DIR, f"{slug}.json")
+            p, _ = QFileDialog.getSaveFileName(dlg, "Save Current Resize Layout", default_p, "JSON Files (*.json)")
+            if not p:
+                return
+            r = subprocess.run(["komorebic", "save-resize", p], capture_output=True, text=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=5)
+            if r.returncode == 0:
+                rf_le.setText(p)
+            else:
+                QMessageBox.warning(dlg, "Save Current", r.stderr or "komorebic save-resize failed.")
+
+        btn_browse.clicked.connect(_browse)
+        btn_snap.clicked.connect(_snap)
+        rf_row.addWidget(rf_le, stretch=1)
+        rf_row.addWidget(btn_browse)
+        rf_row.addWidget(btn_snap)
+
+        form.addRow("", en_chk)
+        form.addRow("KIND", kind_cb)
+        form.addRow("MATCH", strat_cb)
+        form.addRow("IDENTIFIER", id_le)
+        form.addRow("RESIZE FILE", rf_row)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        cancel_b = QPushButton("Cancel")
+        ok_b = QPushButton("OK")
+        ok_b.setDefault(True)
+        cancel_b.clicked.connect(dlg.reject)
+
+        def _ok():
+            ident = id_le.text().strip()
+            if not ident:
+                return
+            updated = {
+                "enabled": en_chk.isChecked(),
+                "kind": kind_cb.currentText(),
+                "matching_strategy": strat_cb.currentText(),
+                "id": ident,
+                "resize_file": rf_le.text().strip(),
+            }
+            if edit_idx is not None:
+                self._rules[edit_idx] = updated
+            else:
+                self._rules.append(updated)
+            self._refresh_table()
+            dlg.accept()
+
+        ok_b.clicked.connect(_ok)
+        btns.addWidget(cancel_b)
+        btns.addWidget(ok_b)
+        form.addRow(btns)
+        dlg.exec()
+
+    def _save_and_close(self):
+        cfg = load_config()
+        cfg["komorebi_auto_resize_enabled"] = self._global_chk.isChecked()
+        cfg["komorebi_resize_rules"] = self._rules
+        save_config(cfg)
+        with _komorebi_resize_lock:
+            _komorebi_resize_active_keys.clear()
+        self.accept()
+
+
 class KomorebiWidget(QWidget):
     """Up to 3 clickable komorebi workspace dots + active layout label.
 
@@ -3549,7 +3943,33 @@ class KomorebiWidget(QWidget):
             lambda: (subprocess.Popen(["komorebic", "quick-load-resize"],
                                       creationflags=subprocess.CREATE_NO_WINDOW),
                      _komorebi_refresh_once()))
+        menu.addSeparator()
+        auto_enabled, resize_rules = _komorebi_get_resize_rules()
+        active_cnt = sum(1 for r in resize_rules if r.get("enabled", True))
+        toggle_icon = "●" if auto_enabled else "○"
+        toggle_color = "#00F0FF" if auto_enabled else "#666666"
+        _menu_rich_action(
+            menu,
+            f'<span style="color:{toggle_color};">{toggle_icon} Auto-Load Resize</span> '
+            f'<span style="color:#555555;">({"ON" if auto_enabled else "OFF"} · {active_cnt}/{len(resize_rules)})</span>',
+            self._toggle_auto_resize_global)
+        _menu_rich_action(
+            menu,
+            '<span style="color:#E0E0E0;">⚙ Auto-Resize Rules...</span>',
+            self._open_auto_resize_dialog)
         menu.exec(_menu_gpos(self, menu, cursor_pos))
+
+    def _toggle_auto_resize_global(self):
+        cfg = load_config()
+        cur = bool(cfg.get("komorebi_auto_resize_enabled", True))
+        cfg["komorebi_auto_resize_enabled"] = not cur
+        save_config(cfg)
+        with _komorebi_resize_lock:
+            _komorebi_resize_active_keys.clear()
+
+    def _open_auto_resize_dialog(self):
+        dlg = _KomorebiAutoResizeDialog(self)
+        dlg.exec()
 
     def apply_state(self, item):
         """Called on the GUI thread from _drain_komorebi_queue."""
