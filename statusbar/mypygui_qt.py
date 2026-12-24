@@ -2055,6 +2055,7 @@ _KOMOREBI_RESIZE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 _komorebi_resize_lock = threading.Lock()
 _komorebi_resize_last_applied = {}  # {(ws_idx, rule_idx): timestamp}
 _komorebi_resize_active_keys = set()  # {(ws_idx, rule_idx)} currently matched on workspace
+_komorebi_move_last_applied = {}  # {(hwnd, rule_idx): timestamp}
 
 
 def _komorebi_get_resize_rules():
@@ -2093,9 +2094,22 @@ def _komorebi_match_rule(rule, win):
     return pattern.lower() in target.lower()
 
 
+def _komorebi_workspace_names_from_state(state):
+    """Return list of workspace display names on monitor 0."""
+    try:
+        monitors = state.get("monitors", {}).get("elements", [])
+        if not monitors:
+            return []
+        wss = monitors[0].get("workspaces", {}).get("elements", [])
+        return [_komorebi_ws_name(ws, i) for i, ws in enumerate(wss)]
+    except Exception:
+        return []
+
+
 def _komorebi_check_auto_resize(state):
-    """Inspect focused workspace windows in komorebi state and auto-apply
-    load-resize / quick-load-resize when an enabled rule newly matches."""
+    """Inspect focused workspace windows in komorebi state and auto-apply:
+    1) move-to-named-workspace / move-to-workspace if rule has `target_workspace`
+    2) load-resize / quick-load-resize when an enabled rule newly matches."""
     try:
         enabled, rules = _komorebi_get_resize_rules()
         if not enabled or not rules or not isinstance(state, dict):
@@ -2111,11 +2125,22 @@ def _komorebi_check_auto_resize(state):
         if not (0 <= focused_ws < len(wss)):
             return
         ws = wss[focused_ws]
+        cur_ws_name = _komorebi_ws_name(ws, focused_ws)
+        conts = ws.get("containers", {})
+        c_elems = conts.get("elements", [])
+        fc_idx = conts.get("focused", 0)
+        focused_hwnd = None
         wins = []
-        for cont in ws.get("containers", {}).get("elements", []):
-            for w in cont.get("windows", {}).get("elements", []):
+        for ci, cont in enumerate(c_elems):
+            c_wins = cont.get("windows", {})
+            fw_idx = c_wins.get("focused", 0)
+            for wi, w in enumerate(c_wins.get("elements", [])):
                 if isinstance(w, dict):
+                    hwnd = w.get("hwnd")
+                    if ci == fc_idx and wi == fw_idx:
+                        focused_hwnd = hwnd
                     wins.append({
+                        "hwnd": hwnd,
                         "exe": w.get("exe") or "",
                         "title": w.get("title") or "",
                         "class": w.get("class") or "",
@@ -2128,11 +2153,44 @@ def _komorebi_check_auto_resize(state):
             return
 
         now = time.time()
+        # 1) Check workspace-move rules on the focused window first
+        if focused_hwnd is not None:
+            focused_win = next((w for w in wins if w.get("hwnd") == focused_hwnd), None)
+            if focused_win is not None:
+                for idx, rule in enumerate(rules):
+                    if not rule.get("enabled", True):
+                        continue
+                    target_ws = (rule.get("target_workspace") or "").strip()
+                    if not target_ws:
+                        continue
+                    if target_ws.lower() == cur_ws_name.lower():
+                        continue
+                    if _komorebi_match_rule(rule, focused_win):
+                        mkey = (focused_hwnd, idx)
+                        with _komorebi_resize_lock:
+                            last_m = _komorebi_move_last_applied.get(mkey, 0.0)
+                            if now - last_m < 2.0:
+                                continue
+                            _komorebi_move_last_applied[mkey] = now
+                        follow = bool(rule.get("follow_workspace", True))
+                        subcmd = "move-to-named-workspace" if follow else "send-to-named-workspace"
+                        subprocess.Popen(["komorebic", subcmd, target_ws],
+                                         creationflags=subprocess.CREATE_NO_WINDOW)
+                        logging.info(f"komorebi auto-move applied: {rule.get('kind')}={rule.get('id')} -> {subcmd} {target_ws}")
+                        if follow:
+                            # After moving & following, resize will trigger on the target workspace event
+                            return
+                        break
+
+        # 2) Check resize rules on the focused workspace
         to_run = []
         with _komorebi_resize_lock:
             for idx, rule in enumerate(rules):
                 if not rule.get("enabled", True):
                     _komorebi_resize_active_keys.discard((focused_ws, idx))
+                    continue
+                target_ws = (rule.get("target_workspace") or "").strip()
+                if target_ws and target_ws.lower() != cur_ws_name.lower():
                     continue
                 matched = any(_komorebi_match_rule(rule, w) for w in wins)
                 key = (focused_ws, idx)
@@ -2151,6 +2209,9 @@ def _komorebi_check_auto_resize(state):
             if resize_file and os.path.isfile(resize_file):
                 cmd = ["komorebic", "load-resize", resize_file]
             elif not resize_file:
+                if rule.get("target_workspace") and not rule.get("resize_file"):
+                    # Move-only rule with no resize file specified -> skip quick-load-resize
+                    continue
                 cmd = ["komorebic", "quick-load-resize"]
             else:
                 logging.warning(f"komorebi auto-resize file missing: {resize_file}")
@@ -3390,13 +3451,14 @@ class _KomorebiAutoResizeDialog(QDialog):
         top.addWidget(hint)
         v.addLayout(top)
 
-        self._table = QTableWidget(0, 5)
-        self._table.setHorizontalHeaderLabels(["ON", "KIND", "MATCH", "IDENTIFIER", "RESIZE FILE"])
+        self._table = QTableWidget(0, 6)
+        self._table.setHorizontalHeaderLabels(["ON", "KIND", "MATCH", "IDENTIFIER", "WORKSPACE", "RESIZE FILE"])
         self._table.horizontalHeader().setStretchLastSection(True)
         self._table.setColumnWidth(0, 42)
-        self._table.setColumnWidth(1, 70)
-        self._table.setColumnWidth(2, 95)
-        self._table.setColumnWidth(3, 240)
+        self._table.setColumnWidth(1, 65)
+        self._table.setColumnWidth(2, 90)
+        self._table.setColumnWidth(3, 210)
+        self._table.setColumnWidth(4, 95)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
@@ -3451,8 +3513,11 @@ class _KomorebiAutoResizeDialog(QDialog):
             self._table.setItem(idx, 1, QTableWidgetItem(r.get("kind", "Title")))
             self._table.setItem(idx, 2, QTableWidgetItem(r.get("matching_strategy", "Contains")))
             self._table.setItem(idx, 3, QTableWidgetItem(r.get("id", "")))
-            rf = r.get("resize_file", "") or "(quick-load-resize)"
-            self._table.setItem(idx, 4, QTableWidgetItem(rf))
+            tws = (r.get("target_workspace") or "").strip()
+            ws_lbl = f"{tws} ({'follow' if r.get('follow_workspace', True) else 'send'})" if tws else "(stay)"
+            self._table.setItem(idx, 4, QTableWidgetItem(ws_lbl))
+            rf = r.get("resize_file", "") or ("(move only)" if tws else "(quick-load-resize)")
+            self._table.setItem(idx, 5, QTableWidgetItem(rf))
 
     def _toggle_row(self, idx, state):
         if 0 <= idx < len(self._rules):
@@ -3602,6 +3667,32 @@ class _KomorebiAutoResizeDialog(QDialog):
         form.addRow("KIND", kind_cb)
         form.addRow("MATCH", strat_cb)
         form.addRow("IDENTIFIER", id_le)
+
+        ws_row = QHBoxLayout()
+        ws_cb = QComboBox()
+        ws_cb.setEditable(True)
+        ws_names = []
+        try:
+            with open(_komorebi_config_path(), encoding="utf-8") as f:
+                kcfg = json.load(f)
+            for m in kcfg.get("monitors", []):
+                for i, w in enumerate(m.get("workspaces", [])):
+                    ws_names.append(_komorebi_ws_name(w, i))
+        except Exception:
+            ws_names = ["I", "II", "III"]
+        ws_cb.addItem("")
+        for wn in ws_names:
+            if wn and ws_cb.findText(wn) < 0:
+                ws_cb.addItem(wn)
+        ws_cb.setCurrentText((rule.get("target_workspace") or "").strip())
+        ws_cb.setPlaceholderText("(stay on current workspace)")
+        follow_chk = QCheckBox("Follow")
+        follow_chk.setChecked(bool(rule.get("follow_workspace", True)))
+        follow_chk.setToolTip("Checked: switch focus to target workspace (move-to-named-workspace).\nUnchecked: send in background (send-to-named-workspace).")
+        ws_row.addWidget(ws_cb, stretch=1)
+        ws_row.addWidget(follow_chk)
+        form.addRow("WORKSPACE", ws_row)
+
         form.addRow("RESIZE FILE", rf_row)
 
         btns = QHBoxLayout()
@@ -3620,6 +3711,8 @@ class _KomorebiAutoResizeDialog(QDialog):
                 "kind": kind_cb.currentText(),
                 "matching_strategy": strat_cb.currentText(),
                 "id": ident,
+                "target_workspace": ws_cb.currentText().strip(),
+                "follow_workspace": follow_chk.isChecked(),
                 "resize_file": rf_le.text().strip(),
             }
             if edit_idx is not None:
@@ -3642,6 +3735,7 @@ class _KomorebiAutoResizeDialog(QDialog):
         save_config(cfg)
         with _komorebi_resize_lock:
             _komorebi_resize_active_keys.clear()
+            _komorebi_move_last_applied.clear()
         self.accept()
 
 

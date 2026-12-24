@@ -25,8 +25,8 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 
 ## Komorebi integration
 - `KomorebiWidget` subscribes to Komorebi events via a named pipe (`_komorebi_event_listener` → `_komorebi_handle_event_line`).
-- Auto-resize rules are stored in `mypygui_config.json` under `komorebi_auto_resize_enabled` (bool) and `komorebi_resize_rules` (list of `{enabled, kind, matching_strategy, id, resize_file}`), with saved layout snapshots under `komorebi_resizes/`.
-- `_komorebi_check_auto_resize(state)` runs on incoming event-pipe state snapshots (skipped when `is_paused` is true) and tracks active `(workspace_index, rule_index)` pairs with a 1.5s cooldown so dynamic title changes (e.g. unread counts) do not re-trigger `load-resize` continuously.
+- Auto-resize rules are stored in `mypygui_config.json` under `komorebi_auto_resize_enabled` (bool) and `komorebi_resize_rules` (list of `{enabled, kind, matching_strategy, id, target_workspace, follow_workspace, resize_file}`), with saved layout snapshots under `komorebi_resizes/`.
+- `_komorebi_check_auto_resize(state)` runs on incoming event-pipe state snapshots (skipped when `is_paused` is true). It first checks focused-window `target_workspace` moves (`move-to-named-workspace` / `send-to-named-workspace` with a 2s per-hwnd cooldown) and then tracks active `(workspace_index, rule_index)` pairs with a 1.5s cooldown so dynamic title changes (e.g. unread counts) do not re-trigger `load-resize` continuously.
 
 ## Conversation behavior
 - Voice mode uses Gemini Live for speech input and Live responses.
