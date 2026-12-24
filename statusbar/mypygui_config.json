@@ -3076,7 +3076,8 @@
         "C:\\@delta\\ms1\\flask\\5018_cell\\app.py",
         "C:\\@delta\\ms1\\flask\\5011_tv_show\\app.py",
         "C:\\@delta\\ms1\\asset\\Prompting\\notify_daemon.py",
-        "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI\\app.py"
+        "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI\\app.py",
+        "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py"
     ],
     "script_monitor_interval": 5,
     "script_monitor_svg": "<svg viewBox=\"-0.5 0 8 8\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <title>play [#1001]</title> <desc>Created with Sketch.</desc> <defs> </defs> <g id=\"Page-1\" stroke=\"none\" stroke-width=\"1\" fill=\"none\" fill-rule=\"evenodd\"> <g id=\"Dribbble-Light-Preview\" transform=\"translate(-427.000000, -3765.000000)\" fill=\"#000000\"> <g id=\"icons\" transform=\"translate(56.000000, 160.000000)\"> <polygon id=\"play-[#1001]\" points=\"371 3605 371 3613 378 3609\"> </polygon> </g> </g> </g> </g></svg>",
@@ -3105,5 +3106,12 @@
     ],
     "show_disk_io_speed": true,
     "git_changed_first": true,
-    "git_projects_visible": 3
+    "git_projects_visible": 3,
+    "script_args": {
+        "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI\\app.py": "",
+        "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "--proxy --proxy-port 8765 --proxy-key pi-local-secret --password 182358"
+    },
+    "script_runners": {
+        "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "python"
+    }
 }

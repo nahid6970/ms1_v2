@@ -26,6 +26,7 @@ import time
 import threading
 import shutil
 import re
+import shlex
 import logging
 from functools import partial
 from datetime import datetime
@@ -4267,6 +4268,65 @@ DEFAULT_SCRIPT_MONITOR_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="cur
   <line x1="12" y1="19" x2="20" y2="19"/>
 </svg>"""
 
+
+def _split_script_and_args(entry):
+    s = (entry or "").strip()
+    if not s:
+        return "", ""
+    if s[0] in ('"', "'"):
+        quote = s[0]
+        end = s.find(quote, 1)
+        if end != -1:
+            return s[1:end], s[end + 1:].strip()
+    m = re.match(r'^(.*?\.(?:pyw?|bat|cmd|ps1|exe|js|mjs|cjs))(?:\s+(.*))?$', s, re.IGNORECASE)
+    if m:
+        return m.group(1), (m.group(2) or "").strip()
+    return s, ""
+
+
+def _resolve_script_target_and_args(item, args_config=None):
+    script_target, inline_args = _split_script_and_args(item)
+    if args_config and item in args_config:
+        args = (args_config.get(item) or "").strip()
+    else:
+        args = inline_args
+    return script_target, args
+
+
+def _tokenize_args(args_str):
+    s = (args_str or "").strip()
+    if not s:
+        return []
+    try:
+        tokens = shlex.split(s, posix=False)
+    except ValueError:
+        tokens = s.split()
+    cleaned = []
+    for tok in tokens:
+        if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'"):
+            tok = tok[1:-1]
+        if tok:
+            cleaned.append(tok.lower())
+    return cleaned
+
+
+def _is_script_running(item, running_procs, args_config=None):
+    script_target, args = _resolve_script_target_and_args(item, args_config)
+    target_lower = script_target.lower()
+    if not target_lower:
+        return False
+    arg_tokens = _tokenize_args(args)
+    if not arg_tokens:
+        return any(
+            target_lower in name or target_lower in exe or target_lower in cmdline
+            for name, exe, cmdline in running_procs
+        )
+    return any(
+        (target_lower in name or target_lower in exe or target_lower in cmdline)
+        and all(tok in cmdline for tok in arg_tokens)
+        for name, exe, cmdline in running_procs
+    )
+
 class RunningScriptScannerDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -4501,7 +4561,7 @@ class ScriptMonitorSettingsDialog(QDialog):
         self.move(screen_geo.center().x() - self.width() // 2, screen_geo.center().y() - self.height() // 2)
 
     def add_manual(self):
-        text, ok = QInputDialog.getText(self, "Add Script/Process", "Enter script filename, full path, or process name:")
+        text, ok = QInputDialog.getText(self, "Add Script/Process", "Enter script path (optional args), filename, or process name:")
         if ok and text.strip():
             self.script_list.addItem(text.strip())
 
@@ -4540,13 +4600,15 @@ class ScriptMonitorListDialog(QDialog):
         lay.addWidget(title_lbl)
         
         self.table = QTableWidget()
-        self.table.setColumnCount(4)
-        self.table.setHorizontalHeaderLabels(['Status', 'Script / Process Path', 'Runner', 'Action'])
+        self.table.setColumnCount(5)
+        self.table.setHorizontalHeaderLabels(['Status', 'Script / Process Path', 'Arguments', 'Runner', 'Action'])
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(2, 240)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         lay.addWidget(self.table)
         
@@ -4569,6 +4631,7 @@ class ScriptMonitorListDialog(QDialog):
     def populate_table(self):
         items = self.config.get("script_monitor_items", [])
         runners_config = self.config.get("script_runners", {})
+        args_config = self.config.get("script_args", {})
         
         running_procs = []
         for proc in psutil.process_iter(['name', 'exe', 'cmdline']):
@@ -4587,11 +4650,8 @@ class ScriptMonitorListDialog(QDialog):
         default_runners = ["python", "pythonw", "pwsh -NoExit -Command", "cmd /c"]
         
         for item in items:
-            item_lower = item.lower()
-            is_running = any(
-                item_lower in name or item_lower in exe or item_lower in cmdline
-                for name, exe, cmdline in running_procs
-            )
+            script_target, saved_args = _resolve_script_target_and_args(item, args_config)
+            is_running = _is_script_running(item, running_procs, args_config)
             
             row = self.table.rowCount()
             self.table.insertRow(row)
@@ -4602,8 +4662,36 @@ class ScriptMonitorListDialog(QDialog):
             status_item.setFont(QFont("Consolas", 10, QFont.Weight.Bold))
             self.table.setItem(row, 0, status_item)
             
-            script_item = QTableWidgetItem(item)
+            script_item = QTableWidgetItem(script_target if script_target else item)
+            if script_target != item:
+                script_item.setToolTip(item)
             self.table.setItem(row, 1, script_item)
+
+            args_edit = QLineEdit(saved_args)
+            args_edit.setPlaceholderText("--proxy --port 8765 ...")
+            args_edit.setToolTip(saved_args or "Optional command-line arguments (e.g. --proxy --proxy-port 8765)")
+            args_edit.setMinimumWidth(180)
+
+            def _make_args_change(script_name, line_edit):
+                def _on_change(val):
+                    args_map = self.config.get("script_args", {})
+                    cleaned = line_edit.text().strip()
+                    args_map[script_name] = cleaned
+                    self.config["script_args"] = args_map
+                    line_edit.setToolTip(cleaned or "Optional command-line arguments (e.g. --proxy --proxy-port 8765)")
+                return _on_change
+
+            def _make_args_save(script_name, line_edit):
+                def _on_finish():
+                    args_map = self.config.get("script_args", {})
+                    args_map[script_name] = line_edit.text().strip()
+                    self.config["script_args"] = args_map
+                    save_config(self.config)
+                return _on_finish
+
+            args_edit.textChanged.connect(_make_args_change(item, args_edit))
+            args_edit.editingFinished.connect(_make_args_save(item, args_edit))
+            self.table.setCellWidget(row, 2, args_edit)
             
             runner_combo = QComboBox()
             runner_combo.setToolTip("Type or select runner (e.g. python, pythonw, pwsh, cmd)")
@@ -4624,50 +4712,64 @@ class ScriptMonitorListDialog(QDialog):
                 return _on_change
                 
             runner_combo.currentTextChanged.connect(_make_runner_change(item, runner_combo))
-            self.table.setCellWidget(row, 2, runner_combo)
+            self.table.setCellWidget(row, 3, runner_combo)
             
             run_btn = QPushButton("▶ Rerun" if is_running else "▶ Run")
             run_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_CYAN}; padding: 4px;")
             
-            def _make_run_click(script_name, combo_box):
+            def _make_run_click(script_name, combo_box, line_edit):
                 def _on_click():
                     runner = combo_box.currentText().strip() or "python"
-                    self.run_script(script_name, runner)
+                    args = line_edit.text().strip()
+                    args_map = self.config.get("script_args", {})
+                    args_map[script_name] = args
+                    self.config["script_args"] = args_map
+                    save_config(self.config)
+                    self.run_script(script_name, runner, args)
                     QTimer.singleShot(1000, self.populate_table)
                 return _on_click
                 
-            run_btn.clicked.connect(_make_run_click(item, runner_combo))
-            self.table.setCellWidget(row, 3, run_btn)
+            run_btn.clicked.connect(_make_run_click(item, runner_combo, args_edit))
+            self.table.setCellWidget(row, 4, run_btn)
             
             self.script_widgets.append({
                 'item': item,
                 'is_running': is_running,
+                'args_edit': args_edit,
                 'runner_combo': runner_combo
             })
 
         fm = self.fontMetrics()
-        max_script_w = max([fm.horizontalAdvance(it) for it in items] + [250])
-        needed_w = 110 + max_script_w + 140 + 90 + 80
+        max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [250])
+        needed_w = 110 + max_script_w + 240 + 160 + 90 + 80
         screen_geo = QApplication.primaryScreen().availableGeometry()
-        target_w = min(max(needed_w, 750), screen_geo.width() - 80)
+        target_w = min(max(needed_w, 950), screen_geo.width() - 80)
         target_h = min(max(180 + len(items) * 42, 350), screen_geo.height() - 80)
         self.resize(target_w, target_h)
         self.move(screen_geo.center().x() - target_w // 2, screen_geo.center().y() - target_h // 2)
 
-    def run_script(self, script_path, runner):
+    def run_script(self, script_path, runner, args=""):
         try:
-            cmd = f'{runner} "{script_path}"'
+            script_target, _ = _split_script_and_args(script_path)
+            cmd = f'{runner} "{script_target}"'
+            if args:
+                cmd = f'{cmd} {args}'
             subprocess.Popen(cmd, shell=True)
             logging.info(f"Launched script monitor action: {cmd}")
         except Exception as e:
             logging.error(f"Failed to launch script {script_path}: {e}")
 
     def run_all_stopped(self):
+        args_map = self.config.get("script_args", {})
         for entry in self.script_widgets:
             if not entry['is_running']:
                 script_name = entry['item']
                 runner = entry['runner_combo'].currentText().strip() or "python"
-                self.run_script(script_name, runner)
+                args = entry['args_edit'].text().strip()
+                args_map[script_name] = args
+                self.run_script(script_name, runner, args)
+        self.config["script_args"] = args_map
+        save_config(self.config)
         QTimer.singleShot(1500, self.populate_table)
 
 def get_http_progid():
@@ -5865,18 +5967,17 @@ class StatusBar(QMainWindow):
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 pass
 
+        args_config = self._config.get("script_args", {})
         statuses = []
         all_running = True
         for item in items:
-            item_lower = item.lower()
-            is_running = any(
-                item_lower in name or item_lower in exe or item_lower in cmdline
-                for name, exe, cmdline in running_procs
-            )
+            script_target, args = _resolve_script_target_and_args(item, args_config)
+            display = f"{script_target} {args}".strip() if args else item
+            is_running = _is_script_running(item, running_procs, args_config)
             if is_running:
-                statuses.append(f"[✓] {item}")
+                statuses.append(f"[✓] {display}")
             else:
-                statuses.append(f"[✗] {item}")
+                statuses.append(f"[✗] {display}")
                 all_running = False
 
         status_text = "ALL RUNNING" if all_running else "SOME STOPPED"
