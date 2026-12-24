@@ -6348,8 +6348,9 @@ npm run build:app</pre>
                     <span style="font-size:0.9rem; font-weight:600; color:var(--text-primary);">Diff</span>
                     <span id="git-diff-label" style="font-size:0.75rem; color:var(--text-secondary); font-family:'Fira Code',monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:400px;"></span>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
                     <span id="git-diff-stats" style="font-size:0.72rem; color:var(--text-secondary);"></span>
+                    <button id="git-diff-wrap-btn" type="button" onclick="toggleGitDiffWrap()" title="Toggle line wrapping (also in Settings → Terminal & Editor Behavior)" aria-pressed="false" style="background:transparent; border:1px solid var(--border-color); color:var(--text-secondary); font-size:0.7rem; padding:2px 8px; border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:all 0.15s;">Wrap</button>
                     <button onclick="closeGitDiffModal()" style="background:none; border:none; font-size:1.3rem; color:var(--text-secondary); cursor:pointer; width:24px; height:24px; display:flex; align-items:center; justify-content:center; border-radius:4px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
                 </div>
             </div>
@@ -27056,9 +27057,33 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         // ── Git Diff Modal ──────────────────────────────────────────
         let _diffData = null; // cache last loaded diff
+        let _activeDiffFile = null;
+
+        function syncGitDiffWrapButton() {
+            const btn = document.getElementById('git-diff-wrap-btn');
+            if (!btn) return;
+            const wrap = localStorage.getItem('diff-wrap-text') === 'true';
+            btn.setAttribute('aria-pressed', wrap ? 'true' : 'false');
+            btn.style.borderColor = wrap ? '#38bdf8' : 'var(--border-color)';
+            btn.style.color = wrap ? '#38bdf8' : 'var(--text-secondary)';
+            btn.style.backgroundColor = wrap ? 'rgba(56,189,248,0.12)' : 'transparent';
+        }
+
+        function toggleGitDiffWrap() {
+            const next = localStorage.getItem('diff-wrap-text') !== 'true';
+            localStorage.setItem('diff-wrap-text', String(next));
+            const settingsCb = document.getElementById('settings-diff-wrap');
+            if (settingsCb) settingsCb.checked = next;
+            syncGitDiffWrapButton();
+            if (_diffData && _activeDiffFile) {
+                renderDiffForFile(_diffData.diff, _activeDiffFile);
+            }
+        }
 
         async function openGitDiffModal(fromRef, toRef, projectName = activeProject, filePaths = null) {
             if (!projectName) return;
+            syncGitDiffWrapButton();
+            _activeDiffFile = null;
             const modal = document.getElementById('git-diff-modal');
             modal.style.zIndex = filePaths ? '1360' : '';
             const label = document.getElementById('git-diff-label');
@@ -27144,6 +27169,7 @@ Always wrap your **entire response** in a single markdown code block.`;
         }
 
         function renderDiffForFile(fullDiff, filename) {
+            _activeDiffFile = filename;
             const content = document.getElementById('git-diff-content');
             // Extract just the section for this file
             const lines = fullDiff.split('\n');
@@ -27164,9 +27190,9 @@ Always wrap your **entire response** in a single markdown code block.`;
                 return;
             }
 
-            const table = document.createElement('table');
-            table.style.cssText = 'border-collapse:collapse; width:100%; font-family:"Fira Code",monospace; font-size:0.74rem;';
             const wrapText = localStorage.getItem('diff-wrap-text') === 'true';
+            const table = document.createElement('table');
+            table.style.cssText = `border-collapse:collapse; width:100%; font-family:"Fira Code",monospace; font-size:0.74rem;${wrapText ? ' table-layout:fixed;' : ''}`;
             let lineNumOld = 0, lineNumNew = 0;
 
             fileLines.forEach(line => {
@@ -27193,12 +27219,13 @@ Always wrap your **entire response** in a single markdown code block.`;
                     color = 'var(--text-secondary)';
                 }
 
-                const numStyle = 'width:1%;white-space:nowrap;padding:0 8px;text-align:right;color:#475569;user-select:none;font-size:0.68rem;border-right:1px solid rgba(255,255,255,0.06);';
+                const numStyle = `${wrapText ? 'width:40px;' : 'width:1%;'}white-space:nowrap;padding:0 8px;text-align:right;color:#475569;user-select:none;font-size:0.68rem;border-right:1px solid rgba(255,255,255,0.06);vertical-align:top;`;
+                const codeWrapStyle = wrapText ? 'white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;' : 'white-space:pre;';
                 tr.style.backgroundColor = bg;
                 tr.innerHTML = `
                     <td style="${numStyle}">${numOldTxt}</td>
                     <td style="${numStyle}">${numNewTxt}</td>
-                    <td style="padding:0 12px;color:${color};white-space:${wrapText ? 'pre-wrap' : 'pre'};">${line.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</td>
+                    <td style="padding:0 12px;color:${color};${codeWrapStyle}">${line.replace(/</g,'&lt;').replace(/>/g,'&gt;')}</td>
                 `;
                 table.appendChild(tr);
             });
