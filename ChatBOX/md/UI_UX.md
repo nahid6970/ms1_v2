@@ -7,6 +7,7 @@ Dark, compact workspace: project/chat sidebar, message history, and composer. Th
 ## Interaction details
 
 - Empty projects show no instructional placeholder; use the project row's **+** action to start a chat.
+- The project row's **+** action appears on hover or keyboard focus without taking space while hidden; category badges stay visible.
 - The wrench and enabled tool count share a blue Tools control.
 - Access mode is visually differentiated: red Full access, amber Ask approval, blue Read-only.
 - Tool Manager search filters tool name, description, and category.

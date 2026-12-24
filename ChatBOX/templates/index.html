@@ -265,6 +265,8 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    padding-right: 0;
+    transition: padding-right 0.12s ease;
   }
   .project-dot {
     width: 7px;
@@ -332,6 +334,10 @@
   }
   .project-new-btn {
     opacity: 0;
+    visibility: hidden;
+    position: absolute;
+    right: 7px;
+    top: 5px;
     width: 19px;
     height: 19px;
     border-radius: 5px;
@@ -341,13 +347,17 @@
     color: var(--text-secondary);
     font-size: 14px;
     line-height: 1;
-    transition: opacity 0.12s, background 0.12s, color 0.12s;
-    flex-shrink: 0;
+    transition: opacity 0.12s, visibility 0.12s, background 0.12s, color 0.12s;
   }
   .project-row:hover .project-new-btn,
-  .project-row.active .project-new-btn { opacity: 1; }
+  .project-row:focus-within .project-new-btn {
+    opacity: 1;
+    visibility: visible;
+  }
+  .project-row:hover .project-row-top,
+  .project-row:focus-within .project-row-top { padding-right: 23px; }
   .project-new-btn:hover { background: rgba(255,255,255,0.1); color: var(--sky); }
-  .project-row:hover .project-cat-badge { display: none; }
+  .project-new-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
 
   .chat-list {
     margin: 2px 0 5px 11px;
