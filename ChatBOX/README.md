@@ -23,6 +23,7 @@ python C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy
 - **Tools:** Dynamically imports `FUNCTIONS` and `execute_tool()` from `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` and categories from `tools.json`.
 - **Skills:** Reads `C:\Users\nahid\delta\ms1\Gemini_CLI\skills\*.md` (triggered with `$` in the composer).
 - **Usage:** Reads `C:\Users\nahid\delta\ms1\Gemini_CLI\account_usage.json`.
+- **Codex profiles and quota:** Reads saved Codex profiles and live per-profile quota from Terminal_TUI's `/api/codex/limits` endpoint. Quota requests run concurrently for the saved profiles; the usage view shows each profile's remaining quota and reset countdown, and lets you switch the active profile through `/api/codex/set-profile`.
 - **Chats:** Stored per project in `C:\Users\nahid\delta\ms1\ChatBOX\chats\<project-slug>\*.json`.
 
 ## Composer Features
@@ -38,6 +39,7 @@ python C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy
 - Access mode — `Full access`, `Ask approval` (inline Allow / Allow All / Deny cards), or `Read-only`.
 - Green pill — estimated context window usage `%`.
 - Purple pill — today's `Gemini_CLI` request count vs configurable daily soft cap (click for `/usage` breakdown).
+- Usage modal — view live Codex quota and reset timing for all saved profiles, then select **Use** to switch the active Codex profile. The displayed quota is unavailable when Terminal_TUI cannot provide live data.
 - `F1` — Quick Open project switcher.
 
 ## Environment Overrides

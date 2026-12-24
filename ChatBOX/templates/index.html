@@ -1439,25 +1439,27 @@
   .usage-row-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
+    border-top: 1px solid #1e2634;
   }
   .usage-row {
-    background: #121821;
-    border: 1px solid #1e2634;
-    border-radius: 10px;
-    padding: 9px 12px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #1a212e;
+    border-radius: 0;
+    padding: 6px 6px;
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 1fr) auto;
+    grid-template-columns: minmax(0, 1.8fr) minmax(70px, 0.9fr) auto;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
   }
+  .usage-row:hover { background: rgba(255, 255, 255, 0.025); }
   .usage-row.active-acc {
-    border-color: rgba(16, 185, 129, 0.45);
     background: rgba(16, 185, 129, 0.06);
   }
   .usage-row-name {
     font-family: var(--font-mono);
-    font-size: 12.2px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-primary);
     overflow: hidden;
@@ -1465,7 +1467,13 @@
     white-space: nowrap;
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
+  }
+  .usage-row-email {
+    color: var(--text-secondary);
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .usage-row-tag {
     font-family: var(--font-sans);
@@ -1478,14 +1486,17 @@
   }
   .usage-row-nums {
     font-family: var(--font-mono);
-    font-size: 11.8px;
+    font-size: 11.4px;
     color: var(--text-secondary);
     white-space: nowrap;
     text-align: right;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
   .usage-row-nums b { color: var(--text-primary); }
   .usage-row-bar {
-    height: 5px;
+    height: 4px;
     background: #1a212e;
     border-radius: 999px;
     overflow: hidden;
@@ -1494,6 +1505,75 @@
     display: block;
     height: 100%;
     border-radius: 999px;
+  }
+  /* Compact Terminal_TUI-style Codex table */
+  .cx-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .cx-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 6px 8px;
+    border-bottom: 1px solid #202836;
+  }
+  .cx-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #181f2b;
+    vertical-align: middle;
+  }
+  .cx-table tr:hover td { background: rgba(255, 255, 255, 0.025); }
+  .cx-acc-cell {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 310px;
+  }
+  .cx-acc-name { font-weight: 700; color: #f1f5f9; }
+  .cx-acc-email { color: #cbd5e1; font-weight: 400; }
+  .cx-quota-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 56px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11.4px;
+    font-weight: 600;
+    border: 1px solid;
+  }
+  .cx-quota-pill.good { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.14); }
+  .cx-quota-pill.warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.14); }
+  .cx-quota-pill.low { color: #fda4af; border-color: rgba(244, 63, 94, 0.5); background: rgba(244, 63, 94, 0.14); }
+  .cx-quota-pill.zero { color: #94a3b8; border-color: #2d384b; background: rgba(148, 163, 184, 0.08); }
+  .cx-reset-text {
+    font-family: var(--font-mono);
+    font-size: 11.3px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    margin-left: 8px;
+  }
+  .cx-use-btn {
+    padding: 3px 11px;
+    border-radius: 6px;
+    font-size: 11.3px;
+    font-weight: 600;
+    border: 1px solid #2d384b;
+    background: #141a24;
+    color: var(--text-secondary);
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .cx-use-btn:hover { background: #1e2736; color: #fff; border-color: #42526b; }
+  .cx-use-btn.used {
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.14);
   }
 
   /* Toast */
@@ -3336,6 +3416,25 @@
     return 'green';
   }
 
+  function formatResetCountdown(ts) {
+    if (!ts) return '—';
+    const diff = Math.max(0, Math.floor(ts - Date.now() / 1000));
+    if (diff <= 0) return 'now';
+    const d = Math.floor(diff / 86400);
+    const h = Math.floor((diff % 86400) / 3600);
+    const m = Math.floor((diff % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+  }
+
+  function quotaPillClass(pct) {
+    if (pct === null || pct === undefined || pct <= 0) return 'zero';
+    if (pct <= 20) return 'low';
+    if (pct <= 45) return 'warn';
+    return 'good';
+  }
+
   function renderUsageModalContent() {
     const body = $('usageModalBody');
     const meta = $('usageModalMeta');
@@ -3350,50 +3449,59 @@
         meta.textContent = '';
         return;
       }
-      const left = cx.left_percent ?? 0;
-      const used = cx.used_percent ?? (cx.left_percent !== null ? 100 - left : 0);
-      const cls = barClassForLeft(cx.left_percent);
-      const resetText = formatResetDate(cx.resets_at);
-      meta.textContent = `Source: ${cx.source === 'live' ? 'Live Terminal_TUI API' : 'Cached snapshot'}` + (cx.account_email ? ` · ${cx.account_email}` : '');
+      meta.textContent = `${(cx.accounts || []).length} profiles · Source: ${cx.source === 'live' ? 'Live Terminal_TUI API' : 'Unavailable'}`;
 
-      const accRows = (cx.accounts || []).map(a => {
+      const rowsHtml = (cx.accounts || []).map(a => {
         const lp = a.left_percent;
-        const barW = lp !== null ? Math.max(0, Math.min(100, lp)) : 0;
-        const fillColor = lp === null ? '#334155' : (lp <= 15 ? '#ef4444' : (lp <= 35 ? '#f59e0b' : '#10b981'));
+        const hasVal = lp !== null && lp !== undefined;
+        const pillCls = quotaPillClass(lp);
+        const label = a.email
+          ? `<span class="cx-acc-name">${escapeHtml(a.name)}</span><span style="color:#64728a"> · </span><span class="cx-acc-email">${escapeHtml(a.email)}</span>`
+          : `<span class="cx-acc-name">${escapeHtml(a.name)}</span>`;
+        const quotaHtml = hasVal
+          ? `<span class="cx-quota-pill ${pillCls}">${Number(lp).toFixed(1)}%</span><span class="cx-reset-text">${formatResetCountdown(a.resets_at)}</span>`
+          : `<span style="color:var(--text-muted);font-size:11.5px">${escapeHtml(a.error || 'Unavailable')}</span>`;
         return `
-          <div class="usage-row ${a.active ? 'active-acc' : ''}">
-            <div class="usage-row-name">
-              <span>${escapeHtml(a.name)}</span>
-              ${a.active ? '<span class="usage-row-tag">active</span>' : ''}
-              ${a.window ? `<span style="font-family:var(--font-sans);font-size:10.5px;color:var(--text-muted)">${escapeHtml(a.window)}</span>` : ''}
-            </div>
-            <div class="usage-row-bar"><span style="width:${barW}%;background:${fillColor}"></span></div>
-            <div class="usage-row-nums">${lp !== null ? `<b>${lp}%</b> left` : `<span style="color:var(--text-muted)">${escapeHtml(a.state || 'n/a')}</span>`}</div>
-          </div>
+          <tr>
+            <td class="cx-acc-cell" title="${escapeHtml(a.email || a.name)}">${label}</td>
+            <td style="white-space:nowrap">${quotaHtml}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <button type="button" class="cx-use-btn ${a.active ? 'used' : ''}" data-acc-id="${escapeHtml(a.id)}">${a.active ? 'Used' : 'Use'}</button>
+            </td>
+          </tr>
         `;
       }).join('');
 
       body.innerHTML = `
-        <div class="usage-hero-grid">
-          <div class="usage-hero-card">
-            <div class="usage-hero-label">Active Account (${escapeHtml(cx.account_name || 'Default')})</div>
-            <div class="usage-hero-val">${cx.left_percent !== null ? `${left}%` : '--'}<span class="usage-hero-sub">left</span></div>
-            <div class="usage-bar-track"><div class="usage-bar-fill ${cls}" style="width:${cx.left_percent !== null ? left : 0}%"></div></div>
-          </div>
-          <div class="usage-hero-card">
-            <div class="usage-hero-label">${escapeHtml(cx.window || 'Cycle')} Used</div>
-            <div class="usage-hero-val">${cx.left_percent !== null ? `${used}%` : '--'}<span class="usage-hero-sub">consumed</span></div>
-            <div class="usage-bar-track"><div class="usage-bar-fill" style="width:${cx.left_percent !== null ? used : 0}%"></div></div>
-          </div>
-          <div class="usage-hero-card">
-            <div class="usage-hero-label">Reset / Accounts</div>
-            <div class="usage-hero-val">${resetText || '—'}<span class="usage-hero-sub">${(cx.accounts || []).length} saved</span></div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:8px">${cx.account_email ? escapeHtml(cx.account_email) : 'From Terminal_TUI profiles'}</div>
-          </div>
-        </div>
-        <div class="usage-section-head"><span>All Codex Profiles</span><span>Remaining Quota</span></div>
-        <div class="usage-row-list">${accRows || '<div class="mp-empty">No saved Codex profiles found.</div>'}</div>
+        <table class="cx-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Quota / remaining</th>
+              <th style="text-align:right">Use</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml || '<tr><td colspan="3" class="mp-empty">No saved Codex profiles found.</td></tr>'}</tbody>
+        </table>
       `;
+
+      body.querySelectorAll('.cx-use-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const accId = btn.dataset.accId;
+          btn.disabled = true;
+          try {
+            await api('/api/codex/set-profile', {
+              method: 'POST',
+              body: JSON.stringify({ accountId: accId }),
+            });
+            showToast('Switched active Codex profile');
+            await openUsageModal('codex', false);
+          } catch (err) {
+            showToast('Switch failed: ' + err.message);
+            btn.disabled = false;
+          }
+        });
+      });
       return;
     }
 

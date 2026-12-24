@@ -1178,8 +1178,31 @@ def _get_codex_accounts_from_tui() -> List[Dict[str, Any]]:
     return out
 
 
+def _fetch_single_codex_limit(account_id: Optional[str], force_refresh: bool = False) -> Optional[Dict[str, Any]]:
+    try:
+        params: Dict[str, str] = {
+            "cacheSeconds": "0" if force_refresh else "120",
+        }
+        if account_id:
+            params["accountId"] = account_id
+        if force_refresh:
+            params["refresh"] = "1"
+        r = requests.get(
+            f"{TERMINAL_TUI_URL}/api/codex/limits",
+            params=params,
+            timeout=25 if force_refresh else 15,
+        )
+        if r.status_code == 200:
+            return r.json() or {}
+    except Exception:
+        pass
+    return None
+
+
 def _get_codex_limits_summary(force_refresh: bool = False) -> Dict[str, Any]:
-    """Fetch Codex quota from Terminal_TUI's /api/codex/limits (or fallback to runtime state snapshots)."""
+    """Fetch live Codex quota for ALL accounts from Terminal_TUI's /api/codex/limits."""
+    from concurrent.futures import ThreadPoolExecutor
+
     with _CODEX_QUOTA_LOCK:
         now = time.monotonic()
         if not force_refresh and _CODEX_QUOTA_CACHE["data"] is not None and (now - _CODEX_QUOTA_CACHE["ts"]) < 60:
@@ -1196,86 +1219,60 @@ def _get_codex_limits_summary(force_refresh: bool = False) -> Dict[str, Any]:
     if not active_acc and accounts:
         active_acc = accounts[0]
 
-    # Try Terminal_TUI live API for the active account first
-    active_data: Optional[Dict[str, Any]] = None
-    if active_acc:
-        try:
-            r = requests.get(
-                f"{TERMINAL_TUI_URL}/api/codex/limits",
-                params={
-                    "accountId": active_acc["id"],
-                    "cacheSeconds": "0" if force_refresh else "120",
-                    **({"refresh": "1"} if force_refresh else {}),
-                },
-                timeout=12 if force_refresh else 6,
-            )
-            if r.status_code == 200:
-                j = r.json() or {}
-                if j.get("available"):
-                    active_data = j
-        except Exception:
-            pass
-
-    # Parse Terminal_TUI's cached runtime snapshots so all accounts show instantly with zero lag
-    runtime = _read_json(TERMINAL_TUI_RUNTIME, {}) or {}
-    warmup = runtime.get("ai_usage_reset_warmup_state") if isinstance(runtime, dict) else {}
-    snaps = (warmup.get("snapshots") or {}) if isinstance(warmup, dict) else {}
-    statuses = (warmup.get("statuses") or {}) if isinstance(warmup, dict) else {}
+    # Fetch live quota for every saved account concurrently from Terminal_TUI (same source of truth)
+    live_by_id: Dict[str, Dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(accounts)))) as pool:
+        futures = {
+            a["id"]: pool.submit(_fetch_single_codex_limit, a["id"], force_refresh)
+            for a in accounts
+        }
+        for acc_id, fut in futures.items():
+            try:
+                res = fut.result(timeout=30)
+                if isinstance(res, dict):
+                    live_by_id[acc_id] = res
+            except Exception:
+                pass
 
     account_rows = []
+    any_live = False
     for a in accounts:
-        key = f"codex:{a['id']}"
-        snap = snaps.get(key) if isinstance(snaps.get(key), dict) else {}
-        st = statuses.get(key) if isinstance(statuses.get(key), dict) else {}
         is_active = bool(active_acc and a["id"] == active_acc["id"])
+        info = live_by_id.get(a["id"]) or {}
+        avail = bool(info.get("available"))
+        windows = info.get("windows") or []
         left_pct = None
         window_label = ""
         resets_at = None
-        email = ""
+        email = str(info.get("accountEmail") or "")
+        err_msg = str(info.get("error") or "")
 
-        if is_active and active_data and active_data.get("windows"):
-            # Pick the most constraining window (or Weekly/Monthly)
-            w = active_data["windows"][0]
-            left_pct = w.get("leftPercent")
+        if avail and windows:
+            any_live = True
+            w = windows[0]
+            if w.get("leftPercent") is not None:
+                left_pct = round(float(w["leftPercent"]), 1)
             window_label = str(w.get("label") or "")
             resets_at = w.get("resetsAt")
-            email = str(active_data.get("accountEmail") or "")
-        else:
-            for wk, wv in snap.items():
-                if isinstance(wv, dict) and wv.get("leftPercent") is not None:
-                    left_pct = wv.get("leftPercent")
-                    window_label = wk
-                    break
 
-        state_str = str(st.get("state") or "")
         account_rows.append({
             "id": a["id"],
             "name": a["name"],
             "email": email,
             "active": is_active,
-            "left_percent": round(float(left_pct)) if left_pct is not None else None,
+            "available": avail,
+            "left_percent": left_pct,
             "window": window_label,
             "resets_at": resets_at,
-            "state": state_str,
+            "error": "" if avail else err_msg,
         })
 
-    # Compute active pill value
-    active_left = None
-    active_window = ""
-    active_resets_at = None
-    active_email = ""
-    active_name = active_acc["name"] if active_acc else "Default"
-    if active_data and active_data.get("windows"):
-        w = active_data["windows"][0]
-        active_left = round(float(w.get("leftPercent", 0)))
-        active_window = str(w.get("label") or "")
-        active_resets_at = w.get("resetsAt")
-        active_email = str(active_data.get("accountEmail") or "")
-    else:
-        matched = next((x for x in account_rows if x["active"] and x["left_percent"] is not None), None)
-        if matched:
-            active_left = matched["left_percent"]
-            active_window = matched["window"]
+    active_row = next((r for r in account_rows if r["active"]), None)
+    active_left = active_row["left_percent"] if active_row else None
+    active_window = active_row["window"] if active_row else ""
+    active_resets_at = active_row["resets_at"] if active_row else None
+    active_email = active_row["email"] if active_row else ""
+    active_name = active_row["name"] if active_row else "Default"
 
     result = {
         "available": active_left is not None,
@@ -1283,10 +1280,10 @@ def _get_codex_limits_summary(force_refresh: bool = False) -> Dict[str, Any]:
         "account_id": active_acc["id"] if active_acc else "",
         "account_email": active_email,
         "left_percent": active_left,
-        "used_percent": (100 - active_left) if active_left is not None else None,
+        "used_percent": round(100.0 - active_left, 1) if active_left is not None else None,
         "window": active_window,
         "resets_at": active_resets_at,
-        "source": "live" if active_data else "cache",
+        "source": "live" if any_live else "unavailable",
         "accounts": account_rows,
     }
     with _CODEX_QUOTA_LOCK:
@@ -1304,6 +1301,25 @@ def api_usage():
 def api_codex_limits():
     force = request.args.get("refresh") in ("1", "true", "yes")
     return jsonify(_get_codex_limits_summary(force_refresh=force))
+
+
+@app.route("/api/codex/set-profile", methods=["POST"])
+def api_codex_set_profile():
+    data = request.get_json(silent=True) or {}
+    account_id = str(data.get("accountId") or "")
+    try:
+        r = requests.post(
+            f"{TERMINAL_TUI_URL}/api/codex/set-profile",
+            json={"accountId": account_id},
+            timeout=10,
+        )
+        # Invalidate cache so next read picks up the new active account immediately
+        with _CODEX_QUOTA_LOCK:
+            _CODEX_QUOTA_CACHE["ts"] = 0.0
+            _CODEX_QUOTA_CACHE["data"] = None
+        return (r.content, r.status_code, {"Content-Type": r.headers.get("Content-Type", "application/json")})
+    except Exception as exc:
+        return jsonify({"error": f"Could not reach Terminal_TUI: {exc}"}), 502
 
 
 @app.route("/api/uploads", methods=["POST"])
