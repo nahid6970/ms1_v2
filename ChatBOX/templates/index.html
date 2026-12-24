@@ -1492,6 +1492,173 @@
   .font-picker-opt:hover { background: var(--bg-card-hover); }
   .font-picker-opt.active { background: rgba(59,130,246,0.2); color: #fff; }
 
+  /* Settings modal (two-pane categorized layout matching Terminal_TUI) */
+  .settings-modal-content {
+    max-width: 780px;
+    height: min(600px, 84vh);
+    background: #0e131b;
+    border-color: #242d3d;
+  }
+  .settings-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #1e2634;
+    flex-shrink: 0;
+  }
+  .settings-head h3 {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .settings-search-wrap {
+    flex: 1;
+    max-width: 280px;
+    margin-left: auto;
+    position: relative;
+  }
+  .settings-search-wrap svg {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 13px;
+    height: 13px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .settings-search-input {
+    width: 100%;
+    background: #090c12;
+    border: 1px solid #222b3a;
+    border-radius: 7px;
+    padding: 5px 10px 5px 28px;
+    font-size: 12px;
+    color: var(--text-primary);
+    outline: none;
+  }
+  .settings-search-input:focus { border-color: var(--accent); }
+  .settings-layout {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .settings-nav {
+    width: 176px;
+    flex-shrink: 0;
+    background: #0a0e14;
+    border-right: 1px solid #1c2432;
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+  }
+  .settings-nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12.4px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-align: left;
+    border-left: 2px solid transparent;
+    transition: background 0.12s, color 0.12s, border-color 0.12s, opacity 0.12s;
+  }
+  .settings-nav-btn svg { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.85; }
+  .settings-nav-btn:hover { background: rgba(255,255,255,0.04); color: var(--text-primary); }
+  .settings-nav-btn.active {
+    background: rgba(59,130,246,0.14);
+    color: #fff;
+    border-left-color: var(--accent);
+  }
+  .settings-nav-btn.dimmed { opacity: 0.35; }
+  .settings-panels {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 14px 18px 20px;
+  }
+  .settings-section { display: none; flex-direction: column; gap: 12px; }
+  .settings-section.active { display: flex; }
+  .settings-section.search-visible { display: flex; margin-bottom: 16px; }
+  .settings-section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: var(--sky);
+    padding-bottom: 4px;
+    border-bottom: 1px solid #1a2230;
+  }
+  .settings-card {
+    background: #121822;
+    border: 1px solid #1f2837;
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .settings-card.hidden-by-search { display: none; }
+  .settings-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .settings-card-title { font-size: 12.8px; font-weight: 600; color: var(--text-primary); }
+  .settings-card-desc { font-size: 11.4px; color: var(--text-muted); line-height: 1.4; }
+  .settings-field-hint { font-size: 10.8px; color: var(--text-muted); margin-top: 3px; }
+  .settings-card .form-field { margin-bottom: 0; }
+  .settings-card .form-input { padding: 6px 9px; font-size: 12.4px; }
+  .secret-input-wrap { position: relative; display: flex; align-items: center; }
+  .secret-input-wrap .form-input { padding-right: 34px; }
+  .secret-toggle-btn {
+    position: absolute;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+  }
+  .secret-toggle-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.06); }
+  .secret-toggle-btn svg { width: 14px; height: 14px; }
+  .font-preview-box {
+    background: #0a0e14;
+    border: 1px solid #1e2634;
+    border-radius: 8px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .font-preview-ui { font-family: var(--font-sans); font-size: var(--font-size, 14px); color: var(--text-primary); }
+  .font-preview-mono { font-family: var(--font-mono); font-size: calc(var(--font-size, 14px) * 0.9); color: #7dd3fc; }
+  .settings-empty-search {
+    display: none;
+    text-align: center;
+    padding: 36px 12px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+  .settings-empty-search.show { display: block; }
+  @media (max-width: 640px) {
+    .settings-modal-content { height: 90vh; }
+    .settings-layout { flex-direction: column; }
+    .settings-nav { width: 100%; flex-direction: row; border-right: none; border-bottom: 1px solid #1c2432; padding: 6px; overflow-x: auto; }
+    .settings-nav-btn { white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; }
+    .settings-nav-btn.active { border-left-color: transparent; border-bottom-color: var(--accent); }
+    .form-row-2 { grid-template-columns: 1fr; }
+  }
+
   /* Usage modal (redesign) */
   .usage-modal-content {
     max-width: 720px;
@@ -1946,72 +2113,161 @@
 
 <!-- Settings Modal -->
 <div class="modal-overlay" id="settingsModal">
-  <div class="modal-content narrow">
-    <div class="modal-head">
+  <div class="modal-content settings-modal-content">
+    <div class="settings-head">
       <h3>ChatBOX Settings</h3>
+      <div class="settings-search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="text" class="settings-search-input" id="settingsSearch" placeholder="Search settings..." autocomplete="off">
+      </div>
       <button class="icon-btn" data-close="settingsModal">✕</button>
     </div>
-    <div class="modal-body">
-      <div class="form-field">
-        <label>Gemini_CLI Proxy URL</label>
-        <input class="form-input" id="cfgProxyUrl" placeholder="http://127.0.0.1:8765">
-      </div>
-      <div class="form-field">
-        <label>Proxy Key</label>
-        <input class="form-input" id="cfgProxyKey" type="password" placeholder="pi-local-secret">
-      </div>
-      <div class="form-field">
-        <label>Max Tool Loops per Turn</label>
-        <input class="form-input" id="cfgMaxLoops" type="number" min="1" max="40">
-      </div>
-      <div class="form-field">
-        <label>Context Budget (estimated tokens)</label>
-        <input class="form-input" id="cfgCtxBudget" type="number" min="16000" step="8000">
-      </div>
-      <div class="form-field">
-        <label>Daily Request Soft Cap (for purple usage pill %)</label>
-        <input class="form-input" id="cfgDailyCap" type="number" min="10" step="50">
-      </div>
-      <div class="form-row-2">
-        <div class="form-field">
-          <label>UI Font</label>
-          <div class="font-picker-wrap" id="uiFontPicker">
-            <button type="button" class="font-picker-trigger" id="uiFontTrigger">
-              <span id="uiFontLabel">Default</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-            <div class="font-picker-dd" id="uiFontDd">
-              <input class="dd-search" id="uiFontSearch" placeholder="Search fonts..." autocomplete="off">
-              <div class="font-picker-list" id="uiFontList"></div>
+
+    <div class="settings-layout">
+      <nav class="settings-nav" id="settingsNav">
+        <button type="button" class="settings-nav-btn active" data-stab="appearance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          <span>Appearance</span>
+        </button>
+        <button type="button" class="settings-nav-btn" data-stab="connection">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>Connection</span>
+        </button>
+        <button type="button" class="settings-nav-btn" data-stab="assistant">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Assistant</span>
+        </button>
+        <button type="button" class="settings-nav-btn" data-stab="limits">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          <span>Limits &amp; Quotas</span>
+        </button>
+      </nav>
+
+      <div class="settings-panels" id="settingsPanels">
+        <!-- Appearance -->
+        <section class="settings-section active" data-spanel="appearance">
+          <div class="settings-section-title">Appearance &amp; Typography</div>
+          <div class="settings-card" data-search="ui font chat typeface code monospace font size px typography">
+            <div class="settings-card-head">
+              <div class="settings-card-title">Fonts &amp; Sizing</div>
+              <div class="settings-card-desc">Choose system fonts installed on Windows for interface text and code blocks.</div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-field">
+                <label>UI &amp; Chat Font</label>
+                <div class="font-picker-wrap" id="uiFontPicker">
+                  <button type="button" class="font-picker-trigger" id="uiFontTrigger">
+                    <span id="uiFontLabel">System Default</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div class="font-picker-dd" id="uiFontDd">
+                    <input class="dd-search" id="uiFontSearch" placeholder="Search fonts..." autocomplete="off">
+                    <div class="font-picker-list" id="uiFontList"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="form-field">
+                <label>Code / Monospace Font</label>
+                <div class="font-picker-wrap" id="monoFontPicker">
+                  <button type="button" class="font-picker-trigger" id="monoFontTrigger">
+                    <span id="monoFontLabel">Fira Code</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div class="font-picker-dd" id="monoFontDd">
+                    <input class="dd-search" id="monoFontSearch" placeholder="Search fonts..." autocomplete="off">
+                    <div class="font-picker-list" id="monoFontList"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="form-row-2" style="align-items:end">
+              <div class="form-field">
+                <label>Base Font Size (px)</label>
+                <input class="form-input" id="cfgFontSize" type="number" min="11" max="22" step="1">
+                <div class="settings-field-hint">Range: 11–22 px. Code scales at 0.9× automatically.</div>
+              </div>
+              <div class="font-preview-box">
+                <div class="font-preview-ui">The quick brown fox jumps over the lazy dog.</div>
+                <div class="font-preview-mono">const model = "gemini-4-hydrogen"; // 0123</div>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="form-field">
-          <label>Code / Monospace Font</label>
-          <div class="font-picker-wrap" id="monoFontPicker">
-            <button type="button" class="font-picker-trigger" id="monoFontTrigger">
-              <span id="monoFontLabel">Fira Code</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-            <div class="font-picker-dd" id="monoFontDd">
-              <input class="dd-search" id="monoFontSearch" placeholder="Search fonts..." autocomplete="off">
-              <div class="font-picker-list" id="monoFontList"></div>
+        </section>
+
+        <!-- Connection -->
+        <section class="settings-section" data-spanel="connection">
+          <div class="settings-section-title">Gemini_CLI Proxy</div>
+          <div class="settings-card" data-search="proxy url key secret gemini_cli endpoint port 8765 connection">
+            <div class="settings-card-head">
+              <div class="settings-card-title">Local Failover Proxy</div>
+              <div class="settings-card-desc">Routes Gemini and Codex requests through <code>gemini_cli.py --proxy</code> with automatic account failover.</div>
+            </div>
+            <div class="form-field">
+              <label>Proxy URL</label>
+              <input class="form-input" id="cfgProxyUrl" placeholder="http://127.0.0.1:8765">
+            </div>
+            <div class="form-field">
+              <label>Proxy Key</label>
+              <div class="secret-input-wrap">
+                <input class="form-input" id="cfgProxyKey" type="password" placeholder="pi-local-secret">
+                <button type="button" class="secret-toggle-btn" id="btnToggleProxyKey" title="Show/hide key">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <div class="settings-field-hint">Must match <code>--proxy-key</code> or <code>GEMINI_PROXY_KEY</code> on the proxy.</div>
             </div>
           </div>
-        </div>
-      </div>
-      <div class="form-field">
-        <label>Font Size (px)</label>
-        <input class="form-input" id="cfgFontSize" type="number" min="11" max="22" step="1">
-      </div>
-      <div class="form-field">
-        <label>System Prompt</label>
-        <textarea class="form-textarea" id="cfgSystemPrompt"></textarea>
+        </section>
+
+        <!-- Assistant -->
+        <section class="settings-section" data-spanel="assistant">
+          <div class="settings-section-title">Behavior &amp; Instructions</div>
+          <div class="settings-card" data-search="system prompt instructions behavior assistant persona">
+            <div class="settings-card-head">
+              <div class="settings-card-title">System Prompt</div>
+              <div class="settings-card-desc">Base instruction sent at the start of every chat before project metadata and attached <code>$skills</code>.</div>
+            </div>
+            <div class="form-field">
+              <textarea class="form-textarea" id="cfgSystemPrompt" style="min-height:190px"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- Limits -->
+        <section class="settings-section" data-spanel="limits">
+          <div class="settings-section-title">Execution &amp; Quota Budgets</div>
+          <div class="settings-card" data-search="max tool loops turns iteration context budget tokens daily request soft cap purple pill">
+            <div class="settings-card-head">
+              <div class="settings-card-title">Agent Loop &amp; Context</div>
+              <div class="settings-card-desc">Control tool-calling limits and how the composer percentage pills are calculated.</div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-field">
+                <label>Max Tool Loops per Turn</label>
+                <input class="form-input" id="cfgMaxLoops" type="number" min="1" max="40">
+                <div class="settings-field-hint">Maximum chained tool calls before stopping (1–40).</div>
+              </div>
+              <div class="form-field">
+                <label>Context Budget (tokens)</label>
+                <input class="form-input" id="cfgCtxBudget" type="number" min="16000" step="8000">
+                <div class="settings-field-hint">Used for the blue context estimate pill.</div>
+              </div>
+            </div>
+            <div class="form-field">
+              <label>Daily Request Soft Cap</label>
+              <input class="form-input" id="cfgDailyCap" type="number" min="10" step="50" style="max-width:240px">
+              <div class="settings-field-hint">Used as the denominator for the purple Gemini usage pill %.</div>
+            </div>
+          </div>
+        </section>
+
+        <div class="settings-empty-search" id="settingsEmptySearch">No settings match your search.</div>
       </div>
     </div>
+
     <div class="modal-foot">
       <button class="btn" data-close="settingsModal">Cancel</button>
-      <button class="btn primary" id="btnSaveSettings">Save</button>
+      <button class="btn primary" id="btnSaveSettings">Save Changes</button>
     </div>
   </div>
 </div>
@@ -3911,10 +4167,54 @@
     });
   }
 
+  function setSettingsTab(tabId) {
+    document.querySelectorAll('#settingsNav .settings-nav-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.stab === tabId);
+    });
+    document.querySelectorAll('#settingsPanels .settings-section').forEach(s => {
+      s.classList.remove('search-visible');
+      s.classList.toggle('active', s.dataset.spanel === tabId);
+    });
+  }
+
+  function filterSettings(query) {
+    const q = (query || '').trim().toLowerCase();
+    const sections = [...document.querySelectorAll('#settingsPanels .settings-section')];
+    const navBtns = [...document.querySelectorAll('#settingsNav .settings-nav-btn')];
+    if (!q) {
+      sections.forEach(s => {
+        s.classList.remove('search-visible');
+        s.querySelectorAll('.settings-card').forEach(c => c.classList.remove('hidden-by-search'));
+      });
+      navBtns.forEach(b => b.classList.remove('dimmed'));
+      $('settingsEmptySearch').classList.remove('show');
+      const activeBtn = document.querySelector('#settingsNav .settings-nav-btn.active');
+      setSettingsTab(activeBtn ? activeBtn.dataset.stab : 'appearance');
+      return;
+    }
+
+    let totalMatches = 0;
+    sections.forEach(s => {
+      let secMatches = 0;
+      s.querySelectorAll('.settings-card').forEach(c => {
+        const hay = ((c.dataset.search || '') + ' ' + (c.textContent || '')).toLowerCase();
+        const hit = hay.includes(q);
+        c.classList.toggle('hidden-by-search', !hit);
+        if (hit) { secMatches++; totalMatches++; }
+      });
+      s.classList.toggle('search-visible', secMatches > 0);
+      s.classList.remove('active');
+      const navBtn = document.querySelector(`#settingsNav .settings-nav-btn[data-stab="${s.dataset.spanel}"]`);
+      if (navBtn) navBtn.classList.toggle('dimmed', secMatches === 0);
+    });
+    $('settingsEmptySearch').classList.toggle('show', totalMatches === 0);
+  }
+
   async function openSettingsModal() {
     const c = state.config || {};
     $('cfgProxyUrl').value = c.proxy_url || '';
     $('cfgProxyKey').value = c.proxy_key || '';
+    $('cfgProxyKey').type = 'password';
     $('cfgMaxLoops').value = c.max_tool_loops ?? 15;
     $('cfgCtxBudget').value = c.context_budget_tokens ?? 128000;
     $('cfgDailyCap').value = c.daily_request_soft_cap ?? 200;
@@ -3928,6 +4228,8 @@
     $('monoFontLabel').style.fontFamily = state.selectedMonoFont ? `"${state.selectedMonoFont}", monospace` : '';
     $('uiFontDd').classList.remove('show');
     $('monoFontDd').classList.remove('show');
+    $('settingsSearch').value = '';
+    filterSettings('');
     openModal('settingsModal');
     await ensureSystemFonts();
     renderFontPickerList('ui', '');
@@ -4007,6 +4309,18 @@
   $('btnQuickOpen').addEventListener('click', openQuickOpen);
   $('btnSettings').addEventListener('click', openSettingsModal);
   $('btnSaveSettings').addEventListener('click', saveSettings);
+  document.querySelectorAll('#settingsNav .settings-nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $('settingsSearch').value = '';
+      filterSettings('');
+      setSettingsTab(btn.dataset.stab);
+    });
+  });
+  $('settingsSearch').addEventListener('input', e => filterSettings(e.target.value));
+  $('btnToggleProxyKey').addEventListener('click', () => {
+    const inp = $('cfgProxyKey');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  });
   $('uiFontTrigger').addEventListener('click', async e => {
     e.stopPropagation();
     $('monoFontDd').classList.remove('show');
