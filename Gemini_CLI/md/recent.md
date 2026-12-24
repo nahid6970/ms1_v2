@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-24] - Handle client disconnects inside `GeminiProxyHandler._send_json()`
+**What We Accomplished:**
+- Caught `(BrokenPipeError, ConnectionResetError, ConnectionAbortedError)` inside `GeminiProxyHandler._send_json()` in `gemini_cli.py` so sending `502`/`400`/`500` error JSON (or any JSON response) to a client that already disconnected logs a compact `DROP` line and closes cleanly instead of printing a traceback.
+- Passed optional `model=model_name` from `do_POST()`'s `GeminiUpstreamError`, `ValueError`, and `Exception` handlers so the `DROP` line includes the model name.
+- Verified with `python -m py_compile gemini_cli.py` and a simulated `ConnectionAbortedError(10053)` check on `_send_json()`.
+**Files Modified:** `gemini_cli.py`, `md/PROBLEMS_AND_FIXES.md`, `md/recent.md`.
+
 ## [2026-12-23] - Switch `/usage` daily reset to Pacific midnight (BDT DST-aware timetable)
 **What We Accomplished:**
 - Added `_BDT_TZ`, `_us_pacific_offset()`, `_pacific_now()`, and `_get_quota_reset_info()` in `gemini_cli.py` (uses `ZoneInfo("America/Los_Angeles")` with a pure-Python US DST fallback).

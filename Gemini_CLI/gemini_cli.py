@@ -6641,13 +6641,17 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
         badge = _stderr_ansi_wrap(f"{'HTTP':<5}", "90")
         _write_proxy_line(f"{ts_col}  {badge}  {_stderr_ansi_wrap(raw, '90')}")
 
-    def _send_json(self, status: int, body: Dict[str, Any]) -> None:
+    def _send_json(self, status: int, body: Dict[str, Any], model: Optional[str] = None) -> None:
         encoded = json.dumps(body).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(encoded)))
-        self.end_headers()
-        self.wfile.write(encoded)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            proxy_log("event=client_disconnected", model=model)
+            self.close_connection = True
 
     def _check_auth(self, parsed: urllib.parse.ParseResult) -> bool:
         query = urllib.parse.parse_qs(parsed.query)
@@ -6795,13 +6799,13 @@ class GeminiProxyHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         except GeminiUpstreamError as exc:
             if not headers_sent:
-                self._send_json(exc.status, exc.body)
+                self._send_json(exc.status, exc.body, model=model_name)
         except ValueError as exc:
             if not headers_sent:
-                self._send_json(400, {"error": {"message": str(exc), "status": "INVALID_ARGUMENT"}})
+                self._send_json(400, {"error": {"message": str(exc), "status": "INVALID_ARGUMENT"}}, model=model_name)
         except Exception as exc:
             if not headers_sent:
-                self._send_json(500, {"error": {"message": str(exc), "status": "INTERNAL"}})
+                self._send_json(500, {"error": {"message": str(exc), "status": "INTERNAL"}}, model=model_name)
             else:
                 proxy_log(f"event=stream_error reason={str(exc)[:120]}", model=model_name)
                 self.close_connection = True

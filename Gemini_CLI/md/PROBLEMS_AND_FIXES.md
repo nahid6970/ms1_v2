@@ -21,6 +21,10 @@ This index points to existing fix reports. Their original detail is preserved in
 - [DeskDive setup & `/tool` toggle](../deskdive-setup-fix.md)
 - [Recent fixes history](Recentfixes.md)
 
+### 2026-12-24: `--proxy` `ConnectionAbortedError` traceback when sending error JSON to closed client
+- **Root cause:** After a 120s upstream timeout (`GeminiUpstreamError(502)`), if the local client had already closed its socket (`[WinError 10053]`), `do_POST()`'s `except GeminiUpstreamError:` / `ValueError:` / `Exception:` blocks called `_send_json()` outside the `ConnectionAbortedError` handler, producing an uncaught traceback.
+- **Fix:** Caught `(BrokenPipeError, ConnectionResetError, ConnectionAbortedError)` inside `GeminiProxyHandler._send_json()` to set `self.close_connection = True` and log a clean `DROP` line, and passed `model=model_name` from `do_POST()`'s error handlers.
+
 ### 2026-12-23: `--proxy` `ConnectionAbortedError` traceback on mid-stream client disconnect
 - **Root cause:** When a client closed an SSE stream early (`[WinError 10053]`), `do_POST()` caught it in `except Exception` and tried to call `_send_json(500, ...)` even though `200` headers were already sent, printing a noisy double traceback and misleading `HTTP 500`.
 - **Fix:** Tracked `headers_sent` in `GeminiProxyHandler.do_POST()`, caught `(BrokenPipeError, ConnectionResetError, ConnectionAbortedError)` to close the connection cleanly with a compact `DROP` log line, and skipped `_send_json()` whenever headers have already been sent.
