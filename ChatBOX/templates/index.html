@@ -2886,9 +2886,7 @@
       const chatList = document.createElement('div');
       chatList.className = 'chat-list';
       const chats = state.chatsByProject[p.slug] || [];
-      if (expanded && chats.length === 0) {
-        chatList.innerHTML = `<div class="chat-empty">No chats yet — click +</div>`;
-      } else {
+      if (chats.length > 0) {
         chats.forEach(c => {
           const item = document.createElement('div');
           item.className = 'chat-item' + (state.activeChat && state.activeChat.id === c.id ? ' active' : '');
