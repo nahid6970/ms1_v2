@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-25] - Run Codex Proxy Requests Without the Daemon
+- `CodexExecClient` now starts Codex with `--no-daemon` so `codex:*` proxy requests can use shared account profile folders whose ACLs are not private to the current user.
+- Restart `gemini_cli.py --proxy` after this backend change.
+**Files Modified:** `gemini_cli.py`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`.
+
 ## [2026-12-24] - Handle client disconnects inside `GeminiProxyHandler._send_json()`
 **What We Accomplished:**
 - Caught `(BrokenPipeError, ConnectionResetError, ConnectionAbortedError)` inside `GeminiProxyHandler._send_json()` in `gemini_cli.py` so sending `502`/`400`/`500` error JSON (or any JSON response) to a client that already disconnected logs a compact `DROP` line and closes cleanly instead of printing a traceback.

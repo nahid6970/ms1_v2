@@ -5366,7 +5366,7 @@ class CodexExecClient:
         last_msg_file = Path(tmp_last_path)
 
         try:
-            cmd: List[str] = [self.codex_bin, "exec"]
+            cmd: List[str] = [self.codex_bin, "--no-daemon", "exec"]
             if thread_id:
                 cmd.append("resume")
             cmd.append("--json")

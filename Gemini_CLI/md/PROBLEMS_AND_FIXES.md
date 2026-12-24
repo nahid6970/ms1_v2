@@ -1,5 +1,11 @@
 # Problems & Fixes Log
 
+## [2026-12-25] - Codex Proxy Requests Failed for Shared Profile Folders
+**Problem:** Codex requests routed through the Gemini_CLI proxy could fail when Codex tried to create its daemon state directory under a profile shared with other Windows users.
+**Root Cause:** `CodexExecClient` launched `codex exec` with the selected `CODEX_HOME`, whose inherited ACLs were not private to the current user.
+**Solution:** Keep the shared profile ACLs and launch `codex --no-daemon exec`, so proxy Codex requests use foreground mode. Terminal TUI's selected-profile shell wrapper and app-server fallback handle their separate Codex launch paths.
+**Files Modified:** `gemini_cli.py`, `md/AI_CONTEXT.md`, `md/INTEGRATIONS.md`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`
+
 This index points to existing fix reports. Their original detail is preserved in the linked documents; entries have not been rewritten as verified current behavior.
 
 ## Browser automation and form interaction
