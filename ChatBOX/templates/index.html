@@ -1054,6 +1054,187 @@
   .dd-search:focus { border-color: var(--accent); }
   .dd-sep { height: 1px; background: var(--border-color); margin: 4px 2px; }
 
+  /* Two-pane Model Picker Dropdown */
+  .model-picker-menu {
+    position: fixed;
+    width: 400px;
+    max-width: calc(100vw - 24px);
+    height: 368px;
+    max-height: calc(100vh - 24px);
+    background: #141619;
+    border: 1px solid #282c34;
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+    display: none;
+    overflow: hidden;
+    z-index: 210;
+  }
+  .model-picker-menu.show { display: flex; }
+  .mp-rail {
+    width: 52px;
+    flex-shrink: 0;
+    background: #101215;
+    border-right: 1px solid #23272e;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .mp-rail-btn {
+    width: 48px;
+    height: 38px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #9ca3af;
+    border-radius: 8px;
+    transition: color 0.14s, background 0.14s;
+  }
+  .mp-rail-btn:hover { color: #f3f4f6; background: rgba(255, 255, 255, 0.05); }
+  .mp-rail-btn.active { color: #ffffff; }
+  .mp-rail-btn.active::after {
+    content: "";
+    position: absolute;
+    right: -2px;
+    top: 4px;
+    bottom: 4px;
+    width: 3px;
+    border-radius: 3px;
+    background: #3b82f6;
+  }
+  .mp-rail-btn svg { width: 20px; height: 20px; }
+  .mp-rail-sep {
+    width: 28px;
+    height: 1px;
+    background: #23272e;
+    margin: 4px 0;
+  }
+  .mp-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 10px;
+  }
+  .mp-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 4px 9px;
+    border-bottom: 1.5px solid #3b82f6;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+  }
+  .mp-search-wrap svg {
+    width: 16px;
+    height: 16px;
+    color: #6b7280;
+    flex-shrink: 0;
+  }
+  .mp-search-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #f3f4f6;
+    font-size: 14px;
+  }
+  .mp-search-input::placeholder { color: #6b7280; }
+  .mp-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+  }
+  .mp-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 8px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 0.12s;
+    user-select: none;
+    min-width: 0;
+  }
+  .mp-item:hover, .mp-item.kb-focus { background: #1e2228; }
+  .mp-item.active { background: rgba(255, 255, 255, 0.06); }
+  .mp-item-icon {
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #e5e7eb;
+  }
+  .mp-item-icon svg { width: 17px; height: 17px; }
+  .mp-item-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #e5e7eb;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+  }
+  .mp-item-check {
+    color: #9ca3af;
+    font-size: 13px;
+    flex-shrink: 0;
+    margin-left: -4px;
+  }
+  .mp-item-provider {
+    font-size: 11.5px;
+    color: #6b7280;
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .mp-star-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #525965;
+    opacity: 0;
+    flex-shrink: 0;
+    transition: opacity 0.12s, color 0.12s, background 0.12s;
+  }
+  .mp-item:hover .mp-star-btn,
+  .mp-star-btn.fav { opacity: 1; }
+  .mp-star-btn.fav { color: #fbbf24; }
+  .mp-star-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fde68a; }
+  .mp-star-btn svg { width: 13px; height: 13px; }
+  .mp-kbd {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    color: #9ca3af;
+    background: #22262d;
+    border: 1px solid #303640;
+    border-radius: 6px;
+    padding: 2px 7px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .mp-empty {
+    text-align: center;
+    color: #6b7280;
+    font-size: 12.5px;
+    padding: 28px 12px;
+  }
+
   /* Modals */
   .modal-overlay {
     position: fixed;
@@ -1320,7 +1501,7 @@
 
             <div class="composer-right">
               <button class="c-select-btn" id="btnModel" title="Switch model (/mm)">
-                <svg viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px;color:#fff"><rect x="3" y="4" width="6" height="6" rx="1"/><rect x="11" y="4" width="6" height="6" rx="1" opacity="0.65"/><rect x="3" y="12" width="6" height="6" rx="1"/><rect x="11" y="12" width="6" height="6" rx="1" opacity="0.3"/><rect x="17" y="10" width="4" height="4" rx="0.8"/></svg>
+                <span id="modelBtnIcon" style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px"></span>
                 <span id="modelLabel">Loading...</span>
               </button>
 
@@ -1352,6 +1533,9 @@
 
 <!-- Shared dropdown menu -->
 <div class="dropdown-menu" id="dropdownMenu"></div>
+
+<!-- Two-pane model picker dropdown -->
+<div class="model-picker-menu" id="modelPickerMenu"></div>
 
 <!-- Tools Modal -->
 <div class="modal-overlay" id="toolsModal">
@@ -1479,6 +1663,10 @@
     qoIndex: 0,
     qoItems: [],
     openDropdown: null,
+    mpTab: 'fav',        // 'fav' | 'codex' | 'gemini' | provider
+    mpKbIndex: 0,
+    mpVisibleItems: [],
+    favModels: [],
   };
 
   // DOM refs
@@ -1499,6 +1687,7 @@
     composerInput: $('composerInput'),
     acPopup: $('acPopup'),
     toolsCountBadge: $('toolsCountBadge'),
+    modelBtnIcon: $('modelBtnIcon'),
     modelLabel: $('modelLabel'),
     effortLabel: $('effortLabel'),
     accessLabel: $('accessLabel'),
@@ -1509,6 +1698,7 @@
     sendIcon: $('sendIcon'),
     stopIcon: $('stopIcon'),
     dropdownMenu: $('dropdownMenu'),
+    modelPickerMenu: $('modelPickerMenu'),
     toast: $('toast'),
   };
 
@@ -1577,9 +1767,71 @@
     if (!id) return 'Model';
     const found = state.models.find(m => m.id === id);
     if (found) {
-      return found.displayName.replace(/^Gemini\s+/i, '').replace(/\s*\(Codex\)\s*$/i, ' · Codex');
+      return found.displayName.replace(/^Gemini\s+/i, '').replace(/\s*\(Codex\)\s*$/i, '');
     }
     return id.replace(/^codex:/i, '').replace(/^gemini-/i, '');
+  }
+
+  const PROVIDER_ICONS = {
+    fav: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
+    codex: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21.1 10.6a5.4 5.4 0 0 0-.47-4.44 5.5 5.5 0 0 0-5.91-2.64A5.4 5.4 0 0 0 10.66 2a5.5 5.5 0 0 0-5.23 3.8A5.4 5.4 0 0 0 1.82 8.4a5.5 5.5 0 0 0 .68 6.45 5.4 5.4 0 0 0 .46 4.44 5.5 5.5 0 0 0 5.92 2.64A5.4 5.4 0 0 0 12.94 23a5.5 5.5 0 0 0 5.23-3.8 5.4 5.4 0 0 0 3.6-2.6 5.5 5.5 0 0 0-.67-6z"/><path d="M12 7.5v9M8.1 9.75l7.8 4.5M15.9 9.75l-7.8 4.5"/></svg>`,
+    gemini: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="6" height="6" rx="0.8"/><rect x="9" y="3" width="6" height="6" rx="0.8" opacity="0.5"/><rect x="9" y="9" width="6" height="6" rx="0.8"/><rect x="3" y="9" width="6" height="6" rx="0.8" opacity="0.85"/><rect x="3" y="15" width="6" height="6" rx="0.8"/><rect x="15" y="9" width="6" height="6" rx="0.8" opacity="0.9"/><rect x="15" y="15" width="6" height="6" rx="0.8" opacity="0.95"/></svg>`,
+    starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
+    starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
+  };
+
+  function providerIconHtml(provider) {
+    const p = String(provider || 'gemini').toLowerCase();
+    if (p === 'codex') return PROVIDER_ICONS.codex;
+    return PROVIDER_ICONS.gemini;
+  }
+
+  function providerBadgeText(provider) {
+    const p = String(provider || 'gemini').toLowerCase();
+    if (p === 'gemini') return 'google-failover';
+    if (p === 'codex') return '';
+    return p;
+  }
+
+  function loadFavModels() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('chatbox_fav_models') || 'null');
+      if (Array.isArray(saved)) {
+        state.favModels = saved.filter(x => typeof x === 'string');
+        return;
+      }
+    } catch (_) {}
+    // Default favorites: top Codex model + top Gemini models from working_models order
+    const defaults = [];
+    const codex = state.models.find(m => m.provider === 'codex');
+    if (codex) defaults.push(codex.id);
+    for (const m of state.models) {
+      if (m.provider !== 'codex' && defaults.length < 7) defaults.push(m.id);
+    }
+    state.favModels = defaults;
+  }
+
+  function saveFavModels() {
+    try { localStorage.setItem('chatbox_fav_models', JSON.stringify(state.favModels)); } catch (_) {}
+  }
+
+  function toggleFavModel(modelId) {
+    const idx = state.favModels.indexOf(modelId);
+    if (idx >= 0) state.favModels.splice(idx, 1);
+    else state.favModels.push(modelId);
+    saveFavModels();
+  }
+
+  function getFavModelList() {
+    const byId = new Map(state.models.map(m => [m.id, m]));
+    const favs = state.favModels.map(id => byId.get(id)).filter(Boolean);
+    return favs.length ? favs : state.models.slice(0, 9);
+  }
+
+  function selectModelById(modelId) {
+    if (!modelId) return;
+    if (state.activeChat) patchActiveChat({ model: modelId });
+    else { state.config.default_model = modelId; updateComposerControls(); }
   }
 
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
@@ -1641,6 +1893,7 @@
     state.tools = toolData.tools || [];
     state.skills = skillData.skills || [];
     state.usage = usageData;
+    loadFavModels();
 
     el.projectCount.textContent = state.projects.length;
     updateUsagePill();
@@ -2101,6 +2354,9 @@
     const access = chat ? chat.access_mode : (state.config?.default_access_mode || 'full');
     const tools = chat ? (chat.enabled_tools || []) : (state.config?.default_enabled_tools || []);
 
+    const activeModelObj = state.models.find(m => m.id === model);
+    const activeProvider = activeModelObj ? activeModelObj.provider : (String(model).toLowerCase().startsWith('codex:') ? 'codex' : 'gemini');
+    el.modelBtnIcon.innerHTML = providerIconHtml(activeProvider);
     el.modelLabel.textContent = shortModelName(model);
     el.effortLabel.textContent = cap(effort);
     el.accessLabel.textContent = accessDisplay(access);
@@ -2486,12 +2742,13 @@
   function closeDropdown() {
     el.dropdownMenu.classList.remove('show');
     el.dropdownMenu.innerHTML = '';
+    el.modelPickerMenu.classList.remove('show');
+    el.modelPickerMenu.innerHTML = '';
     state.openDropdown = null;
   }
 
-  function positionDropdown(anchor) {
+  function positionMenu(menu, anchor) {
     const r = anchor.getBoundingClientRect();
-    const menu = el.dropdownMenu;
     menu.style.left = '0px';
     menu.style.top = '0px';
     menu.classList.add('show');
@@ -2499,51 +2756,183 @@
     const mh = menu.offsetHeight;
     let left = Math.min(window.innerWidth - mw - 12, Math.max(12, r.right - mw));
     let top = r.top - mh - 8;
-    if (top < 12) top = r.bottom + 8;
+    if (top < 12) top = Math.max(12, r.bottom + 8);
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
+  }
+
+  function positionDropdown(anchor) {
+    positionMenu(el.dropdownMenu, anchor);
+  }
+
+  function cleanModelDisplayName(m) {
+    return String(m.displayName || m.id || '')
+      .replace(/\s*\(Codex\)\s*$/i, '')
+      .trim();
   }
 
   function openModelDropdown(anchor) {
     if (state.openDropdown === 'model') { closeDropdown(); return; }
     closeDropdown();
     state.openDropdown = 'model';
+    state.mpKbIndex = 0;
 
-    const menu = el.dropdownMenu;
-    const search = document.createElement('input');
-    search.className = 'dd-search';
-    search.placeholder = 'Filter models...';
-    const listWrap = document.createElement('div');
-    menu.appendChild(search);
-    menu.appendChild(listWrap);
+    const menu = el.modelPickerMenu;
+    menu.innerHTML = '';
 
-    const current = state.activeChat ? state.activeChat.model : state.config?.default_model;
-    const render = () => {
-      const q = search.value.trim().toLowerCase();
-      listWrap.innerHTML = '';
-      const filtered = state.models.filter(m =>
-        !q || m.id.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q)
-      );
-      filtered.forEach(m => {
-        const it = document.createElement('div');
-        it.className = 'dd-item' + (m.id === current ? ' active' : '');
-        const isCodex = m.provider === 'codex';
-        it.innerHTML = `
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(m.displayName)}</span>
-          <span class="dd-tag ${isCodex ? 'codex' : 'gemini'}">${isCodex ? 'codex' : (m.speed || 'gemini')}</span>
+    // Build provider tabs dynamically from available models (Favorites + Codex + Gemini + any others)
+    const providers = [];
+    if (state.models.some(m => m.provider === 'codex')) providers.push('codex');
+    if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
+    state.models.forEach(m => {
+      const p = String(m.provider || 'gemini').toLowerCase();
+      if (!providers.includes(p)) providers.push(p);
+    });
+    if (state.mpTab !== 'fav' && !providers.includes(state.mpTab)) {
+      state.mpTab = 'fav';
+    }
+
+    const rail = document.createElement('div');
+    rail.className = 'mp-rail';
+    const makeRailBtn = (tabId, title, iconHtml) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-rail-btn' + (state.mpTab === tabId ? ' active' : '');
+      btn.title = title;
+      btn.innerHTML = iconHtml;
+      btn.addEventListener('click', () => {
+        state.mpTab = tabId;
+        state.mpKbIndex = 0;
+        rail.querySelectorAll('.mp-rail-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderList();
+        searchInput.focus();
+      });
+      return btn;
+    };
+
+    rail.appendChild(makeRailBtn('fav', 'Favorites', PROVIDER_ICONS.fav));
+    const sep = document.createElement('div');
+    sep.className = 'mp-rail-sep';
+    rail.appendChild(sep);
+    providers.forEach(p => {
+      const title = p === 'codex' ? 'Codex' : (p === 'gemini' ? 'Gemini (google-failover)' : cap(p));
+      rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
+    });
+
+    const main = document.createElement('div');
+    main.className = 'mp-main';
+
+    const searchWrap = document.createElement('div');
+    searchWrap.className = 'mp-search-wrap';
+    searchWrap.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
+    const searchInput = document.createElement('input');
+    searchInput.className = 'mp-search-input';
+    searchInput.placeholder = 'Search models...';
+    searchInput.autocomplete = 'off';
+    searchWrap.appendChild(searchInput);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'mp-list';
+
+    main.appendChild(searchWrap);
+    main.appendChild(listEl);
+    menu.appendChild(rail);
+    menu.appendChild(main);
+
+    const renderList = () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let pool;
+      if (q) {
+        pool = state.models;
+      } else if (state.mpTab === 'fav') {
+        pool = getFavModelList();
+      } else {
+        pool = state.models.filter(m => String(m.provider || 'gemini').toLowerCase() === state.mpTab);
+      }
+
+      const filtered = q
+        ? pool.filter(m =>
+            m.id.toLowerCase().includes(q) ||
+            (m.displayName || '').toLowerCase().includes(q) ||
+            (m.provider || '').toLowerCase().includes(q)
+          )
+        : pool;
+
+      state.mpVisibleItems = filtered;
+      if (state.mpKbIndex >= filtered.length) state.mpKbIndex = Math.max(0, filtered.length - 1);
+
+      listEl.innerHTML = '';
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="mp-empty">${q ? 'No matching models' : 'No models in this tab'}</div>`;
+        return;
+      }
+
+      const current = state.activeChat ? state.activeChat.model : state.config?.default_model;
+      filtered.forEach((m, idx) => {
+        const isCurrent = m.id === current;
+        const isFav = state.favModels.includes(m.id);
+        const row = document.createElement('div');
+        row.className = 'mp-item' + (isCurrent ? ' active' : '') + (idx === state.mpKbIndex ? ' kb-focus' : '');
+        const pBadge = providerBadgeText(m.provider);
+        const shortcut = idx < 9 ? `<span class="mp-kbd">Ctrl+${idx + 1}</span>` : '';
+        row.innerHTML = `
+          <span class="mp-item-icon">${providerIconHtml(m.provider)}</span>
+          <span class="mp-item-name" title="${escapeHtml(m.id)}">${escapeHtml(cleanModelDisplayName(m))}</span>
+          ${isCurrent ? '<span class="mp-item-check" title="Selected">✓</span>' : ''}
+          ${pBadge ? `<span class="mp-item-provider" title="${escapeHtml(pBadge)}">${escapeHtml(pBadge)}</span>` : ''}
+          <button type="button" class="mp-star-btn ${isFav ? 'fav' : ''}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">${isFav ? PROVIDER_ICONS.starFilled : PROVIDER_ICONS.starOutline}</button>
+          ${shortcut}
         `;
-        it.addEventListener('click', () => {
-          if (state.activeChat) patchActiveChat({ model: m.id });
-          else { state.config.default_model = m.id; updateComposerControls(); }
+        row.addEventListener('click', e => {
+          if (e.target.closest('.mp-star-btn')) {
+            e.stopPropagation();
+            toggleFavModel(m.id);
+            renderList();
+            return;
+          }
+          selectModelById(m.id);
           closeDropdown();
         });
-        listWrap.appendChild(it);
+        row.addEventListener('mouseenter', () => {
+          state.mpKbIndex = idx;
+          listEl.querySelectorAll('.mp-item').forEach((n, i) => n.classList.toggle('kb-focus', i === idx));
+        });
+        listEl.appendChild(row);
       });
     };
-    search.addEventListener('input', render);
-    render();
-    positionDropdown(anchor);
-    setTimeout(() => search.focus(), 10);
+
+    searchInput.addEventListener('input', () => {
+      state.mpKbIndex = 0;
+      renderList();
+    });
+    searchInput.addEventListener('keydown', e => {
+      const items = state.mpVisibleItems;
+      if (e.key === 'ArrowDown' && items.length) {
+        e.preventDefault();
+        state.mpKbIndex = (state.mpKbIndex + 1) % items.length;
+        renderList();
+        const focused = listEl.children[state.mpKbIndex];
+        if (focused) focused.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp' && items.length) {
+        e.preventDefault();
+        state.mpKbIndex = (state.mpKbIndex - 1 + items.length) % items.length;
+        renderList();
+        const focused = listEl.children[state.mpKbIndex];
+        if (focused) focused.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && items[state.mpKbIndex]) {
+        e.preventDefault();
+        selectModelById(items[state.mpKbIndex].id);
+        closeDropdown();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDropdown();
+      }
+    });
+
+    renderList();
+    positionMenu(menu, anchor);
+    setTimeout(() => searchInput.focus(), 10);
   }
 
   function openEffortDropdown(anchor) {
@@ -3008,11 +3397,23 @@
     ov.addEventListener('click', e => { if (e.target === ov) ov.classList.remove('show'); });
   });
   document.addEventListener('click', e => {
-    if (state.openDropdown && !el.dropdownMenu.contains(e.target)) {
+    if (state.openDropdown && !el.dropdownMenu.contains(e.target) && !el.modelPickerMenu.contains(e.target)) {
       closeDropdown();
     }
   });
   document.addEventListener('keydown', e => {
+    // Ctrl+1..9 switches models (active dropdown list if open, otherwise favorites)
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+      const idx = parseInt(e.key, 10) - 1;
+      const list = state.openDropdown === 'model' ? state.mpVisibleItems : getFavModelList();
+      if (list[idx]) {
+        e.preventDefault();
+        selectModelById(list[idx].id);
+        if (state.openDropdown === 'model') closeDropdown();
+        showToast(`Model: ${cleanModelDisplayName(list[idx])}`);
+      }
+      return;
+    }
     if (e.key === 'F1') {
       e.preventDefault();
       openQuickOpen();
