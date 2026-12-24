@@ -2784,6 +2784,30 @@
         updateProxyStatus(s.proxy_online, s.proxy_url);
       } catch (_) {}
     }, 15000);
+
+    // A page refresh cannot keep the original POST event stream alive. Follow
+    // the server's checkpointed chat while an assistant message is in progress.
+    setInterval(refreshActiveRunSnapshot, 1200);
+  }
+
+  async function refreshActiveRunSnapshot() {
+    const chat = state.activeChat;
+    const slug = state.activeProject;
+    if (state.streaming || !chat || !slug || !(chat.messages || []).some(m => m.in_progress)) return;
+    const chatId = chat.id;
+    try {
+      const data = await api(`/api/projects/${encodeURIComponent(slug)}/chats/${encodeURIComponent(chatId)}`);
+      if (state.streaming || state.activeProject !== slug || state.activeChat?.id !== chatId) return;
+      const latest = data.chat;
+      if (JSON.stringify(latest.messages) === JSON.stringify(state.activeChat.messages)) return;
+      const wasNearBottom = el.messagesScroll.scrollHeight - el.messagesScroll.scrollTop - el.messagesScroll.clientHeight < 140;
+      state.activeChat = latest;
+      renderMessages();
+      if (wasNearBottom) scrollToBottom(true);
+      if (!(latest.messages || []).some(m => m.in_progress)) renderProjects();
+    } catch (_) {
+      // Keep showing the last saved snapshot; the next poll can recover.
+    }
   }
 
   function updateProxyStatus(online, url) {

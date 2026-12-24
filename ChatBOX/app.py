@@ -1652,6 +1652,9 @@ def api_chat_stream():
                 _save_chat(chat)
                 last_checkpoint[0] = now
         try:
+            # Persist the placeholder before waiting on the model so a refresh
+            # can immediately restore the live message shell.
+            checkpoint(force=True)
             yield _sse("meta", {
                 "run_id": run_id,
                 "chat_id": chat["id"],
