@@ -1347,29 +1347,154 @@
   .form-input:focus, .form-textarea:focus { border-color: var(--accent); }
   .form-textarea { font-family: var(--font-mono); min-height: 90px; resize: vertical; }
 
-  /* Usage modal */
-  .usage-stats {
+  /* Usage modal (redesign) */
+  .usage-modal-content {
+    max-width: 720px;
+    background: #0f131a;
+    border-color: #242c3b;
+  }
+  .usage-tabs {
+    display: inline-flex;
+    gap: 4px;
+    background: #090c11;
+    border: 1px solid #1e2634;
+    border-radius: 9px;
+    padding: 3px;
+  }
+  .usage-tab {
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s, color 0.14s;
+  }
+  .usage-tab:hover { color: var(--text-primary); }
+  .usage-tab.active { background: #1a2230; color: #fff; }
+  .usage-tab img { width: 13px; height: 13px; display: block; }
+  .usage-hero-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 10px;
     margin-bottom: 14px;
   }
-  .usage-stat {
-    background: var(--bg-card);
-    border: 1px solid var(--border-color);
+  .usage-hero-card {
+    background: linear-gradient(180deg, #141a24 0%, #10151e 100%);
+    border: 1px solid #202837;
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .usage-hero-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 0.2px;
+  }
+  .usage-hero-val {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 700;
+    margin-top: 3px;
+    color: var(--text-primary);
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .usage-hero-sub {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .usage-bar-track {
+    height: 6px;
+    border-radius: 999px;
+    background: #1b2230;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .usage-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #8b5cf6, #38bdf8);
+    transition: width 0.25s ease;
+  }
+  .usage-bar-fill.green { background: linear-gradient(90deg, #10b981, #34d399); }
+  .usage-bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  .usage-bar-fill.low { background: linear-gradient(90deg, #ef4444, #f87171); }
+  .usage-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 14px 0 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+  }
+  .usage-row-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .usage-row {
+    background: #121821;
+    border: 1px solid #1e2634;
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 9px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(80px, 1fr) auto;
+    align-items: center;
+    gap: 12px;
   }
-  .usage-stat-label { font-size: 11px; color: var(--text-muted); }
-  .usage-stat-val { font-family: var(--font-mono); font-size: 20px; font-weight: 700; margin-top: 2px; color: var(--text-primary); }
-  .usage-table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
-  .usage-table th, .usage-table td {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border-color);
-    text-align: left;
+  .usage-row.active-acc {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.06);
   }
-  .usage-table th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
-  .usage-table td.num { text-align: right; font-family: var(--font-mono); }
+  .usage-row-name {
+    font-family: var(--font-mono);
+    font-size: 12.2px;
+    font-weight: 500;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .usage-row-tag {
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+  }
+  .usage-row-nums {
+    font-family: var(--font-mono);
+    font-size: 11.8px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    text-align: right;
+  }
+  .usage-row-nums b { color: var(--text-primary); }
+  .usage-row-bar {
+    height: 5px;
+    background: #1a212e;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .usage-row-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+  }
 
   /* Toast */
   .toast {
@@ -1517,7 +1642,7 @@
                 <span id="accessLabel">Full access</span>
               </button>
 
-              <button class="pct-pill ctx" id="ctxPill" title="Context window estimate">0%</button>
+              <button class="pct-pill ctx" id="ctxPill" title="Codex quota left (click for details)">--</button>
               <button class="pct-pill usage" id="usagePill" title="Today's Gemini_CLI request usage (/usage)">0%</button>
 
               <button class="send-btn" id="btnSend" title="Send (Enter)">
@@ -1556,13 +1681,21 @@
 
 <!-- Usage Modal -->
 <div class="modal-overlay" id="usageModal">
-  <div class="modal-content">
+  <div class="modal-content usage-modal-content">
     <div class="modal-head">
-      <h3>Gemini_CLI Account Usage</h3>
+      <div class="usage-tabs">
+        <button class="usage-tab active" data-utab="codex" type="button">
+          <img src="/static/icon-codex.svg" alt=""><span>Codex Quota</span>
+        </button>
+        <button class="usage-tab" data-utab="gemini" type="button">
+          <img src="/static/icon-gemini.svg" alt=""><span>Gemini Usage</span>
+        </button>
+      </div>
       <button class="icon-btn" data-close="usageModal">✕</button>
     </div>
     <div class="modal-body" id="usageModalBody"></div>
     <div class="modal-foot">
+      <span id="usageModalMeta" style="font-size:11.5px;color:var(--text-muted);margin-right:auto"></span>
       <button class="btn" id="btnRefreshUsage">Refresh</button>
       <button class="btn primary" data-close="usageModal">Close</button>
     </div>
@@ -1650,6 +1783,8 @@
     tools: [],
     skills: [],
     usage: null,
+    codexLimits: null,
+    usageTab: 'codex',
     pendingFiles: [],    // @file refs
     pendingSkills: [],   // $skill names
     pendingAttachments: [], // uploaded files
@@ -1876,7 +2011,7 @@
       if (Array.isArray(savedExp)) savedExp.forEach(s => state.expandedProjects.add(s));
     } catch (_) {}
 
-    const [status, cfgData, projData, modelData, toolData, skillData, usageData] = await Promise.all([
+    const [status, cfgData, projData, modelData, toolData, skillData, usageData, codexData] = await Promise.all([
       api('/api/status').catch(() => ({ proxy_online: false })),
       api('/api/config'),
       api('/api/projects'),
@@ -1884,6 +2019,7 @@
       api('/api/tools'),
       api('/api/skills'),
       api('/api/usage'),
+      api('/api/codex/limits').catch(() => null),
     ]);
 
     updateProxyStatus(status.proxy_online, status.proxy_url);
@@ -1893,10 +2029,12 @@
     state.tools = toolData.tools || [];
     state.skills = skillData.skills || [];
     state.usage = usageData;
+    state.codexLimits = codexData;
     loadFavModels();
 
     el.projectCount.textContent = state.projects.length;
     updateUsagePill();
+    updateCodexPill();
 
     // Restore last project & chat or default to first project with chats / first pinned
     const lastSlug = localStorage.getItem('chatbox_last_project');
@@ -2363,15 +2501,26 @@
     el.btnAccess.className = `c-select-btn access-${access}`;
     el.toolsCountBadge.textContent = tools.length;
 
-    const ctxTokens = chat ? (chat.context_tokens || 0) : 0;
-    const budget = state.config?.context_budget_tokens || 128000;
-    const ctxPct = Math.min(100, Math.round((ctxTokens / budget) * 100));
-    el.ctxPill.textContent = `${ctxPct}%`;
-    el.ctxPill.className = 'pct-pill ctx' + (ctxPct >= 80 ? ' high' : (ctxPct >= 50 ? ' warn' : ''));
-    el.ctxPill.title = `Context estimate: ~${ctxTokens.toLocaleString()} / ${budget.toLocaleString()} tokens`;
-
+    updateCodexPill();
     updateSendButtonState();
     renderComposerChips();
+  }
+
+  function updateCodexPill() {
+    const cx = state.codexLimits;
+    if (!cx || cx.left_percent === null || cx.left_percent === undefined) {
+      el.ctxPill.textContent = '--';
+      el.ctxPill.className = 'pct-pill ctx';
+      el.ctxPill.title = 'Codex quota unavailable (click to view)';
+      return;
+    }
+    const left = Math.max(0, Math.min(100, Math.round(cx.left_percent)));
+    el.ctxPill.textContent = `${left}%`;
+    el.ctxPill.className = 'pct-pill ctx' + (left <= 15 ? ' high' : (left <= 35 ? ' warn' : ''));
+    const parts = [`Codex (${cx.account_name || 'Default'})`, `${left}% left`];
+    if (cx.window) parts.push(cx.window);
+    if (cx.account_email) parts.push(cx.account_email);
+    el.ctxPill.title = parts.join(' · ') + ' (click for details)';
   }
 
   function updateUsagePill() {
@@ -3157,44 +3306,154 @@
     openModal('toolsModal');
   }
 
-  async function openUsageModal() {
+  function formatResetDate(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    if (isNaN(d)) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function barClassForLeft(pct) {
+    if (pct === null || pct === undefined) return '';
+    if (pct <= 15) return 'low';
+    if (pct <= 35) return 'warn';
+    return 'green';
+  }
+
+  function renderUsageModalContent() {
+    const body = $('usageModalBody');
+    const meta = $('usageModalMeta');
+    document.querySelectorAll('.usage-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.utab === state.usageTab);
+    });
+
+    if (state.usageTab === 'codex') {
+      const cx = state.codexLimits;
+      if (!cx) {
+        body.innerHTML = '<div class="mp-empty">No Codex quota data available.</div>';
+        meta.textContent = '';
+        return;
+      }
+      const left = cx.left_percent ?? 0;
+      const used = cx.used_percent ?? (cx.left_percent !== null ? 100 - left : 0);
+      const cls = barClassForLeft(cx.left_percent);
+      const resetText = formatResetDate(cx.resets_at);
+      meta.textContent = `Source: ${cx.source === 'live' ? 'Live Terminal_TUI API' : 'Cached snapshot'}` + (cx.account_email ? ` · ${cx.account_email}` : '');
+
+      const accRows = (cx.accounts || []).map(a => {
+        const lp = a.left_percent;
+        const barW = lp !== null ? Math.max(0, Math.min(100, lp)) : 0;
+        const fillColor = lp === null ? '#334155' : (lp <= 15 ? '#ef4444' : (lp <= 35 ? '#f59e0b' : '#10b981'));
+        return `
+          <div class="usage-row ${a.active ? 'active-acc' : ''}">
+            <div class="usage-row-name">
+              <span>${escapeHtml(a.name)}</span>
+              ${a.active ? '<span class="usage-row-tag">active</span>' : ''}
+              ${a.window ? `<span style="font-family:var(--font-sans);font-size:10.5px;color:var(--text-muted)">${escapeHtml(a.window)}</span>` : ''}
+            </div>
+            <div class="usage-row-bar"><span style="width:${barW}%;background:${fillColor}"></span></div>
+            <div class="usage-row-nums">${lp !== null ? `<b>${lp}%</b> left` : `<span style="color:var(--text-muted)">${escapeHtml(a.state || 'n/a')}</span>`}</div>
+          </div>
+        `;
+      }).join('');
+
+      body.innerHTML = `
+        <div class="usage-hero-grid">
+          <div class="usage-hero-card">
+            <div class="usage-hero-label">Active Account (${escapeHtml(cx.account_name || 'Default')})</div>
+            <div class="usage-hero-val">${cx.left_percent !== null ? `${left}%` : '--'}<span class="usage-hero-sub">left</span></div>
+            <div class="usage-bar-track"><div class="usage-bar-fill ${cls}" style="width:${cx.left_percent !== null ? left : 0}%"></div></div>
+          </div>
+          <div class="usage-hero-card">
+            <div class="usage-hero-label">${escapeHtml(cx.window || 'Cycle')} Used</div>
+            <div class="usage-hero-val">${cx.left_percent !== null ? `${used}%` : '--'}<span class="usage-hero-sub">consumed</span></div>
+            <div class="usage-bar-track"><div class="usage-bar-fill" style="width:${cx.left_percent !== null ? used : 0}%"></div></div>
+          </div>
+          <div class="usage-hero-card">
+            <div class="usage-hero-label">Reset / Accounts</div>
+            <div class="usage-hero-val">${resetText || '—'}<span class="usage-hero-sub">${(cx.accounts || []).length} saved</span></div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:8px">${cx.account_email ? escapeHtml(cx.account_email) : 'From Terminal_TUI profiles'}</div>
+          </div>
+        </div>
+        <div class="usage-section-head"><span>All Codex Profiles</span><span>Remaining Quota</span></div>
+        <div class="usage-row-list">${accRows || '<div class="mp-empty">No saved Codex profiles found.</div>'}</div>
+      `;
+      return;
+    }
+
+    // Gemini tab
+    const u = state.usage;
+    if (!u) {
+      body.innerHTML = '<div class="mp-empty">No Gemini usage data available.</div>';
+      meta.textContent = '';
+      return;
+    }
+    meta.textContent = u.updated_at ? `Updated: ${u.updated_at}` : '';
+    const maxModel = Math.max(1, ...(u.top_models || []).map(m => m.total || 0));
+    const maxAcc = Math.max(1, ...(u.accounts || []).map(a => a.total || 0));
+
+    const modelRows = (u.top_models || []).slice(0, 14).map(m => {
+      const pct = Math.round(((m.total || 0) / maxModel) * 100);
+      return `
+        <div class="usage-row">
+          <div class="usage-row-name" title="${escapeHtml(m.model)}">${escapeHtml(m.model)}</div>
+          <div class="usage-row-bar"><span style="width:${pct}%;background:linear-gradient(90deg,#3b82f6,#38bdf8)"></span></div>
+          <div class="usage-row-nums"><b>${m.today}</b> today · ${m.total}</div>
+        </div>
+      `;
+    }).join('');
+
+    const accRows = (u.accounts || []).map(a => {
+      const pct = Math.round(((a.total || 0) / maxAcc) * 100);
+      return `
+        <div class="usage-row">
+          <div class="usage-row-name">${escapeHtml(a.name)}</div>
+          <div class="usage-row-bar"><span style="width:${pct}%;background:linear-gradient(90deg,#8b5cf6,#c4b5fd)"></span></div>
+          <div class="usage-row-nums"><b>${a.today}</b> today · ${a.total}</div>
+        </div>
+      `;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="usage-hero-grid">
+        <div class="usage-hero-card">
+          <div class="usage-hero-label">Today (${escapeHtml(u.today_date)})</div>
+          <div class="usage-hero-val">${u.today_total.toLocaleString()}<span class="usage-hero-sub">/ ${u.daily_soft_cap}</span></div>
+          <div class="usage-bar-track"><div class="usage-bar-fill" style="width:${u.daily_pct}%"></div></div>
+        </div>
+        <div class="usage-hero-card">
+          <div class="usage-hero-label">Overall Requests</div>
+          <div class="usage-hero-val">${u.overall_total.toLocaleString()}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:8px">Across all Gemini accounts</div>
+        </div>
+        <div class="usage-hero-card">
+          <div class="usage-hero-label">Accounts Loaded</div>
+          <div class="usage-hero-val">${u.accounts_count}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:8px">Failover pool size</div>
+        </div>
+      </div>
+      <div class="usage-section-head"><span>Top Models</span><span>Today · Total</span></div>
+      <div class="usage-row-list">${modelRows}</div>
+      <div class="usage-section-head"><span>Accounts</span><span>Today · Total</span></div>
+      <div class="usage-row-list">${accRows}</div>
+    `;
+  }
+
+  async function openUsageModal(tab = null, forceRefresh = false) {
+    if (tab) state.usageTab = tab;
     openModal('usageModal');
     const body = $('usageModalBody');
     body.innerHTML = '<div class="status-line"><span class="spinner"></span><span>Loading usage...</span></div>';
     try {
-      const u = await api('/api/usage');
+      const [u, cx] = await Promise.all([
+        api('/api/usage'),
+        api('/api/codex/limits' + (forceRefresh ? '?refresh=1' : '')).catch(() => null),
+      ]);
       state.usage = u;
+      state.codexLimits = cx;
       updateUsagePill();
-      body.innerHTML = `
-        <div class="usage-stats">
-          <div class="usage-stat">
-            <div class="usage-stat-label">Today (${escapeHtml(u.today_date)})</div>
-            <div class="usage-stat-val">${u.today_total.toLocaleString()}</div>
-          </div>
-          <div class="usage-stat">
-            <div class="usage-stat-label">Overall Total</div>
-            <div class="usage-stat-val">${u.overall_total.toLocaleString()}</div>
-          </div>
-          <div class="usage-stat">
-            <div class="usage-stat-label">Accounts Loaded</div>
-            <div class="usage-stat-val">${u.accounts_count}</div>
-          </div>
-        </div>
-        <h4 style="margin:8px 0 6px;font-size:12.5px;color:var(--sky)">Top Models</h4>
-        <table class="usage-table" style="margin-bottom:16px">
-          <thead><tr><th>Model</th><th style="text-align:right">Today</th><th style="text-align:right">Overall</th></tr></thead>
-          <tbody>
-            ${u.top_models.map(m => `<tr><td style="font-family:var(--font-mono)">${escapeHtml(m.model)}</td><td class="num">${m.today}</td><td class="num">${m.total}</td></tr>`).join('')}
-          </tbody>
-        </table>
-        <h4 style="margin:8px 0 6px;font-size:12.5px;color:var(--purple)">Accounts</h4>
-        <table class="usage-table">
-          <thead><tr><th>Account</th><th style="text-align:right">Today</th><th style="text-align:right">Overall</th></tr></thead>
-          <tbody>
-            ${u.accounts.map(a => `<tr><td>${escapeHtml(a.name)}</td><td class="num">${a.today}</td><td class="num">${a.total}</td></tr>`).join('')}
-          </tbody>
-        </table>
-      `;
+      updateCodexPill();
+      renderUsageModalContent();
     } catch (err) {
       body.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
     }
@@ -3290,8 +3549,15 @@
   $('btnModel').addEventListener('click', e => { e.stopPropagation(); openModelDropdown(e.currentTarget); });
   $('btnEffort').addEventListener('click', e => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });
   $('btnAccess').addEventListener('click', e => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
-  $('usagePill').addEventListener('click', openUsageModal);
-  $('btnRefreshUsage').addEventListener('click', openUsageModal);
+  $('ctxPill').addEventListener('click', () => openUsageModal('codex'));
+  $('usagePill').addEventListener('click', () => openUsageModal('gemini'));
+  $('btnRefreshUsage').addEventListener('click', () => openUsageModal(state.usageTab, true));
+  document.querySelectorAll('.usage-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.usageTab = btn.dataset.utab;
+      renderUsageModalContent();
+    });
+  });
   $('btnSend').addEventListener('click', sendMessage);
   el.topbarChatTitle.addEventListener('click', () => {
     if (state.activeChat && state.activeProject) renameChat(state.activeProject, state.activeChat.id, state.activeChat.title);

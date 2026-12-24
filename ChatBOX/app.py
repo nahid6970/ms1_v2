@@ -28,6 +28,9 @@ TERMINAL_TUI_DIR = Path(os.environ.get("TERMINAL_TUI_DIR", r"C:\Users\nahid\delt
 GEMINI_CLI_DIR = Path(os.environ.get("GEMINI_CLI_DIR", r"C:\Users\nahid\delta\ms1\Gemini_CLI"))
 
 TERMINAL_TUI_CONFIG = TERMINAL_TUI_DIR / "tui_config.json"
+TERMINAL_TUI_RUNTIME = TERMINAL_TUI_DIR / "tui_runtime_state.json"
+TERMINAL_TUI_URL = os.environ.get("TERMINAL_TUI_URL", "http://127.0.0.1:5577").rstrip("/")
+CODEX_PROFILE_PS1 = Path.home() / ".terminal_tui" / "codex_profile.ps1"
 BACKUP_PROJECTS_JSON = Path(r"C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\projects.json")
 TERMINAL_TUI_HIDDEN_MODELS = TERMINAL_TUI_DIR / "hidden_models.json"
 
@@ -1141,9 +1144,166 @@ def api_skills():
     return jsonify({"skills": _load_skills()})
 
 
+_CODEX_QUOTA_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+_CODEX_QUOTA_LOCK = threading.Lock()
+
+
+def _detect_active_codex_home() -> Optional[str]:
+    if CODEX_PROFILE_PS1.is_file():
+        try:
+            text = CODEX_PROFILE_PS1.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"\$env:CODEX_HOME\s*=\s*['\"]([^'\"]+)['\"]", text)
+            if m:
+                return os.path.normcase(os.path.abspath(m.group(1).strip()))
+        except Exception:
+            pass
+    env_home = os.environ.get("CODEX_HOME")
+    if env_home:
+        return os.path.normcase(os.path.abspath(env_home))
+    return None
+
+
+def _get_codex_accounts_from_tui() -> List[Dict[str, Any]]:
+    data = _read_json(TERMINAL_TUI_CONFIG, {}) or {}
+    raw = data.get("codex_usage_accounts") or []
+    out = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and item.get("id") and item.get("name"):
+                out.append({
+                    "id": str(item["id"]),
+                    "name": str(item["name"]),
+                    "codexHome": str(item.get("codexHome") or ""),
+                })
+    return out
+
+
+def _get_codex_limits_summary(force_refresh: bool = False) -> Dict[str, Any]:
+    """Fetch Codex quota from Terminal_TUI's /api/codex/limits (or fallback to runtime state snapshots)."""
+    with _CODEX_QUOTA_LOCK:
+        now = time.monotonic()
+        if not force_refresh and _CODEX_QUOTA_CACHE["data"] is not None and (now - _CODEX_QUOTA_CACHE["ts"]) < 60:
+            return _CODEX_QUOTA_CACHE["data"]
+
+    accounts = _get_codex_accounts_from_tui()
+    active_home = _detect_active_codex_home()
+    active_acc = None
+    for a in accounts:
+        ah = os.path.normcase(os.path.abspath(a["codexHome"])) if a["codexHome"] else ""
+        if active_home and ah == active_home:
+            active_acc = a
+            break
+    if not active_acc and accounts:
+        active_acc = accounts[0]
+
+    # Try Terminal_TUI live API for the active account first
+    active_data: Optional[Dict[str, Any]] = None
+    if active_acc:
+        try:
+            r = requests.get(
+                f"{TERMINAL_TUI_URL}/api/codex/limits",
+                params={
+                    "accountId": active_acc["id"],
+                    "cacheSeconds": "0" if force_refresh else "120",
+                    **({"refresh": "1"} if force_refresh else {}),
+                },
+                timeout=12 if force_refresh else 6,
+            )
+            if r.status_code == 200:
+                j = r.json() or {}
+                if j.get("available"):
+                    active_data = j
+        except Exception:
+            pass
+
+    # Parse Terminal_TUI's cached runtime snapshots so all accounts show instantly with zero lag
+    runtime = _read_json(TERMINAL_TUI_RUNTIME, {}) or {}
+    warmup = runtime.get("ai_usage_reset_warmup_state") if isinstance(runtime, dict) else {}
+    snaps = (warmup.get("snapshots") or {}) if isinstance(warmup, dict) else {}
+    statuses = (warmup.get("statuses") or {}) if isinstance(warmup, dict) else {}
+
+    account_rows = []
+    for a in accounts:
+        key = f"codex:{a['id']}"
+        snap = snaps.get(key) if isinstance(snaps.get(key), dict) else {}
+        st = statuses.get(key) if isinstance(statuses.get(key), dict) else {}
+        is_active = bool(active_acc and a["id"] == active_acc["id"])
+        left_pct = None
+        window_label = ""
+        resets_at = None
+        email = ""
+
+        if is_active and active_data and active_data.get("windows"):
+            # Pick the most constraining window (or Weekly/Monthly)
+            w = active_data["windows"][0]
+            left_pct = w.get("leftPercent")
+            window_label = str(w.get("label") or "")
+            resets_at = w.get("resetsAt")
+            email = str(active_data.get("accountEmail") or "")
+        else:
+            for wk, wv in snap.items():
+                if isinstance(wv, dict) and wv.get("leftPercent") is not None:
+                    left_pct = wv.get("leftPercent")
+                    window_label = wk
+                    break
+
+        state_str = str(st.get("state") or "")
+        account_rows.append({
+            "id": a["id"],
+            "name": a["name"],
+            "email": email,
+            "active": is_active,
+            "left_percent": round(float(left_pct)) if left_pct is not None else None,
+            "window": window_label,
+            "resets_at": resets_at,
+            "state": state_str,
+        })
+
+    # Compute active pill value
+    active_left = None
+    active_window = ""
+    active_resets_at = None
+    active_email = ""
+    active_name = active_acc["name"] if active_acc else "Default"
+    if active_data and active_data.get("windows"):
+        w = active_data["windows"][0]
+        active_left = round(float(w.get("leftPercent", 0)))
+        active_window = str(w.get("label") or "")
+        active_resets_at = w.get("resetsAt")
+        active_email = str(active_data.get("accountEmail") or "")
+    else:
+        matched = next((x for x in account_rows if x["active"] and x["left_percent"] is not None), None)
+        if matched:
+            active_left = matched["left_percent"]
+            active_window = matched["window"]
+
+    result = {
+        "available": active_left is not None,
+        "account_name": active_name,
+        "account_id": active_acc["id"] if active_acc else "",
+        "account_email": active_email,
+        "left_percent": active_left,
+        "used_percent": (100 - active_left) if active_left is not None else None,
+        "window": active_window,
+        "resets_at": active_resets_at,
+        "source": "live" if active_data else "cache",
+        "accounts": account_rows,
+    }
+    with _CODEX_QUOTA_LOCK:
+        _CODEX_QUOTA_CACHE["ts"] = time.monotonic()
+        _CODEX_QUOTA_CACHE["data"] = result
+    return result
+
+
 @app.route("/api/usage", methods=["GET"])
 def api_usage():
     return jsonify(_load_usage_summary())
+
+
+@app.route("/api/codex/limits", methods=["GET"])
+def api_codex_limits():
+    force = request.args.get("refresh") in ("1", "true", "yes")
+    return jsonify(_get_codex_limits_summary(force_refresh=force))
 
 
 @app.route("/api/uploads", methods=["POST"])
