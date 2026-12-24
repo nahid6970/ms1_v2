@@ -325,3 +325,159 @@ A reusable, framework-agnostic design and CSS/HTML pattern for compact dark-mode
 - **Live search + checked-first ordering**: Filter the array with `filterQuery` before rendering, then concatenate `[...checked, ...unchecked]`. Update summary counts against the full list (`X / Y selected · Z shown`) so users don't lose track of off-filter selections.
 - **Restoring icon buttons after async work**: Save `const origHtml = btn.innerHTML;` before setting `btn.textContent = 'Loading…'`, and restore with `btn.innerHTML = origHtml;` in `finally`.
 - **Line-wrapping toggle in code/diff tables**: Store a boolean in `localStorage`, reflect it on an icon-only header button (`aria-pressed="true|false"` + accent border/tint), and set `table-layout: fixed` with fixed line-number column widths (`40px`) so `pre-wrap` + `overflow-wrap: anywhere` wraps inside the container rather than stretching the table.
+
+---
+
+## PyQt6 / PySide6 Equivalent (Desktop Python GUI)
+
+You can implement the exact same compact dark tool-panel anatomy in **PyQt6** (or **PySide6**) using a frameless/rounded `QWidget` or `QDialog` with `Qt.WindowType.Popup` / `Tool`, a `QStackedWidget` driven by a segmented `QButtonGroup`, and QSS styling matching the same luminance layers and `#22d3ee` cyan accent.
+
+### Widget Tree Mapping
+
+| Web Pattern | PyQt6 / PySide6 Widget |
+|---|---|
+| `.tool-popover` | `QFrame` inside a translucent frameless `QDialog` / `QWidget` (`WA_TranslucentBackground`) |
+| `.tp-header` + `.tp-segmented` | `QHBoxLayout` + `QButtonGroup(exclusive=True)` with checkable `QPushButton`s (`#tpSegBtn`) + `QStackedWidget` |
+| `.tp-search-box` | `QLineEdit` with `setClearButtonEnabled(True)` + `QAction` search icon |
+| `.tp-chip-btn` | Compact `QPushButton` (`fixedHeight=24`) with `setObjectName("tpChip")` |
+| `.tp-list-scroll` + `.tp-list-row` | `QListWidget` (or `QScrollArea` + `QVBoxLayout` of `QFrame` rows with `QCheckBox` + `QLabel` tag) |
+| `.tp-section-card` | `QFrame#tpCard` containing a `QLabel` header + `QPlainTextEdit` |
+| `.tp-footer-bar` | `QHBoxLayout` with `#tpPrimaryBtn`, `#tpGhostBtn`, and `QComboBox` |
+| Diff / code line-wrap toggle | `QPlainTextEdit.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)` vs `NoWrap` |
+
+### Reusable PyQt6 QSS Stylesheet
+
+```python
+COMPACT_DARK_PANEL_QSS = """
+QFrame#tpRoot {
+    background-color: #0b101c;
+    border: 1px solid rgba(56, 189, 248, 80);
+    border-radius: 12px;
+}
+QFrame#tpHeader {
+    background-color: rgba(15, 23, 42, 210);
+    border-bottom: 1px solid rgba(255, 255, 255, 18);
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+}
+QLabel#tpContextPill {
+    color: #94a3b8;
+    background-color: rgba(148, 163, 184, 24);
+    border: 1px solid rgba(148, 163, 184, 48);
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-family: "Fira Code", "Consolas", monospace;
+    font-size: 11px;
+}
+QFrame#tpSegmented {
+    background-color: rgba(2, 6, 23, 170);
+    border: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 7px;
+}
+QPushButton#tpSegBtn {
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+}
+QPushButton#tpSegBtn:hover { color: #e2e8f0; }
+QPushButton#tpSegBtn:checked {
+    background-color: rgba(34, 211, 238, 42);
+    color: #22d3ee;
+}
+QLineEdit#tpSearch {
+    background-color: rgba(2, 6, 23, 150);
+    border: 1px solid rgba(255, 255, 255, 24);
+    border-radius: 6px;
+    color: #f1f5f9;
+    padding: 3px 8px;
+    font-size: 12px;
+}
+QLineEdit#tpSearch:focus { border-color: rgba(34, 211, 238, 160); }
+QPushButton#tpChip {
+    background-color: rgba(255, 255, 255, 8);
+    border: 1px solid rgba(255, 255, 255, 26);
+    border-radius: 5px;
+    color: #94a3b8;
+    font-size: 11px;
+    padding: 2px 8px;
+}
+QPushButton#tpChip:hover {
+    border-color: rgba(34, 211, 238, 120);
+    color: #f1f5f9;
+    background-color: rgba(34, 211, 238, 22);
+}
+QListWidget#tpList {
+    background: transparent;
+    border: none;
+    outline: none;
+    font-family: "Fira Code", "Consolas", monospace;
+    font-size: 12px;
+}
+QListWidget#tpList::item {
+    color: #e2e8f0;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+}
+QListWidget#tpList::item:hover { background-color: rgba(255, 255, 255, 10); }
+QListWidget#tpList::item:selected {
+    background-color: rgba(34, 211, 238, 18);
+    border: 1px solid rgba(34, 211, 238, 40);
+}
+QFrame#tpCard {
+    background-color: rgba(2, 6, 23, 120);
+    border: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 8px;
+}
+QPlainTextEdit#tpText {
+    background: transparent;
+    border: none;
+    color: #f1f5f9;
+    font-size: 12px;
+}
+QPushButton#tpPrimaryBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #0891b2, stop:1 #0e7490);
+    border: 1px solid rgba(34, 211, 238, 90);
+    border-radius: 7px;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+}
+QPushButton#tpPrimaryBtn:hover { background: #0891b2; }
+QPushButton#tpGhostBtn {
+    background-color: rgba(255, 255, 255, 8);
+    border: 1px solid rgba(255, 255, 255, 30);
+    border-radius: 7px;
+    color: #94a3b8;
+    font-size: 12px;
+    padding: 6px 11px;
+}
+QPushButton#tpGhostBtn:hover {
+    border-color: rgba(34, 211, 238, 130);
+    color: #f1f5f9;
+    background-color: rgba(34, 211, 238, 22);
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 7px;
+}
+QScrollBar::handle:vertical {
+    background: #334155;
+    border-radius: 3px;
+    min-height: 24px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+"""
+```
+
+### Other Python GUI Options
+
+- **PySide6** — Drop-in equivalent to PyQt6 (same QSS and widget tree; LGPL-friendly).
+- **CustomTkinter** — Good for quick modern dark cards (`CTkFrame`, `CTkSegmentedButton`, `CTkScrollableFrame`), though less pixel-precise for translucent borders/gradients than QSS.
+- **Textual (TUI)** — If building a terminal-native Python app instead of a desktop window, the same layout maps directly to `Header` + `TabbedContent`/`ContentSwitcher` + `Input` + `SelectionList` + `TextArea` using `.tcss` with `#0b101c` / `#22d3ee`.
+
