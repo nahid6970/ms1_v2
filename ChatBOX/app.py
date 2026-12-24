@@ -63,6 +63,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
+    "auto_continue_truncated": False,
+    "auto_continue_overload": False,
     "show_hidden_models": False,
     "ui_font": "",
     "mono_font": "Fira Code",
@@ -264,6 +266,8 @@ def save_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         pass
                 elif k in ("ui_font", "mono_font") and isinstance(v, str):
                     saved[k] = v.strip()[:120]
+                elif k in ("auto_continue_truncated", "auto_continue_overload", "show_hidden_models"):
+                    saved[k] = bool(v)
                 elif k == "default_access_mode" and v in ("full", "ask", "read"):
                     saved[k] = v
                 elif k == "default_effort" and v in ("low", "medium", "high", "xhigh"):
@@ -969,23 +973,50 @@ def _call_proxy_stream(
                         return
                     try:
                         yield json.loads(joined)
-                    except Exception:
-                        pass
+                    except json.JSONDecodeError as exc:
+                        raise RuntimeError(f"Incomplete JSON segment at the end ({exc.msg})") from exc
                 continue
             if line.startswith("data:"):
                 data_buf.append(line[5:].strip())
             elif line.startswith("{"):
                 try:
                     yield json.loads(line)
-                except Exception:
-                    pass
+                except json.JSONDecodeError as exc:
+                    raise RuntimeError(f"Incomplete JSON segment at the end ({exc.msg})") from exc
         if data_buf:
             joined = "\n".join(data_buf)
             if joined != "[DONE]":
                 try:
                     yield json.loads(joined)
-                except Exception:
-                    pass
+                except json.JSONDecodeError as exc:
+                    raise RuntimeError(f"Incomplete JSON segment at the end ({exc.msg})") from exc
+
+
+TRUNCATED_ERROR_RE = re.compile(
+    r"incomplete json segment at the end|unexpected end of json|json stream terminated|"
+    r"unterminated string in json|malformed_response|malformed_function_call|"
+    r"response ended prematurely|connection broken",
+    re.IGNORECASE,
+)
+OVERLOAD_ERROR_RE = re.compile(
+    r"\bunavailable\b|\bhttp 503\b|\bcode[\"']?\s*[:=]\s*503\b|\bstatus[\"']?\s*[:=]\s*503\b|"
+    r"currently experiencing high demand|high demand|service unavailable|"
+    r"temporarily unavailable|529|\boverloaded\b",
+    re.IGNORECASE,
+)
+OVERLOAD_BACKOFF_SECS = (10, 20, 30)
+TRUNCATED_RETRY_DELAY_SECS = 0.5
+MAX_AUTO_CONTINUE_ATTEMPTS = 3
+
+
+def _classify_auto_continue(err_msg: str, cfg: Dict[str, Any]) -> Optional[str]:
+    """Return 'truncated' | 'overload' | None based on error text and user toggles."""
+    text = str(err_msg or "")
+    if cfg.get("auto_continue_truncated") and TRUNCATED_ERROR_RE.search(text):
+        return "truncated"
+    if cfg.get("auto_continue_overload") and OVERLOAD_ERROR_RE.search(text):
+        return "overload"
+    return None
 
 
 def _extract_auto_title(text: str) -> str:
@@ -1672,22 +1703,13 @@ def api_chat_stream():
 
                 max_loops = int(cfg.get("max_tool_loops") or 15)
                 use_thinking = True
+                trunc_attempts = 0
+                overload_attempts = 0
                 target_cwd = Path(project["path"]) if (project["path"] and os.path.isdir(project["path"])) else BASE_DIR
 
                 for loop_idx in range(max_loops):
                     if cancel_event.is_set():
                         break
-
-                    payload = {
-                        "systemInstruction": {"parts": [{"text": sys_inst}]},
-                        "contents": contents,
-                    }
-                    if tools_decl:
-                        payload["tools"] = tools_decl
-                    if use_thinking:
-                        budget = _effort_to_thinking_budget(effort)
-                        if budget:
-                            payload["generationConfig"] = {"thinkingConfig": {"thinkingBudget": budget}}
 
                     if loop_idx > 0:
                         yield _sse("status", {"text": f"Thinking (step {loop_idx + 1})..."})
@@ -1696,56 +1718,102 @@ def api_chat_stream():
                     function_calls: List[Dict[str, Any]] = []
                     model_parts_raw: List[Dict[str, Any]] = []
 
-                    try:
-                        stream_iter = _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180)
-                        for chunk in stream_iter:
-                            if cancel_event.is_set():
-                                break
-                            cands = chunk.get("candidates") or []
-                            if not cands:
-                                continue
-                            parts = ((cands[0].get("content") or {}).get("parts")) or []
-                            for part in parts:
-                                if not isinstance(part, dict):
-                                    continue
-                                if "functionCall" in part:
-                                    function_calls.append(part["functionCall"])
-                                    model_parts_raw.append(part)
-                                elif "text" in part and part.get("text"):
-                                    # Skip raw thought parts if tagged thought=True
-                                    if part.get("thought") is True:
-                                        continue
-                                    txt = str(part["text"])
-                                    turn_text += txt
-                                    assistant_msg["content"] += txt
-                                    model_parts_raw.append({"text": txt})
-                                    yield _sse("token", {"text": txt})
-                    except RuntimeError as exc:
-                        # Gracefully retry once without thinkingConfig if upstream rejects it
-                        if use_thinking and "thinking" in str(exc).lower():
-                            use_thinking = False
-                            payload.pop("generationConfig", None)
-                            for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180):
+                    # Bounded retry loop inside this turn for truncated/malformed & 503 overload errors
+                    while True:
+                        if cancel_event.is_set():
+                            break
+                        payload = {
+                            "systemInstruction": {"parts": [{"text": sys_inst}]},
+                            "contents": contents,
+                        }
+                        if tools_decl:
+                            payload["tools"] = tools_decl
+                        if use_thinking:
+                            budget = _effort_to_thinking_budget(effort)
+                            if budget:
+                                payload["generationConfig"] = {"thinkingConfig": {"thinkingBudget": budget}}
+
+                        attempt_text = ""
+                        attempt_fcs: List[Dict[str, Any]] = []
+                        attempt_parts_raw: List[Dict[str, Any]] = []
+                        finish_reason = ""
+                        retry_error: Optional[Exception] = None
+
+                        try:
+                            stream_iter = _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180)
+                            for chunk in stream_iter:
                                 if cancel_event.is_set():
                                     break
                                 cands = chunk.get("candidates") or []
                                 if not cands:
                                     continue
-                                parts = ((cands[0].get("content") or {}).get("parts")) or []
+                                cand0 = cands[0]
+                                if cand0.get("finishReason"):
+                                    finish_reason = str(cand0["finishReason"]).strip()
+                                parts = ((cand0.get("content") or {}).get("parts")) or []
                                 for part in parts:
                                     if not isinstance(part, dict):
                                         continue
                                     if "functionCall" in part:
-                                        function_calls.append(part["functionCall"])
-                                        model_parts_raw.append(part)
-                                    elif "text" in part and part.get("text") and part.get("thought") is not True:
+                                        attempt_fcs.append(part["functionCall"])
+                                        attempt_parts_raw.append(part)
+                                    elif "text" in part and part.get("text"):
+                                        if part.get("thought") is True:
+                                            continue
                                         txt = str(part["text"])
+                                        attempt_text += txt
                                         turn_text += txt
                                         assistant_msg["content"] += txt
-                                        model_parts_raw.append({"text": txt})
+                                        attempt_parts_raw.append({"text": txt})
                                         yield _sse("token", {"text": txt})
-                        else:
-                            raise
+                            if not cancel_event.is_set() and finish_reason.upper() in ("MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL"):
+                                raise RuntimeError(f"Provider stopped with: {finish_reason}")
+                        except Exception as exc:
+                            if use_thinking and "thinking" in str(exc).lower():
+                                use_thinking = False
+                                continue
+                            retry_error = exc
+
+                        if cancel_event.is_set():
+                            break
+
+                        if retry_error is None:
+                            function_calls = attempt_fcs
+                            model_parts_raw = attempt_parts_raw
+                            break
+
+                        kind = _classify_auto_continue(str(retry_error), cfg)
+                        if kind == "truncated" and trunc_attempts < MAX_AUTO_CONTINUE_ATTEMPTS:
+                            trunc_attempts += 1
+                            if attempt_text:
+                                contents.append({"role": "model", "parts": [{"text": attempt_text}]})
+                                contents.append({"role": "user", "parts": [{"text": "continue"}]})
+                            yield _sse("status", {
+                                "text": f"Truncated response ({str(retry_error)[:80]}) — auto-continuing ({trunc_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})..."
+                            })
+                            if cancel_event.wait(TRUNCATED_RETRY_DELAY_SECS):
+                                break
+                            continue
+
+                        if kind == "overload" and overload_attempts < MAX_AUTO_CONTINUE_ATTEMPTS:
+                            delay = OVERLOAD_BACKOFF_SECS[min(overload_attempts, len(OVERLOAD_BACKOFF_SECS) - 1)]
+                            overload_attempts += 1
+                            if attempt_text:
+                                contents.append({"role": "model", "parts": [{"text": attempt_text}]})
+                                contents.append({"role": "user", "parts": [{"text": "continue"}]})
+                            for remaining in range(delay, 0, -1):
+                                if cancel_event.is_set():
+                                    break
+                                yield _sse("status", {
+                                    "text": f"Temporary overload (503) — retrying in {remaining}s ({overload_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})..."
+                                })
+                                if cancel_event.wait(1.0):
+                                    break
+                            if cancel_event.is_set():
+                                break
+                            continue
+
+                        raise retry_error
 
                     if cancel_event.is_set() or not function_calls:
                         break

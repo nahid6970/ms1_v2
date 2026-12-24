@@ -1650,6 +1650,53 @@
     font-size: 12.5px;
   }
   .settings-empty-search.show { display: block; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 8px 0;
+  }
+  .toggle-row + .toggle-row { border-top: 1px solid #1b2432; }
+  .toggle-info { min-width: 0; }
+  .toggle-title { font-size: 12.5px; font-weight: 500; color: var(--text-primary); }
+  .toggle-desc { font-size: 11.2px; color: var(--text-muted); margin-top: 2px; line-height: 1.4; }
+  .switch {
+    position: relative;
+    display: inline-flex;
+    width: 36px;
+    height: 20px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch-track {
+    position: absolute;
+    inset: 0;
+    background: #1f2837;
+    border: 1px solid #2e3a4f;
+    border-radius: 999px;
+    transition: background 0.16s, border-color 0.16s;
+  }
+  .switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #94a3b8;
+    transition: transform 0.16s, background 0.16s;
+  }
+  .switch input:checked + .switch-track {
+    background: rgba(59, 130, 246, 0.35);
+    border-color: var(--accent);
+  }
+  .switch input:checked + .switch-track::after {
+    transform: translateX(16px);
+    background: #fff;
+  }
   @media (max-width: 640px) {
     .settings-modal-content { height: 90vh; }
     .settings-layout { flex-direction: column; }
@@ -2257,6 +2304,33 @@
               <label>Daily Request Soft Cap</label>
               <input class="form-input" id="cfgDailyCap" type="number" min="10" step="50" style="max-width:240px">
               <div class="settings-field-hint">Used as the denominator for the purple Gemini usage pill %.</div>
+            </div>
+          </div>
+
+          <div class="settings-card" data-search="auto continue retry truncated malformed_response malformed_function_call incomplete json 503 unavailable overload high demand backoff">
+            <div class="settings-card-head">
+              <div class="settings-card-title">Auto-Continue &amp; Reliability</div>
+              <div class="settings-card-desc">Automatically recover mid-turn without adding fake "continue" messages to your chat history.</div>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">Auto-continue on truncated / malformed responses</div>
+                <div class="toggle-desc">Retries after 500 ms (up to 3×) on <code>MALFORMED_RESPONSE</code>, <code>MALFORMED_FUNCTION_CALL</code>, or incomplete JSON stream segments.</div>
+              </div>
+              <label class="switch" title="Auto-continue on truncated responses">
+                <input type="checkbox" id="cfgAutoContinueTruncated">
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <div class="toggle-info">
+                <div class="toggle-title">Auto-retry on temporary overload (503)</div>
+                <div class="toggle-desc">Waits with <code>10s → 20s → 30s</code> backoff (up to 3×) on <code>503 UNAVAILABLE</code> / high-demand spikes. Stop cancels immediately.</div>
+              </div>
+              <label class="switch" title="Auto-retry on temporary overload (503)">
+                <input type="checkbox" id="cfgAutoContinueOverload">
+                <span class="switch-track"></span>
+              </label>
             </div>
           </div>
         </section>
@@ -4218,6 +4292,8 @@
     $('cfgMaxLoops').value = c.max_tool_loops ?? 15;
     $('cfgCtxBudget').value = c.context_budget_tokens ?? 128000;
     $('cfgDailyCap').value = c.daily_request_soft_cap ?? 200;
+    $('cfgAutoContinueTruncated').checked = !!c.auto_continue_truncated;
+    $('cfgAutoContinueOverload').checked = !!c.auto_continue_overload;
     $('cfgFontSize').value = c.font_size ?? 14;
     $('cfgSystemPrompt').value = c.system_prompt || '';
     state.selectedUiFont = c.ui_font || '';
@@ -4243,6 +4319,8 @@
       max_tool_loops: parseInt($('cfgMaxLoops').value, 10) || 15,
       context_budget_tokens: parseInt($('cfgCtxBudget').value, 10) || 128000,
       daily_request_soft_cap: parseInt($('cfgDailyCap').value, 10) || 200,
+      auto_continue_truncated: $('cfgAutoContinueTruncated').checked,
+      auto_continue_overload: $('cfgAutoContinueOverload').checked,
       ui_font: state.selectedUiFont,
       mono_font: state.selectedMonoFont,
       font_size: Math.max(11, Math.min(22, parseInt($('cfgFontSize').value, 10) || 14)),
