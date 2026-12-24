@@ -5,7 +5,7 @@
 ## [2026-12-25] - Codex Daemon Refused a Shared Account Profile
 **Problem:** Running `codex` after selecting a saved account profile failed because the profile's `app-server-daemon` directory was not private to the current Windows user.
 **Root Cause:** The Codex profile folder inherits access for `CodexSandboxUsers` and another SID. Codex's daemon mode rejects a state directory that is shared with other principals.
-**Solution:** Keep the shared profile ACL intact and define a PowerShell `codex` wrapper in terminal sessions using a selected Codex profile. The wrapper resolves the real executable and forwards all arguments with Codex's supported `--no-daemon` option, including resume and fork commands.
+**Solution:** Keep the shared profile ACL intact. Define a PowerShell `codex` wrapper in terminal sessions using a selected Codex profile, and launch Codex's app-server fallback with its supported `--no-daemon` option. The wrapper resolves the real executable and forwards all arguments, including resume and fork commands. This also covers ChatBOX quota requests routed through Terminal TUI when its direct quota lookup falls back to app-server.
 **Files Modified:** `app.py`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`
 
 ## [2026-12-22] - PowerShell Command Input Rendered on Next Line Indented

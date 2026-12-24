@@ -89,7 +89,15 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 - **Shared tool catalog & executor:** `Terminal_TUI/app.py` also imports `gemini_cli.py` dynamically (via `GEMINI_CLI_SCRIPT`, default `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py`) to reuse `FUNCTIONS` and `execute_tool()` in `/api/ai-command` (`Terminal_TUI/ai_tools.py` was removed). Keep `FUNCTIONS` and `execute_tool(name, args, cwd, tavily_accounts=...)` signatures compatible.
 - **Restart note:** Restart any background `gemini_cli.py --proxy` process after changing `GeminiProxyHandler`, `GeminiFailoverRouter`, or `CodexExecClient`.
 
-## 4. Internal CLI State
+## 4. ChatBOX (`--proxy` mode)
+
+- **Connection:** `C:\Users\nahid\delta\ms1\ChatBOX\app.py` calls `http://127.0.0.1:8765` for Gemini and `codex:*` chat generation and model discovery. The proxy URL/key can be changed with `GEMINI_PROXY_URL` / `GEMINI_PROXY_KEY` or ChatBOX settings.
+- **Shared model contract:** ChatBOX reads `working_models.json` and live `GET /v1beta/models` results, then calls `POST /v1beta/models/<model>:generateContent` or `:streamGenerateContent`. Keep model IDs, `provider` metadata, Gemini response shape, and SSE stream behavior compatible.
+- **Shared tool implementation:** ChatBOX dynamically imports `FUNCTIONS` and `execute_tool()` from `gemini_cli.py`. Keep the catalog and executor signature compatible; coordinate changes with both ChatBOX and Terminal TUI.
+- **Other dependencies:** ChatBOX reads `account_usage.json` and `skills/*.md` from this project. Its Codex quota/profile UI uses Terminal TUI's `/api/codex/limits` and `/api/codex/set-profile`; that path is documented in ChatBOX's `md/AI_CONTEXT.md`.
+- **Restart note:** Restart `gemini_cli.py --proxy` after changing proxy, model routing, or streaming code. Restart ChatBOX after changing its Python integration code.
+
+## 5. Internal CLI State
 
 
 
@@ -101,7 +109,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 
 
-## 5. Codex CLI models and Gemini CLI MCP tools
+## 6. Codex CLI models and Gemini CLI MCP tools
 
 - **Connection:** `gemini_cli.py` starts the local `codex` executable for each Codex turn using `codex exec --json`. Codex uses its own local authentication and configuration under `~/.codex`; Gemini API credentials are not used for Codex model requests.
 - **Model discovery:** Codex model IDs are read from `~/.codex/models_cache.json` and shown in the `/mm` picker with the `codex:` prefix. Keep Codex installed and available on `PATH` or in a standard install location.
@@ -113,7 +121,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 
 Moving the repository does not require a separate Codex MCP registration update because the server path is derived from `gemini_cli.py`. Keep `gemini_cli.py` and `codex_mcp_server.py` together.
 
-## 6. What Breaks If You Move Projects
+## 7. What Breaks If You Move Projects
 
 
 

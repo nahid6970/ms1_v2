@@ -3164,9 +3164,9 @@ def _codex_app_server_request(method, request_id, params=None, timeout=15, codex
 
     if os.name == 'nt' and codex_executable.lower().endswith(('.cmd', '.bat')):
         command = [os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/s', '/c',
-                   f'"{codex_executable}" app-server --listen stdio://']
+                   f'"{codex_executable}" --no-daemon app-server --listen stdio://']
     else:
-        command = [codex_executable, 'app-server', '--listen', 'stdio://']
+        command = [codex_executable, '--no-daemon', 'app-server', '--listen', 'stdio://']
 
     process_env = os.environ.copy()
     if codex_home:

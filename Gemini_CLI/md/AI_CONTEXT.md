@@ -15,8 +15,12 @@ Gemini CLI is a Python command-line application for using Gemini models and loca
 - `account_usage.json` (gitignored): stores per-account `today` (auto-reset on date change) and overall model usage counts, updated by direct CLI and `--proxy` calls and viewed via the interactive `/usage [account]` UI.
 - **Cross-project dependents (see `md/INTEGRATIONS.md`):**
   - **Terminal TUI (`C:\Users\nahid\delta\ms1\Terminal_TUI`)** depends on `gemini_cli.py --proxy` (`http://127.0.0.1:8765`, `GET /v1beta/models` and `POST /v1beta/models/<model>:(generateContent|streamGenerateContent)`) for all Gemini and `codex:*` AI suggestions, `/api/ai-command`, and model dropdowns. Keep those routes, `candidates[0].content.parts[0].text` response shape, and URL-decoded `codex:*` routing intact.
+  - **ChatBOX (`C:\Users\nahid\delta\ms1\ChatBOX`)** uses the same proxy for Gemini and `codex:*` chat generation, imports `FUNCTIONS` and `execute_tool()` from `gemini_cli.py`, and reads `working_models.json`, `account_usage.json`, and Gemini_CLI skills. Keep the proxy protocol, stream behavior, model metadata, and tool catalog/execution interface compatible with ChatBOX as well as Terminal TUI.
   - **Pi** depends on the same `--proxy` endpoint and `/test` syncing into `~/.pi/agent/models.json` & `settings.json`.
   - **Gemini Live** spawns `gemini_cli.py -p` and reads `model_prefs.json` `model_usage_counts`.
+
+## Connected Project Bug-Fix Workflow
+Terminal TUI, ChatBOX, Gemini Live, and other proxy consumers share contracts maintained here. For a reported integration issue, inspect the Gemini_CLI provider implementation and the affected consumer before deciding the scope. Fix every side that needs a change, preserve compatibility for unaffected consumers, and update `md/PROBLEMS_AND_FIXES.md` and `md/RECENT.md` in each repository changed. ChatBOX also depends on Terminal TUI for workspace data and Codex quota/profile endpoints; consult `C:\Users\nahid\delta\ms1\ChatBOX\md\AI_CONTEXT.md` and `C:\Users\nahid\delta\ms1\Terminal_TUI\md\AI_CONTEXT.md` for those links.
 
 ## Important invariants
 - Keep the CLI's existing command-line and interactive workflows compatible when changing behavior.
