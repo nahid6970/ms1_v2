@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Run Codex in Foreground for Shared Account Profiles
+
+- Selected Codex account sessions now define a PowerShell `codex` wrapper that forwards the original arguments with `--no-daemon`, avoiding daemon privacy errors while preserving shared profile ACLs.
+- This applies to new terminal sessions and supports commands such as `codex resume` and `codex fork`.
+
+**Files Modified:** `app.py`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`.
+
 ## [2026-12-24] - Git Diff Line-Wrap Icon Toggle & Code Merger Popover Overhaul
 
 - Added an icon-only line-wrap toggle (`#git-diff-wrap-btn`) to the `#git-diff-modal` header, synced with `localStorage` (`diff-wrap-text`) and Settings → Terminal & Editor Behavior, and fixed `renderDiffForFile()` table layout (`table-layout: fixed`, `overflow-wrap: anywhere`) so long lines wrap cleanly inside the modal.

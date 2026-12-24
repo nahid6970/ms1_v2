@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-25] - Codex Daemon Refused a Shared Account Profile
+**Problem:** Running `codex` after selecting a saved account profile failed because the profile's `app-server-daemon` directory was not private to the current Windows user.
+**Root Cause:** The Codex profile folder inherits access for `CodexSandboxUsers` and another SID. Codex's daemon mode rejects a state directory that is shared with other principals.
+**Solution:** Keep the shared profile ACL intact and define a PowerShell `codex` wrapper in terminal sessions using a selected Codex profile. The wrapper resolves the real executable and forwards all arguments with Codex's supported `--no-daemon` option, including resume and fork commands.
+**Files Modified:** `app.py`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`
+
 ## [2026-12-22] - PowerShell Command Input Rendered on Next Line Indented
 **Problem:** After a command finished, typing or recalling the next command (e.g., `npm run deploy:pages`) rendered it on the line below the prompt, indented across to the right instead of directly after `myhome> `.
 **Root Cause:** The generated PowerShell `prompt` function emitted the OSC marker `\x1b]9;ttui;prompt;<base64-cwd>\x07` via `Write-Host -NoNewline` before returning the visible prompt string. PSReadLine measures the visible prompt width from the string returned by `prompt` and did not strip the `;<base64-cwd>` payload, while the frontend `stripTerminalPromptMarkers()` only stripped the older payloadless `\x1b]9;ttui;prompt\x07` form. The unstripped OSC sequence leaked to xterm.js and desynchronized PSReadLine's cursor column calculation, pushing typed input onto a wrapped/indented line.

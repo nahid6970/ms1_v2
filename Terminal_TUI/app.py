@@ -934,7 +934,18 @@ class TerminalSession:
         codex_home_setup = ""
         if codex_home:
             codex_home_ps = str(codex_home).replace("'", "''")
-            codex_home_setup = f"$env:CODEX_HOME = '{codex_home_ps}'\n"
+            codex_home_setup = f"""$env:CODEX_HOME = '{codex_home_ps}'
+# This selected profile may be shared with other Windows users. Codex requires
+# a private home for its daemon, so use its supported foreground mode instead.
+function codex {{
+    $codexCommand = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $codexCommand) {{
+        Write-Error 'Codex CLI was not found on PATH.'
+        return
+    }}
+    & $codexCommand.Source --no-daemon @args
+}}
+"""
         kiro_home_setup = ""
         if kiro_home:
             kiro_home_ps = str(kiro_home).replace("'", "''")
