@@ -64,6 +64,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
     "show_hidden_models": False,
+    "ui_font": "",
+    "mono_font": "Fira Code",
+    "font_size": 14,
     "system_prompt": (
         "You are ChatBOX, a concise, capable coding and system assistant running inside the user's "
         "local project workspace. Use tools carefully to inspect before editing, make targeted edits, "
@@ -254,6 +257,13 @@ def save_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         saved[k] = max(10, min(100000, int(v)))
                     except Exception:
                         pass
+                elif k == "font_size":
+                    try:
+                        saved[k] = max(11, min(22, int(v)))
+                    except Exception:
+                        pass
+                elif k in ("ui_font", "mono_font") and isinstance(v, str):
+                    saved[k] = v.strip()[:120]
                 elif k == "default_access_mode" and v in ("full", "ask", "read"):
                     saved[k] = v
                 elif k == "default_effort" and v in ("low", "medium", "high", "xhigh"):
@@ -1137,6 +1147,52 @@ def api_models():
     cfg = load_config()
     include_hidden = request.args.get("hidden") in ("1", "true") or bool(cfg.get("show_hidden_models"))
     return jsonify(_load_models(include_hidden=include_hidden))
+
+
+@app.route("/api/fonts", methods=["GET"])
+def api_fonts():
+    """Return system installed fonts (Windows Registry) plus monospace presets, matching Terminal_TUI."""
+    fonts = {
+        "Fira Code",
+        "Consolas",
+        "Courier New",
+        "Source Code Pro",
+        "JetBrains Mono",
+        "Cascadia Code",
+        "Hack",
+        "Monaco",
+        "SF Mono",
+        "Outfit",
+        "Segoe UI",
+        "Inter",
+        "Nirmala UI",
+        "monospace",
+        "sans-serif",
+    }
+    if os.name == "nt":
+        import winreg
+        for root_key, subkey in (
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"),
+        ):
+            try:
+                key = winreg.OpenKey(root_key, subkey)
+                count = winreg.QueryInfoKey(key)[1]
+                for i in range(count):
+                    name, _, _ = winreg.EnumValue(key, i)
+                    clean = name.split(" (")[0].strip()
+                    clean = re.sub(
+                        r"\s+(?:Thin|ExtraLight|Extra Light|Light|Regular|Medium|SemiBold|Semi Bold|Bold|ExtraBold|Extra Bold|Black|Heavy|Italic|Oblique)(?:\s+(?:Italic|Oblique))?$",
+                        "",
+                        clean,
+                        flags=re.IGNORECASE,
+                    ).strip()
+                    if clean:
+                        fonts.add(clean)
+                winreg.CloseKey(key)
+            except Exception:
+                pass
+    return jsonify({"fonts": sorted(fonts, key=lambda s: s.lower())})
 
 
 @app.route("/api/tools", methods=["GET"])

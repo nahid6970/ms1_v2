@@ -13,6 +13,7 @@
 <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/common.min.js"></script>
 <style>
   :root {
+    color-scheme: dark;
     --bg-main: #080b11;
     --bg-sidebar: #0d1118;
     --bg-surface: #121721;
@@ -45,7 +46,7 @@
     background: var(--bg-main);
     color: var(--text-primary);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: var(--font-size, 14px);
     line-height: 1.5;
     overflow: hidden;
   }
@@ -66,6 +67,8 @@
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: #263042; border-radius: 999px; }
   ::-webkit-scrollbar-thumb:hover { background: #36445d; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-resizer { background: transparent; }
 
   .app-shell {
     display: flex;
@@ -103,7 +106,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-family: "Outfit", var(--font-sans);
+    font-family: var(--font-sans);
     font-weight: 700;
     font-size: 15px;
     letter-spacing: 0.2px;
@@ -541,7 +544,7 @@
     text-align: center;
   }
   .welcome h1 {
-    font-family: "Outfit", var(--font-sans);
+    font-family: var(--font-sans);
     font-size: 28px;
     font-weight: 700;
     margin-bottom: 6px;
@@ -606,7 +609,8 @@
     color: var(--text-primary);
     white-space: pre-wrap;
     word-break: break-word;
-    font-size: 13.8px;
+    font-family: var(--font-sans);
+    font-size: var(--font-size, 14px);
   }
   .msg-attachments {
     display: flex;
@@ -636,7 +640,8 @@
 
   .assistant-body {
     width: 100%;
-    font-size: 14px;
+    font-family: var(--font-sans);
+    font-size: var(--font-size, 14px);
     color: var(--text-primary);
     word-break: break-word;
   }
@@ -644,7 +649,7 @@
   .assistant-body > :last-child { margin-bottom: 0; }
   .assistant-body p { margin: 0 0 10px; }
   .assistant-body h1, .assistant-body h2, .assistant-body h3, .assistant-body h4 {
-    font-family: "Outfit", var(--font-sans);
+    font-family: var(--font-sans);
     margin: 14px 0 6px;
     font-weight: 600;
   }
@@ -707,7 +712,8 @@
     background: none;
     border: none;
     padding: 0;
-    font-size: 12.6px;
+    font-family: var(--font-mono);
+    font-size: calc(var(--font-size, 14px) * 0.9);
     line-height: 1.5;
   }
   .assistant-body table {
@@ -918,7 +924,8 @@
     border: none;
     outline: none;
     color: var(--text-primary);
-    font-size: 14px;
+    font-family: var(--font-sans);
+    font-size: var(--font-size, 14px);
     line-height: 1.5;
     padding: 2px 2px 8px;
   }
@@ -1438,7 +1445,52 @@
     outline: none;
   }
   .form-input:focus, .form-textarea:focus { border-color: var(--accent); }
-  .form-textarea { font-family: var(--font-mono); min-height: 90px; resize: vertical; }
+  .form-textarea { font-family: var(--font-mono); min-height: 96px; resize: vertical; }
+  .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .font-picker-wrap { position: relative; }
+  .font-picker-trigger {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12.6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+    color: var(--text-primary);
+  }
+  .font-picker-trigger:hover { border-color: var(--border-strong); }
+  .font-picker-dd {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    background: #141923;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.72);
+    padding: 5px;
+    z-index: 360;
+    display: none;
+  }
+  .font-picker-dd.show { display: block; }
+  .font-picker-list {
+    max-height: 200px;
+    overflow-y: auto;
+    margin-top: 4px;
+  }
+  .font-picker-opt {
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12.4px;
+    cursor: pointer;
+    color: var(--text-primary);
+  }
+  .font-picker-opt:hover { background: var(--bg-card-hover); }
+  .font-picker-opt.active { background: rgba(59,130,246,0.2); color: #fff; }
 
   /* Usage modal (redesign) */
   .usage-modal-content {
@@ -1920,6 +1972,38 @@
         <label>Daily Request Soft Cap (for purple usage pill %)</label>
         <input class="form-input" id="cfgDailyCap" type="number" min="10" step="50">
       </div>
+      <div class="form-row-2">
+        <div class="form-field">
+          <label>UI Font</label>
+          <div class="font-picker-wrap" id="uiFontPicker">
+            <button type="button" class="font-picker-trigger" id="uiFontTrigger">
+              <span id="uiFontLabel">Default</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="font-picker-dd" id="uiFontDd">
+              <input class="dd-search" id="uiFontSearch" placeholder="Search fonts..." autocomplete="off">
+              <div class="font-picker-list" id="uiFontList"></div>
+            </div>
+          </div>
+        </div>
+        <div class="form-field">
+          <label>Code / Monospace Font</label>
+          <div class="font-picker-wrap" id="monoFontPicker">
+            <button type="button" class="font-picker-trigger" id="monoFontTrigger">
+              <span id="monoFontLabel">Fira Code</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="font-picker-dd" id="monoFontDd">
+              <input class="dd-search" id="monoFontSearch" placeholder="Search fonts..." autocomplete="off">
+              <div class="font-picker-list" id="monoFontList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="form-field">
+        <label>Font Size (px)</label>
+        <input class="form-input" id="cfgFontSize" type="number" min="11" max="22" step="1">
+      </div>
       <div class="form-field">
         <label>System Prompt</label>
         <textarea class="form-textarea" id="cfgSystemPrompt"></textarea>
@@ -1976,6 +2060,9 @@
     usage: null,
     codexLimits: null,
     usageTab: 'codex',
+    systemFonts: [],
+    selectedUiFont: '',
+    selectedMonoFont: 'Fira Code',
     pendingFiles: [],    // @file refs
     pendingSkills: [],   // $skill names
     pendingAttachments: [], // uploaded files
@@ -2216,6 +2303,7 @@
 
     updateProxyStatus(status.proxy_online, status.proxy_url);
     state.config = cfgData.config;
+    applyFontSettings(state.config.ui_font || '', state.config.mono_font || 'Fira Code', state.config.font_size || 14);
     state.projects = projData.projects || [];
     state.models = modelData.models || [];
     state.tools = toolData.tools || [];
@@ -3756,15 +3844,94 @@
     }
   }
 
-  function openSettingsModal() {
+  function applyFontSettings(uiFont, monoFont, fontSize) {
+    const root = document.documentElement;
+    const size = Math.max(11, Math.min(22, parseInt(fontSize, 10) || 14));
+    const clean = f => String(f || '').replace(/["\\]/g, '').trim();
+    const ui = clean(uiFont);
+    const mono = clean(monoFont);
+    const uiStack = ui
+      ? `"${ui}", -apple-system, BlinkMacSystemFont, "Segoe UI", "Nirmala UI", sans-serif`
+      : `-apple-system, BlinkMacSystemFont, "Segoe UI", "Outfit", "Nirmala UI", sans-serif`;
+    const monoStack = mono
+      ? `"${mono}", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
+      : `"Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    root.style.setProperty('--font-sans', uiStack);
+    root.style.setProperty('--font-mono', monoStack);
+    root.style.setProperty('--font-size', size + 'px');
+    try {
+      localStorage.setItem('chatbox_ui_font', ui);
+      localStorage.setItem('chatbox_mono_font', mono || 'Fira Code');
+      localStorage.setItem('chatbox_font_size', String(size));
+    } catch (_) {}
+  }
+
+  async function ensureSystemFonts() {
+    if (state.systemFonts.length) return state.systemFonts;
+    try {
+      const data = await api('/api/fonts');
+      state.systemFonts = data.fonts || [];
+    } catch (_) {
+      state.systemFonts = ['Fira Code', 'Consolas', 'JetBrains Mono', 'Cascadia Code', 'Segoe UI', 'Outfit', 'Nirmala UI', 'monospace'];
+    }
+    return state.systemFonts;
+  }
+
+  function renderFontPickerList(kind, query = '') {
+    const listEl = $(kind === 'ui' ? 'uiFontList' : 'monoFontList');
+    const selected = kind === 'ui' ? state.selectedUiFont : state.selectedMonoFont;
+    const q = query.trim().toLowerCase();
+    const baseOpts = kind === 'ui' ? ['', ...state.systemFonts] : [...state.systemFonts];
+    const filtered = baseOpts.filter(f => {
+      const label = f || 'System Default';
+      return !q || label.toLowerCase().includes(q);
+    });
+    listEl.innerHTML = '';
+    filtered.slice(0, 150).forEach(f => {
+      const label = f || 'System Default';
+      const opt = document.createElement('div');
+      opt.className = 'font-picker-opt' + (f === selected ? ' active' : '');
+      opt.textContent = label;
+      if (f) opt.style.fontFamily = `"${f}", sans-serif`;
+      opt.addEventListener('click', () => {
+        if (kind === 'ui') {
+          state.selectedUiFont = f;
+          $('uiFontLabel').textContent = label;
+          $('uiFontLabel').style.fontFamily = f ? `"${f}", sans-serif` : '';
+          $('uiFontDd').classList.remove('show');
+        } else {
+          state.selectedMonoFont = f;
+          $('monoFontLabel').textContent = label;
+          $('monoFontLabel').style.fontFamily = f ? `"${f}", monospace` : '';
+          $('monoFontDd').classList.remove('show');
+        }
+        applyFontSettings(state.selectedUiFont, state.selectedMonoFont, $('cfgFontSize').value);
+      });
+      listEl.appendChild(opt);
+    });
+  }
+
+  async function openSettingsModal() {
     const c = state.config || {};
     $('cfgProxyUrl').value = c.proxy_url || '';
     $('cfgProxyKey').value = c.proxy_key || '';
     $('cfgMaxLoops').value = c.max_tool_loops ?? 15;
     $('cfgCtxBudget').value = c.context_budget_tokens ?? 128000;
     $('cfgDailyCap').value = c.daily_request_soft_cap ?? 200;
+    $('cfgFontSize').value = c.font_size ?? 14;
     $('cfgSystemPrompt').value = c.system_prompt || '';
+    state.selectedUiFont = c.ui_font || '';
+    state.selectedMonoFont = c.mono_font || 'Fira Code';
+    $('uiFontLabel').textContent = state.selectedUiFont || 'System Default';
+    $('uiFontLabel').style.fontFamily = state.selectedUiFont ? `"${state.selectedUiFont}", sans-serif` : '';
+    $('monoFontLabel').textContent = state.selectedMonoFont || 'Fira Code';
+    $('monoFontLabel').style.fontFamily = state.selectedMonoFont ? `"${state.selectedMonoFont}", monospace` : '';
+    $('uiFontDd').classList.remove('show');
+    $('monoFontDd').classList.remove('show');
     openModal('settingsModal');
+    await ensureSystemFonts();
+    renderFontPickerList('ui', '');
+    renderFontPickerList('mono', '');
   }
 
   async function saveSettings() {
@@ -3774,11 +3941,15 @@
       max_tool_loops: parseInt($('cfgMaxLoops').value, 10) || 15,
       context_budget_tokens: parseInt($('cfgCtxBudget').value, 10) || 128000,
       daily_request_soft_cap: parseInt($('cfgDailyCap').value, 10) || 200,
+      ui_font: state.selectedUiFont,
+      mono_font: state.selectedMonoFont,
+      font_size: Math.max(11, Math.min(22, parseInt($('cfgFontSize').value, 10) || 14)),
       system_prompt: $('cfgSystemPrompt').value,
     };
     try {
       const res = await api('/api/config', { method: 'POST', body: JSON.stringify(updates) });
       state.config = res.config;
+      applyFontSettings(res.config.ui_font, res.config.mono_font, res.config.font_size);
       closeModal('settingsModal');
       const [s, u] = await Promise.all([api('/api/status'), api('/api/usage')]);
       updateProxyStatus(s.proxy_online, s.proxy_url);
@@ -3836,6 +4007,33 @@
   $('btnQuickOpen').addEventListener('click', openQuickOpen);
   $('btnSettings').addEventListener('click', openSettingsModal);
   $('btnSaveSettings').addEventListener('click', saveSettings);
+  $('uiFontTrigger').addEventListener('click', async e => {
+    e.stopPropagation();
+    $('monoFontDd').classList.remove('show');
+    const dd = $('uiFontDd');
+    const open = dd.classList.toggle('show');
+    if (open) {
+      await ensureSystemFonts();
+      $('uiFontSearch').value = '';
+      renderFontPickerList('ui', '');
+      setTimeout(() => $('uiFontSearch').focus(), 10);
+    }
+  });
+  $('monoFontTrigger').addEventListener('click', async e => {
+    e.stopPropagation();
+    $('uiFontDd').classList.remove('show');
+    const dd = $('monoFontDd');
+    const open = dd.classList.toggle('show');
+    if (open) {
+      await ensureSystemFonts();
+      $('monoFontSearch').value = '';
+      renderFontPickerList('mono', '');
+      setTimeout(() => $('monoFontSearch').focus(), 10);
+    }
+  });
+  $('uiFontSearch').addEventListener('input', e => renderFontPickerList('ui', e.target.value));
+  $('monoFontSearch').addEventListener('input', e => renderFontPickerList('mono', e.target.value));
+  $('cfgFontSize').addEventListener('input', e => applyFontSettings(state.selectedUiFont, state.selectedMonoFont, e.target.value));
   $('btnNewChat').addEventListener('click', () => state.activeProject && createAndOpenChat(state.activeProject));
   $('btnSummarize').addEventListener('click', summarizeActiveChat);
   $('btnOpenFolder').addEventListener('click', openActiveFolder);
@@ -3971,6 +4169,8 @@
     if (state.openDropdown && !el.dropdownMenu.contains(e.target) && !el.modelPickerMenu.contains(e.target)) {
       closeDropdown();
     }
+    if (!e.target.closest('#uiFontPicker')) $('uiFontDd').classList.remove('show');
+    if (!e.target.closest('#monoFontPicker')) $('monoFontDd').classList.remove('show');
   });
   document.addEventListener('keydown', e => {
     // Ctrl+1..9 switches models (active dropdown list if open, otherwise favorites)
