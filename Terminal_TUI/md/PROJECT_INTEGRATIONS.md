@@ -1,0 +1,19 @@
+# Connected Project Map
+
+This file maps the local projects that exchange data or requests. When an issue crosses one of these links, inspect both the caller and the owner before deciding which repositories need code changes.
+
+| Project pair | Direction and contract | Check both sides when |
+| --- | --- | --- |
+| Terminal_TUI → Gemini_CLI | Terminal_TUI calls Gemini_CLI's local `--proxy` HTTP API for Gemini and `codex:*` model discovery, generation, and streaming. It dynamically imports Gemini_CLI's `FUNCTIONS` and `execute_tool()` for tool execution. | Proxy routes/payloads/streaming, model metadata, or tool definitions/execution change or fail. |
+| ChatBOX → Terminal_TUI | ChatBOX reads Terminal_TUI's `tui_config.json` for workspaces and calls `/api/codex/limits` and `/api/codex/set-profile` for quota and active profile selection. | Workspace/project selection, Codex usage, or profile switching fails. |
+| ChatBOX → Gemini_CLI | ChatBOX calls the same proxy for Gemini and `codex:*` chat generation, reads Gemini_CLI's model and usage data and skills, and imports `FUNCTIONS` / `execute_tool()`. | Chat generation/streaming, model listing, skills, or tool execution fails. |
+| Gemini_CLI → Terminal_TUI | ChatBOX's Codex quota/profile flow reaches Terminal_TUI's APIs; Terminal_TUI also owns selected-profile terminal launch behavior. Gemini_CLI's Codex proxy execution is a separate launch path. | A shared Codex profile issue affects quota, profile selection, terminal commands, or proxy generations. |
+
+## Fix workflow
+
+1. Trace the failing call from the UI/consumer to the API, proxy, or imported implementation that owns it.
+2. Inspect the linked project's caller and provider code. Change each repository that needs a change; avoid unrelated edits when the other side is unaffected.
+3. Preserve request/response, model metadata, streaming, and tool contracts for all consumers.
+4. Record resolved bugs in `md/PROBLEMS_AND_FIXES.md` and work in `md/RECENT.md` in each repository changed.
+
+Related context: `md/AI_CONTEXT.md`, `C:\Users\nahid\delta\ms1\ChatBOX\md\PROJECT_INTEGRATIONS.md`, and `C:\Users\nahid\delta\ms1\Gemini_CLI\md\PROJECT_INTEGRATIONS.md`.
