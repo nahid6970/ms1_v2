@@ -1642,8 +1642,9 @@
                 <span id="accessLabel">Full access</span>
               </button>
 
-              <button class="pct-pill ctx" id="ctxPill" title="Codex quota left (click for details)">--</button>
+              <button class="pct-pill ctx" id="codexPill" title="Codex quota left (click for details)">--</button>
               <button class="pct-pill usage" id="usagePill" title="Today's Gemini_CLI request usage (/usage)">0%</button>
+              <button class="pct-pill" id="ctxLimitPill" style="color:#93c5fd;border-color:rgba(59,130,246,0.45);background:rgba(59,130,246,0.1);" title="Context window estimate">0%</button>
 
               <button class="send-btn" id="btnSend" title="Send (Enter)">
                 <svg id="sendIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
@@ -1828,7 +1829,8 @@
     effortLabel: $('effortLabel'),
     accessLabel: $('accessLabel'),
     btnAccess: $('btnAccess'),
-    ctxPill: $('ctxPill'),
+    codexPill: $('codexPill'),
+    ctxLimitPill: $('ctxLimitPill'),
     usagePill: $('usagePill'),
     btnSend: $('btnSend'),
     sendIcon: $('sendIcon'),
@@ -2502,25 +2504,39 @@
     el.toolsCountBadge.textContent = tools.length;
 
     updateCodexPill();
+    updateContextLimitPill();
     updateSendButtonState();
     renderComposerChips();
+  }
+
+  function updateContextLimitPill() {
+    const chat = state.activeChat;
+    const ctxTokens = chat ? (chat.context_tokens || 0) : 0;
+    const budget = state.config?.context_budget_tokens || 128000;
+    const ctxPct = Math.min(100, Math.round((ctxTokens / budget) * 100));
+    el.ctxLimitPill.textContent = `${ctxPct}%`;
+    el.ctxLimitPill.className = 'pct-pill ctx' + (ctxPct >= 80 ? ' high' : (ctxPct >= 50 ? ' warn' : ''));
+    el.ctxLimitPill.style.color = ctxPct >= 80 ? '' : (ctxPct >= 50 ? '' : '#93c5fd');
+    el.ctxLimitPill.style.borderColor = ctxPct >= 80 ? '' : (ctxPct >= 50 ? '' : 'rgba(59,130,246,0.45)');
+    el.ctxLimitPill.style.background = ctxPct >= 80 ? '' : (ctxPct >= 50 ? '' : 'rgba(59,130,246,0.1)');
+    el.ctxLimitPill.title = `Context window: ~${ctxTokens.toLocaleString()} / ${budget.toLocaleString()} tokens`;
   }
 
   function updateCodexPill() {
     const cx = state.codexLimits;
     if (!cx || cx.left_percent === null || cx.left_percent === undefined) {
-      el.ctxPill.textContent = '--';
-      el.ctxPill.className = 'pct-pill ctx';
-      el.ctxPill.title = 'Codex quota unavailable (click to view)';
+      el.codexPill.textContent = '--';
+      el.codexPill.className = 'pct-pill ctx';
+      el.codexPill.title = 'Codex quota unavailable (click to view)';
       return;
     }
     const left = Math.max(0, Math.min(100, Math.round(cx.left_percent)));
-    el.ctxPill.textContent = `${left}%`;
-    el.ctxPill.className = 'pct-pill ctx' + (left <= 15 ? ' high' : (left <= 35 ? ' warn' : ''));
+    el.codexPill.textContent = `${left}%`;
+    el.codexPill.className = 'pct-pill ctx' + (left <= 15 ? ' high' : (left <= 35 ? ' warn' : ''));
     const parts = [`Codex (${cx.account_name || 'Default'})`, `${left}% left`];
     if (cx.window) parts.push(cx.window);
     if (cx.account_email) parts.push(cx.account_email);
-    el.ctxPill.title = parts.join(' · ') + ' (click for details)';
+    el.codexPill.title = parts.join(' · ') + ' (click for details)';
   }
 
   function updateUsagePill() {
@@ -3549,8 +3565,9 @@
   $('btnModel').addEventListener('click', e => { e.stopPropagation(); openModelDropdown(e.currentTarget); });
   $('btnEffort').addEventListener('click', e => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });
   $('btnAccess').addEventListener('click', e => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
-  $('ctxPill').addEventListener('click', () => openUsageModal('codex'));
+  $('codexPill').addEventListener('click', () => openUsageModal('codex'));
   $('usagePill').addEventListener('click', () => openUsageModal('gemini'));
+  $('ctxLimitPill').addEventListener('click', () => summarizeActiveChat());
   $('btnRefreshUsage').addEventListener('click', () => openUsageModal(state.usageTab, true));
   document.querySelectorAll('.usage-tab').forEach(btn => {
     btn.addEventListener('click', () => {
