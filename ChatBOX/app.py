@@ -295,16 +295,21 @@ def _load_projects_raw() -> List[Dict[str, Any]]:
         if not name:
             continue
         card_theme = p.get("cardTheme") if isinstance(p.get("cardTheme"), dict) else {}
+        rclone_cfg = p.get("rclone") if isinstance(p.get("rclone"), dict) else {}
         projects.append({
             "name": name,
             "slug": _project_slug(name),
             "path": path,
             "pathExists": bool(path and os.path.isdir(path)),
-            "category": str(p.get("category") or "General").strip() or "General",
+            "category": str(p.get("category") or "").strip(),
             "pinned": bool(p.get("pinned", False)),
             "gitRemote": str(p.get("gitRemote") or "").strip(),
-            "accent": str(card_theme.get("borderColor") or card_theme.get("accent") or "").strip(),
+            "hasRclone": bool(str(rclone_cfg.get("destination") or "").strip()),
+            "accent": str(card_theme.get("accentColor") or "").strip(),
             "bgTint": str(card_theme.get("bgColor") or "").strip(),
+            "textColor": str(card_theme.get("textColor") or "").strip(),
+            "pathColor": str(card_theme.get("pathColor") or "").strip(),
+            "cardTheme": card_theme,
         })
     # Match Terminal_TUI: pinned first, keep relative order within each group
     projects.sort(key=lambda item: (0 if item["pinned"] else 1))
