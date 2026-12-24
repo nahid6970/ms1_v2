@@ -719,15 +719,20 @@
     color: var(--text-muted);
   }
   .code-copy-btn {
-    font-family: var(--font-sans);
-    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     color: var(--text-secondary);
-    padding: 2px 7px;
+    padding: 0;
     border-radius: 5px;
     border: 1px solid var(--border-color);
     background: var(--bg-card);
+    cursor: pointer;
   }
   .code-copy-btn:hover { color: #fff; border-color: var(--accent); }
+  .code-copy-btn svg { width: 14px; height: 14px; pointer-events: none; }
   .assistant-body pre {
     margin: 0;
     padding: 12px;
@@ -765,13 +770,19 @@
     color: var(--text-muted);
   }
   .msg-meta-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     opacity: 0;
     color: var(--text-muted);
-    font-size: 11px;
     transition: opacity 0.15s;
   }
   .msg:hover .msg-meta-copy { opacity: 1; }
   .msg-meta-copy:hover { color: var(--text-primary); }
+  .msg-meta-copy svg { width: 14px; height: 14px; pointer-events: none; }
 
   /* Tool calls */
   .tool-cards {
@@ -790,6 +801,7 @@
   .tool-card.running { border-color: rgba(56, 189, 248, 0.4); }
   .tool-card.waiting_approval { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.05); }
   .tool-card.error, .tool-card.denied { border-color: rgba(239, 68, 68, 0.45); }
+  .tool-card.interrupted { border-color: rgba(245, 158, 11, 0.45); }
   .tool-head {
     display: flex;
     align-items: center;
@@ -2561,7 +2573,7 @@
       wrap.className = 'code-block-wrap';
       const head = document.createElement('div');
       head.className = 'code-block-head';
-      head.innerHTML = `<span>${escapeHtml(lang)}</span><button class="code-copy-btn" type="button">Copy</button>`;
+      head.innerHTML = `<span>${escapeHtml(lang)}</span><button class="code-copy-btn" type="button" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button>`;
       head.querySelector('button').addEventListener('click', () => {
         navigator.clipboard.writeText(code ? code.textContent : pre.textContent).then(() => showToast('Copied code'));
       });
@@ -3178,6 +3190,12 @@
       err.textContent = msg.error;
       wrap.appendChild(err);
     }
+    if (msg.in_progress || msg.interrupted) {
+      const status = document.createElement('div');
+      status.className = 'status-line';
+      status.textContent = msg.interrupted ? 'Run interrupted. Saved work is shown above.' : 'Run in progress…';
+      wrap.appendChild(status);
+    }
 
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
@@ -3188,7 +3206,11 @@
     meta.innerHTML = `<span>${escapeHtml(pieces.join(' · '))}</span>`;
     const copyBtn = document.createElement('button');
     copyBtn.className = 'msg-meta-copy';
-    copyBtn.textContent = 'Copy';
+    copyBtn.type = 'button';
+    copyBtn.dataset.testid = 'copy-message';
+    copyBtn.setAttribute('aria-label', 'Copy response');
+    copyBtn.title = 'Copy response';
+    copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
     copyBtn.addEventListener('click', () => {
       navigator.clipboard.writeText(msg.content || '').then(() => showToast('Copied response'));
     });
@@ -3209,6 +3231,7 @@
       done: 'done',
       error: 'error',
       denied: 'denied',
+      interrupted: 'interrupted',
     }[tc.status] || tc.status || '';
 
     const head = document.createElement('div');
@@ -3438,6 +3461,9 @@
     scrollToBottom(true);
 
     let fullText = '';
+    let receivedDone = false;
+    const runProject = state.activeProject;
+    const runChatId = state.activeChat.id;
     const tcElements = {};
     const toolRecords = [];
     let renderRaf = null;
@@ -3516,18 +3542,21 @@
             statusEl.innerHTML = `<span class="spinner"></span><span>${escapeHtml(payload.text || '')}</span>`;
             statusEl.style.display = 'flex';
           } else if (evName === 'token') {
-            statusEl.style.display = 'none';
+            statusEl.innerHTML = `<span class="spinner"></span><span>Writing response…</span>`;
+            statusEl.style.display = 'flex';
             fullText += payload.text || '';
             scheduleRender();
           } else if (evName === 'approval_required') {
-            statusEl.style.display = 'none';
+            statusEl.innerHTML = `<span class="spinner"></span><span>Waiting for approval…</span>`;
+            statusEl.style.display = 'flex';
             const tc = payload.tool_call;
             const card = buildToolCard(tc, { run_id: payload.run_id, approval_id: payload.approval_id });
             tcContainer.appendChild(card);
             tcElements[tc.id] = card;
             scrollToBottom(true);
           } else if (evName === 'tool_start') {
-            statusEl.style.display = 'none';
+            statusEl.innerHTML = `<span class="spinner"></span><span>Running ${escapeHtml(payload.name || 'workspace tool')}…</span>`;
+            statusEl.style.display = 'flex';
             const prev = tcElements[payload.id];
             const card = buildToolCard(payload);
             if (prev) prev.replaceWith(card);
@@ -3535,6 +3564,8 @@
             tcElements[payload.id] = card;
             scrollToBottom(false);
           } else if (evName === 'tool_result') {
+            statusEl.innerHTML = `<span class="spinner"></span><span>Tool finished; continuing…</span>`;
+            statusEl.style.display = 'flex';
             const prev = tcElements[payload.id];
             const card = buildToolCard(payload);
             if (prev) prev.replaceWith(card);
@@ -3552,6 +3583,7 @@
             aWrap.appendChild(err);
             scrollToBottom(true);
           } else if (evName === 'done') {
+            receivedDone = true;
             statusEl.remove();
             if (payload.assistant) {
               state.activeChat.messages.push(payload.assistant);
@@ -3563,7 +3595,11 @@
               meta.innerHTML = `<span>${escapeHtml(pieces.join(' · '))}</span>`;
               const copyBtn = document.createElement('button');
               copyBtn.className = 'msg-meta-copy';
-              copyBtn.textContent = 'Copy';
+              copyBtn.type = 'button';
+              copyBtn.dataset.testid = 'copy-message';
+              copyBtn.setAttribute('aria-label', 'Copy response');
+              copyBtn.title = 'Copy response';
+              copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
               copyBtn.addEventListener('click', () => navigator.clipboard.writeText(payload.assistant.content || '').then(() => showToast('Copied')));
               meta.appendChild(copyBtn);
               aWrap.appendChild(meta);
@@ -3579,13 +3615,30 @@
           }
         }
       }
+      if (!receivedDone) {
+        const latest = await api(`/api/projects/${encodeURIComponent(runProject)}/chats/${encodeURIComponent(runChatId)}`);
+        if (state.activeChat?.id === runChatId) {
+          state.activeChat = latest.chat;
+          renderMessages();
+          showToast('Stream ended; restored the saved response and tool results');
+        }
+      }
     } catch (err) {
-      statusEl.remove();
       if (err.name !== 'AbortError') {
-        const errDiv = document.createElement('div');
-        errDiv.className = 'error-banner';
-        errDiv.textContent = err.message;
-        aWrap.appendChild(errDiv);
+        statusEl.innerHTML = `<span class="spinner"></span><span>Connection interrupted. Recovering saved work…</span>`;
+        try {
+          const latest = await api(`/api/projects/${encodeURIComponent(runProject)}/chats/${encodeURIComponent(runChatId)}`);
+          if (state.activeChat?.id === runChatId) {
+            state.activeChat = latest.chat;
+            renderMessages();
+          }
+        } catch (_) {
+          statusEl.remove();
+          const errDiv = document.createElement('div');
+          errDiv.className = 'error-banner';
+          errDiv.textContent = `${err.message}. Saved progress may be available after reopening this chat.`;
+          aWrap.appendChild(errDiv);
+        }
       }
     } finally {
       if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = null; }

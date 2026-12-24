@@ -1640,7 +1640,17 @@ def api_chat_stream():
             "effort": effort,
             "created_at": _now_iso(),
             "elapsed_ms": 0,
+            "in_progress": True,
         }
+        chat["messages"].append(assistant_msg)
+        last_checkpoint = [0.0]
+
+        def checkpoint(force: bool = False) -> None:
+            now = time.monotonic()
+            if force or now - last_checkpoint[0] >= 1.0:
+                assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+                _save_chat(chat)
+                last_checkpoint[0] = now
         try:
             yield _sse("meta", {
                 "run_id": run_id,
@@ -1683,6 +1693,7 @@ def api_chat_stream():
                             txt = part.get("text")
                             if txt:
                                 assistant_msg["content"] += txt
+                                checkpoint()
                                 yield _sse("token", {"text": txt})
             else:
                 # Build contents with full inline images for current turn
@@ -1764,6 +1775,7 @@ def api_chat_stream():
                                         attempt_text += txt
                                         turn_text += txt
                                         assistant_msg["content"] += txt
+                                        checkpoint()
                                         attempt_parts_raw.append({"text": txt})
                                         yield _sse("token", {"text": txt})
                             if not cancel_event.is_set() and finish_reason.upper() in ("MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL"):
@@ -1837,11 +1849,13 @@ def api_chat_stream():
                             "result": "",
                         }
                         assistant_msg["tool_calls"].append(tc_record)
+                        checkpoint(force=True)
 
                         # Enforce read-only mode
                         if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
                             tc_record["status"] = "denied"
                             tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                            checkpoint(force=True)
                             yield _sse("tool_result", tc_record)
                             response_parts.append({
                                 "functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}
@@ -1856,6 +1870,7 @@ def api_chat_stream():
                                 run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
                             tc_record["status"] = "waiting_approval"
                             tc_record["approval_id"] = approval_id
+                            checkpoint(force=True)
                             yield _sse("approval_required", {
                                 "run_id": run_id,
                                 "approval_id": approval_id,
@@ -1876,6 +1891,7 @@ def api_chat_stream():
                             tc_record["status"] = "running"
 
                         yield _sse("tool_start", tc_record)
+                        checkpoint(force=True)
 
                         try:
                             if gcli_mod is None:
@@ -1888,6 +1904,8 @@ def api_chat_stream():
                             result_str = f"Error executing {t_name}: {exc}"
                             tc_record["status"] = "error"
                             tc_record["result"] = result_str
+
+                        checkpoint(force=True)
 
                         yield _sse("tool_result", tc_record)
                         response_parts.append({
@@ -1908,8 +1926,10 @@ def api_chat_stream():
             if cancel_event.is_set():
                 assistant_msg["stopped"] = True
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
-                chat["messages"].append(assistant_msg)
-                _save_chat(chat)
+                assistant_msg.pop("in_progress", None)
+                checkpoint(force=True)
+            else:
+                chat["messages"].remove(assistant_msg)
 
             yield _sse("done", {
                 "run_id": run_id,
@@ -1925,10 +1945,19 @@ def api_chat_stream():
             assistant_msg["elapsed_ms"] = elapsed_ms
             assistant_msg["error"] = str(exc)
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
-                chat["messages"].append(assistant_msg)
-                _save_chat(chat)
+                assistant_msg.pop("in_progress", None)
+                checkpoint(force=True)
+            else:
+                chat["messages"].remove(assistant_msg)
             yield _sse("error", {"message": str(exc), "run_id": run_id})
         finally:
+            if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
+                assistant_msg.pop("in_progress", None)
+                assistant_msg["interrupted"] = True
+                for tc in assistant_msg.get("tool_calls", []):
+                    if tc.get("status") in ("running", "waiting_approval"):
+                        tc["status"] = "interrupted"
+                checkpoint(force=True)
             with _ACTIVE_RUNS_LOCK:
                 _ACTIVE_RUNS.pop(run_id, None)
 
