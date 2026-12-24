@@ -25,6 +25,7 @@ python C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy
 - **Usage:** Reads `C:\Users\nahid\delta\ms1\Gemini_CLI\account_usage.json`.
 - **Codex profiles and quota:** Reads saved Codex profiles and live per-profile quota from Terminal_TUI's `/api/codex/limits` endpoint. Quota requests run concurrently for the saved profiles; the usage view shows each profile's remaining quota and reset countdown, and lets you switch the active profile through `/api/codex/set-profile`.
 - **Chats:** Stored per project in `C:\Users\nahid\delta\ms1\ChatBOX\chats\<project-slug>\*.json`.
+- **Empty projects:** Projects with no chats keep a clean sidebar; use the project row's **+** button to create the first chat.
 
 ## Composer Features
 
