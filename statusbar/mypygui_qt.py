@@ -3432,7 +3432,7 @@ class _KomorebiAutoResizeDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Komorebi Auto-Resize Rules")
+        self.setWindowTitle("Komorebi Window Rules")
         self.setStyleSheet(DIALOG_QSS)
         self.resize(820, 440)
         v = QVBoxLayout(self)
@@ -3442,7 +3442,7 @@ class _KomorebiAutoResizeDialog(QDialog):
         self._rules = [dict(r) for r in (cfg.get("komorebi_resize_rules") or []) if isinstance(r, dict)]
 
         top = QHBoxLayout()
-        self._global_chk = QCheckBox("Enable Auto-Load Resize globally")
+        self._global_chk = QCheckBox("Enable Window Rules globally")
         self._global_chk.setChecked(bool(cfg.get("komorebi_auto_resize_enabled", True)))
         top.addWidget(self._global_chk)
         top.addStretch()
@@ -3609,7 +3609,7 @@ class _KomorebiAutoResizeDialog(QDialog):
             "id": "", "resize_file": ""
         })
         dlg = QDialog(self)
-        dlg.setWindowTitle("Edit Auto-Resize Rule" if edit_idx is not None else "Add Auto-Resize Rule")
+        dlg.setWindowTitle("Edit Window Rule" if edit_idx is not None else "Add Window Rule")
         dlg.setStyleSheet(DIALOG_QSS)
         dlg.setMinimumWidth(480)
         form = QFormLayout(dlg)
@@ -4044,12 +4044,12 @@ class KomorebiWidget(QWidget):
         toggle_color = "#00F0FF" if auto_enabled else "#666666"
         _menu_rich_action(
             menu,
-            f'<span style="color:{toggle_color};">{toggle_icon} Auto-Load Resize</span> '
+            f'<span style="color:{toggle_color};">{toggle_icon} Auto Window Rules</span> '
             f'<span style="color:#555555;">({"ON" if auto_enabled else "OFF"} · {active_cnt}/{len(resize_rules)})</span>',
             self._toggle_auto_resize_global)
         _menu_rich_action(
             menu,
-            '<span style="color:#E0E0E0;">⚙ Auto-Resize Rules...</span>',
+            '<span style="color:#E0E0E0;">⚙ Window Rules...</span>',
             self._open_auto_resize_dialog)
         menu.exec(_menu_gpos(self, menu, cursor_pos))
 

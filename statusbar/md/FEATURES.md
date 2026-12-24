@@ -21,8 +21,8 @@
 - Running status checks the configured script target and arguments, so separate invocations of the same script can be tracked. The status text also shows configured arguments.
 - On Windows, Python runners open a visible console; `pythonw` starts without one. Direct Python launches avoid shell mediation so the console settings apply.
 
-### Komorebi Auto-Load Resize & Auto-Move
-- The Komorebi **Layout** menu (`KomorebiWidget._show_layout_menu`) includes a global **Auto-Load Resize** toggle and an **Auto-Resize Rules...** manager (`_KomorebiAutoResizeDialog`).
+### Komorebi Window Rules (Auto-Resize & Auto-Move)
+- The Komorebi **Layout** menu (`KomorebiWidget._show_layout_menu`) includes a global **Auto Window Rules** toggle and a **Window Rules...** manager (`_KomorebiAutoResizeDialog`).
 - Rules match windows on the focused workspace by **Title**, **Exe**, or **Class** using **Contains**, **Equals**, **StartsWith**, **EndsWith**, or **Regex** (case-insensitive), and can each be enabled/disabled independently.
 - Each rule can optionally specify a target **WORKSPACE** (`I`, `II`, `III`, etc.) and **Follow** toggle: when a matching focused window is on a different workspace, it runs `komorebic move-to-named-workspace` (follow) or `komorebic send-to-named-workspace` (background).
 - On Komorebi state events (`_komorebi_handle_event_line` → `_komorebi_check_auto_resize`), newly matched enabled rules run `komorebic load-resize <file>` (or `komorebic quick-load-resize` when no file or target workspace is set), with per-workspace active-state tracking and a 1.5s debounce so dynamic title updates do not repeatedly re-trigger.

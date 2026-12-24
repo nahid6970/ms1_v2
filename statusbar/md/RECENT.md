@@ -1,7 +1,7 @@
 # Recent Development Log
 
-## [2026-12-24] Komorebi auto-load resize & workspace-move rules in statusbar Layout menu
-**What We Accomplished:** Added event-driven auto-resize and auto-move rule support to `KomorebiWidget` in `mypygui_qt.py`. The Layout menu now includes a global **Auto-Load Resize** toggle and an **Auto-Resize Rules...** dialog (`_KomorebiAutoResizeDialog`) with per-rule enable checkboxes, **Title**/**Exe**/**Class** matching (`Contains`, `Equals`, `StartsWith`, `EndsWith`, `Regex`), optional target **WORKSPACE** + **Follow** (`move-to-named-workspace` / `send-to-named-workspace`), **Pick Window...** capture, and **Save Current Layout** (`komorebic save-resize` to `komorebi_resizes/`). Incoming Komorebi event-pipe snapshots run `_komorebi_check_auto_resize()` to move matching focused windows and trigger `komorebic load-resize <file>` (or `quick-load-resize`) once per workspace match with a 1.5s debounce.
+## [2026-12-24] Komorebi Window Rules (auto-resize & workspace-move) in statusbar Layout menu
+**What We Accomplished:** Added event-driven auto-resize and auto-move rule support to `KomorebiWidget` in `mypygui_qt.py`. The Layout menu now includes a global **Auto Window Rules** toggle and a **Window Rules...** dialog (`_KomorebiAutoResizeDialog`) with per-rule enable checkboxes, **Title**/**Exe**/**Class** matching (`Contains`, `Equals`, `StartsWith`, `EndsWith`, `Regex`), optional target **WORKSPACE** + **Follow** (`move-to-named-workspace` / `send-to-named-workspace`), **Pick Window...** capture, and **Save Current Layout** (`komorebic save-resize` to `komorebi_resizes/`). Incoming Komorebi event-pipe snapshots run `_komorebi_check_auto_resize()` to move matching focused windows and trigger `komorebic load-resize <file>` (or `quick-load-resize`) once per workspace match with a 1.5s debounce.
 
 **Files Modified:** `mypygui_qt.py`, `md/FEATURES.md`, `md/AI_CONTEXT.md`, `md/RECENT.md`.
 
