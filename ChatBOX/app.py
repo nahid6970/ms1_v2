@@ -1,0 +1,1642 @@
+import base64
+import datetime as dt
+import hashlib
+import importlib.util
+import json
+import mimetypes
+import os
+import queue
+import re
+import socket
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Generator, List, Optional, Tuple
+from urllib.parse import quote, urlparse
+
+import requests
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory, stream_with_context
+
+BASE_DIR = Path(__file__).resolve().parent
+CHATS_DIR = BASE_DIR / "chats"
+UPLOADS_DIR = BASE_DIR / "uploads"
+CONFIG_FILE = BASE_DIR / "chatbox_config.json"
+
+TERMINAL_TUI_DIR = Path(os.environ.get("TERMINAL_TUI_DIR", r"C:\Users\nahid\delta\ms1\Terminal_TUI"))
+GEMINI_CLI_DIR = Path(os.environ.get("GEMINI_CLI_DIR", r"C:\Users\nahid\delta\ms1\Gemini_CLI"))
+
+TERMINAL_TUI_CONFIG = TERMINAL_TUI_DIR / "tui_config.json"
+BACKUP_PROJECTS_JSON = Path(r"C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\projects.json")
+TERMINAL_TUI_HIDDEN_MODELS = TERMINAL_TUI_DIR / "hidden_models.json"
+
+GEMINI_CLI_SCRIPT = Path(os.environ.get("GEMINI_CLI_SCRIPT", str(GEMINI_CLI_DIR / "gemini_cli.py")))
+GEMINI_WORKING_MODELS = Path(os.environ.get("GEMINI_CLI_WORKING_MODELS_PATH", str(GEMINI_CLI_DIR / "working_models.json")))
+GEMINI_MODEL_PREFS = Path(os.environ.get("GEMINI_CLI_MODEL_PREFS_PATH", str(GEMINI_CLI_DIR / "model_prefs.json")))
+GEMINI_TOOLS_JSON = GEMINI_CLI_DIR / "tools.json"
+GEMINI_SKILLS_DIR = GEMINI_CLI_DIR / "skills"
+GEMINI_ACCOUNT_USAGE = GEMINI_CLI_DIR / "account_usage.json"
+GEMINI_TRANSCRIPTS_DIR = GEMINI_CLI_DIR / "transcripts"
+
+DEFAULT_PROXY_URL = os.environ.get("GEMINI_PROXY_URL", "http://127.0.0.1:8765").rstrip("/")
+DEFAULT_PROXY_KEY = os.environ.get("GEMINI_PROXY_KEY", "pi-local-secret")
+
+CHATS_DIR.mkdir(parents=True, exist_ok=True)
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+app = Flask(__name__, template_folder=str(BASE_DIR / "templates"), static_folder=str(BASE_DIR / "static"))
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # 25 MB upload limit
+
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "proxy_url": DEFAULT_PROXY_URL,
+    "proxy_key": DEFAULT_PROXY_KEY,
+    "default_model": "gemini-4-hydrogen",
+    "default_effort": "medium",
+    "default_access_mode": "full",  # 'full' | 'ask' | 'read'
+    "max_tool_loops": 15,
+    "context_budget_tokens": 128000,
+    "daily_request_soft_cap": 200,
+    "show_hidden_models": False,
+    "system_prompt": (
+        "You are ChatBOX, a concise, capable coding and system assistant running inside the user's "
+        "local project workspace. Use tools carefully to inspect before editing, make targeted edits, "
+        "and verify results. Keep responses clear, well-structured, and direct."
+    ),
+    "default_enabled_tools": [
+        "read_file",
+        "list_directory",
+        "search_file",
+        "get_system_info",
+        "search_web",
+        "search_tavily",
+        "inspect_image",
+        "smart_replace_block",
+        "fuzzy_apply_patch",
+        "write_file",
+        "verify_file_content",
+        "replace_lines",
+        "insert_after",
+        "delete_block",
+        "run_powershell",
+        "run_shell_command",
+        "read_memory",
+        "save_memory",
+        "list_memories",
+    ],
+}
+
+MUTATING_OR_EXEC_TOOLS = {
+    "write_file",
+    "replace_file",
+    "delete_file",
+    "fuzzy_apply_patch",
+    "smart_replace_block",
+    "replace_lines",
+    "replace_block",
+    "apply_patch",
+    "insert_after",
+    "delete_block",
+    "run_shell_command",
+    "run_powershell",
+    "mouse_click",
+    "mouse_click_element",
+    "click_input_field",
+    "mouse_move",
+    "mouse_drag",
+    "keyboard_type",
+    "keyboard_hotkey",
+    "mouse_scroll",
+    "double_click",
+    "double_click_element",
+    "right_click",
+    "right_click_element",
+    "focus_window",
+    "set_clipboard",
+    "screen_paint_draw",
+    "screen_paint_control",
+    "browser_open",
+    "browser_type",
+    "browser_click",
+    "browser_select",
+    "delete_memory",
+}
+
+READ_ONLY_SAFE_TOOLS = {
+    "read_file",
+    "list_directory",
+    "get_system_info",
+    "search_file",
+    "search_web",
+    "search_tavily",
+    "inspect_image",
+    "verify_file_content",
+    "read_memory",
+    "list_memories",
+    "list_windows",
+    "get_clipboard",
+    "check_agent_browser",
+    "browser_get_text",
+    "browser_snapshot",
+    "browser_inspect_form",
+    "take_screenshot",
+}
+
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "env",
+    ".next",
+    ".nuxt",
+    "dist",
+    "build",
+    "out",
+    "target",
+    ".idea",
+    ".vs",
+    ".cache",
+    ".gradle",
+    "coverage",
+    "release",
+    "bin",
+    "obj",
+}
+
+TEXT_EXTENSIONS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".json", ".jsonc",
+    ".md", ".txt", ".html", ".htm", ".css", ".scss", ".sass", ".less",
+    ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env",
+    ".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd", ".sql", ".csv",
+    ".tsv", ".log", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs",
+    ".java", ".kt", ".swift", ".rb", ".php", ".lua", ".r", ".dart",
+    ".vue", ".svelte", ".astro", ".dockerfile", ".gitignore", ".editorconfig",
+}
+
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+_CONFIG_LOCK = threading.Lock()
+_CHAT_LOCK = threading.Lock()
+_GCLI_LOCK = threading.Lock()
+_GCLI_MODULE = None
+_PROJECTS_CACHE: Dict[str, Any] = {"sig": None, "projects": []}
+
+_ACTIVE_RUNS_LOCK = threading.Lock()
+_ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
+
+
+def _now_iso() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}.{threading.get_ident()}")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path, default: Any = None) -> Any:
+    try:
+        if not path.is_file():
+            return default
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def load_config() -> Dict[str, Any]:
+    with _CONFIG_LOCK:
+        saved = _read_json(CONFIG_FILE, {})
+        if not isinstance(saved, dict):
+            saved = {}
+        cfg = dict(DEFAULT_CONFIG)
+        cfg.update(saved)
+        if os.environ.get("GEMINI_PROXY_URL"):
+            cfg["proxy_url"] = os.environ["GEMINI_PROXY_URL"].rstrip("/")
+        if os.environ.get("GEMINI_PROXY_KEY"):
+            cfg["proxy_key"] = os.environ["GEMINI_PROXY_KEY"]
+        return cfg
+
+
+def save_config(updates: Dict[str, Any]) -> Dict[str, Any]:
+    with _CONFIG_LOCK:
+        saved = _read_json(CONFIG_FILE, {})
+        if not isinstance(saved, dict):
+            saved = {}
+        allowed = set(DEFAULT_CONFIG.keys())
+        for k, v in updates.items():
+            if k in allowed:
+                if k == "proxy_url" and isinstance(v, str):
+                    saved[k] = v.strip().rstrip("/") or DEFAULT_PROXY_URL
+                elif k == "max_tool_loops":
+                    try:
+                        saved[k] = max(1, min(40, int(v)))
+                    except Exception:
+                        pass
+                elif k == "context_budget_tokens":
+                    try:
+                        saved[k] = max(16000, min(2000000, int(v)))
+                    except Exception:
+                        pass
+                elif k == "daily_request_soft_cap":
+                    try:
+                        saved[k] = max(10, min(100000, int(v)))
+                    except Exception:
+                        pass
+                elif k == "default_access_mode" and v in ("full", "ask", "read"):
+                    saved[k] = v
+                elif k == "default_effort" and v in ("low", "medium", "high", "xhigh"):
+                    saved[k] = v
+                else:
+                    saved[k] = v
+        _atomic_write_json(CONFIG_FILE, saved)
+        cfg = dict(DEFAULT_CONFIG)
+        cfg.update(saved)
+        return cfg
+
+
+def _project_slug(name: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "_", (name or "default").strip()).strip("._-") or "project"
+    digest = hashlib.sha1((name or "default").encode("utf-8")).hexdigest()[:8]
+    return f"{clean[:48]}-{digest}"
+
+
+def _load_projects_raw() -> List[Dict[str, Any]]:
+    source_path = TERMINAL_TUI_CONFIG if TERMINAL_TUI_CONFIG.is_file() else BACKUP_PROJECTS_JSON
+    if not source_path.is_file():
+        return []
+    try:
+        st = source_path.stat()
+        sig = (str(source_path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+    if _PROJECTS_CACHE.get("sig") == sig:
+        return _PROJECTS_CACHE["projects"]
+
+    data = _read_json(source_path, {})
+    raw_list = data.get("projects", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+    projects: List[Dict[str, Any]] = []
+    for p in raw_list:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or "").strip()
+        path = str(p.get("path") or "").strip()
+        if not name:
+            continue
+        card_theme = p.get("cardTheme") if isinstance(p.get("cardTheme"), dict) else {}
+        projects.append({
+            "name": name,
+            "slug": _project_slug(name),
+            "path": path,
+            "pathExists": bool(path and os.path.isdir(path)),
+            "category": str(p.get("category") or "General").strip() or "General",
+            "pinned": bool(p.get("pinned", False)),
+            "gitRemote": str(p.get("gitRemote") or "").strip(),
+            "accent": str(card_theme.get("borderColor") or card_theme.get("accent") or "").strip(),
+            "bgTint": str(card_theme.get("bgColor") or "").strip(),
+        })
+    # Match Terminal_TUI: pinned first, keep relative order within each group
+    projects.sort(key=lambda item: (0 if item["pinned"] else 1))
+    _PROJECTS_CACHE["sig"] = sig
+    _PROJECTS_CACHE["projects"] = projects
+    return projects
+
+
+def find_project(identifier: str) -> Optional[Dict[str, Any]]:
+    if not identifier:
+        return None
+    for p in _load_projects_raw():
+        if p["name"] == identifier or p["slug"] == identifier:
+            return p
+    return None
+
+
+def _project_chat_dir(project_name: str) -> Path:
+    d = CHATS_DIR / _project_slug(project_name)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _safe_chat_path(project_name: str, chat_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", chat_id or ""):
+        return None
+    base = _project_chat_dir(project_name).resolve()
+    target = (base / f"{chat_id}.json").resolve()
+    if not str(target).startswith(str(base) + os.sep):
+        return None
+    return target
+
+
+def _estimate_tokens_from_text(text: str) -> int:
+    if not text:
+        return 0
+    return max(1, len(text) // 4)
+
+
+def _estimate_chat_tokens(chat: Dict[str, Any]) -> int:
+    total = 0
+    for msg in chat.get("messages", []):
+        total += _estimate_tokens_from_text(str(msg.get("content") or ""))
+        for tc in msg.get("tool_calls") or []:
+            total += _estimate_tokens_from_text(json.dumps(tc.get("args") or {}, ensure_ascii=False))
+            total += _estimate_tokens_from_text(str(tc.get("result") or ""))
+        for att in msg.get("attachments") or []:
+            if att.get("type") == "text":
+                total += _estimate_tokens_from_text(str(att.get("content") or ""))
+            elif att.get("type") == "image":
+                total += 260
+    if chat.get("summary"):
+        total += _estimate_tokens_from_text(str(chat.get("summary")))
+    return total
+
+
+def _list_chats_for_project(project_name: str) -> List[Dict[str, Any]]:
+    chat_dir = _project_chat_dir(project_name)
+    items: List[Dict[str, Any]] = []
+    for f in chat_dir.glob("*.json"):
+        data = _read_json(f)
+        if not isinstance(data, dict) or not data.get("id"):
+            continue
+        msgs = data.get("messages") or []
+        last_preview = ""
+        for m in reversed(msgs):
+            c = str(m.get("content") or "").strip()
+            if c:
+                last_preview = c.replace("\n", " ")[:90]
+                break
+        items.append({
+            "id": data["id"],
+            "project": data.get("project") or project_name,
+            "title": data.get("title") or "New chat",
+            "created_at": data.get("created_at") or "",
+            "updated_at": data.get("updated_at") or data.get("created_at") or "",
+            "model": data.get("model") or "",
+            "effort": data.get("effort") or "medium",
+            "access_mode": data.get("access_mode") or "full",
+            "pinned": bool(data.get("pinned", False)),
+            "message_count": len(msgs),
+            "preview": last_preview,
+            "context_tokens": int(data.get("context_tokens") or 0),
+        })
+    items.sort(key=lambda x: (0 if x["pinned"] else 1, x["updated_at"]), reverse=False)
+    # Sort pinned first, then newest updated_at descending
+    pinned = sorted([x for x in items if x["pinned"]], key=lambda x: x["updated_at"], reverse=True)
+    regular = sorted([x for x in items if not x["pinned"]], key=lambda x: x["updated_at"], reverse=True)
+    return pinned + regular
+
+
+def _create_chat(project_name: str, model: Optional[str] = None, title: str = "New chat") -> Dict[str, Any]:
+    cfg = load_config()
+    now = _now_iso()
+    chat_id = f"c_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+    chat = {
+        "id": chat_id,
+        "project": project_name,
+        "title": title,
+        "created_at": now,
+        "updated_at": now,
+        "model": model or cfg["default_model"],
+        "effort": cfg["default_effort"],
+        "access_mode": cfg["default_access_mode"],
+        "enabled_tools": list(cfg["default_enabled_tools"]),
+        "pinned": False,
+        "summary": "",
+        "context_tokens": 0,
+        "messages": [],
+    }
+    path = _safe_chat_path(project_name, chat_id)
+    assert path is not None
+    with _CHAT_LOCK:
+        _atomic_write_json(path, chat)
+    return chat
+
+
+def _save_chat(chat: Dict[str, Any]) -> None:
+    chat["updated_at"] = _now_iso()
+    chat["context_tokens"] = _estimate_chat_tokens(chat)
+    path = _safe_chat_path(chat["project"], chat["id"])
+    if path is None:
+        return
+    with _CHAT_LOCK:
+        _atomic_write_json(path, chat)
+
+
+def _load_chat(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
+    path = _safe_chat_path(project_name, chat_id)
+    if path is None or not path.is_file():
+        return None
+    data = _read_json(path)
+    return data if isinstance(data, dict) else None
+
+
+def _is_proxy_reachable(proxy_url: str, timeout: float = 0.5) -> bool:
+    try:
+        parsed = urlparse(proxy_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def _load_gcli_module():
+    global _GCLI_MODULE
+    if _GCLI_MODULE is not None:
+        return _GCLI_MODULE
+    with _GCLI_LOCK:
+        if _GCLI_MODULE is not None:
+            return _GCLI_MODULE
+        if not GEMINI_CLI_SCRIPT.is_file():
+            raise RuntimeError(f"Gemini_CLI script not found at {GEMINI_CLI_SCRIPT}")
+        spec = importlib.util.spec_from_file_location("gemini_cli_chatbox_shared", str(GEMINI_CLI_SCRIPT))
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Unable to load Gemini_CLI spec from {GEMINI_CLI_SCRIPT}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _GCLI_MODULE = mod
+        return mod
+
+
+def _load_tools_catalog() -> List[Dict[str, Any]]:
+    raw = _read_json(GEMINI_TOOLS_JSON, [])
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        name = str(item["name"]).strip()
+        out.append({
+            "name": name,
+            "category": str(item.get("category") or "Other"),
+            "rating": str(item.get("rating") or ""),
+            "description": str(item.get("description") or ""),
+            "mutating": name in MUTATING_OR_EXEC_TOOLS,
+            "safe": name in READ_ONLY_SAFE_TOOLS,
+        })
+    return out
+
+
+def _load_models(include_hidden: bool = False) -> Dict[str, Any]:
+    cfg = load_config()
+    prefs = _read_json(GEMINI_MODEL_PREFS, {}) or {}
+    speed_tags = prefs.get("speed_tags") if isinstance(prefs.get("speed_tags"), dict) else {}
+    hidden_set = set()
+    if not include_hidden:
+        for m in prefs.get("hidden_models") or []:
+            hidden_set.add(str(m).strip().removeprefix("models/"))
+        tui_hidden = _read_json(TERMINAL_TUI_HIDDEN_MODELS, {}) or {}
+        if isinstance(tui_hidden, dict):
+            for m in tui_hidden.get("gemini") or []:
+                hidden_set.add(str(m).strip().removeprefix("models/"))
+
+    models: List[Dict[str, Any]] = []
+    seen = set()
+    source = "working_models"
+
+    wm = _read_json(GEMINI_WORKING_MODELS, {})
+    items = wm.get("models", []) if isinstance(wm, dict) else (wm if isinstance(wm, list) else [])
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        mid = str(item.get("id") or item.get("name") or "").strip().removeprefix("models/")
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        is_codex = mid.lower().startswith("codex:")
+        models.append({
+            "id": mid,
+            "displayName": str(item.get("displayName") or (f"{mid[6:]} (Codex)" if is_codex else mid)),
+            "provider": str(item.get("provider") or ("codex" if is_codex else "gemini")).lower(),
+            "uses": int(item.get("uses") or 0),
+            "speed": str(speed_tags.get(mid) or ""),
+            "hidden": mid in hidden_set,
+        })
+
+    if not models:
+        source = "model_usage_counts"
+        usage = prefs.get("model_usage_counts") or {}
+        if isinstance(usage, dict):
+            ordered = sorted(usage.items(), key=lambda kv: (-(int(kv[1] or 0)), str(kv[0]).lower()))
+            for k, count in ordered:
+                mid = str(k or "").strip().removeprefix("models/")
+                if not mid or mid in seen:
+                    continue
+                if not include_hidden and mid in hidden_set:
+                    continue
+                seen.add(mid)
+                is_codex = mid.lower().startswith("codex:")
+                models.append({
+                    "id": mid,
+                    "displayName": f"{mid[6:]} (Codex)" if is_codex else mid,
+                    "provider": "codex" if is_codex else "gemini",
+                    "uses": int(count or 0),
+                    "speed": str(speed_tags.get(mid) or ""),
+                    "hidden": mid in hidden_set,
+                })
+
+    # Merge any live models advertised by the proxy (e.g. newly discovered codex:* models)
+    proxy_url = cfg["proxy_url"]
+    proxy_key = cfg["proxy_key"]
+    proxy_online = _is_proxy_reachable(proxy_url, timeout=0.35)
+    if proxy_online:
+        try:
+            r = requests.get(f"{proxy_url}/v1beta/models", params={"key": proxy_key}, timeout=1.5)
+            if r.status_code == 200:
+                for item in (r.json() or {}).get("models") or []:
+                    mid = str(item.get("name") or item.get("id") or "").strip().removeprefix("models/")
+                    if not mid or mid in seen:
+                        continue
+                    seen.add(mid)
+                    is_codex = mid.lower().startswith("codex:")
+                    models.append({
+                        "id": mid,
+                        "displayName": str(item.get("displayName") or mid),
+                        "provider": str(item.get("provider") or ("codex" if is_codex else "gemini")).lower(),
+                        "uses": 0,
+                        "speed": str(speed_tags.get(mid) or ""),
+                        "hidden": mid in hidden_set,
+                    })
+        except Exception:
+            pass
+
+    return {
+        "models": models,
+        "source": source,
+        "proxy_online": proxy_online,
+        "proxy_url": proxy_url,
+    }
+
+
+def _load_skills() -> List[Dict[str, Any]]:
+    if not GEMINI_SKILLS_DIR.is_dir():
+        return []
+    skills = []
+    for f in sorted(GEMINI_SKILLS_DIR.glob("*.md"), key=lambda p: p.name.lower()):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        first_line = ""
+        for line in text.splitlines():
+            clean = line.strip().lstrip("#").strip()
+            if clean:
+                first_line = clean[:120]
+                break
+        skills.append({
+            "name": f.stem,
+            "filename": f.name,
+            "path": str(f),
+            "description": first_line or f.stem,
+            "size": len(text),
+            "content": text,
+        })
+    return skills
+
+
+def _load_usage_summary() -> Dict[str, Any]:
+    cfg = load_config()
+    raw = _read_json(GEMINI_ACCOUNT_USAGE, {}) or {}
+    accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+    today_str = dt.date.today().isoformat()
+
+    today_total = 0
+    overall_total = 0
+    model_today: Dict[str, int] = {}
+    model_total: Dict[str, int] = {}
+    account_rows = []
+
+    for acc_name, info in accounts.items():
+        if not isinstance(info, dict):
+            continue
+        acc_today = 0
+        if info.get("today_date") == today_str and isinstance(info.get("today"), dict):
+            for m, c in info["today"].items():
+                val = int(c or 0)
+                acc_today += val
+                model_today[m] = model_today.get(m, 0) + val
+        acc_total = int(info.get("total") or 0)
+        if isinstance(info.get("models"), dict):
+            models_sum = 0
+            for m, c in info["models"].items():
+                val = int(c or 0)
+                models_sum += val
+                model_total[m] = model_total.get(m, 0) + val
+            if acc_total == 0:
+                acc_total = models_sum
+        today_total += acc_today
+        overall_total += acc_total
+        account_rows.append({
+            "name": acc_name,
+            "today": acc_today,
+            "total": acc_total,
+        })
+
+    account_rows.sort(key=lambda x: (-x["today"], -x["total"], x["name"]))
+    top_models = sorted(
+        [
+            {"model": m, "today": model_today.get(m, 0), "total": tot}
+            for m, tot in model_total.items()
+        ],
+        key=lambda x: (-x["today"], -x["total"], x["model"]),
+    )[:30]
+
+    soft_cap = max(1, int(cfg.get("daily_request_soft_cap") or 200))
+    daily_pct = min(100, round((today_total / soft_cap) * 100))
+
+    return {
+        "updated_at": raw.get("updated_at") or "",
+        "today_date": today_str,
+        "today_total": today_total,
+        "overall_total": overall_total,
+        "daily_soft_cap": soft_cap,
+        "daily_pct": daily_pct,
+        "accounts_count": len(account_rows),
+        "accounts": account_rows,
+        "top_models": top_models,
+    }
+
+
+def _git_info_for_path(path_str: str) -> Dict[str, Any]:
+    if not path_str or not os.path.isdir(path_str):
+        return {"is_git": False}
+    cflags = 0x08000000 if os.name == "nt" else 0
+    try:
+        r_branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=path_str,
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            creationflags=cflags,
+        )
+        if r_branch.returncode != 0:
+            return {"is_git": False}
+        branch = (r_branch.stdout or "").strip()
+        r_status = subprocess.run(
+            ["git", "status", "--porcelain", "--", "."],
+            cwd=path_str,
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            creationflags=cflags,
+        )
+        lines = [ln for ln in (r_status.stdout or "").splitlines() if ln.strip()]
+        return {
+            "is_git": True,
+            "branch": branch,
+            "dirty": len(lines),
+        }
+    except Exception:
+        return {"is_git": False}
+
+
+def _list_project_files(project_path: str, query: str = "", limit: int = 120) -> List[Dict[str, Any]]:
+    if not project_path or not os.path.isdir(project_path):
+        return []
+    root = Path(project_path).resolve()
+    q = (query or "").strip().lower()
+    results: List[Dict[str, Any]] = []
+    scanned = 0
+    max_scan = 6000
+
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted([d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".git")])
+        rel_dir = Path(dirpath).resolve().relative_to(root)
+        for fn in sorted(filenames):
+            scanned += 1
+            if scanned > max_scan:
+                break
+            rel = str((rel_dir / fn) if str(rel_dir) != "." else Path(fn)).replace("\\", "/")
+            if q and q not in rel.lower():
+                continue
+            ext = Path(fn).suffix.lower()
+            results.append({
+                "path": rel,
+                "name": fn,
+                "ext": ext,
+                "is_image": ext in IMAGE_EXTENSIONS,
+            })
+            if len(results) >= limit:
+                return results
+        if scanned > max_scan:
+            break
+    return results
+
+
+def _resolve_safe_project_file(project_path: str, rel_path: str) -> Optional[Path]:
+    if not project_path or not rel_path:
+        return None
+    root = Path(project_path).resolve()
+    candidate = Path(rel_path)
+    if not candidate.is_absolute():
+        candidate = (root / candidate).resolve()
+    else:
+        candidate = candidate.resolve()
+    if str(candidate) == str(root) or str(candidate).startswith(str(root) + os.sep):
+        return candidate if candidate.is_file() else None
+    return None
+
+
+def _build_file_attachment(path: Path, display_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    ext = path.suffix.lower()
+    name = display_name or path.name
+    size = path.stat().st_size
+    if ext in IMAGE_EXTENSIONS:
+        if size > 10 * 1024 * 1024:
+            return None
+        mime = mimetypes.guess_type(str(path))[0] or "image/png"
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        return {
+            "type": "image",
+            "name": name,
+            "mime": mime,
+            "size": size,
+            "data": b64,
+        }
+    if size > 400_000:
+        content = path.read_text(encoding="utf-8", errors="replace")[:120_000] + "\n...[truncated]..."
+    else:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    return {
+        "type": "text",
+        "name": name,
+        "size": size,
+        "content": content,
+    }
+
+
+def _effort_to_thinking_budget(effort: str) -> Optional[int]:
+    mapping = {
+        "low": 1024,
+        "medium": 4096,
+        "high": 12288,
+        "xhigh": 24576,
+    }
+    return mapping.get((effort or "").lower())
+
+
+def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], skill_blocks: List[Dict[str, str]]) -> str:
+    cfg = load_config()
+    base = str(cfg.get("system_prompt") or DEFAULT_CONFIG["system_prompt"]).strip()
+    parts = [base]
+    parts.append(
+        f"Active project: {project['name']}\n"
+        f"Workspace root: {project['path'] or '(no folder set)'}\n"
+        f"OS: {os.name} ({'Windows' if os.name == 'nt' else 'POSIX'})\n"
+        f"Current date/time: {dt.datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    )
+    if chat.get("access_mode") == "read":
+        parts.append("Access mode: READ-ONLY. Do not modify files or execute destructive commands.")
+    if chat.get("summary"):
+        parts.append(f"Conversation summary so far:\n{chat['summary']}")
+    for sk in skill_blocks:
+        parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
+    return "\n\n".join(parts)
+
+
+def _messages_to_gemini_contents(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    contents: List[Dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "user":
+            parts: List[Dict[str, Any]] = []
+            text = str(msg.get("content") or "")
+            for att in msg.get("attachments") or []:
+                if att.get("type") == "text" and att.get("content"):
+                    parts.append({
+                        "text": f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```"
+                    })
+                elif att.get("type") == "image" and att.get("data"):
+                    parts.append({
+                        "inlineData": {
+                            "mimeType": att.get("mime") or "image/png",
+                            "data": att["data"],
+                        }
+                    })
+            if text:
+                parts.append({"text": text})
+            if parts:
+                contents.append({"role": "user", "parts": parts})
+        elif role == "assistant":
+            # Include concise tool trace so follow-up turns remember what was inspected/changed
+            text_chunks: List[str] = []
+            tcs = msg.get("tool_calls") or []
+            if tcs:
+                summary_lines = []
+                for tc in tcs:
+                    res_preview = str(tc.get("result") or "")
+                    if len(res_preview) > 1200:
+                        res_preview = res_preview[:1200] + "\n...[truncated]"
+                    args_str = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                    if len(args_str) > 400:
+                        args_str = args_str[:400] + "..."
+                    summary_lines.append(
+                        f"[Tool `{tc.get('name')}` status={tc.get('status')} args={args_str}]\n{res_preview}"
+                    )
+                text_chunks.append("\n".join(summary_lines))
+            if msg.get("content"):
+                text_chunks.append(str(msg["content"]))
+            full_text = "\n\n".join(text_chunks).strip()
+            if full_text:
+                contents.append({"role": "model", "parts": [{"text": full_text}]})
+    return contents
+
+
+def _build_codex_prompt(chat: Dict[str, Any], user_text: str, attachments: List[Dict[str, Any]]) -> str:
+    lines: List[str] = []
+    if chat.get("summary"):
+        lines.append(f"Previous conversation summary:\n{chat['summary']}")
+    history = chat.get("messages") or []
+    # Include last 12 messages as context (excluding the just-appended user message)
+    for m in history[-13:-1]:
+        r = "User" if m.get("role") == "user" else "Assistant"
+        body = str(m.get("content") or "").strip()
+        if body:
+            if len(body) > 4000:
+                body = body[:4000] + "\n...[truncated]"
+            lines.append(f"{r}:\n{body}")
+    att_notes = []
+    for att in attachments:
+        if att.get("type") == "text" and att.get("content"):
+            att_notes.append(f"[Attached file: {att.get('name')}]\n```\n{att['content']}\n```")
+    if att_notes:
+        lines.append("\n\n".join(att_notes))
+    lines.append(f"User:\n{user_text}")
+    return "\n\n---\n\n".join(lines)
+
+
+def _get_gemini_tool_decls(enabled_tools: List[str], access_mode: str) -> List[Dict[str, Any]]:
+    if not enabled_tools:
+        return []
+    gcli = _load_gcli_module()
+    enabled_set = set(enabled_tools)
+    if access_mode == "read":
+        enabled_set = enabled_set - MUTATING_OR_EXEC_TOOLS
+    decls = [decl for name, decl in gcli.FUNCTIONS.items() if name in enabled_set]
+    return [{"functionDeclarations": decls}] if decls else []
+
+
+def _sse(event: str, data: Dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _call_proxy_generate(
+    proxy_url: str,
+    proxy_key: str,
+    model: str,
+    payload: Dict[str, Any],
+    timeout: int = 180,
+) -> Dict[str, Any]:
+    encoded_model = quote(model, safe="")
+    url = f"{proxy_url}/v1beta/models/{encoded_model}:generateContent"
+    resp = requests.post(url, params={"key": proxy_key}, json=payload, timeout=timeout)
+    if resp.status_code != 200:
+        err_text = resp.text[:600]
+        try:
+            err_json = resp.json()
+            err_msg = (err_json.get("error") or {}).get("message") or err_text
+        except Exception:
+            err_msg = err_text
+        raise RuntimeError(f"Proxy HTTP {resp.status_code}: {err_msg}")
+    return resp.json()
+
+
+def _call_proxy_stream(
+    proxy_url: str,
+    proxy_key: str,
+    model: str,
+    payload: Dict[str, Any],
+    cancel_event: threading.Event,
+    timeout: int = 180,
+) -> Generator[Dict[str, Any], None, None]:
+    encoded_model = quote(model, safe="")
+    url = f"{proxy_url}/v1beta/models/{encoded_model}:streamGenerateContent"
+    with requests.post(
+        url,
+        params={"key": proxy_key, "alt": "sse"},
+        json=payload,
+        stream=True,
+        timeout=timeout,
+    ) as resp:
+        if resp.status_code != 200:
+            err_text = resp.text[:600]
+            try:
+                err_json = resp.json()
+                err_msg = (err_json.get("error") or {}).get("message") or err_text
+            except Exception:
+                err_msg = err_text
+            raise RuntimeError(f"Proxy HTTP {resp.status_code}: {err_msg}")
+        data_buf: List[str] = []
+        for raw_line in resp.iter_lines(decode_unicode=True):
+            if cancel_event.is_set():
+                return
+            if raw_line is None:
+                continue
+            line = raw_line.strip()
+            if not line:
+                if data_buf:
+                    joined = "\n".join(data_buf)
+                    data_buf.clear()
+                    if joined == "[DONE]":
+                        return
+                    try:
+                        yield json.loads(joined)
+                    except Exception:
+                        pass
+                continue
+            if line.startswith("data:"):
+                data_buf.append(line[5:].strip())
+            elif line.startswith("{"):
+                try:
+                    yield json.loads(line)
+                except Exception:
+                    pass
+        if data_buf:
+            joined = "\n".join(data_buf)
+            if joined != "[DONE]":
+                try:
+                    yield json.loads(joined)
+                except Exception:
+                    pass
+
+
+def _extract_auto_title(text: str) -> str:
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    clean = re.sub(r"[@$][\w./\\:-]+", lambda m: m.group(0), clean)
+    if not clean:
+        return "New chat"
+    if len(clean) <= 46:
+        return clean
+    return clean[:43].rstrip() + "..."
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/status", methods=["GET"])
+def api_status():
+    cfg = load_config()
+    online = _is_proxy_reachable(cfg["proxy_url"], timeout=0.45)
+    return jsonify({
+        "ok": True,
+        "proxy_url": cfg["proxy_url"],
+        "proxy_online": online,
+        "terminal_tui_config": str(TERMINAL_TUI_CONFIG),
+        "terminal_tui_config_exists": TERMINAL_TUI_CONFIG.is_file(),
+        "gemini_cli_dir": str(GEMINI_CLI_DIR),
+        "gemini_cli_exists": GEMINI_CLI_SCRIPT.is_file(),
+        "chats_dir": str(CHATS_DIR),
+    })
+
+
+@app.route("/api/config", methods=["GET", "POST"])
+def api_config():
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON body"}), 400
+        cfg = save_config(data)
+        return jsonify({"config": cfg})
+    return jsonify({"config": load_config()})
+
+
+@app.route("/api/projects", methods=["GET"])
+def api_projects():
+    projects = _load_projects_raw()
+    out = []
+    for p in projects:
+        chats = _list_chats_for_project(p["name"])
+        out.append({
+            **p,
+            "chat_count": len(chats),
+            "last_chat_at": chats[0]["updated_at"] if chats else "",
+        })
+    return jsonify({"projects": out})
+
+
+@app.route("/api/projects/<slug>/chats", methods=["GET", "POST"])
+def api_project_chats(slug: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        chat = _create_chat(
+            project["name"],
+            model=data.get("model"),
+            title=str(data.get("title") or "New chat"),
+        )
+        return jsonify({"chat": chat})
+    return jsonify({
+        "project": project,
+        "chats": _list_chats_for_project(project["name"]),
+    })
+
+
+@app.route("/api/projects/<slug>/chats/<chat_id>", methods=["GET", "PATCH", "DELETE"])
+def api_chat_detail(slug: str, chat_id: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    if request.method == "DELETE":
+        path = _safe_chat_path(project["name"], chat_id)
+        if path and path.is_file():
+            path.unlink()
+            return jsonify({"deleted": True})
+        return jsonify({"error": "Chat not found"}), 404
+
+    chat = _load_chat(project["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+
+    if request.method == "PATCH":
+        data = request.get_json(silent=True) or {}
+        if "title" in data:
+            title = str(data["title"]).strip()[:120]
+            if title:
+                chat["title"] = title
+        if "model" in data and isinstance(data["model"], str) and data["model"].strip():
+            chat["model"] = data["model"].strip()
+        if "effort" in data and data["effort"] in ("low", "medium", "high", "xhigh"):
+            chat["effort"] = data["effort"]
+        if "access_mode" in data and data["access_mode"] in ("full", "ask", "read"):
+            chat["access_mode"] = data["access_mode"]
+        if "enabled_tools" in data and isinstance(data["enabled_tools"], list):
+            chat["enabled_tools"] = [str(x) for x in data["enabled_tools"] if isinstance(x, str)]
+        if "pinned" in data:
+            chat["pinned"] = bool(data["pinned"])
+        _save_chat(chat)
+
+    return jsonify({"chat": chat})
+
+
+@app.route("/api/projects/<slug>/files", methods=["GET"])
+def api_project_files(slug: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    q = request.args.get("q", "")
+    limit = min(200, max(10, int(request.args.get("limit", 80) or 80)))
+    return jsonify({
+        "files": _list_project_files(project["path"], query=q, limit=limit),
+    })
+
+
+@app.route("/api/projects/<slug>/git", methods=["GET"])
+def api_project_git(slug: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    return jsonify(_git_info_for_path(project["path"]))
+
+
+@app.route("/api/projects/<slug>/open", methods=["POST"])
+def api_project_open(slug: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    p = project["path"]
+    if not p or not os.path.isdir(p):
+        return jsonify({"error": "Folder does not exist"}), 404
+    try:
+        if os.name == "nt":
+            os.startfile(p)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", p])
+        return jsonify({"ok": True})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/models", methods=["GET"])
+def api_models():
+    cfg = load_config()
+    include_hidden = request.args.get("hidden") in ("1", "true") or bool(cfg.get("show_hidden_models"))
+    return jsonify(_load_models(include_hidden=include_hidden))
+
+
+@app.route("/api/tools", methods=["GET"])
+def api_tools():
+    return jsonify({"tools": _load_tools_catalog()})
+
+
+@app.route("/api/skills", methods=["GET"])
+def api_skills():
+    return jsonify({"skills": _load_skills()})
+
+
+@app.route("/api/usage", methods=["GET"])
+def api_usage():
+    return jsonify(_load_usage_summary())
+
+
+@app.route("/api/uploads", methods=["POST"])
+def api_upload():
+    if "file" not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"error": "Empty filename"}), 400
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(f.filename).name)
+    stored_name = f"{uuid.uuid4().hex[:8]}_{safe_name}"
+    dest = UPLOADS_DIR / stored_name
+    f.save(str(dest))
+    ext = dest.suffix.lower()
+    size = dest.stat().st_size
+    if ext in IMAGE_EXTENSIONS:
+        mime = mimetypes.guess_type(str(dest))[0] or "image/png"
+        b64 = base64.b64encode(dest.read_bytes()).decode("ascii")
+        return jsonify({
+            "attachment": {
+                "type": "image",
+                "name": Path(f.filename).name,
+                "mime": mime,
+                "size": size,
+                "url": f"/api/uploads/{stored_name}",
+                "data": b64,
+            }
+        })
+    content = dest.read_text(encoding="utf-8", errors="replace")[:120_000]
+    return jsonify({
+        "attachment": {
+            "type": "text",
+            "name": Path(f.filename).name,
+            "size": size,
+            "url": f"/api/uploads/{stored_name}",
+            "content": content,
+        }
+    })
+
+
+@app.route("/api/uploads/<filename>", methods=["GET"])
+def api_get_upload(filename: str):
+    if "/" in filename or "\\" in filename or ".." in filename:
+        return jsonify({"error": "Invalid filename"}), 400
+    return send_from_directory(str(UPLOADS_DIR), filename)
+
+
+@app.route("/api/chat/stop", methods=["POST"])
+def api_chat_stop():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    with _ACTIVE_RUNS_LOCK:
+        run = _ACTIVE_RUNS.get(run_id)
+        if not run:
+            return jsonify({"ok": False, "error": "Run not found"}), 404
+        run["cancel"].set()
+        for entry in list(run["approvals"].values()):
+            entry["decision"] = "deny"
+            entry["event"].set()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/chat/approve", methods=["POST"])
+def api_chat_approve():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    approval_id = str(data.get("approval_id") or "")
+    decision = str(data.get("decision") or "deny").lower()
+    if decision not in ("allow", "allow_all", "deny"):
+        decision = "deny"
+    with _ACTIVE_RUNS_LOCK:
+        run = _ACTIVE_RUNS.get(run_id)
+        if not run:
+            return jsonify({"ok": False, "error": "Run not found"}), 404
+        entry = run["approvals"].get(approval_id)
+        if not entry:
+            return jsonify({"ok": False, "error": "Approval not found"}), 404
+        if decision == "allow_all":
+            run["allow_all"] = True
+            entry["decision"] = "allow"
+        else:
+            entry["decision"] = decision
+        entry["event"].set()
+    return jsonify({"ok": True, "decision": decision})
+
+
+@app.route("/api/projects/<slug>/chats/<chat_id>/summarize", methods=["POST"])
+def api_chat_summarize(slug: str, chat_id: str):
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(project["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    if not chat.get("messages"):
+        return jsonify({"error": "Nothing to summarize yet"}), 400
+
+    cfg = load_config()
+    model = str((request.get_json(silent=True) or {}).get("model") or chat.get("model") or cfg["default_model"])
+    transcript_parts = []
+    if chat.get("summary"):
+        transcript_parts.append(f"Existing summary:\n{chat['summary']}")
+    for m in chat["messages"]:
+        role = "User" if m.get("role") == "user" else "Assistant"
+        body = str(m.get("content") or "").strip()
+        if body:
+            transcript_parts.append(f"{role}: {body[:2500]}")
+    prompt = (
+        "Summarize this conversation into a concise, structured technical briefing preserving "
+        "key decisions, file paths changed, errors, and open next steps.\n\n"
+        + "\n\n".join(transcript_parts)
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+    }
+    try:
+        resp = _call_proxy_generate(cfg["proxy_url"], cfg["proxy_key"], model, payload, timeout=90)
+        parts = ((resp.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        summary_text = "".join(str(p.get("text") or "") for p in parts).strip()
+        if not summary_text:
+            return jsonify({"error": "Model returned empty summary"}), 502
+        chat["summary"] = summary_text
+        # Keep the last 4 messages for immediate continuity while condensing earlier ones
+        if len(chat["messages"]) > 6:
+            chat["messages"] = chat["messages"][-4:]
+        _save_chat(chat)
+        return jsonify({"ok": True, "summary": summary_text, "chat": chat})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@app.route("/api/chat/stream", methods=["POST"])
+def api_chat_stream():
+    data = request.get_json(silent=True) or {}
+    slug = str(data.get("project") or "")
+    chat_id = str(data.get("chat_id") or "")
+    user_text = str(data.get("message") or "").strip()
+    attachments_in = data.get("attachments") or []
+    referenced_files = data.get("referenced_files") or []
+    referenced_skills = data.get("referenced_skills") or []
+
+    project = find_project(slug)
+    if not project:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(project["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    if not user_text and not attachments_in and not referenced_files:
+        return jsonify({"error": "Message is empty"}), 400
+
+    cfg = load_config()
+    model = str(data.get("model") or chat.get("model") or cfg["default_model"]).strip()
+    effort = str(data.get("effort") or chat.get("effort") or cfg["default_effort"]).lower()
+    access_mode = str(data.get("access_mode") or chat.get("access_mode") or cfg["default_access_mode"]).lower()
+    if access_mode not in ("full", "ask", "read"):
+        access_mode = "full"
+    enabled_tools = data.get("enabled_tools")
+    if not isinstance(enabled_tools, list):
+        enabled_tools = list(chat.get("enabled_tools") or cfg["default_enabled_tools"])
+    else:
+        enabled_tools = [str(x) for x in enabled_tools if isinstance(x, str)]
+
+    # Persist current settings onto chat
+    chat["model"] = model
+    chat["effort"] = effort
+    chat["access_mode"] = access_mode
+    chat["enabled_tools"] = enabled_tools
+
+    # Build attachments from uploaded files + @referenced project files
+    attachments: List[Dict[str, Any]] = []
+    for att in attachments_in:
+        if isinstance(att, dict) and att.get("type") in ("text", "image"):
+            attachments.append(att)
+
+    for rel in referenced_files[:15]:
+        fp = _resolve_safe_project_file(project["path"], str(rel))
+        if fp:
+            built = _build_file_attachment(fp, display_name=f"@{rel}")
+            if built:
+                attachments.append(built)
+
+    # Resolve $skills referenced
+    all_skills = {s["name"].lower(): s for s in _load_skills()}
+    skill_blocks: List[Dict[str, str]] = []
+    for sk_name in referenced_skills[:6]:
+        sk = all_skills.get(str(sk_name).strip().lstrip("$").lower())
+        if sk:
+            skill_blocks.append({"name": sk["name"], "content": sk["content"]})
+
+    # Record user message
+    user_msg = {
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "role": "user",
+        "content": user_text,
+        "attachments": [
+            {k: v for k, v in a.items() if k != "data"} if a.get("type") == "image" else a
+            for a in attachments
+        ],
+        "skills": [s["name"] for s in skill_blocks],
+        "created_at": _now_iso(),
+    }
+    # Keep raw inline data separately in a copy for Gemini contents on this turn
+    chat["messages"].append(user_msg)
+    if chat.get("title") in ("", "New chat") and user_text:
+        chat["title"] = _extract_auto_title(user_text)
+    _save_chat(chat)
+
+    run_id = f"r_{uuid.uuid4().hex[:10]}"
+    cancel_event = threading.Event()
+    run_state: Dict[str, Any] = {
+        "cancel": cancel_event,
+        "approvals": {},
+        "allow_all": False,
+    }
+    with _ACTIVE_RUNS_LOCK:
+        _ACTIVE_RUNS[run_id] = run_state
+
+    def generate() -> Generator[str, None, None]:
+        started = time.time()
+        assistant_msg: Dict[str, Any] = {
+            "id": f"m_{uuid.uuid4().hex[:8]}",
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [],
+            "model": model,
+            "effort": effort,
+            "created_at": _now_iso(),
+            "elapsed_ms": 0,
+        }
+        try:
+            yield _sse("meta", {
+                "run_id": run_id,
+                "chat_id": chat["id"],
+                "title": chat["title"],
+                "model": model,
+                "effort": effort,
+                "access_mode": access_mode,
+                "assistant_id": assistant_msg["id"],
+            })
+
+            proxy_url = cfg["proxy_url"]
+            proxy_key = cfg["proxy_key"]
+            if not _is_proxy_reachable(proxy_url, timeout=0.6):
+                raise RuntimeError(
+                    f"Gemini_CLI proxy is not reachable at {proxy_url}. "
+                    "Start it with: python C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py --proxy"
+                )
+
+            sys_inst = _build_system_instruction(project, chat, skill_blocks)
+            is_codex = model.lower().startswith("codex:")
+
+            if is_codex:
+                sandbox = "workspace-write" if access_mode == "full" else "read-only"
+                prompt_text = _build_codex_prompt(chat, user_text, attachments)
+                payload: Dict[str, Any] = {
+                    "systemInstruction": {"parts": [{"text": sys_inst}]},
+                    "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
+                    "_codex_sandbox": sandbox,
+                }
+                if project["path"] and os.path.isdir(project["path"]):
+                    payload["_codex_cwd"] = project["path"]
+
+                yield _sse("status", {"text": f"Running Codex ({sandbox})..."})
+                for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=300):
+                    if cancel_event.is_set():
+                        break
+                    for cand in chunk.get("candidates") or []:
+                        for part in (cand.get("content") or {}).get("parts") or []:
+                            txt = part.get("text")
+                            if txt:
+                                assistant_msg["content"] += txt
+                                yield _sse("token", {"text": txt})
+            else:
+                # Build contents with full inline images for current turn
+                history_copy = list(chat["messages"][:-1])
+                current_user_copy = dict(user_msg)
+                current_user_copy["attachments"] = attachments
+                history_copy.append(current_user_copy)
+                contents = _messages_to_gemini_contents(history_copy)
+
+                tools_decl: List[Dict[str, Any]] = []
+                gcli_mod = None
+                if enabled_tools:
+                    try:
+                        tools_decl = _get_gemini_tool_decls(enabled_tools, access_mode)
+                        gcli_mod = _load_gcli_module()
+                    except Exception as exc:
+                        yield _sse("status", {"text": f"Tools unavailable: {exc}"})
+
+                max_loops = int(cfg.get("max_tool_loops") or 15)
+                use_thinking = True
+                target_cwd = Path(project["path"]) if (project["path"] and os.path.isdir(project["path"])) else BASE_DIR
+
+                for loop_idx in range(max_loops):
+                    if cancel_event.is_set():
+                        break
+
+                    payload = {
+                        "systemInstruction": {"parts": [{"text": sys_inst}]},
+                        "contents": contents,
+                    }
+                    if tools_decl:
+                        payload["tools"] = tools_decl
+                    if use_thinking:
+                        budget = _effort_to_thinking_budget(effort)
+                        if budget:
+                            payload["generationConfig"] = {"thinkingConfig": {"thinkingBudget": budget}}
+
+                    if loop_idx > 0:
+                        yield _sse("status", {"text": f"Thinking (step {loop_idx + 1})..."})
+
+                    turn_text = ""
+                    function_calls: List[Dict[str, Any]] = []
+                    model_parts_raw: List[Dict[str, Any]] = []
+
+                    try:
+                        stream_iter = _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180)
+                        for chunk in stream_iter:
+                            if cancel_event.is_set():
+                                break
+                            cands = chunk.get("candidates") or []
+                            if not cands:
+                                continue
+                            parts = ((cands[0].get("content") or {}).get("parts")) or []
+                            for part in parts:
+                                if not isinstance(part, dict):
+                                    continue
+                                if "functionCall" in part:
+                                    function_calls.append(part["functionCall"])
+                                    model_parts_raw.append(part)
+                                elif "text" in part and part.get("text"):
+                                    # Skip raw thought parts if tagged thought=True
+                                    if part.get("thought") is True:
+                                        continue
+                                    txt = str(part["text"])
+                                    turn_text += txt
+                                    assistant_msg["content"] += txt
+                                    model_parts_raw.append({"text": txt})
+                                    yield _sse("token", {"text": txt})
+                    except RuntimeError as exc:
+                        # Gracefully retry once without thinkingConfig if upstream rejects it
+                        if use_thinking and "thinking" in str(exc).lower():
+                            use_thinking = False
+                            payload.pop("generationConfig", None)
+                            for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180):
+                                if cancel_event.is_set():
+                                    break
+                                cands = chunk.get("candidates") or []
+                                if not cands:
+                                    continue
+                                parts = ((cands[0].get("content") or {}).get("parts")) or []
+                                for part in parts:
+                                    if not isinstance(part, dict):
+                                        continue
+                                    if "functionCall" in part:
+                                        function_calls.append(part["functionCall"])
+                                        model_parts_raw.append(part)
+                                    elif "text" in part and part.get("text") and part.get("thought") is not True:
+                                        txt = str(part["text"])
+                                        turn_text += txt
+                                        assistant_msg["content"] += txt
+                                        model_parts_raw.append({"text": txt})
+                                        yield _sse("token", {"text": txt})
+                        else:
+                            raise
+
+                    if cancel_event.is_set() or not function_calls:
+                        break
+
+                    # Record assistant's functionCall turn in contents
+                    contents.append({"role": "model", "parts": model_parts_raw})
+                    response_parts: List[Dict[str, Any]] = []
+
+                    for fc in function_calls:
+                        if cancel_event.is_set():
+                            break
+                        tc_id = f"tc_{uuid.uuid4().hex[:8]}"
+                        t_name = str(fc.get("name") or "")
+                        t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+
+                        tc_record: Dict[str, Any] = {
+                            "id": tc_id,
+                            "name": t_name,
+                            "args": t_args,
+                            "status": "running",
+                            "result": "",
+                        }
+                        assistant_msg["tool_calls"].append(tc_record)
+
+                        # Enforce read-only mode
+                        if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
+                            tc_record["status"] = "denied"
+                            tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                            yield _sse("tool_result", tc_record)
+                            response_parts.append({
+                                "functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}
+                            })
+                            continue
+
+                        # Enforce Ask approval mode for mutating/exec tools
+                        if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
+                            approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                            ev = threading.Event()
+                            with _ACTIVE_RUNS_LOCK:
+                                run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                            tc_record["status"] = "waiting_approval"
+                            tc_record["approval_id"] = approval_id
+                            yield _sse("approval_required", {
+                                "run_id": run_id,
+                                "approval_id": approval_id,
+                                "tool_call": tc_record,
+                            })
+                            ev.wait(timeout=300)
+                            with _ACTIVE_RUNS_LOCK:
+                                entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                            decision = entry.get("decision", "deny")
+                            if decision != "allow" or cancel_event.is_set():
+                                tc_record["status"] = "denied"
+                                tc_record["result"] = "Denied by user."
+                                yield _sse("tool_result", tc_record)
+                                response_parts.append({
+                                    "functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}
+                                })
+                                continue
+                            tc_record["status"] = "running"
+
+                        yield _sse("tool_start", tc_record)
+
+                        try:
+                            if gcli_mod is None:
+                                gcli_mod = _load_gcli_module()
+                            result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                            tc_record["status"] = "done"
+                            # Cap stored result to keep chat JSON fast
+                            tc_record["result"] = result_str[:24000]
+                        except Exception as exc:
+                            result_str = f"Error executing {t_name}: {exc}"
+                            tc_record["status"] = "error"
+                            tc_record["result"] = result_str
+
+                        yield _sse("tool_result", tc_record)
+                        response_parts.append({
+                            "functionResponse": {
+                                "name": t_name,
+                                "response": {"result": result_str[:16000]},
+                            }
+                        })
+
+                    if response_parts:
+                        contents.append({"role": "user", "parts": response_parts})
+                        if turn_text and not assistant_msg["content"].endswith("\n"):
+                            assistant_msg["content"] += "\n\n"
+                            yield _sse("token", {"text": "\n\n"})
+
+            elapsed_ms = int((time.time() - started) * 1000)
+            assistant_msg["elapsed_ms"] = elapsed_ms
+            if cancel_event.is_set():
+                assistant_msg["stopped"] = True
+            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+                chat["messages"].append(assistant_msg)
+                _save_chat(chat)
+
+            yield _sse("done", {
+                "run_id": run_id,
+                "assistant": assistant_msg,
+                "context_tokens": chat.get("context_tokens", 0),
+                "context_budget": cfg.get("context_budget_tokens", 128000),
+                "stopped": cancel_event.is_set(),
+                "title": chat["title"],
+                "usage": _load_usage_summary(),
+            })
+        except Exception as exc:
+            elapsed_ms = int((time.time() - started) * 1000)
+            assistant_msg["elapsed_ms"] = elapsed_ms
+            assistant_msg["error"] = str(exc)
+            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+                chat["messages"].append(assistant_msg)
+                _save_chat(chat)
+            yield _sse("error", {"message": str(exc), "run_id": run_id})
+        finally:
+            with _ACTIVE_RUNS_LOCK:
+                _ACTIVE_RUNS.pop(run_id, None)
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("CHATBOX_PORT", "5588"))
+    host = os.environ.get("CHATBOX_HOST", "127.0.0.1")
+    debug = os.environ.get("CHATBOX_DEBUG", "0") == "1"
+    print(f"ChatBOX running at http://{host}:{port}")
+    app.run(host=host, port=port, debug=debug, threaded=True)

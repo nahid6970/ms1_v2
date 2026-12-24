@@ -1,0 +1,6 @@
+chats/
+uploads/
+chatbox_config.json
+__pycache__/
+*.log
+*.tmp.*
