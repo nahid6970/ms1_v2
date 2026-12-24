@@ -2115,6 +2115,11 @@ def _komorebi_check_auto_resize(state):
         if not enabled or not rules or not isinstance(state, dict):
             return
         if state.get("is_paused"):
+            # A pause/restart can hide the window-removal events that normally
+            # clear these keys. Reset them so a matching window after resume
+            # is treated as a fresh match.
+            with _komorebi_resize_lock:
+                _komorebi_resize_active_keys.clear()
             return
         monitors = state.get("monitors", {}).get("elements", [])
         if not monitors:
@@ -2300,8 +2305,21 @@ def _komorebi_event_listener():
                 _komorebi_events_ok = True
                 _komorebi_listener_warned = False
                 logging.info(f"komorebi event pipe active ({pipe_name})")
+                # Reconcile rules against the current state after every fresh
+                # subscription. Events during pause/restart may have been lost.
+                try:
+                    result = subprocess.run(
+                        ["komorebic", "state"], capture_output=True, text=True,
+                        encoding="utf-8", errors="replace",
+                        creationflags=subprocess.CREATE_NO_WINDOW, timeout=3)
+                    if result.returncode == 0:
+                        _komorebi_check_auto_resize(json.loads(result.stdout))
+                except Exception as state_error:
+                    logging.debug(f"komorebi reconnect rule refresh failed: {state_error}")
             buf = b""
             while True:
+                if proc is not None and proc.poll() is not None:
+                    raise RuntimeError("komorebi event subscription exited")
                 try:
                     avail = win32pipe.PeekNamedPipe(handle, 1024)[1]
                 except pywintypes.error:
