@@ -42,6 +42,12 @@ python C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy
 - Usage modal — view live Codex quota and reset timing for all saved profiles, then select **Use** to switch the active Codex profile. The displayed quota is unavailable when Terminal_TUI cannot provide live data.
 - `F1` — Quick Open project switcher.
 
+## Response formatting
+
+- Assistant messages render Markdown plus KaTeX math: `$...$` and `\(...\)` for inline math, `$$...$$` and `\[...\]` for display math.
+- Common Gemini LaTeX output such as `\frac{a}{b}` and `\sqrt{x}` is recognized when it appears without delimiters. Code spans and fenced code blocks stay literal.
+- KaTeX assets load from jsDelivr, matching the existing zero-build CDN setup.
+
 ## Environment Overrides
 
 - `CHATBOX_PORT` (default `5588`)
