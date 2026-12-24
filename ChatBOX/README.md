@@ -44,9 +44,10 @@ python C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy
 
 ## Response formatting
 
-- Assistant messages render Markdown plus KaTeX math: `$...$` and `\(...\)` for inline math, `$$...$$` and `\[...\]` for display math.
-- Common Gemini LaTeX output such as `\frac{a}{b}` and `\sqrt{x}` is recognized when it appears without delimiters. Code spans and fenced code blocks stay literal.
-- KaTeX assets load from jsDelivr, matching the existing zero-build CDN setup.
+- Chat messages render Markdown plus KaTeX math. Use `$...$` or `\(...\)` for inline math, and `$$...$$` or `\[...\]` for centered display math. Gemini's occasional `$$$...$$$` form is accepted too.
+- Common undelimited Gemini LaTeX expressions, including `\frac{a}{b}` and `\sqrt{x}`, are detected. A line with a math command after a colon (for example, `Result: \sum ...`) renders the expression after the colon as inline math.
+- Escaped dollar signs inside math are treated as currency symbols. Inline code and fenced code remain literal and are not passed to KaTeX.
+- Long display equations scroll horizontally inside a styled panel. KaTeX 0.16.22 JavaScript and CSS load from jsDelivr, matching ChatBOX's zero-build CDN setup; math rendering needs the CDN assets to be reachable.
 
 ## Environment Overrides
 
