@@ -1460,6 +1460,7 @@
     font-weight: 600;
     color: var(--sky);
   }
+  .tools-search { margin: 0 0 12px; }
   .tool-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -4021,7 +4022,16 @@
 
   function openToolsModal() {
     const body = $('toolsModalBody');
+    const previousSearch = body.querySelector('#toolsSearch')?.value || '';
     body.innerHTML = '';
+    const search = document.createElement('input');
+    search.className = 'form-input tools-search';
+    search.id = 'toolsSearch';
+    search.type = 'search';
+    search.placeholder = 'Search tools by name, description, or category...';
+    search.setAttribute('aria-label', 'Search tools');
+    search.value = previousSearch;
+    body.appendChild(search);
     const activeSet = new Set(
       state.activeChat ? (state.activeChat.enabled_tools || []) : (state.config?.default_enabled_tools || [])
     );
@@ -4065,6 +4075,7 @@
       items.forEach(t => {
         const lab = document.createElement('label');
         lab.className = 'tool-opt';
+        lab.dataset.search = `${t.name} ${t.description || ''} ${cat}`.toLowerCase();
         lab.innerHTML = `
           <input type="checkbox" ${activeSet.has(t.name) ? 'checked' : ''}>
           <div style="min-width:0">
@@ -4082,7 +4093,21 @@
       sec.appendChild(grid);
       body.appendChild(sec);
     });
+    search.addEventListener('input', () => {
+      const query = search.value.trim().toLowerCase();
+      body.querySelectorAll('.tool-cat').forEach(sec => {
+        let visible = 0;
+        sec.querySelectorAll('.tool-opt').forEach(item => {
+          const match = !query || item.dataset.search.includes(query);
+          item.hidden = !match;
+          if (match) visible++;
+        });
+        sec.hidden = visible === 0;
+      });
+    });
+    if (previousSearch) search.dispatchEvent(new Event('input'));
     openModal('toolsModal');
+    search.focus();
   }
 
   function formatResetDate(ts) {
