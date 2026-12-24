@@ -49,30 +49,28 @@ Always state one clear outcome at the end of the response. Do not say “restart
 **Sub-features:**
 
 ### PREP tab
-- Recursively lists all project files, skipping known junk dirs (`node_modules`, `.git`, `__pycache__`, etc.)
+- Unified header with project pill and segmented **Prep / Merge** mode switcher
+- Live file filter (`#cm-file-search`) alongside **All**, **None**, **⊘ Exclude**, and **Refresh** chip buttons
+- Recursively lists all project files, skipping known junk dirs (`node_modules`, `.git`, `__pycache__`, etc.), with checked-state row highlighting and extension badges
 - Checkboxes per file — checked items always appear first (re-ordered live on toggle); text/code files auto-checked by default when no saved selection exists
 - Selected files are persisted per workspace in `localStorage` (`cm-selected-<project>`) across toggles, **All / None**, and AI suggest, and restored on reopen/refresh
-- Summary row shows `X / Y selected` plus clickable `⊘ N excluded` indicator
-- **All / None** selection buttons
+- Summary row shows `X / Y selected` (plus filtered count when searching) and clickable `⊘ N excluded` indicator
 - **⊘ Exclude** button — toggles a collapsible panel with glob pattern exclusions:
   - `folder/` syntax to exclude entire directory trees (e.g. `tests/`, `dist/`)
   - `*.ext` syntax to exclude by extension (e.g. `*.log`, `*.pyc`)
   - Substring match for anything else
   - Pre-loaded with sensible defaults (`.git/`, `node_modules/`, `__pycache__/`, `*.pyc`, `*.log`, `*.bak`, `*.tmp`, `*.lock`, `package-lock.json`, etc.)
   - Pattern tags with `×` remove button — removal immediately re-filters the list
-  - File count + `⊘ N excluded` indicator (clickable to open the exclude panel)
-- **↺ Refresh** button re-fetches the file list
-- Task / instructions textarea for describing the AI task
-- **⚡ Generate Prompt** — fetches file contents via `/api/project/<project>/file-content`, builds full prompt in memory with format guide + task + file blocks (no preview textarea, avoiding UI lag on large prompts)
+- Task / instructions card for describing the AI task
+- **Generate** — fetches file contents via `/api/project/<project>/file-content`, builds full prompt in memory with format guide + task + file blocks (no preview textarea, avoiding UI lag on large prompts)
 - **Copy** button generates the prompt directly in memory from the current selection/task and copies it straight to the clipboard
-- **✨ AI Suggest** button (`#cm-ai-suggest-btn`, beside Copy) opens a 2-option menu calling `/api/project/<project>/code-merger/suggest-files`: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) or **Read .md + scan** (reads prioritized project `.md` docs for context in addition to the scan)
-- Status line showing generated char count (`Ready in memory (X chars) — click Copy to copy to clipboard.`)
+- **✨ AI Suggest** button (`#cm-ai-suggest-btn`, beside model selector) opens a 2-option menu calling `/api/project/<project>/code-merger/suggest-files`: **Paths & extensions** (fast scan of paths, extensions, counts, and optional task) or **Read .md + scan** (reads prioritized project `.md` docs for context in addition to the scan)
+- Status banner showing generated char count (`Ready in memory (X chars) — click Copy to copy to clipboard.`)
 
 ### MERGE tab
-- Paste AI response textarea (accepts full `@@FILE/@@MODE/@@END` blocks, also strips outer markdown fences)
-- **.bak backups** checkbox — saves timestamped `.bak` copy before modifying any file (on by default)
-- **🔍 Parse** — previews which files will be changed and in what mode (no writes)
-- **✔ Apply Changes** — sends response to backend, shows per-file `✅`/`❌` results with error messages
+- Paste AI response card (accepts full `@@FILE/@@MODE/@@END` blocks, also strips outer markdown fences)
+- **Parse Preview** — previews which files will be changed and in what mode (no writes)
+- **Apply Changes** — sends response to backend, shows per-file `✅`/`❌` results with error messages
 - Applied count + failed count summary
 
 ### Supported merge modes
@@ -237,7 +235,7 @@ Always state one clear outcome at the end of the response. Do not say “restart
 - Detached HEAD warning with "Return to latest"
 - Discard all changes (`git restore` + `git clean`)
 - Branch management (create, switch, merge, delete)
-- Diff viewer with line-by-line changes
+- Diff viewer with line-by-line changes and a header line-wrap icon toggle (`#git-diff-wrap-btn`, synced with Settings → Terminal & Editor Behavior)
 - Git graph visualization
 - **AI Suggest Commit Message** — `✨` button + Gemini model dropdown in commit message row; fetches git diff, calls Gemini API, fills textarea with conventional commit suggestion. Model dropdown is independent from AI copilot, respects hidden-models list, persists selection.
 

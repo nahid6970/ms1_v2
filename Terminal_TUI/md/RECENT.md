@@ -1,4 +1,14 @@
 # Recent Development Log
+## [2026-12-24] - Git Diff Line-Wrap Icon Toggle & Code Merger Popover Overhaul
+
+- Added an icon-only line-wrap toggle (`#git-diff-wrap-btn`) to the `#git-diff-modal` header, synced with `localStorage` (`diff-wrap-text`) and Settings → Terminal & Editor Behavior, and fixed `renderDiffForFile()` table layout (`table-layout: fixed`, `overflow-wrap: anywhere`) so long lines wrap cleanly inside the modal.
+- Overhauled `#code-merger-popover` layout and styling:
+  - Unified header (`.cm-header`) with project pill (`#cm-project-label`) and segmented **Prep / Merge** toggle (`.cm-segmented`).
+  - Added live file filter (`#cm-file-search`) alongside compact **All**, **None**, **⊘ Exclude**, and **Refresh** chip buttons (`.cm-toolbar`, `.cm-chip-btn`).
+  - Styled file rows (`.cm-file-row`) with checked-state highlighting and extension badges (`.cm-ext-badge`), and wrapped **Task / Instructions** and **AI Response** inputs in dark section cards (`.cm-section-card`) with an icon-backed action footer (`.cm-footer-bar`).
+
+**Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/UI_UX.md`, `md/RECENT.md`.
+
 ## [2026-12-23] - Redesign Settings Interface and Add Search
 
 - Reworked the Settings modal into a structured, scrollable layout with grouped sections, cards, responsive field grids, and a compact category navigation.

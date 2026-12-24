@@ -108,7 +108,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Absolute positioned above the status bar
 - Class: `.sbpop-*` — consistent styling
 - Close button: `.sbpop-close` (✕ in top-right)
-- Used for: Schedule, Quick Tools, Snippets, Mobile Input
+- Used for: Schedule, Quick Tools, Snippets, Mobile Input, Code Merger (`.cm-header`, `.cm-segmented`, `.cm-toolbar`, `.cm-section-card`, `.cm-footer-bar`)
 
 ### Action Buttons (Explorer)
 - Hidden by default (`opacity: 0`)
