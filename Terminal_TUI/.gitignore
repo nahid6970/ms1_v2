@@ -13,6 +13,7 @@ __pycache__/
 # Local IDE configs
 .vscode/
 .idea/
+chat_uploads/
 
 # Local workspace specific files (moved to backup)
 projects.json
