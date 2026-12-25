@@ -250,7 +250,8 @@
       "orderLocked": true,
       "androidPath": "",
       "gitRemote": "",
-      "hideGitInit": false
+      "hideGitInit": false,
+      "iconPath": "gemini-cli-workspace-icon.svg"
     },
     {
       "name": "job-search",
