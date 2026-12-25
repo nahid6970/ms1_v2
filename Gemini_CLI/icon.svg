@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Gemini AI workspace icon</title>
+  <desc id="desc">An abstract luminous four point star surrounded by a graceful orbital ring.</desc>
+  <defs>
+    <radialGradient id="bg" cx=".36" cy=".25" r=".88"><stop stop-color="#273763"/><stop offset=".58" stop-color="#151D3A"/><stop offset="1" stop-color="#090E1B"/></radialGradient>
+    <linearGradient id="core" x1="143" y1="108" x2="365" y2="397" gradientUnits="userSpaceOnUse"><stop stop-color="#B4FFE0"/><stop offset=".46" stop-color="#75D9FF"/><stop offset="1" stop-color="#B99BFF"/></linearGradient>
+    <linearGradient id="orbit" x1="94" y1="172" x2="429" y2="340" gradientUnits="userSpaceOnUse"><stop stop-color="#82F1D4"/><stop offset=".53" stop-color="#80C7FF"/><stop offset="1" stop-color="#C39BFF"/></linearGradient>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%"><feGaussianBlur stdDeviation="17" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="186" fill="none" stroke="#A5BCFF" stroke-opacity=".08" stroke-width="1.5"/>
+  <ellipse cx="256" cy="256" rx="180" ry="78" transform="rotate(-34 256 256)" fill="none" stroke="url(#orbit)" stroke-opacity=".72" stroke-width="3"/>
+  <path d="M256 112c18 79 45 106 124 124-79 18-106 45-124 124-18-79-45-106-124-124 79-18 106-45 124-124Z" fill="url(#core)" filter="url(#glow)"/>
+  <circle cx="401" cy="166" r="9" fill="#B8FFE3"/><circle cx="121" cy="351" r="6" fill="#A8C5FF"/>
+  <circle cx="256" cy="256" r="8" fill="#FFFFFF" fill-opacity=".78"/>
+</svg>
