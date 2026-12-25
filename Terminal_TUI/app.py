@@ -12964,6 +12964,23 @@ def api_project_check_notify():
     return jsonify({'ok': True})
 
 
+# Integrated Chat GUI blueprint (Gemini via Gemini_CLI proxy + Codex via app-server harness)
+try:
+    from chat_backend import chat_bp as _tui_chat_bp, init_chat_module as _init_tui_chat_module
+    _init_tui_chat_module(
+        load_projects_config=load_projects_config,
+        project_path_for_runtime=project_path_for_runtime,
+        load_models_from_usage_counts=_load_models_from_usage_counts,
+        get_gemini_proxy_config=_get_gemini_proxy_config,
+        ensure_gemini_proxy_running=_ensure_gemini_proxy_running,
+        load_gemini_cli_tools=_load_gemini_cli_tools,
+        codex_home_for_account_id=_codex_home_for_account_id,
+    )
+    app.register_blueprint(_tui_chat_bp)
+except Exception as _chat_exc:
+    print(f"Warning: Integrated chat backend could not be loaded: {_chat_exc}")
+
+
 if __name__ == '__main__':
     _project_notification_template_lock = threading.Lock()
 

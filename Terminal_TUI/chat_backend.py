@@ -1,0 +1,1967 @@
+"""Integrated Chat backend blueprint for Terminal TUI.
+
+Routes Gemini models through Gemini_CLI's local failover proxy and shared
+FUNCTIONS/execute_tool() catalog, and routes Codex models directly through
+the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness
+(using the same protocol T3 Code uses).
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import hashlib
+import json
+import mimetypes
+import os
+import queue
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
+from urllib.parse import quote
+
+import requests
+from flask import Blueprint, Response, jsonify, request, send_from_directory, stream_with_context
+
+chat_bp = Blueprint("tui_chat", __name__)
+
+# Dependencies injected by Terminal_TUI/app.py via init_chat_module(...)
+_DEPS: Dict[str, Any] = {}
+
+BASE_DIR = Path(__file__).resolve().parent
+PROJECT_DATA_DIR = BASE_DIR / "Project_data"
+CHAT_UPLOADS_DIR = BASE_DIR / "chat_uploads"
+CHAT_CONFIG_FILE = BASE_DIR / "chat_config.json"
+
+GEMINI_CLI_DIR = Path(os.environ.get("GEMINI_CLI_DIR", r"C:\Users\nahid\delta\ms1\Gemini_CLI"))
+GEMINI_TOOLS_JSON = GEMINI_CLI_DIR / "tools.json"
+GEMINI_SKILLS_DIR = GEMINI_CLI_DIR / "skills"
+GEMINI_ACCOUNT_USAGE = GEMINI_CLI_DIR / "account_usage.json"
+
+CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
+    "default_model": "gemini-4-hydrogen",
+    "default_effort": "medium",
+    "default_access_mode": "full",  # 'full' | 'ask' | 'read'
+    "max_tool_loops": 15,
+    "context_budget_tokens": 128000,
+    "daily_request_soft_cap": 200,
+    "system_prompt": (
+        "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
+        "active project workspace. Inspect files before editing, make targeted changes, verify "
+        "results, and keep answers concise and direct."
+    ),
+    "default_enabled_tools": [
+        "read_file",
+        "list_directory",
+        "search_file",
+        "get_system_info",
+        "search_web",
+        "search_tavily",
+        "inspect_image",
+        "smart_replace_block",
+        "fuzzy_apply_patch",
+        "write_file",
+        "verify_file_content",
+        "replace_lines",
+        "insert_after",
+        "delete_block",
+        "run_powershell",
+        "run_shell_command",
+        "read_memory",
+        "save_memory",
+        "list_memories",
+    ],
+}
+
+MUTATING_OR_EXEC_TOOLS = {
+    "write_file", "replace_file", "delete_file", "fuzzy_apply_patch",
+    "smart_replace_block", "replace_lines", "replace_block", "apply_patch",
+    "insert_after", "delete_block", "run_shell_command", "run_powershell",
+    "mouse_click", "mouse_click_element", "click_input_field", "mouse_move",
+    "mouse_drag", "keyboard_type", "keyboard_hotkey", "mouse_scroll",
+    "double_click", "double_click_element", "right_click", "right_click_element",
+    "focus_window", "set_clipboard", "screen_paint_draw", "screen_paint_control",
+    "browser_open", "browser_type", "browser_click", "browser_select", "delete_memory",
+}
+
+READ_ONLY_SAFE_TOOLS = {
+    "read_file", "list_directory", "get_system_info", "search_file",
+    "search_web", "search_tavily", "inspect_image", "verify_file_content",
+    "read_memory", "list_memories", "list_windows", "get_clipboard",
+    "check_agent_browser", "browser_get_text", "browser_snapshot",
+    "browser_inspect_form", "take_screenshot",
+}
+
+SKIP_DIRS = {
+    ".git", "node_modules", "__pycache__", ".venv", "venv", "env",
+    ".next", ".nuxt", "dist", "build", "out", "target", ".idea", ".vs",
+    ".cache", ".gradle", "coverage", "release", "bin", "obj",
+}
+
+TEXT_EXTENSIONS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".json", ".jsonc",
+    ".md", ".txt", ".html", ".htm", ".css", ".scss", ".sass", ".less",
+    ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env",
+    ".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd", ".sql", ".csv",
+    ".tsv", ".log", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs",
+    ".java", ".kt", ".swift", ".rb", ".php", ".lua", ".r", ".dart",
+    ".vue", ".svelte", ".astro", ".dockerfile", ".gitignore", ".editorconfig",
+}
+
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+_CONFIG_LOCK = threading.Lock()
+_CHAT_LOCK = threading.Lock()
+_ACTIVE_RUNS_LOCK = threading.Lock()
+_ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
+
+_CODEX_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
+_CODEX_MODELS_LOCK = threading.Lock()
+_CODEX_CLIENT_VERSION = "1.0.0"
+
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+
+
+def init_chat_module(**deps: Any) -> None:
+    """Inject host helpers from Terminal_TUI/app.py to avoid circular imports."""
+    _DEPS.clear()
+    _DEPS.update(deps)
+
+
+def _now_iso() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path, default: Any = None) -> Any:
+    if not path.is_file():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _load_chat_config() -> Dict[str, Any]:
+    with _CONFIG_LOCK:
+        raw = _read_json(CHAT_CONFIG_FILE, {})
+        if not isinstance(raw, dict):
+            raw = {}
+        merged = dict(DEFAULT_CHAT_CONFIG)
+        merged.update(raw)
+        if not isinstance(merged.get("default_enabled_tools"), list):
+            merged["default_enabled_tools"] = list(DEFAULT_CHAT_CONFIG["default_enabled_tools"])
+        return merged
+
+
+def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
+    with _CONFIG_LOCK:
+        raw = _read_json(CHAT_CONFIG_FILE, {})
+        if not isinstance(raw, dict):
+            raw = {}
+        allowed = set(DEFAULT_CHAT_CONFIG.keys())
+        for k, v in updates.items():
+            if k not in allowed:
+                continue
+            if k in ("max_tool_loops", "context_budget_tokens", "daily_request_soft_cap"):
+                try:
+                    raw[k] = max(1, int(v))
+                except (TypeError, ValueError):
+                    continue
+            elif k == "default_enabled_tools" and isinstance(v, list):
+                raw[k] = [str(x) for x in v if isinstance(x, str)]
+            elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
+                raw[k] = str(v)
+            elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
+                raw[k] = str(v).lower()
+            elif k in ("default_model", "system_prompt"):
+                raw[k] = str(v)
+        _atomic_write_json(CHAT_CONFIG_FILE, raw)
+    return _load_chat_config()
+
+
+# ---------------------------------------------------------------------------
+# Project / Storage Helpers
+# ---------------------------------------------------------------------------
+
+def _projects_list() -> List[Dict[str, Any]]:
+    loader = _DEPS.get("load_projects_config")
+    path_fn = _DEPS.get("project_path_for_runtime")
+    if not loader:
+        return []
+    out: List[Dict[str, Any]] = []
+    for p in loader():
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or "").strip()
+        if not name:
+            continue
+        raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
+        out.append({
+            "name": name,
+            "path": os.path.expanduser(str(raw_path or "")),
+            "pinned": bool(p.get("pinned")),
+            "category": str(p.get("category") or ""),
+        })
+    return out
+
+
+def _find_project(identifier: str) -> Optional[Dict[str, Any]]:
+    target = str(identifier or "").strip()
+    if not target:
+        return None
+    low = target.casefold()
+    for p in _projects_list():
+        if p["name"] == target or p["name"].casefold() == low:
+            return p
+    return None
+
+
+def _project_slug(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip()).strip("._") or "project"
+    digest = hashlib.sha1(name.encode("utf-8", errors="ignore")).hexdigest()[:8]
+    return f"{safe[:40]}-{digest}"
+
+
+def _project_chat_dir(project_name: str) -> Path:
+    d = PROJECT_DATA_DIR / project_name / "chats"
+    if not d.exists():
+        # Fall back to safe slug if project name has characters invalid on Windows
+        alt = PROJECT_DATA_DIR / _project_slug(project_name) / "chats"
+        if alt.exists():
+            return alt
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+    except OSError:
+        alt = PROJECT_DATA_DIR / _project_slug(project_name) / "chats"
+        alt.mkdir(parents=True, exist_ok=True)
+        return alt
+
+
+def _safe_chat_path(project_name: str, chat_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(chat_id or "")):
+        return None
+    base = _project_chat_dir(project_name).resolve()
+    target = (base / f"{chat_id}.json").resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return None
+    return target
+
+
+def _estimate_tokens(text: str) -> int:
+    return max(1, len(text) // 4) if text else 0
+
+
+def _estimate_chat_tokens(chat: Dict[str, Any]) -> int:
+    total = _estimate_tokens(str(chat.get("summary") or ""))
+    for m in chat.get("messages") or []:
+        total += _estimate_tokens(str(m.get("content") or ""))
+        for att in m.get("attachments") or []:
+            if att.get("type") == "text":
+                total += _estimate_tokens(str(att.get("content") or ""))
+            elif att.get("type") == "image":
+                total += 800
+        for tc in m.get("tool_calls") or []:
+            total += _estimate_tokens(json.dumps(tc.get("args") or {}, ensure_ascii=False))
+            total += _estimate_tokens(str(tc.get("result") or "")[:4000])
+    return total
+
+
+def _list_chats(project_name: str) -> List[Dict[str, Any]]:
+    d = _project_chat_dir(project_name)
+    items: List[Dict[str, Any]] = []
+    for p in d.glob("*.json"):
+        data = _read_json(p)
+        if not isinstance(data, dict) or not data.get("id"):
+            continue
+        msgs = data.get("messages") or []
+        last_preview = ""
+        for m in reversed(msgs):
+            body = str(m.get("content") or "").strip()
+            if body:
+                last_preview = body.replace("\n", " ")[:120]
+                break
+        model_id = str(data.get("model") or "")
+        items.append({
+            "id": data["id"],
+            "project": project_name,
+            "title": str(data.get("title") or "New chat"),
+            "model": model_id,
+            "provider": "codex" if model_id.lower().startswith("codex:") else "gemini",
+            "effort": str(data.get("effort") or "medium"),
+            "access_mode": str(data.get("access_mode") or "full"),
+            "created_at": str(data.get("created_at") or ""),
+            "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
+            "message_count": len(msgs),
+            "context_tokens": int(data.get("context_tokens") or 0),
+            "codex_thread_id": str(data.get("codex_thread_id") or ""),
+            "preview": last_preview,
+        })
+    items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
+    return items
+
+
+def _create_chat(project_name: str, model: Optional[str] = None, title: str = "New chat") -> Dict[str, Any]:
+    cfg = _load_chat_config()
+    now = _now_iso()
+    chat_id = f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    chat = {
+        "id": chat_id,
+        "project": project_name,
+        "title": title.strip() or "New chat",
+        "model": str(model or cfg["default_model"]),
+        "effort": str(cfg["default_effort"]),
+        "access_mode": str(cfg["default_access_mode"]),
+        "enabled_tools": list(cfg["default_enabled_tools"]),
+        "codex_thread_id": "",
+        "summary": "",
+        "created_at": now,
+        "updated_at": now,
+        "context_tokens": 0,
+        "messages": [],
+    }
+    _save_chat(chat)
+    return chat
+
+
+def _save_chat(chat: Dict[str, Any]) -> None:
+    chat["updated_at"] = _now_iso()
+    chat["context_tokens"] = _estimate_chat_tokens(chat)
+    path = _safe_chat_path(chat["project"], chat["id"])
+    if not path:
+        raise ValueError("Invalid chat id")
+    with _CHAT_LOCK:
+        _atomic_write_json(path, chat)
+
+
+def _load_chat(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
+    path = _safe_chat_path(project_name, chat_id)
+    if not path or not path.is_file():
+        return None
+    data = _read_json(path)
+    return data if isinstance(data, dict) else None
+
+
+# ---------------------------------------------------------------------------
+# Workspace Files, Tools, Skills, Usage
+# ---------------------------------------------------------------------------
+
+def _list_project_files(project_path: str, query: str = "", limit: int = 120) -> List[Dict[str, Any]]:
+    if not project_path or not os.path.isdir(project_path):
+        return []
+    root = Path(project_path)
+    q = (query or "").strip().lower()
+    results: List[Tuple[int, str, int]] = []
+    scanned = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".git")]
+        for fname in filenames:
+            scanned += 1
+            if scanned > 12000:
+                break
+            full = Path(dirpath) / fname
+            try:
+                rel = full.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            rel_low = rel.lower()
+            name_low = fname.lower()
+            if q:
+                if q == name_low:
+                    score = 0
+                elif name_low.startswith(q):
+                    score = 1
+                elif q in name_low:
+                    score = 2
+                elif q in rel_low:
+                    score = 3
+                else:
+                    continue
+            else:
+                score = rel.count("/")
+            try:
+                size = full.stat().st_size
+            except OSError:
+                size = 0
+            results.append((score, rel, size))
+        if scanned > 12000:
+            break
+    results.sort(key=lambda item: (item[0], len(item[1]), item[1].lower()))
+    return [{"path": r, "size": s} for _, r, s in results[:limit]]
+
+
+def _resolve_safe_project_file(project_path: str, rel_path: str) -> Optional[Path]:
+    if not project_path or not rel_path:
+        return None
+    root = Path(project_path).resolve()
+    candidate = (root / rel_path.lstrip("/\\")).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate if candidate.is_file() else None
+
+
+def _build_file_attachment(path: Path, display_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    name = display_name or path.name
+    ext = path.suffix.lower()
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None
+    if ext in IMAGE_EXTENSIONS and size <= 12 * 1024 * 1024:
+        mime = mimetypes.guess_type(str(path))[0] or "image/png"
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        return {
+            "type": "image",
+            "name": name,
+            "path": str(path),
+            "mime": mime,
+            "size": size,
+            "data": b64,
+        }
+    if ext in TEXT_EXTENSIONS or size <= 150 * 1024:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "\x00" in text[:1024]:
+                return None
+            if len(text) > 120_000:
+                text = text[:120_000] + "\n...[truncated]..."
+            return {
+                "type": "text",
+                "name": name,
+                "path": str(path),
+                "size": size,
+                "content": text,
+            }
+        except Exception:
+            return None
+    return None
+
+
+def _load_tools_catalog() -> List[Dict[str, Any]]:
+    raw = _read_json(GEMINI_TOOLS_JSON, [])
+    tool_to_cat: Dict[str, str] = {}
+    tool_to_desc: Dict[str, str] = {}
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and item.get("name"):
+                t_name = str(item["name"])
+                tool_to_cat[t_name] = str(item.get("category") or "Other")
+                tool_to_desc[t_name] = str(item.get("description") or "").strip()
+    elif isinstance(raw, dict):
+        categories = raw.get("categories", {})
+        if isinstance(categories, dict):
+            for cat_name, cat_tools in categories.items():
+                if isinstance(cat_tools, list):
+                    for t in cat_tools:
+                        if isinstance(t, str):
+                            tool_to_cat[t] = str(cat_name)
+    out: List[Dict[str, Any]] = []
+    loader = _DEPS.get("load_gemini_cli_tools")
+    try:
+        gcli = loader() if loader else None
+        funcs = getattr(gcli, "FUNCTIONS", {}) if gcli else {}
+        if funcs:
+            for name, decl in funcs.items():
+                out.append({
+                    "name": name,
+                    "description": str(decl.get("description") or tool_to_desc.get(name) or "").strip(),
+                    "category": tool_to_cat.get(name, "Other"),
+                    "mutating": name in MUTATING_OR_EXEC_TOOLS,
+                    "read_only": name in READ_ONLY_SAFE_TOOLS,
+                })
+    except Exception:
+        pass
+    if not out:
+        for name, cat in tool_to_cat.items():
+            out.append({
+                "name": name,
+                "description": tool_to_desc.get(name, ""),
+                "category": cat,
+                "mutating": name in MUTATING_OR_EXEC_TOOLS,
+                "read_only": name in READ_ONLY_SAFE_TOOLS,
+            })
+    out.sort(key=lambda t: (t["category"].lower(), t["name"].lower()))
+    return out
+
+
+def _load_skills() -> List[Dict[str, Any]]:
+    skills: List[Dict[str, Any]] = []
+    if not GEMINI_SKILLS_DIR.is_dir():
+        return skills
+    for md in sorted(GEMINI_SKILLS_DIR.glob("*.md"), key=lambda p: p.stem.lower()):
+        try:
+            content = md.read_text(encoding="utf-8", errors="replace").strip()
+        except Exception:
+            continue
+        first_line = ""
+        for line in content.splitlines():
+            clean = line.strip().lstrip("#").strip()
+            if clean:
+                first_line = clean[:110]
+                break
+        skills.append({
+            "name": md.stem,
+            "filename": md.name,
+            "description": first_line or md.stem,
+            "content": content,
+        })
+    return skills
+
+
+def _load_usage_summary() -> Dict[str, Any]:
+    raw = _read_json(GEMINI_ACCOUNT_USAGE, {})
+    today = dt.date.today().isoformat()
+    accounts: List[Dict[str, Any]] = []
+    today_total = 0
+    all_total = 0
+    if isinstance(raw, dict):
+        # Supports both {accounts: {...}} and flat {<account>: {...}} shapes
+        source = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else raw
+        for acc_name, entry in source.items():
+            if not isinstance(entry, dict) or acc_name in ("updated_at", "date", "meta"):
+                continue
+            day_data = entry.get("today") if isinstance(entry.get("today"), dict) else {}
+            entry_date = str(entry.get("today_date") or day_data.get("date") or entry.get("date") or "")
+            if isinstance(day_data.get("models"), dict):
+                models_today = day_data["models"]
+            elif isinstance(day_data.get("counts"), dict):
+                models_today = day_data["counts"]
+            else:
+                models_today = {k: v for k, v in day_data.items() if isinstance(v, (int, float))}
+            if entry_date and entry_date != today:
+                acc_today = 0
+                models_today = {}
+            else:
+                acc_today = sum(int(v) for v in models_today.values() if isinstance(v, (int, float)))
+                if not acc_today and isinstance(day_data.get("total"), (int, float)):
+                    acc_today = int(day_data["total"])
+            overall = entry.get("overall") if isinstance(entry.get("overall"), dict) else (entry.get("models") if isinstance(entry.get("models"), dict) else {})
+            acc_all = int(entry["total"]) if isinstance(entry.get("total"), (int, float)) else sum(int(v) for v in overall.values() if isinstance(v, (int, float)))
+            today_total += acc_today
+            all_total += acc_all
+            accounts.append({
+                "name": str(acc_name),
+                "today": acc_today,
+                "total": acc_all,
+                "models_today": models_today,
+            })
+    cfg = _load_chat_config()
+    return {
+        "date": today,
+        "today_total": today_total,
+        "all_total": all_total,
+        "daily_soft_cap": int(cfg.get("daily_request_soft_cap") or 200),
+        "accounts": accounts,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Codex App-Server Harness (direct JSON-RPC over stdio, like T3 Code)
+# ---------------------------------------------------------------------------
+
+def _resolve_codex_command() -> List[str]:
+    codex_exe = shutil.which("codex")
+    if not codex_exe:
+        raise FileNotFoundError("Codex CLI (`codex`) was not found on PATH.")
+    if os.name == "nt" and codex_exe.lower().endswith((".cmd", ".bat")):
+        return [
+            os.environ.get("COMSPEC", "cmd.exe"), "/d", "/s", "/c",
+            f'"{codex_exe}" --no-daemon app-server --listen stdio://',
+        ]
+    return [codex_exe, "--no-daemon", "app-server", "--listen", "stdio://"]
+
+
+def _resolve_codex_home(account_id: str = "") -> Optional[str]:
+    if account_id:
+        fn = _DEPS.get("codex_home_for_account_id")
+        if fn:
+            home = fn(account_id)
+            if home:
+                return str(home)
+    # Respect ~/.terminal_tui/codex_profile.ps1 if it specifies CODEX_HOME
+    ps1 = Path.home() / ".terminal_tui" / "codex_profile.ps1"
+    if ps1.is_file():
+        try:
+            text = ps1.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"\$env:CODEX_HOME\s*=\s*['\"]([^'\"]+)['\"]", text)
+            if m and os.path.isdir(m.group(1)):
+                return m.group(1)
+        except Exception:
+            pass
+    env_home = os.environ.get("CODEX_HOME")
+    if env_home and os.path.isdir(env_home):
+        return env_home
+    return None
+
+
+def _list_codex_app_server_models(force: bool = False, account_id: str = "") -> List[Dict[str, Any]]:
+    """Query `model/list` directly from the local Codex app-server harness."""
+    now = time.monotonic()
+    with _CODEX_MODELS_LOCK:
+        if not force and not account_id and _CODEX_MODELS_CACHE["models"] and (now - _CODEX_MODELS_CACHE["fetched_at"] < 120):
+            return list(_CODEX_MODELS_CACHE["models"])
+
+    proc = None
+    try:
+        cmd = _resolve_codex_command()
+        env = os.environ.copy()
+        codex_home = _resolve_codex_home(account_id)
+        if codex_home:
+            env["CODEX_HOME"] = codex_home
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        lines: "queue.Queue[Optional[str]]" = queue.Queue()
+
+        def reader() -> None:
+            try:
+                assert proc and proc.stdout
+                for line in proc.stdout:
+                    lines.put(line)
+            finally:
+                lines.put(None)
+
+        threading.Thread(target=reader, daemon=True).start()
+
+        def send(payload: Dict[str, Any]) -> None:
+            assert proc and proc.stdin
+            proc.stdin.write(json.dumps(payload) + "\n")
+            proc.stdin.flush()
+
+        def recv_id(expected: int, timeout: float = 12.0) -> Dict[str, Any]:
+            deadline = time.monotonic() + timeout
+            while True:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise TimeoutError("Timed out querying Codex model/list.")
+                line = lines.get(timeout=rem)
+                if line is None:
+                    raise RuntimeError("Codex app-server exited unexpectedly.")
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if msg.get("id") == expected:
+                    if msg.get("error"):
+                        raise RuntimeError(str((msg["error"] or {}).get("message") or "Codex error"))
+                    return msg.get("result") or {}
+
+        send({"id": 1, "method": "initialize", "params": {
+            "clientInfo": {"name": "terminal-tui-chat", "title": "Terminal TUI Chat", "version": _CODEX_CLIENT_VERSION}
+        }})
+        recv_id(1)
+        send({"method": "initialized", "params": {}})
+        send({"id": 2, "method": "model/list", "params": {}})
+        res = recv_id(2)
+        raw_models = res.get("data") or []
+        out: List[Dict[str, Any]] = []
+        for m in raw_models:
+            if not isinstance(m, dict):
+                continue
+            mid = str(m.get("id") or "").strip()
+            if not mid:
+                continue
+            efforts = [
+                str(e.get("reasoningEffort"))
+                for e in (m.get("supportedReasoningEfforts") or [])
+                if isinstance(e, dict) and e.get("reasoningEffort")
+            ]
+            out.append({
+                "val": f"codex:{mid}",
+                "raw_id": mid,
+                "label": str(m.get("displayName") or mid),
+                "provider": "codex",
+                "is_default": bool(m.get("isDefault")),
+                "default_effort": str(m.get("defaultReasoningEffort") or "medium"),
+                "efforts": efforts or ["low", "medium", "high", "xhigh"],
+            })
+        if out and not account_id:
+            with _CODEX_MODELS_LOCK:
+                _CODEX_MODELS_CACHE["fetched_at"] = time.monotonic()
+                _CODEX_MODELS_CACHE["models"] = list(out)
+        return out
+    except Exception:
+        return list(_CODEX_MODELS_CACHE["models"])
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+
+def _codex_access_params(access_mode: str, cwd: str) -> Tuple[str, str, Dict[str, Any]]:
+    """Map UI access_mode -> (approvalPolicy, sandboxMode, sandboxPolicy)."""
+    if access_mode == "read":
+        return "never", "read-only", {"type": "readOnly", "networkAccess": False}
+    if access_mode == "ask":
+        return "on-request", "workspace-write", {
+            "type": "workspaceWrite",
+            "writableRoots": [cwd] if cwd else [],
+            "networkAccess": True,
+        }
+    return "never", "danger-full-access", {"type": "dangerFullAccess"}
+
+
+def _run_codex_app_server_turn(
+    *,
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model_id: str,
+    effort: str,
+    access_mode: str,
+    cwd: str,
+    user_text: str,
+    attachments: List[Dict[str, Any]],
+    skill_blocks: List[Dict[str, str]],
+    codex_account_id: str,
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+    save_chat_fn: Callable[[Dict[str, Any]], None],
+) -> Generator[str, None, None]:
+    """Run one turn directly against `codex --no-daemon app-server --listen stdio://`."""
+    cmd = _resolve_codex_command()
+    env = os.environ.copy()
+    codex_home = _resolve_codex_home(codex_account_id)
+    if codex_home:
+        env["CODEX_HOME"] = codex_home
+
+    target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
+    approval_policy, sandbox_mode, sandbox_policy = _codex_access_params(access_mode, target_cwd)
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+        cwd=target_cwd,
+        env=env,
+        creationflags=_CREATE_NO_WINDOW,
+    )
+
+    msg_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+    stderr_buf: List[str] = []
+
+    def read_stdout() -> None:
+        try:
+            assert proc.stdout
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg_queue.put(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        finally:
+            msg_queue.put(None)
+
+    def read_stderr() -> None:
+        try:
+            assert proc.stderr
+            for line in proc.stderr:
+                if len(stderr_buf) < 40:
+                    stderr_buf.append(line.rstrip())
+        except Exception:
+            pass
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    threading.Thread(target=read_stderr, daemon=True).start()
+
+    stdin_lock = threading.Lock()
+    next_id = [1]
+
+    def send(payload: Dict[str, Any]) -> None:
+        with stdin_lock:
+            assert proc.stdin
+            proc.stdin.write(json.dumps(payload) + "\n")
+            proc.stdin.flush()
+
+    def alloc_id() -> int:
+        val = next_id[0]
+        next_id[0] += 1
+        return val
+
+    def wait_for_id(expected_id: int, timeout: float = 30.0) -> Dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while True:
+            if cancel_event.is_set():
+                raise RuntimeError("Cancelled by user.")
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError("Timed out waiting for Codex app-server.")
+            try:
+                msg = msg_queue.get(timeout=min(0.4, rem))
+            except queue.Empty:
+                continue
+            if msg is None:
+                detail = "\n".join(stderr_buf[-6:])
+                raise RuntimeError(f"Codex app-server closed unexpectedly. {detail}".strip())
+            if msg.get("id") == expected_id and "method" not in msg:
+                if msg.get("error"):
+                    err = msg["error"]
+                    raise RuntimeError(str((err or {}).get("message") or "Codex RPC error"))
+                return msg.get("result") or {}
+            # Ignore startup notifications before turn begins
+
+    try:
+        yield status_event("Starting Codex app-server…")
+        init_id = alloc_id()
+        send({
+            "id": init_id,
+            "method": "initialize",
+            "params": {
+                "clientInfo": {
+                    "name": "terminal-tui-chat",
+                    "title": "Terminal TUI Chat",
+                    "version": _CODEX_CLIENT_VERSION,
+                }
+            },
+        })
+        wait_for_id(init_id, timeout=20.0)
+        send({"method": "initialized", "params": {}})
+
+        # Build developer instructions with active skills
+        dev_parts: List[str] = []
+        if skill_blocks:
+            for sk in skill_blocks:
+                dev_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
+        dev_inst = "\n\n".join(dev_parts) if dev_parts else None
+
+        existing_tid = str(chat.get("codex_thread_id") or "").strip()
+        thread_id = ""
+        if existing_tid:
+            yield status_event("Resuming Codex thread…")
+            res_id = alloc_id()
+            params: Dict[str, Any] = {
+                "threadId": existing_tid,
+                "cwd": target_cwd,
+                "model": model_id,
+                "approvalPolicy": approval_policy,
+                "sandbox": sandbox_mode,
+            }
+            if dev_inst:
+                params["developerInstructions"] = dev_inst
+            send({"id": res_id, "method": "thread/resume", "params": params})
+            try:
+                res = wait_for_id(res_id, timeout=20.0)
+                thread_id = str((res.get("thread") or {}).get("id") or existing_tid)
+            except Exception:
+                thread_id = ""
+
+        if not thread_id:
+            yield status_event("Creating Codex thread…")
+            start_id = alloc_id()
+            params = {
+                "cwd": target_cwd,
+                "model": model_id,
+                "approvalPolicy": approval_policy,
+                "sandbox": sandbox_mode,
+            }
+            if dev_inst:
+                params["developerInstructions"] = dev_inst
+            send({"id": start_id, "method": "thread/start", "params": params})
+            res = wait_for_id(start_id, timeout=25.0)
+            thread_id = str((res.get("thread") or {}).get("id") or "")
+            if not thread_id:
+                raise RuntimeError("Codex app-server did not return a thread id.")
+            chat["codex_thread_id"] = thread_id
+            save_chat_fn(chat)
+
+        # Build UserInput array (native text + localImage for attached images)
+        inputs: List[Dict[str, Any]] = []
+        text_chunks: List[str] = []
+        for att in attachments:
+            if att.get("type") == "text" and att.get("content"):
+                text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
+            elif att.get("type") == "image":
+                img_path = str(att.get("path") or "")
+                if img_path and os.path.isfile(img_path):
+                    inputs.append({"type": "localImage", "path": img_path})
+        if user_text:
+            text_chunks.append(user_text)
+        if text_chunks:
+            inputs.insert(0, {"type": "text", "text": "\n\n".join(text_chunks)})
+        if not inputs:
+            inputs = [{"type": "text", "text": "Continue."}]
+
+        turn_req_id = alloc_id()
+        turn_params: Dict[str, Any] = {
+            "threadId": thread_id,
+            "input": inputs,
+            "model": model_id,
+            "cwd": target_cwd,
+            "approvalPolicy": approval_policy,
+            "sandboxPolicy": sandbox_policy,
+        }
+        if effort:
+            turn_params["effort"] = effort
+        send({"id": turn_req_id, "method": "turn/start", "params": turn_params})
+        yield status_event(f"Running Codex ({model_id}, {sandbox_mode})…")
+
+        active_turn_id = ""
+        interrupt_sent = False
+        tool_by_item_id: Dict[str, Dict[str, Any]] = {}
+        streamed_text_by_item: Dict[str, str] = {}
+
+        def _ensure_tool_record(item: Dict[str, Any]) -> Dict[str, Any]:
+            item_id = str(item.get("id") or f"item_{uuid.uuid4().hex[:8]}")
+            existing = tool_by_item_id.get(item_id)
+            if existing:
+                return existing
+            itype = str(item.get("type") or "tool")
+            if itype == "commandExecution":
+                name = "codex_shell"
+                args = {"command": item.get("command") or item.get("cmd") or "", "cwd": item.get("cwd") or target_cwd}
+            elif itype == "fileChange":
+                changes = item.get("changes") or []
+                name = "codex_file_change"
+                args = {"files": [c.get("path") for c in changes if isinstance(c, dict)]}
+            elif itype == "mcpToolCall":
+                name = f"mcp:{item.get('server', '')}.{item.get('tool', '')}".strip(".")
+                args = item.get("arguments") or {}
+            elif itype == "webSearch":
+                name = "codex_web_search"
+                args = {"query": item.get("query") or ""}
+            else:
+                name = f"codex:{itype}"
+                args = {}
+            rec: Dict[str, Any] = {
+                "id": item_id,
+                "name": name,
+                "args": args,
+                "status": "running",
+                "result": "",
+            }
+            tool_by_item_id[item_id] = rec
+            assistant_msg["tool_calls"].append(rec)
+            return rec
+
+        turn_error_msg = ""
+        while True:
+            if cancel_event.is_set() and not interrupt_sent:
+                interrupt_sent = True
+                if active_turn_id:
+                    try:
+                        send({
+                            "id": alloc_id(),
+                            "method": "turn/interrupt",
+                            "params": {"threadId": thread_id, "turnId": active_turn_id},
+                        })
+                    except Exception:
+                        pass
+                break
+
+            try:
+                msg = msg_queue.get(timeout=0.35)
+            except queue.Empty:
+                continue
+
+            if msg is None:
+                if not cancel_event.is_set():
+                    detail = "\n".join(stderr_buf[-6:])
+                    if not assistant_msg["content"] and not turn_error_msg:
+                        raise RuntimeError(f"Codex app-server closed before finishing. {detail}".strip())
+                break
+
+            # Response to turn/start
+            if msg.get("id") == turn_req_id and "method" not in msg:
+                if msg.get("error"):
+                    raise RuntimeError(str((msg["error"] or {}).get("message") or "Codex turn/start failed."))
+                turn_obj = (msg.get("result") or {}).get("turn") or {}
+                active_turn_id = str(turn_obj.get("id") or active_turn_id)
+                continue
+
+            method = str(msg.get("method") or "")
+            params = msg.get("params") or {}
+            is_server_request = bool(method) and ("id" in msg)
+
+            # Server -> client approval requests
+            if is_server_request:
+                req_id = msg["id"]
+                if method in (
+                    "item/commandExecution/requestApproval",
+                    "item/fileChange/requestApproval",
+                    "item/permissions/requestApproval",
+                    "execCommandApproval",
+                    "applyPatchApproval",
+                ):
+                    if access_mode == "full" or run_state.get("allow_all"):
+                        decision = "accept"
+                        if method == "item/permissions/requestApproval":
+                            send({"id": req_id, "result": {"permissions": params.get("permissions") or {}, "scope": "turn"}})
+                        else:
+                            send({"id": req_id, "result": {"decision": decision}})
+                        continue
+                    if access_mode == "read":
+                        if method == "item/permissions/requestApproval":
+                            send({"id": req_id, "result": {"permissions": {}, "scope": "turn"}})
+                        else:
+                            send({"id": req_id, "result": {"decision": "decline"}})
+                        continue
+
+                    # Ask user inline in chat GUI
+                    approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                    ev = threading.Event()
+                    with _ACTIVE_RUNS_LOCK:
+                        run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+
+                    if method in ("item/commandExecution/requestApproval", "execCommandApproval"):
+                        tc_name = "codex_shell"
+                        tc_args = {"command": params.get("command") or params.get("reason") or "", "cwd": params.get("cwd") or target_cwd}
+                    elif method == "item/permissions/requestApproval":
+                        tc_name = "codex_permissions"
+                        tc_args = params.get("permissions") or {}
+                    else:
+                        tc_name = "codex_file_change"
+                        tc_args = {"reason": params.get("reason") or "", "files": params.get("grantRoot") or ""}
+
+                    tc_record = {
+                        "id": approval_id,
+                        "name": tc_name,
+                        "args": tc_args,
+                        "status": "waiting_approval",
+                        "approval_id": approval_id,
+                        "result": "",
+                    }
+                    assistant_msg["tool_calls"].append(tc_record)
+                    checkpoint(force=True)
+                    yield _sse("approval_required", {
+                        "run_id": run_id,
+                        "approval_id": approval_id,
+                        "tool_call": tc_record,
+                    })
+                    ev.wait(timeout=300)
+                    with _ACTIVE_RUNS_LOCK:
+                        entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                    allowed = entry.get("decision") == "allow" and not cancel_event.is_set()
+                    if method == "item/permissions/requestApproval":
+                        send({"id": req_id, "result": {"permissions": (params.get("permissions") or {}) if allowed else {}, "scope": "turn"}})
+                    else:
+                        send({"id": req_id, "result": {"decision": "accept" if allowed else "decline"}})
+                    tc_record["status"] = "running" if allowed else "denied"
+                    if not allowed:
+                        tc_record["result"] = "Denied by user."
+                        yield _sse("tool_result", tc_record)
+                    checkpoint(force=True)
+                else:
+                    # Unhandled server request (e.g. elicitation / user input): decline gracefully
+                    send({"id": req_id, "error": {"code": -32601, "message": f"Unsupported client request: {method}"}})
+                continue
+
+            # Notifications
+            if method == "turn/started":
+                turn_obj = params.get("turn") or {}
+                active_turn_id = str(turn_obj.get("id") or active_turn_id)
+                continue
+
+            if method == "item/agentMessage/delta":
+                item_id = str(params.get("itemId") or "")
+                delta = str(params.get("delta") or "")
+                if delta:
+                    streamed_text_by_item[item_id] = streamed_text_by_item.get(item_id, "") + delta
+                    assistant_msg["content"] += delta
+                    checkpoint()
+                    yield _sse("token", {"text": delta})
+                continue
+
+            if method == "item/reasoning/summaryTextDelta" or method == "item/reasoning/textDelta":
+                summary_delta = str(params.get("delta") or "").strip()
+                if summary_delta:
+                    yield status_event(f"Thinking: {summary_delta[:90]}")
+                continue
+
+            if method == "item/commandExecution/outputDelta":
+                item_id = str(params.get("itemId") or "")
+                delta = str(params.get("delta") or "")
+                if item_id in tool_by_item_id and delta:
+                    rec = tool_by_item_id[item_id]
+                    if len(rec["result"]) < 24000:
+                        rec["result"] += delta
+                continue
+
+            if method == "item/started":
+                item = params.get("item") or {}
+                itype = str(item.get("type") or "")
+                if itype in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
+                    rec = _ensure_tool_record(item)
+                    checkpoint(force=True)
+                    yield _sse("tool_start", rec)
+                continue
+
+            if method == "item/completed":
+                item = params.get("item") or {}
+                itype = str(item.get("type") or "")
+                item_id = str(item.get("id") or "")
+                if itype == "agentMessage":
+                    if not streamed_text_by_item.get(item_id):
+                        full_text = str(item.get("text") or "")
+                        if full_text:
+                            assistant_msg["content"] += full_text
+                            checkpoint()
+                            yield _sse("token", {"text": full_text})
+                elif itype in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
+                    rec = _ensure_tool_record(item)
+                    status = str(item.get("status") or "completed").lower()
+                    rec["status"] = "error" if status in ("failed", "declined", "error") else "done"
+                    if itype == "commandExecution":
+                        out = str(item.get("aggregatedOutput") or rec.get("result") or "")
+                        exit_code = item.get("exitCode")
+                        if exit_code is not None and not out.endswith(f"exit {exit_code}"):
+                            out = f"{out}\n[exit code: {exit_code}]".strip()
+                        rec["result"] = out[:24000]
+                    elif itype == "fileChange":
+                        changes = item.get("changes") or []
+                        lines = []
+                        for c in changes:
+                            if not isinstance(c, dict):
+                                continue
+                            lines.append(f"{c.get('kind', 'update')}: {c.get('path', '')}")
+                            if c.get("diff"):
+                                lines.append(str(c["diff"])[:4000])
+                        rec["result"] = "\n".join(lines)[:24000]
+                    elif itype == "mcpToolCall":
+                        res_obj = item.get("result") or item.get("error") or ""
+                        rec["result"] = json.dumps(res_obj, ensure_ascii=False)[:24000] if isinstance(res_obj, (dict, list)) else str(res_obj)[:24000]
+                    elif itype == "webSearch":
+                        rec["result"] = str(item.get("query") or "")[:2000]
+                    checkpoint(force=True)
+                    yield _sse("tool_result", rec)
+                continue
+
+            if method == "error":
+                err = params.get("error") or {}
+                em = str(err.get("message") or "")
+                if em:
+                    turn_error_msg = em
+                    if not params.get("willRetry"):
+                        yield status_event(f"Codex error: {em[:120]}")
+                continue
+
+            if method == "turn/completed":
+                turn_obj = params.get("turn") or {}
+                t_status = str(turn_obj.get("status") or "").lower()
+                if t_status == "failed":
+                    err_obj = turn_obj.get("error") or {}
+                    err_text = str(err_obj.get("message") or turn_error_msg or "Codex turn failed.")
+                    raise RuntimeError(err_text)
+                break
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Gemini CLI Proxy Streaming Helpers
+# ---------------------------------------------------------------------------
+
+def _sse(event: str, data: Dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _effort_to_thinking_budget(effort: str) -> Optional[int]:
+    return {"low": 1024, "medium": 4096, "high": 12288, "xhigh": 24576, "max": 32768}.get((effort or "").lower())
+
+
+def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], skill_blocks: List[Dict[str, str]]) -> str:
+    cfg = _load_chat_config()
+    base = str(cfg.get("system_prompt") or DEFAULT_CHAT_CONFIG["system_prompt"]).strip()
+    parts = [
+        base,
+        (
+            f"Active project: {project['name']}\n"
+            f"Workspace root: {project['path'] or '(no folder set)'}\n"
+            f"OS: {os.name} ({'Windows' if os.name == 'nt' else 'POSIX'})\n"
+            f"Current date/time: {dt.datetime.now().strftime('%Y-%m-%d %H:%M')}"
+        ),
+    ]
+    if chat.get("access_mode") == "read":
+        parts.append("Access mode: READ-ONLY. Do not modify files or execute destructive commands.")
+    if chat.get("summary"):
+        parts.append(f"Conversation summary so far:\n{chat['summary']}")
+    for sk in skill_blocks:
+        parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
+    return "\n\n".join(parts)
+
+
+def _messages_to_gemini_contents(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    contents: List[Dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "user":
+            parts: List[Dict[str, Any]] = []
+            text = str(msg.get("content") or "")
+            for att in msg.get("attachments") or []:
+                if att.get("type") == "text" and att.get("content"):
+                    parts.append({
+                        "text": f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```"
+                    })
+                elif att.get("type") == "image" and att.get("data"):
+                    parts.append({
+                        "inlineData": {
+                            "mimeType": att.get("mime") or "image/png",
+                            "data": att["data"],
+                        }
+                    })
+            if text:
+                parts.append({"text": text})
+            if parts:
+                contents.append({"role": "user", "parts": parts})
+        elif role == "assistant":
+            text_chunks: List[str] = []
+            tcs = msg.get("tool_calls") or []
+            if tcs:
+                summary_lines = []
+                for tc in tcs:
+                    res_preview = str(tc.get("result") or "")
+                    if len(res_preview) > 1200:
+                        res_preview = res_preview[:1200] + "\n...[truncated]"
+                    args_str = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                    if len(args_str) > 400:
+                        args_str = args_str[:400] + "..."
+                    summary_lines.append(
+                        f"[Tool `{tc.get('name')}` status={tc.get('status')} args={args_str}]\n{res_preview}"
+                    )
+                text_chunks.append("\n".join(summary_lines))
+            if msg.get("content"):
+                text_chunks.append(str(msg["content"]))
+            full_text = "\n\n".join(text_chunks).strip()
+            if full_text:
+                contents.append({"role": "model", "parts": [{"text": full_text}]})
+    return contents
+
+
+def _get_gemini_tool_decls(enabled_tools: List[str], access_mode: str) -> List[Dict[str, Any]]:
+    loader = _DEPS.get("load_gemini_cli_tools")
+    if not loader:
+        return []
+    gcli = loader()
+    enabled_set = set(enabled_tools)
+    decls = []
+    for name, decl in gcli.FUNCTIONS.items():
+        if name not in enabled_set:
+            continue
+        if access_mode == "read" and name in MUTATING_OR_EXEC_TOOLS:
+            continue
+        decls.append(decl)
+    return [{"functionDeclarations": decls}] if decls else []
+
+
+def _call_proxy_stream(
+    proxy_url: str,
+    proxy_key: str,
+    model: str,
+    payload: Dict[str, Any],
+    cancel_event: threading.Event,
+    timeout: int = 180,
+) -> Generator[Dict[str, Any], None, None]:
+    encoded_model = quote(model, safe="")
+    url = f"{proxy_url}/v1beta/models/{encoded_model}:streamGenerateContent"
+    with requests.post(
+        url,
+        params={"key": proxy_key, "alt": "sse"},
+        json=payload,
+        stream=True,
+        timeout=timeout,
+    ) as resp:
+        if resp.status_code != 200:
+            err_text = resp.text[:600]
+            try:
+                err_json = resp.json()
+                err_msg = (err_json.get("error") or {}).get("message") or err_text
+            except Exception:
+                err_msg = err_text
+            raise RuntimeError(f"Proxy HTTP {resp.status_code}: {err_msg}")
+        data_buf: List[str] = []
+        for raw_line in resp.iter_lines(decode_unicode=True):
+            if cancel_event.is_set():
+                return
+            if raw_line is None:
+                continue
+            line = raw_line.strip()
+            if not line:
+                if data_buf:
+                    joined = "\n".join(data_buf)
+                    data_buf.clear()
+                    if joined == "[DONE]":
+                        return
+                    yield json.loads(joined)
+                continue
+            if line.startswith("data:"):
+                data_buf.append(line[5:].strip())
+            elif line.startswith("{"):
+                yield json.loads(line)
+        if data_buf:
+            joined = "\n".join(data_buf)
+            if joined != "[DONE]":
+                yield json.loads(joined)
+
+
+def _extract_auto_title(text: str) -> str:
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    if not clean:
+        return "New chat"
+    return clean if len(clean) <= 46 else clean[:43].rstrip() + "..."
+
+
+# ---------------------------------------------------------------------------
+# Routes (mounted under /api/chat/*)
+# ---------------------------------------------------------------------------
+
+@chat_bp.route("/api/chat/config", methods=["GET", "POST"])
+def api_chat_config():
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON body"}), 400
+        return jsonify({"config": _save_chat_config(data)})
+    return jsonify({"config": _load_chat_config()})
+
+
+@chat_bp.route("/api/chat/models", methods=["GET"])
+def api_chat_models():
+    """Return Gemini models from Gemini_CLI + live Codex models from codex app-server."""
+    force_codex = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
+    account_id = str(request.args.get("codexAccountId") or "").strip()
+
+    gemini_models: List[Dict[str, Any]] = []
+    seen = set()
+    loader = _DEPS.get("load_models_from_usage_counts")
+    if loader:
+        for m in loader():
+            val = str(m.get("val") or "").strip()
+            if not val or val in seen:
+                continue
+            # Explicitly exclude Gemini_CLI's codex:* models; Codex comes from codex app-server.
+            if val.lower().startswith("codex:") or str(m.get("provider") or "").lower() == "codex":
+                continue
+            seen.add(val)
+            gemini_models.append({
+                "val": val,
+                "label": str(m.get("label") or val),
+                "provider": "gemini",
+                "uses": int(m.get("uses") or 0),
+                "efforts": ["low", "medium", "high", "xhigh"],
+            })
+
+    codex_models = _list_codex_app_server_models(force=force_codex, account_id=account_id)
+    return jsonify({
+        "models": gemini_models + codex_models,
+        "gemini": gemini_models,
+        "codex": codex_models,
+        "codex_source": "app-server",
+    })
+
+
+@chat_bp.route("/api/chat/tools", methods=["GET"])
+def api_chat_tools():
+    return jsonify({"tools": _load_tools_catalog()})
+
+
+@chat_bp.route("/api/chat/skills", methods=["GET"])
+def api_chat_skills():
+    return jsonify({"skills": _load_skills()})
+
+
+@chat_bp.route("/api/chat/usage", methods=["GET"])
+def api_chat_usage():
+    return jsonify(_load_usage_summary())
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads", methods=["GET", "POST"])
+def api_chat_threads(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        chat = _create_chat(
+            proj["name"],
+            model=data.get("model"),
+            title=str(data.get("title") or "New chat"),
+        )
+        return jsonify({"chat": chat})
+    return jsonify({
+        "project": proj,
+        "chats": _list_chats(proj["name"]),
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>", methods=["GET", "PATCH", "DELETE"])
+def api_chat_thread_detail(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    if request.method == "DELETE":
+        path = _safe_chat_path(proj["name"], chat_id)
+        if path and path.is_file():
+            path.unlink()
+            return jsonify({"deleted": True})
+        return jsonify({"error": "Chat not found"}), 404
+
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+
+    if request.method == "PATCH":
+        data = request.get_json(silent=True) or {}
+        if "title" in data:
+            chat["title"] = str(data["title"]).strip()[:120] or chat["title"]
+        if "model" in data:
+            new_model = str(data["model"]).strip()
+            old_model = str(chat.get("model") or "")
+            if new_model.lower().startswith("codex:") != old_model.lower().startswith("codex:"):
+                # Keep thread id when staying on Codex; clearing not needed when switching to Gemini
+                pass
+            chat["model"] = new_model
+        if "effort" in data and str(data["effort"]).lower() in ("low", "medium", "high", "xhigh", "max"):
+            chat["effort"] = str(data["effort"]).lower()
+        if "access_mode" in data and str(data["access_mode"]) in ("full", "ask", "read"):
+            chat["access_mode"] = str(data["access_mode"])
+        if "enabled_tools" in data and isinstance(data["enabled_tools"], list):
+            chat["enabled_tools"] = [str(x) for x in data["enabled_tools"] if isinstance(x, str)]
+        if data.get("reset_messages"):
+            chat["messages"] = []
+            chat["summary"] = ""
+            chat["codex_thread_id"] = ""
+            chat["context_tokens"] = 0
+        _save_chat(chat)
+
+    cfg = _load_chat_config()
+    return jsonify({
+        "chat": chat,
+        "context_budget": cfg.get("context_budget_tokens", 128000),
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/files", methods=["GET"])
+def api_chat_project_files(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    query = request.args.get("q", "")
+    return jsonify({"files": _list_project_files(proj["path"], query=query, limit=120)})
+
+
+@chat_bp.route("/api/chat/uploads", methods=["POST"])
+def api_chat_upload():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "No file provided"}), 400
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(f.filename).name) or "upload.bin"
+    stored_name = f"{int(time.time())}_{uuid.uuid4().hex[:6]}_{safe_name}"
+    dest = CHAT_UPLOADS_DIR / stored_name
+    f.save(dest)
+    ext = dest.suffix.lower()
+    size = dest.stat().st_size
+    if ext in IMAGE_EXTENSIONS:
+        mime = mimetypes.guess_type(str(dest))[0] or "image/png"
+        b64 = base64.b64encode(dest.read_bytes()).decode("ascii")
+        return jsonify({
+            "attachment": {
+                "type": "image",
+                "name": f.filename,
+                "url": f"/api/chat/uploads/{stored_name}",
+                "path": str(dest),
+                "mime": mime,
+                "size": size,
+                "data": b64,
+            }
+        })
+    try:
+        text = dest.read_text(encoding="utf-8", errors="replace")
+        if len(text) > 120_000:
+            text = text[:120_000] + "\n...[truncated]..."
+        return jsonify({
+            "attachment": {
+                "type": "text",
+                "name": f.filename,
+                "url": f"/api/chat/uploads/{stored_name}",
+                "path": str(dest),
+                "size": size,
+                "content": text,
+            }
+        })
+    except Exception as exc:
+        return jsonify({"error": f"Could not read file: {exc}"}), 400
+
+
+@chat_bp.route("/api/chat/uploads/<filename>", methods=["GET"])
+def api_chat_get_upload(filename: str):
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", filename):
+        return jsonify({"error": "Invalid filename"}), 400
+    return send_from_directory(str(CHAT_UPLOADS_DIR), filename)
+
+
+@chat_bp.route("/api/chat/stop", methods=["POST"])
+def api_chat_stop():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    with _ACTIVE_RUNS_LOCK:
+        state = _ACTIVE_RUNS.get(run_id)
+        if not state:
+            return jsonify({"ok": False, "error": "Run not active"}), 404
+        state["cancel"].set()
+        for pending in state["approvals"].values():
+            pending["decision"] = "deny"
+            pending["event"].set()
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/approve", methods=["POST"])
+def api_chat_approve():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    approval_id = str(data.get("approval_id") or "")
+    decision = str(data.get("decision") or "deny").lower()
+    with _ACTIVE_RUNS_LOCK:
+        state = _ACTIVE_RUNS.get(run_id)
+        if not state:
+            return jsonify({"ok": False, "error": "Run not active"}), 404
+        if decision == "allow_all":
+            state["allow_all"] = True
+            decision = "allow"
+        entry = state["approvals"].get(approval_id)
+        if not entry:
+            return jsonify({"ok": False, "error": "Approval not found"}), 404
+        entry["decision"] = "allow" if decision == "allow" else "deny"
+        entry["event"].set()
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/summarize", methods=["POST"])
+def api_chat_summarize(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    if not chat.get("messages"):
+        return jsonify({"error": "Nothing to summarize yet"}), 400
+
+    cfg = _load_chat_config()
+    get_proxy = _DEPS.get("get_gemini_proxy_config")
+    ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
+    if not get_proxy:
+        return jsonify({"error": "Gemini proxy helper not configured"}), 500
+    proxy_url, proxy_key, proxy_enabled = get_proxy()
+    if not proxy_enabled:
+        return jsonify({"error": "Gemini proxy is disabled"}), 503
+    if ensure_proxy:
+        ensure_proxy()
+
+    model = str((request.get_json(silent=True) or {}).get("model") or chat.get("model") or cfg["default_model"])
+    if model.lower().startswith("codex:"):
+        model = cfg["default_model"]
+
+    transcript_parts = []
+    if chat.get("summary"):
+        transcript_parts.append(f"Existing summary:\n{chat['summary']}")
+    for m in chat["messages"]:
+        role = "User" if m.get("role") == "user" else "Assistant"
+        body = str(m.get("content") or "").strip()
+        if body:
+            transcript_parts.append(f"{role}: {body[:2500]}")
+    prompt = (
+        "Summarize this conversation into a concise, structured technical briefing preserving "
+        "key decisions, file paths changed, errors, and open next steps.\n\n"
+        + "\n\n".join(transcript_parts)
+    )
+    try:
+        url = f"{proxy_url}/v1beta/models/{quote(model, safe='')}:generateContent"
+        resp = requests.post(url, params={"key": proxy_key}, json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]}, timeout=90)
+        resp.raise_for_status()
+        parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        summary_text = "".join(str(p.get("text") or "") for p in parts).strip()
+        if not summary_text:
+            return jsonify({"error": "Model returned empty summary"}), 502
+        chat["summary"] = summary_text
+        if len(chat["messages"]) > 6:
+            chat["messages"] = chat["messages"][-4:]
+        _save_chat(chat)
+        return jsonify({"ok": True, "summary": summary_text, "chat": chat})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@chat_bp.route("/api/chat/stream", methods=["POST"])
+def api_chat_stream():
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "")
+    chat_id = str(data.get("chat_id") or "")
+    user_text = str(data.get("message") or "").strip()
+    attachments_in = data.get("attachments") or []
+    referenced_files = data.get("referenced_files") or []
+    referenced_skills = data.get("referenced_skills") or []
+    codex_account_id = str(data.get("codexAccountId") or "").strip()
+
+    proj = _find_project(proj_name)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    if not user_text and not attachments_in and not referenced_files:
+        return jsonify({"error": "Message is empty"}), 400
+
+    cfg = _load_chat_config()
+    model = str(data.get("model") or chat.get("model") or cfg["default_model"]).strip()
+    effort = str(data.get("effort") or chat.get("effort") or cfg["default_effort"]).lower()
+    access_mode = str(data.get("access_mode") or chat.get("access_mode") or cfg["default_access_mode"]).lower()
+    if access_mode not in ("full", "ask", "read"):
+        access_mode = "full"
+    enabled_tools = data.get("enabled_tools")
+    if not isinstance(enabled_tools, list):
+        enabled_tools = list(chat.get("enabled_tools") or cfg["default_enabled_tools"])
+    else:
+        enabled_tools = [str(x) for x in enabled_tools if isinstance(x, str)]
+
+    chat["model"] = model
+    chat["effort"] = effort
+    chat["access_mode"] = access_mode
+    chat["enabled_tools"] = enabled_tools
+
+    attachments: List[Dict[str, Any]] = []
+    for att in attachments_in:
+        if isinstance(att, dict) and att.get("type") in ("text", "image"):
+            attachments.append(att)
+
+    for rel in referenced_files[:15]:
+        fp = _resolve_safe_project_file(proj["path"], str(rel))
+        if fp:
+            built = _build_file_attachment(fp, display_name=f"@{rel}")
+            if built:
+                attachments.append(built)
+
+    all_skills = {s["name"].lower(): s for s in _load_skills()}
+    skill_blocks: List[Dict[str, str]] = []
+    for sk_name in referenced_skills[:6]:
+        sk = all_skills.get(str(sk_name).strip().lstrip("$").lower())
+        if sk:
+            skill_blocks.append({"name": sk["name"], "content": sk["content"]})
+
+    user_msg = {
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "role": "user",
+        "content": user_text,
+        "attachments": [
+            {k: v for k, v in a.items() if k != "data"} if a.get("type") == "image" else a
+            for a in attachments
+        ],
+        "skills": [s["name"] for s in skill_blocks],
+        "created_at": _now_iso(),
+    }
+    chat["messages"].append(user_msg)
+    if chat.get("title") in ("", "New chat") and user_text:
+        chat["title"] = _extract_auto_title(user_text)
+    _save_chat(chat)
+
+    run_id = f"r_{uuid.uuid4().hex[:10]}"
+    cancel_event = threading.Event()
+    run_state: Dict[str, Any] = {
+        "cancel": cancel_event,
+        "approvals": {},
+        "allow_all": False,
+    }
+    with _ACTIVE_RUNS_LOCK:
+        _ACTIVE_RUNS[run_id] = run_state
+
+    def generate() -> Generator[str, None, None]:
+        started = time.time()
+        is_codex = model.lower().startswith("codex:")
+        assistant_msg: Dict[str, Any] = {
+            "id": f"m_{uuid.uuid4().hex[:8]}",
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [],
+            "model": model,
+            "provider": "codex" if is_codex else "gemini",
+            "effort": effort,
+            "created_at": _now_iso(),
+            "elapsed_ms": 0,
+            "in_progress": True,
+            "status_text": "Starting…",
+        }
+        chat["messages"].append(assistant_msg)
+        last_checkpoint = [0.0]
+
+        def checkpoint(force: bool = False) -> None:
+            now = time.monotonic()
+            if force or now - last_checkpoint[0] >= 1.0:
+                assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+                _save_chat(chat)
+                last_checkpoint[0] = now
+
+        def status_event(text: str) -> str:
+            assistant_msg["status_text"] = text
+            checkpoint(force=True)
+            return _sse("status", {"text": text})
+
+        try:
+            checkpoint(force=True)
+            yield _sse("meta", {
+                "run_id": run_id,
+                "chat_id": chat["id"],
+                "title": chat["title"],
+                "model": model,
+                "provider": "codex" if is_codex else "gemini",
+                "effort": effort,
+                "access_mode": access_mode,
+                "assistant_id": assistant_msg["id"],
+            })
+
+            if is_codex:
+                raw_model_id = model.split(":", 1)[1].strip()
+                yield from _run_codex_app_server_turn(
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model_id=raw_model_id,
+                    effort=effort,
+                    access_mode=access_mode,
+                    cwd=proj["path"],
+                    user_text=user_text,
+                    attachments=attachments,
+                    skill_blocks=skill_blocks,
+                    codex_account_id=codex_account_id,
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
+                    save_chat_fn=_save_chat,
+                )
+            else:
+                get_proxy = _DEPS.get("get_gemini_proxy_config")
+                ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
+                load_gcli = _DEPS.get("load_gemini_cli_tools")
+                if not get_proxy:
+                    raise RuntimeError("Gemini proxy configuration helper not available.")
+                proxy_url, proxy_key, proxy_enabled = get_proxy()
+                if not proxy_enabled:
+                    raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
+                if ensure_proxy:
+                    running, st = ensure_proxy()
+                    if not running:
+                        raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
+
+                sys_inst = _build_system_instruction(proj, chat, skill_blocks)
+                history_copy = list(chat["messages"][:-1])
+                current_user_copy = dict(user_msg)
+                current_user_copy["attachments"] = attachments
+                history_copy.append(current_user_copy)
+                contents = _messages_to_gemini_contents(history_copy)
+
+                tools_decl: List[Dict[str, Any]] = []
+                gcli_mod = None
+                if enabled_tools:
+                    try:
+                        tools_decl = _get_gemini_tool_decls(enabled_tools, access_mode)
+                        gcli_mod = load_gcli() if load_gcli else None
+                    except Exception as exc:
+                        yield status_event(f"Tools unavailable: {exc}")
+
+                max_loops = int(cfg.get("max_tool_loops") or 15)
+                target_cwd = Path(proj["path"]) if (proj["path"] and os.path.isdir(proj["path"])) else BASE_DIR
+
+                for _loop_idx in range(max_loops):
+                    if cancel_event.is_set():
+                        break
+                    gen_cfg: Dict[str, Any] = {"temperature": 0.4}
+                    budget = _effort_to_thinking_budget(effort)
+                    if budget:
+                        gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
+                    payload: Dict[str, Any] = {
+                        "systemInstruction": {"parts": [{"text": sys_inst}]},
+                        "contents": contents,
+                        "generationConfig": gen_cfg,
+                    }
+                    if tools_decl:
+                        payload["tools"] = tools_decl
+
+                    function_calls: List[Dict[str, Any]] = []
+                    model_parts_raw: List[Dict[str, Any]] = []
+                    turn_text = ""
+
+                    yield status_event("Thinking…" if _loop_idx == 0 else "Continuing with tool results…")
+                    for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=240):
+                        if cancel_event.is_set():
+                            break
+                        for cand in chunk.get("candidates") or []:
+                            for part in (cand.get("content") or {}).get("parts") or []:
+                                if part.get("functionCall"):
+                                    function_calls.append(part["functionCall"])
+                                    model_parts_raw.append(part)
+                                elif part.get("text"):
+                                    if part.get("thought"):
+                                        continue
+                                    txt = str(part["text"])
+                                    turn_text += txt
+                                    assistant_msg["content"] += txt
+                                    checkpoint()
+                                    yield _sse("token", {"text": txt})
+
+                    if cancel_event.is_set() or not function_calls:
+                        break
+
+                    contents.append({"role": "model", "parts": model_parts_raw})
+                    response_parts: List[Dict[str, Any]] = []
+
+                    for fc in function_calls:
+                        if cancel_event.is_set():
+                            break
+                        tc_id = f"tc_{uuid.uuid4().hex[:8]}"
+                        t_name = str(fc.get("name") or "")
+                        t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+                        tc_record: Dict[str, Any] = {
+                            "id": tc_id,
+                            "name": t_name,
+                            "args": t_args,
+                            "status": "running",
+                            "result": "",
+                        }
+                        assistant_msg["tool_calls"].append(tc_record)
+                        checkpoint(force=True)
+
+                        if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
+                            tc_record["status"] = "denied"
+                            tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                            checkpoint(force=True)
+                            yield _sse("tool_result", tc_record)
+                            response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
+                            continue
+
+                        if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
+                            approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                            ev = threading.Event()
+                            with _ACTIVE_RUNS_LOCK:
+                                run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                            tc_record["status"] = "waiting_approval"
+                            tc_record["approval_id"] = approval_id
+                            checkpoint(force=True)
+                            yield _sse("approval_required", {
+                                "run_id": run_id,
+                                "approval_id": approval_id,
+                                "tool_call": tc_record,
+                            })
+                            ev.wait(timeout=300)
+                            with _ACTIVE_RUNS_LOCK:
+                                entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                            if entry.get("decision") != "allow" or cancel_event.is_set():
+                                tc_record["status"] = "denied"
+                                tc_record["result"] = "Denied by user."
+                                yield _sse("tool_result", tc_record)
+                                response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
+                                continue
+                            tc_record["status"] = "running"
+
+                        yield _sse("tool_start", tc_record)
+                        checkpoint(force=True)
+
+                        try:
+                            if gcli_mod is None and load_gcli:
+                                gcli_mod = load_gcli()
+                            result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                            tc_record["status"] = "done"
+                            tc_record["result"] = result_str[:24000]
+                        except Exception as exc:
+                            result_str = f"Error executing {t_name}: {exc}"
+                            tc_record["status"] = "error"
+                            tc_record["result"] = result_str
+
+                        checkpoint(force=True)
+                        yield _sse("tool_result", tc_record)
+                        response_parts.append({"functionResponse": {"name": t_name, "response": {"result": result_str[:16000]}}})
+
+                    if response_parts:
+                        contents.append({"role": "user", "parts": response_parts})
+                        if turn_text and not assistant_msg["content"].endswith("\n"):
+                            assistant_msg["content"] += "\n\n"
+                            yield _sse("token", {"text": "\n\n"})
+
+            assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            if cancel_event.is_set():
+                assistant_msg["stopped"] = True
+            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+                assistant_msg.pop("in_progress", None)
+                checkpoint(force=True)
+            else:
+                chat["messages"].remove(assistant_msg)
+
+            yield _sse("done", {
+                "run_id": run_id,
+                "assistant": assistant_msg,
+                "context_tokens": chat.get("context_tokens", 0),
+                "context_budget": cfg.get("context_budget_tokens", 128000),
+                "codex_thread_id": chat.get("codex_thread_id", ""),
+                "stopped": cancel_event.is_set(),
+                "title": chat["title"],
+                "usage": _load_usage_summary(),
+            })
+        except Exception as exc:
+            assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            assistant_msg["error"] = str(exc)
+            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+                assistant_msg.pop("in_progress", None)
+                checkpoint(force=True)
+            else:
+                if assistant_msg in chat.get("messages", []):
+                    chat["messages"].remove(assistant_msg)
+                _save_chat(chat)
+            yield _sse("error", {"message": str(exc), "run_id": run_id})
+        finally:
+            if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
+                assistant_msg.pop("in_progress", None)
+                assistant_msg["interrupted"] = True
+                for tc in assistant_msg.get("tool_calls", []):
+                    if tc.get("status") in ("running", "waiting_approval"):
+                        tc["status"] = "interrupted"
+                checkpoint(force=True)
+            with _ACTIVE_RUNS_LOCK:
+                _ACTIVE_RUNS.pop(run_id, None)
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )

@@ -56,6 +56,7 @@
     
     <!-- Xterm.js CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}" />
     
     <style>
         :root {
@@ -3310,6 +3311,9 @@
                     </div>
                 </div>
                 <button class="action-btn agent-session-picker-trigger" id="agent-session-picker-btn" onclick="openAgentSessionPicker()" title="Browse saved chats or start a new agent session" aria-label="Browse saved agent chats" aria-haspopup="dialog" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M21.928 11.607c-.202-.488-.635-.605-.928-.633V8c0-1.103-.897-2-2-2h-6V4.61c.305-.274.5-.668.5-1.11a1.5 1.5 0 0 0-3 0c0 .442.195.836.5 1.11V6H5c-1.103 0-2 .897-2 2v2.997l-.082.006A1 1 0 0 0 1.99 12v2a1 1 0 0 0 1 1H3v5c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2v-5a1 1 0 0 0 1-1v-1.938a1.006 1.006 0 0 0-.072-.455zM5 20V8h14l.001 3.996L19 12v2l.001.005.001 5.995H5z"></path><ellipse cx="8.5" cy="12" rx="1.5" ry="2"></ellipse><ellipse cx="15.5" cy="12" rx="1.5" ry="2"></ellipse><path d="M8 16h8v2H8z"></path></svg></button>
+                <button class="action-btn" id="tui-chat-toggle-btn" onclick="toggleTUIChatView()" title="Toggle integrated AI Chat (Gemini CLI & Codex app-server)" aria-label="Toggle integrated AI Chat" style="height:34px; width:34px; padding:0; display:flex; align-items:center; justify-content:center; background-color:var(--bg-sidebar); border:1px solid rgba(56,189,248,0.38); border-radius:8px; cursor:pointer; color:#38bdf8; transition:all 0.2s;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </button>
                 <div id="workspace-header-reorderable-actions" role="group" aria-label="Draggable workspace actions" title="Drag buttons to change their order"><button class="action-btn workspace-header-reorderable-action" draggable="true" id="rclone-btn" onclick="toggleRclonePopover(event)" title="Rclone — sync workspace to/from remote" aria-label="Rclone sync" style="height:34px; width:34px; padding:0; display:flex; align-items:center; justify-content:center; background-color:var(--bg-sidebar); border:1px solid rgba(148,163,184,0.35); border-radius:8px; cursor:pointer; color:#94a3b8; transition:all 0.2s;">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
                 </button>
@@ -3459,6 +3463,66 @@
         <div class="terminal-container-wrapper" id="terminal-wrapper" style="display: none; flex-direction: column;">
             <div id="workspace-bar" class="hidden"></div>
             <div id="terminal-parent" style="flex: 1; min-height: 0;"></div>
+        </div>
+
+        <!-- Integrated Chat Panel (Gemini CLI proxy + Codex app-server harness) -->
+        <div id="tui-chat-panel" aria-label="Integrated AI Chat">
+            <aside class="tchat-threads" id="tchat-threads">
+                <div class="tchat-threads-header">
+                    <span class="tchat-threads-title" id="tchat-project-label">Chats</span>
+                    <button type="button" class="tchat-new-btn" id="tchat-new-btn" title="Start a new chat">+ New</button>
+                </div>
+                <div class="tchat-thread-list" id="tchat-thread-list"></div>
+            </aside>
+            <section class="tchat-main">
+                <div class="tchat-topbar">
+                    <div class="tchat-topbar-left">
+                        <button type="button" class="tchat-icon-btn" id="tchat-toggle-threads-btn" title="Toggle chat list">☰</button>
+                        <span class="tchat-active-title" id="tchat-active-title">Chat</span>
+                    </div>
+                    <div class="tchat-topbar-actions">
+                        <button type="button" class="tchat-icon-btn" id="tchat-refresh-models-btn" title="Refresh Gemini & Codex models">↻ Models</button>
+                        <button type="button" class="tchat-icon-btn" id="tchat-summ-btn" title="Summarize older messages">Summarize</button>
+                        <button type="button" class="tchat-icon-btn" id="tchat-back-terminal-btn" title="Switch back to Terminal">&gt;_ Terminal</button>
+                    </div>
+                </div>
+                <div class="tchat-messages" id="tchat-messages"></div>
+                <div class="tchat-composer-wrap">
+                    <div class="tchat-composer">
+                        <div class="tchat-ac" id="tchat-ac"></div>
+                        <div class="tchat-chips" id="tchat-composer-chips"></div>
+                        <textarea id="tchat-input" rows="2" placeholder="Ask anything… (@ files, $ skills, / commands, Ctrl+V image)"></textarea>
+                        <div class="tchat-composer-footer">
+                            <div class="tchat-footer-left">
+                                <input type="file" id="tchat-file-input" multiple style="display:none;" />
+                                <button type="button" class="tchat-ctrl-btn" id="tchat-attach-btn" title="Attach file or image">📎</button>
+                                <button type="button" class="tchat-ctrl-btn tools-btn" id="tchat-tools-btn" title="Configure Gemini CLI tools">
+                                    <span>🔧</span><span id="tchat-tools-count">0</span>
+                                </button>
+                                <select id="tchat-mode-select" class="tchat-select mode-full" title="Execution & approval mode">
+                                    <option value="full">Full access</option>
+                                    <option value="ask">Ask approval</option>
+                                    <option value="read">Read-only</option>
+                                </select>
+                            </div>
+                            <div class="tchat-footer-right">
+                                <select id="tchat-model-select" class="tchat-select" title="Model (Gemini CLI or Codex app-server)"></select>
+                                <select id="tchat-effort-select" class="tchat-select" title="Reasoning effort">
+                                    <option value="low">Low</option>
+                                    <option value="medium" selected>Medium</option>
+                                    <option value="high">High</option>
+                                    <option value="xhigh">XHigh</option>
+                                </select>
+                                <span class="tchat-pill ctx" id="tchat-ctx-pill" title="Estimated context window usage">0% ctx</span>
+                                <span class="tchat-pill usage" id="tchat-usage-pill" title="Today's Gemini CLI requests">0/200</span>
+                                <button type="button" class="tchat-send-btn" id="tchat-send-btn" title="Send (Enter)" aria-label="Send message">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
         </div>
         <div id="subprocess-monitor" style="height: 28px; min-height: 28px; flex-shrink: 0; background-color: var(--bg-sidebar); border-top: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-family: monospace; font-size: 0.72rem; color: var(--text-secondary); user-select: none;">
                 <div style="display: flex; align-items: center; gap: 16px;">
@@ -29090,5 +29154,27 @@ Always wrap your **entire response** in a single markdown code block.`;
             completeRestartProgress();
         };
     </script>
+    <div class="modal-overlay" id="tchat-tools-modal" role="dialog" aria-modal="true" aria-label="Chat Tools Manager">
+        <div class="modal-content" style="max-width:640px;width:92vw;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <h3 style="margin:0;font-size:1rem;">Gemini CLI Tools</h3>
+                <button type="button" class="action-btn" onclick="document.getElementById('tchat-tools-modal').classList.remove('show')" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;">✕</button>
+            </div>
+            <input type="text" id="tchat-tools-search" class="form-input" placeholder="Search tools by name, description, or category…" style="width:100%;margin-bottom:10px;padding:7px 10px;box-sizing:border-box;" />
+            <div class="tchat-tools-grid" id="tchat-tools-grid"></div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="tchat-usage-modal" role="dialog" aria-modal="true" aria-label="Gemini CLI Usage">
+        <div class="modal-content" style="max-width:520px;width:92vw;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <h3 style="margin:0;font-size:1rem;">Gemini CLI Usage</h3>
+                <button type="button" class="action-btn" onclick="document.getElementById('tchat-usage-modal').classList.remove('show')" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;">✕</button>
+            </div>
+            <div id="tchat-usage-body"></div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='chat.js') }}"></script>
 </body>
 </html>

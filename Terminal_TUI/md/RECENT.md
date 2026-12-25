@@ -1,4 +1,14 @@
 # Recent Development Log
+## [2026-12-25] - Integrated Chat GUI (Gemini CLI + Codex App-Server Harness)
+
+- Added a zero-build integrated Chat view inside Terminal TUI (`#tui-chat-toggle-btn` in the workspace header next to the agent session picker, switching `#terminal-wrapper` ↔ `#tui-chat-panel` per active workspace).
+- Added Flask blueprint `chat_backend.py` registered from `app.py` with project-scoped threads stored in `Project_data/<project>/chats/*.json`, file/image uploads (`chat_uploads/`), `@` project file search, `$` Gemini CLI skills, `/` commands (`/new`, `/reset`, `/summ`, `/tool`, `/usage`, `/effort`, `/folder`), Tools Manager, and Gemini CLI usage summary.
+- **Gemini models** route through the local `Gemini_CLI` failover proxy (`streamGenerateContent`) with `FUNCTIONS`/`execute_tool()` and Full access / Ask approval / Read-only modes.
+- **Codex models** bypass `Gemini_CLI`'s `codex:*` proxy and connect directly to the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol as T3 Code), supporting `model/list`, persistent `thread/start` + `thread/resume`, streaming `item/agentMessage/delta`, native `localImage` input, live tool cards (`commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`), inline approval requests (`Ask approval`), and `turn/interrupt`. Respects `~/.terminal_tui/codex_profile.ps1` / selected Codex account ID.
+- Added `static/chat.css` and `static/chat.js`, plus minimal HTML hooks in `templates/index.html`. Fixed `tools.json` list-format parsing and `account_usage.json` `today_date`/`today`/`total` parsing in `chat_backend.py`.
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/RECENT.md`. **Added:** `chat_backend.py`, `static/chat.css`, `static/chat.js`.
+
 ## [2026-12-25] - Per-Workspace Project File Icons
 
 - Added a searchable picker for SVG, PNG, and ICO files in a workspace project. Clicking the workspace marker in the sidebar or selector opens the picker; the selected icon appears in both places, and **Use dot** restores the default marker.

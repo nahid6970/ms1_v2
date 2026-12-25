@@ -411,7 +411,7 @@
       "bookmarks": []
     },
     {
-      "name": "Default",
+      "name": "User",
       "path": "C:\\Users\\nahid",
       "pinned": false,
       "theme": {
@@ -607,7 +607,8 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": [],
-      "gitRemote": "https://github.com/nahid6970/speed-hack"
+      "gitRemote": "https://github.com/nahid6970/speed-hack",
+      "iconPath": "src-tauri/icons/icon.ico"
     },
     {
       "name": "Code Merger",
@@ -810,7 +811,8 @@
         "pathColor": "#94a3b8",
         "accentColor": "#2563eb"
       },
-      "bookmarks": []
+      "bookmarks": [],
+      "iconPath": "static/favicon.svg"
     },
     {
       "name": "Gallery",
@@ -876,7 +878,8 @@
       "bookmarks": [],
       "androidPath": "",
       "gitRemote": "",
-      "hideGitInit": false
+      "hideGitInit": false,
+      "iconPath": "ahk.svg"
     },
     {
       "name": "Button Generator",
@@ -1110,7 +1113,8 @@
       "bookmarks": [],
       "gitRemote": "",
       "androidPath": "",
-      "hideGitInit": false
+      "hideGitInit": false,
+      "iconPath": "icon.svg"
     },
     {
       "name": "Rclone Status",
