@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Open Chat File Links With the Appropriate App
+
+- Chat `file://` links now use a project-scoped backend route that rejects paths outside the active project.
+- HTML files open in a new Google Chrome tab; other files open through their registered Windows default app instead of downloading through the embedded chat window.
+
+**Files Modified:** `chat_backend.py`, `static/chat.js`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Add Pi AI Agent Models to Integrated Chat
 
 - Added Pi CLI model discovery to the chat model picker using the installed `pi --list-models` catalog, preserving provider/model ids so existing Pi authentication and provider configuration are used.
