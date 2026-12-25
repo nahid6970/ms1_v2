@@ -3,5 +3,7 @@
     "gemini": true,
     "codex": true,
     "pi": true
-  }
+  },
+  "pi_auto_continue_truncated": true,
+  "pi_auto_continue_overload": true
 }
