@@ -1,6 +1,7 @@
 # Recent Development Log
 ## [2026-12-25] - ChatBOX-Style Dropdowns, KaTeX Math & Syntax Highlighting in Integrated Chat
 
+- Replaced the emoji attach/tools buttons with `ChatBOX`'s inline SVG paperclip (`#tchat-attach-btn`) and blue hammer + count pill (`#tchat-tools-btn` / `#tchat-tools-count`).
 - Replaced native `<select>` controls for Model, Reasoning Effort, and Approval/Access Mode with ChatBOX-style floating popovers (`#tchat-model-btn` + two-pane `#tchat-model-picker-menu` with Favorites/Codex/Gemini rail, live search, star favorites persisted in `localStorage`, and `Ctrl+1..9`; `#tchat-effort-btn` and `#tchat-mode-btn` with `#tchat-dropdown-menu` and red/amber/blue access styling).
 - Copied `static/icon-codex.svg` and `static/icon-gemini.svg` from `ChatBOX` for model/provider icons.
 - Added pinned KaTeX `0.16.22` (`auto-render`) with ChatBOX's `normalizeMathDelimiters()` helper (supports `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, `$$$...$$$`, escaped `\$`, and common undelimited Gemini LaTeX commands while keeping code blocks literal) plus scrollable `.katex-display` panels.

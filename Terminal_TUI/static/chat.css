@@ -629,31 +629,48 @@
     flex-wrap: wrap;
 }
 
-.tchat-ctrl-btn {
-    height: 26px;
-    padding: 0 8px;
-    border-radius: 6px;
-    border: 1px solid var(--border-color);
-    background: var(--bg-card);
-    color: var(--text-secondary);
-    font-size: 0.72rem;
-    cursor: pointer;
+.tchat-icon-ctrl {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    color: #9ca3af;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.tchat-icon-ctrl:hover { background: #1e222a; color: #f3f4f6; }
+.tchat-icon-ctrl svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+.tchat-icon-badge {
+    min-width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    background: #2563eb;
+    color: #fff;
+    border-radius: 999px;
+    box-shadow: 0 0 0 1px #111827;
+}
+#tchat-tools-btn {
+    width: auto;
+    min-width: 58px;
+    padding: 0 7px;
     gap: 5px;
-    transition: all 0.12s ease;
+    color: #dbeafe;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(96, 165, 250, 0.3);
 }
-
-.tchat-ctrl-btn:hover {
-    color: var(--text-primary);
-    border-color: rgba(148,163,184,.45);
-}
-
-.tchat-ctrl-btn.tools-btn {
-    color: #93c5fd;
-    border-color: rgba(59,130,246,.4);
-    background: rgba(37,99,235,.12);
-}
+#tchat-tools-btn:hover { color: #fff; background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.55); }
+#tchat-tools-btn svg { color: #93c5fd; }
 
 .tchat-select-btn {
     display: inline-flex;
