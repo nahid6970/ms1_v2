@@ -1,0 +1,2275 @@
+{
+  "projects": [
+    {
+      "name": "Terminal TUI",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI",
+      "pinned": true,
+      "theme": {
+        "background": "#212121",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#525252",
+        "scrollbarColor": "#ffffff",
+        "scrollbarIdleColor": "#ffffff"
+      },
+      "cardTheme": {
+        "bgColor": "#000610",
+        "textColor": "#00ffcc",
+        "pathColor": "#ff0055",
+        "accentColor": "#ffe600"
+      },
+      "bookmarks": [
+        {
+          "command": "python C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py --password 182358 --max-output-tokens 65536",
+          "global": true,
+          "name": " myGG",
+          "windowTitle": "",
+          "displayOrder": 0,
+          "color": "#3be365",
+          "iconSvg": "",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "agy --dangerously-skip-permissions -c",
+          "global": true,
+          "name": "Antigravity",
+          "windowTitle": "",
+          "displayOrder": 3,
+          "color": "#f7fb32",
+          "iconSvg": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><title>Antigravity</title><mask height=\"23\" id=\"lobe-icons-antigravity-0-_R_0_\" maskUnits=\"userSpaceOnUse\" width=\"24\" x=\"0\" y=\"1\"><path d=\"M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z\" fill=\"#fff\"></path></mask><g mask=\"url(#lobe-icons-antigravity-0-_R_0_)\"><g filter=\"url(#lobe-icons-antigravity-1-_R_0_)\"><path d=\"M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z\" fill=\"#FFE432\"></path></g><g filter=\"url(#lobe-icons-antigravity-2-_R_0_)\"><path d=\"M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-3-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-4-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-5-_R_0_)\"><path d=\"M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-6-_R_0_)\"><path d=\"M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-7-_R_0_)\"><path d=\"M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z\" fill=\"#FBBC04\"></path></g><g filter=\"url(#lobe-icons-antigravity-8-_R_0_)\"><path d=\"M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-9-_R_0_)\"><path d=\"M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z\" fill=\"#749BFF\"></path></g><g filter=\"url(#lobe-icons-antigravity-10-_R_0_)\"><path d=\"M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-11-_R_0_)\"><path d=\"M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z\" fill=\"#FFEE48\"></path></g></g><defs><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"17.587\" id=\"lobe-icons-antigravity-1-_R_0_\" width=\"19.838\" x=\"-3.288\" y=\"-11.917\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"1.117\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"38.565\" id=\"lobe-icons-antigravity-2-_R_0_\" width=\"38.9\" x=\"4.251\" y=\"-13.493\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"5.4\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-3-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-4-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.595\" id=\"lobe-icons-antigravity-5-_R_0_\" width=\"36.632\" x=\"-19.099\" y=\"-10.278\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"34.087\" id=\"lobe-icons-antigravity-6-_R_0_\" width=\"33.533\" x=\".981\" y=\"8.758\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.363\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"35.276\" id=\"lobe-icons-antigravity-7-_R_0_\" width=\"35.978\" x=\"-6.143\" y=\"-21.659\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.954\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"46.523\" id=\"lobe-icons-antigravity-8-_R_0_\" width=\"45.114\" x=\"-11.96\" y=\"-.46\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.531\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"24.054\" id=\"lobe-icons-antigravity-9-_R_0_\" width=\"25.094\" x=\"10.485\" y=\".58\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.159\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"30.007\" id=\"lobe-icons-antigravity-10-_R_0_\" width=\"33.508\" x=\"5.833\" y=\"-12.467\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"2.669\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"26.151\" id=\"lobe-icons-antigravity-11-_R_0_\" width=\"22.194\" x=\"-8.355\" y=\"-8.876\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.303\"></feGaussianBlur></filter></defs></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "codex --dangerously-bypass-approvals-and-sandbox resume",
+          "global": true,
+          "name": "Codex",
+          "windowTitle": "",
+          "displayOrder": 1,
+          "color": "#85c4ff",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"currentColor\" fill-rule=\"evenodd\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" style=\"display: block; width: 16px; height: 16px; flex: 0 0 16px;\"><path clip-rule=\"evenodd\" d=\"M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z\"/></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "kiro-cli chat --trust-all-tools --resume",
+          "global": true,
+          "name": "Kiro-Cli",
+          "windowTitle": "",
+          "displayOrder": 2,
+          "color": "#b576d6",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\" width=\"16\" height=\"16\" aria-hidden=\"true\" focusable=\"false\" style=\"display: block; width: 16px; height: 16px; flex: 0 0 16px;\"><path d=\"M18.8 0H5.2A5.2 5.2 0 000 5.2v13.6A5.2 5.2 0 005.2 24h13.6a5.2 5.2 0 005.2-5.2V5.2A5.2 5.2 0 0018.8 0z\" fill=\"#9046FF\"/><path d=\"M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001z\" fill=\"#fff\"/><path d=\"M12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z\" fill=\"#000\"/></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "npx -y convex@latest dev",
+          "global": true,
+          "name": "convex",
+          "windowTitle": "",
+          "displayOrder": 4,
+          "color": "#ee342f",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"31 31.5 122 125\" width=\"16\" height=\"16\" aria-hidden=\"true\" focusable=\"false\" style=\"display: block; width: 16px; height: 16px; flex: 0 0 16px;\"><path d=\"M108.092 130.021C126.258 128.003 143.385 118.323 152.815 102.167C148.349 142.128 104.653 167.385 68.9858 151.878C65.6992 150.453 62.8702 148.082 60.9288 145.034C52.9134 132.448 50.2786 116.433 54.0644 101.899C64.881 120.567 86.8748 132.01 108.092 130.021Z\" fill=\"#F3B01C\"/><path d=\"M53.4012 90.1735C46.0375 107.191 45.7186 127.114 54.7463 143.51C22.9759 119.608 23.3226 68.4578 54.358 44.7949C57.2286 42.6078 60.64 41.3097 64.2178 41.1121C78.9312 40.336 93.8804 46.0225 104.364 56.6193C83.0637 56.831 62.318 70.4756 53.4012 90.1735Z\" fill=\"#8D2676\"/><path d=\"M114.637 61.8552C103.89 46.8701 87.0686 36.6684 68.6387 36.358C104.264 20.1876 148.085 46.4045 152.856 85.1654C153.3 88.7635 152.717 92.4322 151.122 95.6775C144.466 109.195 132.124 119.679 117.702 123.559C128.269 103.96 126.965 80.0151 114.637 61.8552Z\" fill=\"#EE342F\"/></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "net stop winnat",
+          "global": true,
+          "name": "net stop winnat",
+          "windowTitle": "",
+          "displayOrder": 11,
+          "color": "",
+          "iconSvg": "",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "explorer .",
+          "global": true,
+          "name": "Explorer",
+          "windowTitle": "",
+          "displayOrder": 7,
+          "color": "#fed45a",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xml:space=\"preserve\" viewBox=\"0 0 512 512\"><linearGradient id=\"file-explorer_svg__a\" x1=\"256.25\" x2=\"256.25\" y1=\"286.85\" y2=\"385.85\" gradientTransform=\"translate(0 -254.85)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\".46\" style=\"stop-color:#e09f00\"/><stop offset=\"1\" style=\"stop-color:#bb8500\"/></linearGradient><path d=\"M.5 131V54.2C.5 42 10.4 32 22.7 32h133c12.3 0 25 9.5 51.7 47.6h278.9c14.2 0 25.7 8.8 25.7 23V131z\" style=\"fill:url(#file-explorer_svg__a)\"/><linearGradient id=\"file-explorer_svg__b\" x1=\"0\" x2=\"512\" y1=\"538.971\" y2=\"538.971\" gradientTransform=\"translate(0 -254.85)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" style=\"stop-color:#ffe28e\"/><stop offset=\"1\" style=\"stop-color:#ffcf48\"/></linearGradient><path d=\"M0 135.8c0-13.2 10.7-23.9 23.9-23.9h138.3c15 0 46.3-22.8 45.9-23.1-.3-.3 211.9-.1 281.8 0 12.2 0 22.1 9.9 22.1 22.1v345.8c0 12.7-10.3 22.9-22.9 22.9H23.4C10.5 479.6 0 469.1 0 456.2z\" style=\"fill:url(#file-explorer_svg__b)\"/><linearGradient id=\"file-explorer_svg__c\" x1=\"51.552\" x2=\"473.105\" y1=\"338.251\" y2=\"759.831\" gradientTransform=\"translate(0 -254.85)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" style=\"stop-color:#ffd65e\"/><stop offset=\".26\" style=\"stop-color:#fed45a\"/><stop offset=\".46\" style=\"stop-color:#fdd151\"/><stop offset=\".64\" style=\"stop-color:#fccb40\"/><stop offset=\".81\" style=\"stop-color:#f9c229\"/><stop offset=\".97\" style=\"stop-color:#f6b70c\"/><stop offset=\"1\" style=\"stop-color:#f6b505\"/></linearGradient><path d=\"M0 145.6c0-14.2 11.5-25.7 25.7-25.7h136.4c15 0 46.3-22.8 45.9-23.1-.3-.3 211.9-.1 281.8 0 12.2 0 22.1 9.9 22.1 22.1v337.8c0 12.7-10.3 22.9-22.9 22.9H23.4C10.5 479.6 0 469.1 0 456.2z\" style=\"fill:url(#file-explorer_svg__c)\"/><linearGradient id=\"file-explorer_svg__d\" x1=\"167.598\" x2=\"332.579\" y1=\"556.638\" y2=\"792.299\" gradientTransform=\"translate(0 -254.85)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" style=\"stop-color:#1391dd\"/><stop offset=\".28\" style=\"stop-color:#118cd8\"/><stop offset=\".6\" style=\"stop-color:#0b7dcc\"/><stop offset=\".94\" style=\"stop-color:#0166b7\"/><stop offset=\"1\" style=\"stop-color:#0062b4\"/></linearGradient><path d=\"M146.4 335.6h218.8c32.2 0 58.3 26.1 58.3 58.3v86H88v-86c0-32.1 26.2-58.3 58.4-58.3\" style=\"fill:url(#file-explorer_svg__d)\"/><path d=\"M350.4 409.9H159.8c-1.7 0-3-1.3-3-3s1.3-3 3-3h190.6c1.7 0 3 1.3 3 3s-1.3 3-3 3\" style=\"fill:#114a8b\"/></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": ".\\gradlew.bat :app:assembleDebug",
+          "global": true,
+          "name": "Gradlew",
+          "windowTitle": "",
+          "displayOrder": 5,
+          "color": "#32de84",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xml:space=\"preserve\" viewBox=\"0.03 112.41 512 287.17\"><path d=\"m447.9 460.9 42.5-73.6c2.4-4.1.9-9.4-3.1-11.8-4.1-2.4-9.4-1-11.7 3.1l-43 74.5c-32.8-15-69.8-23.4-109.5-23.4s-76.7 8.4-109.5 23.4l-43-74.5c-2.4-4.1-7.6-5.5-11.8-3.1-4.1 2.4-5.5 7.6-3.1 11.8l42.5 73.6C124.8 500.6 75.2 574.7 67 661.5h512c-8.2-86.8-57.8-160.9-131.1-200.6M205.4 589.6c-11.9 0-21.5-9.6-21.5-21.5s9.6-21.5 21.5-21.5 21.5 9.6 21.5 21.5c0 11.8-9.6 21.5-21.5 21.5m235.1 0c-11.9 0-21.5-9.6-21.5-21.5s9.6-21.5 21.5-21.5 21.5 9.6 21.5 21.5c0 11.8-9.7 21.5-21.5 21.5\" style=\"fill:#32de84\" transform=\"translate(-66.97 -261.92)\"/></svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "{{field:Second}}..1 | ForEach-Object { Write-Host $_; Start-Sleep -Seconds {{field:Duration For Each}} }",
+          "global": true,
+          "name": "Testing",
+          "windowTitle": "",
+          "displayOrder": 12,
+          "color": "",
+          "iconSvg": "",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "function pkill { param([Parameter(Mandatory=$true)][string]$Name); $processes = Get-Process | Where-Object { $_.Name -like \"*$Name*\" }; if ($processes) { $processes | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop; Write-Host \"Killed: $($_.Name) (PID: $($_.Id))\" -ForegroundColor Green } catch { Write-Host \"Failed to kill: $($_.Name) (PID: $($_.Id)) - $_\" -ForegroundColor Red } } } else { Write-Host \"No process found matching '$Name'\" -ForegroundColor Yellow } }; pkill -Name \"[[App Name]]\"",
+          "global": true,
+          "name": "Kill App",
+          "windowTitle": "",
+          "displayOrder": 9,
+          "color": "",
+          "iconSvg": "<svg viewBox=\"0 0 20 20\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools --> <path fill=\"#FB3232\" fill-rule=\"evenodd\" d=\"M5.781 4.414a7 7 0 019.62 10.039l-9.62-10.04zm-1.408 1.42a7 7 0 009.549 9.964L4.373 5.836zM10 1a9 9 0 100 18 9 9 0 000-18z\"></path> </g></svg>",
+          "iconHoverMap": {}
+        }
+      ],
+      "category": "Tool",
+      "rclone": {
+        "dest": "",
+        "ignorelist": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status\\ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10"
+      },
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false,
+      "iconPath": "static/app-icon.svg",
+      "orderLocked": true
+    },
+    {
+      "name": "my3code",
+      "path": "C:\\Users\\nahid\\t3code",
+      "androidPath": "",
+      "category": "",
+      "pinned": true,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [
+        {
+          "command": "vp run dist:desktop:win:x64",
+          "global": false,
+          "name": "V++ Build",
+          "windowTitle": "",
+          "displayOrder": 8,
+          "color": "#778eff",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"7.39 15.44 151.16 137.9\">\n<path d=\"M120.831 57.2543L84.693 109.505C84.3099 110.059 83.7558 110.474 83.1148 110.687C82.4738 110.9 81.7809 110.898 81.1412 110.684C80.5015 110.469 79.95 110.052 79.5702 109.497C79.1905 108.941 79.0032 108.277 79.037 107.606L80.4833 78.7582L57.1343 73.8064C56.6353 73.7007 56.1704 73.474 55.7807 73.1465C55.391 72.8191 55.0885 72.4009 54.9001 71.929C54.7117 71.4571 54.6432 70.9461 54.7006 70.4412C54.758 69.9364 54.9395 69.4532 55.2291 69.0345L91.3675 16.7837C91.7507 16.2294 92.3048 15.8145 92.9458 15.6018C93.5869 15.3891 94.2798 15.3902 94.9196 15.6051C95.5593 15.8199 96.1109 16.2367 96.4906 16.7923C96.8703 17.3478 97.0575 18.0117 97.0236 18.6833L95.5773 47.5314L118.926 52.4828C119.425 52.5885 119.89 52.8152 120.28 53.1426C120.67 53.4701 120.972 53.8883 121.16 54.3602C121.349 54.8321 121.417 55.3431 121.36 55.8479C121.303 56.3528 121.121 56.836 120.831 57.2547L120.831 57.2543Z\" fill=\"#FCC72B\"/>\n<path d=\"M82.9866 153.343C82.0254 153.344 81.0735 153.156 80.1855 152.788C79.2975 152.42 78.4909 151.88 77.8122 151.2L43.6658 117.056C42.2998 115.683 41.5341 113.824 41.5366 111.887C41.5392 109.95 42.3098 108.092 43.6796 106.723C45.0493 105.353 46.9064 104.582 48.8435 104.579C50.7807 104.577 52.6399 105.342 54.0134 106.708L82.9866 135.678L146.105 72.5626C147.481 71.2088 149.336 70.4536 151.266 70.4615C153.197 70.4693 155.046 71.2396 156.41 72.6045C157.775 73.9695 158.546 75.8184 158.554 77.7487C158.561 79.679 157.806 81.5342 156.452 82.9101L88.1597 151.2C87.4811 151.881 86.6747 152.42 85.7869 152.788C84.8992 153.156 83.9475 153.344 82.9866 153.343Z\" fill=\"#729B1B\"/>\n<path d=\"M82.9572 153.343C83.9184 153.344 84.8703 153.156 85.7583 152.788C86.6463 152.42 87.4528 151.88 88.1316 151.2L122.278 117.056C123.644 115.683 124.41 113.824 124.407 111.887C124.405 109.95 123.634 108.092 122.264 106.723C120.894 105.353 119.037 104.582 117.1 104.579C115.163 104.577 113.304 105.342 111.93 106.708L82.9572 135.678L19.8389 72.5626C18.4629 71.2088 16.6077 70.4536 14.6775 70.4615C12.7472 70.4693 10.8982 71.2396 9.53331 72.6045C8.16839 73.9695 7.39811 75.8184 7.39025 77.7487C7.38239 79.679 8.13759 81.5342 9.49135 82.9101L77.784 151.2C78.4627 151.881 79.2691 152.42 80.1568 152.788C81.0446 153.156 81.9963 153.344 82.9572 153.343Z\" fill=\"#729B1B\" fill-opacity=\"0.5\"/>\n</svg>",
+          "iconHoverMap": {}
+        },
+        {
+          "command": "5..1 | ForEach-Object { Write-Host $_; Start-Sleep -Seconds 1 }",
+          "global": true,
+          "name": "Countdown",
+          "windowTitle": "",
+          "displayOrder": 10,
+          "color": "",
+          "iconSvg": "<svg fill=\"#00A66C\" role=\"img\" viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><title>Stagetimer</title><path d=\"M12.127 2.639c0 .821.662 1.475 1.464 1.644a7.832 7.832 0 0 1 6.201 7.666c0 4.326-3.499 7.833-7.815 7.833a7.767 7.767 0 0 1-3.932-1.062c-.716-.419-1.66-.372-2.207.253l-.794.906c-.549.625-.491 1.586.196 2.053A11.946 11.946 0 0 0 11.977 24C18.617 24 24 18.605 24 11.949 24 5.86 19.495.826 13.644.013c-.829-.116-1.517.571-1.517 1.411v1.215ZM2.01 15.376c-.8.27-1.236 1.135-.866 1.886.255.518.546 1.016.871 1.492.473.693 1.449.752 2.085.202l.921-.797c.636-.551.686-1.502.26-2.224l-.035-.06c-.419-.726-1.277-1.158-2.077-.889l-1.159.39Zm-.322-1.384c-.807.162-1.6-.369-1.658-1.198-.04-.571-.04-1.143 0-1.714.058-.829.851-1.36 1.658-1.198l1.168.233c.807.162 1.316.957 1.312 1.788v.068c.004.831-.505 1.626-1.312 1.787l-1.168.234Z\"/></svg>",
+          "iconHoverMap": {}
+        }
+      ],
+      "gitRemote": "https://github.com/nahid6970/my3code.git",
+      "hideGitInit": false,
+      "rclone": {
+        "dest": "gu:/my3code",
+        "androidSource": "",
+        "androidPullOnly": true,
+        "ignorelist": "C:/Users/nahid/t3code/ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": true,
+          "--dry-run": false,
+          "--drive-acknowledge-abuse": true
+        },
+        "transfers": "10"
+      },
+      "iconPath": "apps/web/dist/apple-touch-icon.png",
+      "orderLocked": true
+    },
+    {
+      "name": "md files",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\md",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "orderLocked": false
+    },
+    {
+      "name": "ChatBOX",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\ChatBOX",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "iconPath": ""
+    },
+    {
+      "name": "Gemini CLI",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI",
+      "category": "GG",
+      "pinned": true,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "ms1_v2",
+      "path": "C:\\Users\\nahid\\delta\\ms1",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/ms1_v2.git"
+    },
+    {
+      "name": "Statusbar",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\statusbar",
+      "category": "",
+      "pinned": true,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "job-search",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "orderLocked": false
+    },
+    {
+      "name": "mycell - 5018",
+      "path": "C:\\@delta\\ms1\\flask\\5018_cell",
+      "pinned": true,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#4478c9",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#ffffff"
+      },
+      "bookmarks": [],
+      "category": "Flask",
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false,
+      "iconPath": "static/favicon.svg"
+    },
+    {
+      "name": "Default",
+      "path": "C:\\Users\\nahid",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "",
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": true
+    },
+    {
+      "name": "Runner",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Runner",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Github Manager",
+      "path": "C:\\@delta\\ms1\\tools\\Github\\gitManager",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Delta",
+      "path": "C:\\Users\\nahid\\delta",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "rclone": {
+        "dest": "gu:/delta_main/",
+        "ignorelist": "C:/Users/nahid/delta/ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false,
+          "--drive-acknowledge-abuse": false
+        },
+        "transfers": "10",
+        "androidSource": "/storage/emulated/0/delta",
+        "androidPullOnly": true
+      },
+      "gitRemote": "",
+      "hideGitInit": true,
+      "androidPath": "/storage/emulated/0/delta"
+    },
+    {
+      "name": "MS1",
+      "path": "C:\\@delta\\ms1",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/ms1.git",
+      "rclone": {
+        "dest": "gu:/ms1",
+        "ignorelist": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status\\ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10",
+        "androidSource": "/ms1",
+        "androidPullOnly": false
+      },
+      "androidPath": "ms1",
+      "hideGitInit": false
+    },
+    {
+      "name": "db",
+      "path": "C:\\@delta\\db",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "rclone": {
+        "dest": "gu:/db",
+        "ignorelist": "C:/@delta/db/ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10",
+        "androidSource": "/db",
+        "androidPullOnly": true
+      },
+      "gitRemote": "https://github.com/nahid6970/db.git",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "msBackups",
+      "path": "C:\\@delta\\msBackups",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "rclone": {
+        "dest": "gu:/msBackups/",
+        "ignorelist": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status\\ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10",
+        "androidSource": "/storage/emulated/0/msBackups",
+        "androidPullOnly": true
+      },
+      "gitRemote": "",
+      "androidPath": "/storage/emulated/0/msBackups",
+      "hideGitInit": true
+    },
+    {
+      "name": "Speed-Hack",
+      "path": "D:\\speed",
+      "category": "rust",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/speed-hack"
+    },
+    {
+      "name": "Code Merger",
+      "path": "C:\\@delta\\ms1\\tools\\code_merger",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "rclone": {
+        "dest": "",
+        "ignorelist": "C:/@delta/ms1/tools/code_merger/ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10"
+      }
+    },
+    {
+      "name": "mklink",
+      "path": "C:\\@delta\\ms1\\testing\\mklink",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "iconPath": "icon.svg"
+    },
+    {
+      "name": "Terminal Link",
+      "path": "C:\\@delta\\ms1\\tools\\terminal_link",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Drop Down Files",
+      "path": "C:\\@delta\\ms1\\testing\\MD_Launcher",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Alarm Countdown Timer",
+      "path": "C:\\@delta\\ms1\\tools\\alarm_timer",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "TV Show - 5011",
+      "path": "C:\\@delta\\ms1\\flask\\5011_tv_show",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#4478c9",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Flask",
+      "iconPath": "static/app-icon.svg"
+    },
+    {
+      "name": "Movies - 5013",
+      "path": "C:\\@delta\\ms1\\flask\\5013_movie_tracker",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#4478c9",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Flask"
+    },
+    {
+      "name": "Valorant Stats VLR",
+      "path": "C:\\@delta\\db\\vlr",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#4478c9",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Control PC by Android - 5007",
+      "path": "C:\\@delta\\ms1\\flask\\5007_Controlby_Android",
+      "category": "Flask",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#4478c9",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Gallery",
+      "path": "C:\\@delta\\db\\@Convex\\image-share",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffd747",
+        "textColor": "#000000",
+        "pathColor": "#424242",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Convex Project"
+    },
+    {
+      "name": "GameArr",
+      "path": "C:\\@delta\\db\\@Convex\\gameARR-convex",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffd747",
+        "textColor": "#000000",
+        "pathColor": "#424242",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Convex Project"
+    },
+    {
+      "name": "Shortcut Manager",
+      "path": "C:\\@delta\\ms1\\autohotkey\\shortcut_manager",
+      "category": "AHK",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#6dee49",
+        "textColor": "#000000",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Button Generator",
+      "path": "C:\\@delta\\ms1\\autohotkey\\Button_Generator",
+      "category": "AHK",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#6dee49",
+        "textColor": "#000000",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Element Copy",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\Element_Copy",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Extension"
+    },
+    {
+      "name": "Tab Saver",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\tab_saver",
+      "category": "Convex Extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "SideBar",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\SideBar",
+      "category": "Convex Extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Automate",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\Automation",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Convex Extension"
+    },
+    {
+      "name": "Highlight",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\highlight",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "Convex Extension"
+    },
+    {
+      "name": "AI Model List",
+      "path": "C:\\@delta\\db\\ai_model_list",
+      "category": "Flask",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "fungame",
+      "path": "C:\\@delta\\db\\fungame",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "AI Instruction",
+      "path": "C:\\@delta\\ms1\\asset\\gemini",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Facebook img",
+      "path": "C:\\@delta\\ms1\\testing\\facebook_img_download",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Script Manager",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Script Manager",
+      "category": "Tool",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Rclone Status",
+      "path": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status",
+      "category": "rclone",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "testing",
+      "path": "C:\\Users\\nahid\\Desktop\\test",
+      "category": "testing",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "yt_notifier",
+      "path": "C:\\@delta\\ms1\\flask\\yt_notifier",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Rclone Manager",
+      "path": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_manager",
+      "category": "rclone",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Termux",
+      "path": "C:\\@delta\\ms1\\termux",
+      "category": "Android+Termux",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Russian Roulette",
+      "path": "C:\\@delta\\db\\games\\russian_roulette",
+      "category": "Game",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Screenshot Region",
+      "path": "C:\\@delta\\ms1\\testing\\screenshot",
+      "category": "Region",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "AGENT.md",
+      "path": "C:\\@delta\\ms1\\asset\\Prompting",
+      "category": "Notify + Prompting",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "ENV",
+      "path": "C:\\@delta\\ms1\\tools\\ENV",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "win11",
+      "path": "C:\\@delta\\db\\win11-setup",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Tailscale",
+      "path": "C:\\@delta\\ms1\\asset\\tailscale",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Android Apps",
+      "path": "C:\\@delta\\test",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/test.git"
+    },
+    {
+      "name": "rss",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\rss",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Vplus",
+      "path": "C:\\@delta\\Vplus",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "ytc-video",
+      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\ytc-video",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "SSH Manager",
+      "path": "C:\\Users\\nahid\\sshmgr",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Chrome Extension",
+      "path": "C:\\Users\\nahid\\delta\\extension",
+      "category": "chrome extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/chrome-extension.git"
+    },
+    {
+      "name": "Image Checker",
+      "path": "C:\\Users\\nahid\\delta\\extension\\image_checker",
+      "category": "extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Path Fix",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\path_fixer",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Script Loader",
+      "path": "C:\\Users\\nahid\\delta\\extension\\script_loader",
+      "category": "extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "WWE PPV",
+      "path": "C:\\Users\\nahid\\delta\\wwe_ppv",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "FolderSync",
+      "path": "C:\\Users\\nahid\\delta\\FolderSync",
+      "category": "Android",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/foldersync.git"
+    },
+    {
+      "name": "myhome",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\myhome_convex",
+      "category": "convex",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [
+        {
+          "command": "npm run deploy:pages",
+          "global": true,
+          "name": "Cloudflare Deploys",
+          "windowTitle": "",
+          "displayOrder": 6,
+          "color": "#f38020",
+          "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"#F38020\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\" focusable=\"false\" style=\"display: block; width: 16px; height: 16px; flex: 0 0 16px;\"><path d=\"M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727\"/></svg>",
+          "iconHoverMap": {}
+        }
+      ],
+      "gitRemote": "",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "Initial Setup",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\init_HTML",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "androidPath": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "song",
+      "path": "D:\\song",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "rclone": {
+        "dest": "gu:/song/",
+        "ignorelist": "D:/song/ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10",
+        "androidSource": "/storage/emulated/0/song",
+        "androidPullOnly": true
+      },
+      "gitRemote": "",
+      "hideGitInit": true,
+      "androidPath": "/storage/emulated/0/song"
+    },
+    {
+      "name": "Desktop",
+      "path": "C:\\Users\\nahid\\Desktop",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "hideGitInit": true,
+      "rclone": {
+        "dest": "gu:/Desktop",
+        "ignorelist": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status\\ignorelist.txt",
+        "flags": {
+          "--fast-list": true,
+          "-P": true,
+          "--size-only": true,
+          "--track-renames": false,
+          "--dry-run": false
+        },
+        "transfers": "10",
+        "androidSource": "/storage/emulated/0/Desktop",
+        "androidPullOnly": true
+      },
+      "androidPath": "/storage/emulated/0/Desktop"
+    },
+    {
+      "name": "myPass",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\mypass",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "5018 Cell Database",
+      "path": "C:\\@delta\\db\\5018_cell",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Google Meet",
+      "path": "C:\\Users\\nahid\\delta\\extension\\GoogleMeet",
+      "androidPath": "",
+      "category": "extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "odoo",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\odoo",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
+    },
+    {
+      "name": "Gemini Live",
+      "path": "C:\\Users\\nahid\\Desktop\\Live",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/gemini-live.git"
+    }
+  ],
+  "extension_icons": {
+    ".ahk": "<svg viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><defs><linearGradient id=\"a\" x1=\"54.604\" y1=\"168.388\" x2=\"54.604\" y2=\"194.885\" gradientTransform=\"translate(-38.604 -165.636)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#66ff52\"></stop><stop offset=\"1\" stop-color=\"#7ff54d\"></stop></linearGradient><linearGradient id=\"b\" x1=\"68.756\" y1=\"209.152\" x2=\"91.638\" y2=\"209.152\" gradientTransform=\"translate(-50.601 -159.449) scale(0.832 0.837)\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"#6bff61\"></stop><stop offset=\"0.5\" stop-color=\"#60e93a\"></stop><stop offset=\"1\" stop-color=\"#6bff61\"></stop></linearGradient></defs><title>file_type_autohotkey</title><rect x=\"2\" y=\"2.824\" width=\"28\" height=\"26.353\" rx=\"3.088\" ry=\"3.088\" style=\"fill:url(#a)\"></rect><path d=\"M26.856,29.181H5.144A3.148,3.148,0,0,1,2,26.037V5.963A3.148,3.148,0,0,1,5.144,2.819H26.856A3.148,3.148,0,0,1,30,5.963V26.037A3.148,3.148,0,0,1,26.856,29.181ZM5.144,2.963a3,3,0,0,0-3,3h0V26.037a3,3,0,0,0,3,3H26.856a3,3,0,0,0,3-3V5.963a3,3,0,0,0-3-3Z\" style=\"fill:#9eff7a\"></path><rect x=\"4.313\" y=\"4.641\" width=\"23.169\" height=\"21.94\" rx=\"2.571\" ry=\"2.571\" style=\"fill:url(#b)\"></rect><path d=\"M24.911,26.641H6.884A2.634,2.634,0,0,1,4.253,24.01V7.212A2.634,2.634,0,0,1,6.884,4.581H24.911a2.634,2.634,0,0,1,2.631,2.631v16.8A2.634,2.634,0,0,1,24.911,26.641ZM6.884,4.7A2.514,2.514,0,0,0,4.373,7.212v16.8a2.514,2.514,0,0,0,2.511,2.511H24.911a2.514,2.514,0,0,0,2.511-2.511V7.212A2.514,2.514,0,0,0,24.911,4.7Z\" style=\"fill:#f8f8f8\"></path><path d=\"M6.145,23.9l2.343-6.1h.87l2.5,6.1h-.92l-.712-1.848H7.673L7,23.9ZM7.9,21.4H9.974l-.637-1.7q-.291-.77-.433-1.265A7.776,7.776,0,0,1,8.576,19.6Z\"></path><path d=\"M13.607,23.9V17.8h.807v2.5h3.171V17.8h.807v6.1h-.807V21.021h-3.17V23.9Z\"></path><path d=\"M20.478,23.9V17.8h.807v3.025l3.03-3.025h1.094L22.85,20.267,25.522,23.9H24.456l-2.172-3.088-1,.974V23.9Z\"></path></g></svg>",
+    ".css": "<svg height=\"200px\" width=\"200px\" xmlns=\"http://www.w3.org/2000/svg\" aria-label=\"CSS3\" role=\"img\" viewBox=\"0 0 512 512\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><path fill=\"#264de4\" d=\"M72 460L30 0h451l-41 460-184 52\"></path><path fill=\"#2965f1\" d=\"M256 37V472l149-41 35-394\"></path><path fill=\"#ebebeb\" d=\"m114 94h142v56H119m5 58h132v57H129m3 28h56l4 45 64 17v59L139 382\"></path><path fill=\"#ffffff\" d=\"m256 208v57h69l-7 73-62 17v59l115-32 26-288H256v56h80l-5.5 58Z\"></path></g></svg>",
+    ".html": "<svg height=\"200px\" width=\"200px\" xmlns=\"http://www.w3.org/2000/svg\" aria-label=\"HTML5\" role=\"img\" viewBox=\"0 0 512 512\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><path fill=\"#e34f26\" d=\"M71 460L30 0h451l-41 460-185 52\"></path><path fill=\"#ef652a\" d=\"M256 472l149-41 35-394H256\"></path><path fill=\"#ebebeb\" d=\"M256 208h-75l-5-58h80V94H114l15 171h127zm-1 147l-63-17-4-45h-56l7 89 116 32z\"></path><path fill=\"#ffffff\" d=\"M255 208v57h70l-7 73-63 17v59l116-32 16-174zm0-114v56h137l5-56z\"></path></g></svg>",
+    ".js": "<svg xmlns=\"http://www.w3.org/2000/svg\" aria-label=\"JavaScript\" role=\"img\" viewBox=\"0 0 512 512\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><rect width=\"512\" height=\"512\" rx=\"15%\" fill=\"#f7df1e\"></rect><path d=\"M324 370c10 17 24 29 47 29c20 0 33-10 33 -24c0-16 -13 -22 -35 -32l-12-5c-35-15 -58 -33 -58 -72c0-36 27 -64 70 -64c31 0 53 11 68 39l-37 24c-8-15 -17 -21 -31 -21c-14 0-23 9 -23 21c0 14 9 20 30 29l12 5c41 18 64 35 64 76c0 43-34 67 -80 67c-45 0-74 -21 -88 -49zm-170 4c8 13 14 25 31 25c16 0 26-6 26 -30V203h48v164c0 50-29 72 -72 72c-39 0-61 -20 -72 -44z\"></path></g></svg>",
+    ".json": "<svg viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"#000000\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><title>file_type_json</title><path d=\"M4.014,14.976a2.51,2.51,0,0,0,1.567-.518A2.377,2.377,0,0,0,6.386,13.1,15.261,15.261,0,0,0,6.6,10.156q.012-2.085.075-2.747a5.236,5.236,0,0,1,.418-1.686,3.025,3.025,0,0,1,.755-1.018A3.046,3.046,0,0,1,9,4.125,6.762,6.762,0,0,1,10.544,4h.7V5.96h-.387a2.338,2.338,0,0,0-1.723.468A3.4,3.4,0,0,0,8.709,8.52a36.054,36.054,0,0,1-.137,4.133,4.734,4.734,0,0,1-.768,2.06A4.567,4.567,0,0,1,6.1,16a3.809,3.809,0,0,1,1.992,1.754,8.861,8.861,0,0,1,.618,3.865q0,2.435.05,2.9A1.755,1.755,0,0,0,9.264,25.7a2.639,2.639,0,0,0,1.592.337h.387V28h-.7a5.655,5.655,0,0,1-1.773-.2,2.97,2.97,0,0,1-1.324-.93,3.353,3.353,0,0,1-.681-1.63A24.175,24.175,0,0,1,6.6,22.006,16.469,16.469,0,0,0,6.386,18.9a2.408,2.408,0,0,0-.805-1.361,2.489,2.489,0,0,0-1.567-.524Z\" style=\"fill:#f5de19\"></path><path d=\"M27.986,17.011a2.489,2.489,0,0,0-1.567.524,2.408,2.408,0,0,0-.805,1.361,16.469,16.469,0,0,0-.212,3.109,24.175,24.175,0,0,1-.169,3.234,3.353,3.353,0,0,1-.681,1.63,2.97,2.97,0,0,1-1.324.93,5.655,5.655,0,0,1-1.773.2h-.7V26.04h.387a2.639,2.639,0,0,0,1.592-.337,1.755,1.755,0,0,0,.506-1.186q.05-.462.05-2.9a8.861,8.861,0,0,1,.618-3.865A3.809,3.809,0,0,1,25.9,16a4.567,4.567,0,0,1-1.7-1.286,4.734,4.734,0,0,1-.768-2.06,36.054,36.054,0,0,1-.137-4.133,3.4,3.4,0,0,0-.425-2.092,2.338,2.338,0,0,0-1.723-.468h-.387V4h.7A6.762,6.762,0,0,1,23,4.125a3.046,3.046,0,0,1,1.149.581,3.025,3.025,0,0,1,.755,1.018,5.236,5.236,0,0,1,.418,1.686q.062.662.075,2.747a15.261,15.261,0,0,0,.212,2.947,2.377,2.377,0,0,0,.805,1.355,2.51,2.51,0,0,0,1.567.518Z\" style=\"fill:#f5de19\"></path></g></svg>",
+    ".md": "<svg viewBox=\"0 0 24 24\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M4.17157 3.17157C3 4.34315 3 6.22876 3 10V14C3 17.7712 3 19.6569 4.17157 20.8284C5.34315 22 7.22876 22 11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V10C21 6.22876 21 4.34315 19.8284 3.17157C18.6569 2 16.7712 2 13 2H11C7.22876 2 5.34315 2 4.17157 3.17157ZM7.25 8C7.25 7.58579 7.58579 7.25 8 7.25H16C16.4142 7.25 16.75 7.58579 16.75 8C16.75 8.41421 16.4142 8.75 16 8.75H8C7.58579 8.75 7.25 8.41421 7.25 8ZM7.25 12C7.25 11.5858 7.58579 11.25 8 11.25H16C16.4142 11.25 16.75 11.5858 16.75 12C16.75 12.4142 16.4142 12.75 16 12.75H8C7.58579 12.75 7.25 12.4142 7.25 12ZM8 15.25C7.58579 15.25 7.25 15.5858 7.25 16C7.25 16.4142 7.58579 16.75 8 16.75H13C13.4142 16.75 13.75 16.4142 13.75 16C13.75 15.5858 13.4142 15.25 13 15.25H8Z\" fill=\"#ffffff\"></path> </g></svg>",
+    ".ps1": "<svg fill=\"#ffffff\" viewBox=\"0 0 32 32\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" stroke=\"#ffffff\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <title>powershell</title> <path d=\"M16.012 21.897c-0.004-0-0.009-0-0.014-0-0.637 0-1.153 0.516-1.153 1.154s0.516 1.154 1.153 1.154c0.005 0 0.010-0 0.015-0h5.539c0.003 0 0.007 0 0.011 0 0.637 0 1.153-0.516 1.153-1.153s-0.516-1.153-1.153-1.153c-0.004 0-0.008 0-0.011 0h0.001zM19.506 16.4c0.134-0.198 0.214-0.442 0.214-0.704 0-0.327-0.124-0.625-0.327-0.85l0.001 0.001-6.99-7.438c-0.239-0.227-0.562-0.367-0.918-0.367-0.736 0-1.333 0.597-1.333 1.333 0 0.326 0.117 0.625 0.311 0.856l-0.002-0.002 5.826 6.198v0.137l-9.272 6.716c-0.299 0.246-0.489 0.617-0.489 1.032 0 0.736 0.597 1.333 1.333 1.333 0.268 0 0.517-0.079 0.726-0.215l-0.005 0.003 10.283-7.385c0.265-0.163 0.482-0.382 0.638-0.641l0.005-0.009zM29.972 4.721c0.012-0.001 0.026-0.001 0.041-0.001 0.55 0 0.995 0.446 0.995 0.995 0 0.107-0.017 0.21-0.048 0.306l0.002-0.007-4.572 19.972c-0.187 0.724-0.817 1.256-1.577 1.293l-0.004 0h-22.781c-0.012 0.001-0.026 0.001-0.041 0.001-0.55 0-0.995-0.446-0.995-0.995 0-0.107 0.017-0.21 0.048-0.306l-0.002 0.007 4.572-19.972c0.187-0.724 0.817-1.256 1.577-1.293l0.004-0z\"></path> </g></svg>",
+    ".py": "<svg viewBox=\"0 0 32 32\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"> <path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M13.0164 2C10.8193 2 9.03825 3.72453 9.03825 5.85185V8.51852H15.9235V9.25926H5.97814C3.78107 9.25926 2 10.9838 2 13.1111L2 18.8889C2 21.0162 3.78107 22.7407 5.97814 22.7407H8.27322V19.4815C8.27322 17.3542 10.0543 15.6296 12.2514 15.6296H19.5956C21.4547 15.6296 22.9617 14.1704 22.9617 12.3704V5.85185C22.9617 3.72453 21.1807 2 18.9836 2H13.0164ZM12.0984 6.74074C12.8589 6.74074 13.4754 6.14378 13.4754 5.40741C13.4754 4.67103 12.8589 4.07407 12.0984 4.07407C11.3378 4.07407 10.7213 4.67103 10.7213 5.40741C10.7213 6.14378 11.3378 6.74074 12.0984 6.74074Z\" fill=\"url(#paint0_linear_87_8204)\"></path> <path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M18.9834 30C21.1805 30 22.9616 28.2755 22.9616 26.1482V23.4815L16.0763 23.4815L16.0763 22.7408L26.0217 22.7408C28.2188 22.7408 29.9998 21.0162 29.9998 18.8889V13.1111C29.9998 10.9838 28.2188 9.25928 26.0217 9.25928L23.7266 9.25928V12.5185C23.7266 14.6459 21.9455 16.3704 19.7485 16.3704L12.4042 16.3704C10.5451 16.3704 9.03809 17.8296 9.03809 19.6296L9.03809 26.1482C9.03809 28.2755 10.8192 30 13.0162 30H18.9834ZM19.9015 25.2593C19.1409 25.2593 18.5244 25.8562 18.5244 26.5926C18.5244 27.329 19.1409 27.9259 19.9015 27.9259C20.662 27.9259 21.2785 27.329 21.2785 26.5926C21.2785 25.8562 20.662 25.2593 19.9015 25.2593Z\" fill=\"url(#paint1_linear_87_8204)\"></path> <defs> <linearGradient id=\"paint0_linear_87_8204\" x1=\"12.4809\" y1=\"2\" x2=\"12.4809\" y2=\"22.7407\" gradientUnits=\"userSpaceOnUse\"> <stop stop-color=\"#327EBD\"></stop> <stop offset=\"1\" stop-color=\"#1565A7\"></stop> </linearGradient> <linearGradient id=\"paint1_linear_87_8204\" x1=\"19.519\" y1=\"9.25928\" x2=\"19.519\" y2=\"30\" gradientUnits=\"userSpaceOnUse\"> <stop stop-color=\"#FFDA4B\"></stop> <stop offset=\"1\" stop-color=\"#F9C600\"></stop> </linearGradient> </defs> </g></svg>",
+    ".txt": "<svg fill=\"#ffffff\" viewBox=\"0 0 32 32\" id=\"icon\" xmlns=\"http://www.w3.org/2000/svg\" stroke=\"#ffffff\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><defs><style>.cls-1{fill:none;}</style></defs><title>TXT</title><polygon points=\"21 11 24 11 24 23 26 23 26 11 29 11 29 9 21 9 21 11\"></polygon><polygon points=\"20 9 18 9 16 15 14 9 12 9 14.75 16 12 23 14 23 16 17 18 23 20 23 17.25 16 20 9\"></polygon><polygon points=\"3 11 6 11 6 23 8 23 8 11 11 11 11 9 3 9 3 11\"></polygon><rect id=\"_Transparent_Rectangle_\" data-name=\"&lt;Transparent Rectangle&gt;\" class=\"cls-1\" width=\"32\" height=\"32\"></rect></g></svg>",
+    ".log": "<svg fill=\"#ffffff\" viewBox=\"0 0 32 32\" id=\"icon\" xmlns=\"http://www.w3.org/2000/svg\" stroke=\"#ffffff\"><g id=\"SVGRepo_bgCarrier\" stroke-width=\"0\"></g><g id=\"SVGRepo_tracerCarrier\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></g><g id=\"SVGRepo_iconCarrier\"><defs><style>.cls-1{fill:none;}</style></defs><title>TXT</title><polygon points=\"21 11 24 11 24 23 26 23 26 11 29 11 29 9 21 9 21 11\"></polygon><polygon points=\"20 9 18 9 16 15 14 9 12 9 14.75 16 12 23 14 23 16 17 18 23 20 23 17.25 16 20 9\"></polygon><polygon points=\"3 11 6 11 6 23 8 23 8 11 11 11 11 9 3 9 3 11\"></polygon><rect id=\"_Transparent_Rectangle_\" data-name=\"&lt;Transparent Rectangle&gt;\" class=\"cls-1\" width=\"32\" height=\"32\"></rect></g></svg>"
+  },
+  "subcommands": {
+    "Cloudflare Deploys": [],
+    "codex --dangerously-bypass-approvals-and-sandbox resume": [
+      {
+        "bg": "#ffffff",
+        "borderColor": "#334155",
+        "borderRadius": 0,
+        "cmd": "codex --dangerously-bypass-approvals-and-sandbox",
+        "fg": "#000000",
+        "label": "N"
+      }
+    ],
+    "kiro-cli chat --trust-all-tools --resume": [
+      {
+        "bg": "#ffffff",
+        "borderColor": "#334155",
+        "borderRadius": 0,
+        "cmd": "kiro-cli chat --trust-all-tools",
+        "fg": "#000000",
+        "label": "N"
+      },
+      {
+        "bg": "#dbf038",
+        "borderColor": "#334155",
+        "borderRadius": 0,
+        "cmd": "kiro-cli whoami ; kiro-cli logout ; kiro-cli login",
+        "fg": "#000000",
+        "label": "whoami & logout & login"
+      }
+    ],
+    "npm run deploy:pages": [
+      {
+        "bg": "#000000",
+        "borderColor": "#ffffff",
+        "borderRadius": 0,
+        "cmd": "npm run dev:pages",
+        "fg": "#ffffff",
+        "label": "dev"
+      }
+    ]
+  },
+  "starred_ports": {},
+  "custom_buttons": [
+    {
+      "bg": "red",
+      "bold": true,
+      "borderColor": "#ffffff",
+      "borderRadius": "0",
+      "borderWidth": "1",
+      "data": "/usage\r",
+      "fg": "white",
+      "fontFamily": "'JetBrainsMono NFP Regular', monospace",
+      "fontSize": "12",
+      "italic": false,
+      "label": "Usage",
+      "rawLabel": "Usage ;; bg=red fg=white",
+      "raw_data": "/usage\\r"
+    },
+    {
+      "bg": "blue",
+      "bold": true,
+      "borderColor": "#ffffff",
+      "borderRadius": "0",
+      "borderWidth": "1",
+      "data": "/model\r",
+      "fg": "white",
+      "fontFamily": "'JetBrainsMono NFP Regular', monospace",
+      "fontSize": "12",
+      "italic": false,
+      "label": "Model",
+      "rawLabel": "Model ;; bg=blue fg=white",
+      "raw_data": "/model\\r"
+    },
+    {
+      "bg": "#ffffff",
+      "bold": true,
+      "borderColor": "#ffffff",
+      "borderRadius": "5",
+      "borderWidth": "0",
+      "data": "Commit & Push the changes to github and also commit when i explicitly say to commit again\r",
+      "fg": "#000000",
+      "fontFamily": "'JetBrainsMono NFP Regular', monospace",
+      "fontSize": "15",
+      "italic": false,
+      "label": "",
+      "raw_data": "Commit & Push the changes to github and also commit when i explicitly say to commit again\\r"
+    },
+    {
+      "label": "Recent.md",
+      "data": "read md files about the project",
+      "raw_data": "read md files about the project",
+      "bg": "#ffffff",
+      "fg": "#000000",
+      "fontFamily": "",
+      "fontSize": "",
+      "bold": false,
+      "italic": false,
+      "borderColor": "#334155",
+      "borderWidth": "",
+      "borderRadius": ""
+    },
+    {
+      "bg": "#ffffff",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "here see the last changes commit with the current one and tell me do we need to update the recent.md",
+      "fg": "#000000",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "Update",
+      "raw_data": "here see the last changes commit with the current one and tell me do we need to update the recent.md"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u001b",
+      "fg": "#f86349",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "ESC",
+      "raw_data": "\\x1b"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u0003",
+      "fg": "#ef4734",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "^C",
+      "raw_data": "\\x03"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u001b[A",
+      "fg": "#ffffff",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "↑",
+      "raw_data": "\\x1b[A"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u001b[B",
+      "fg": "#ffffff",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "↓",
+      "raw_data": "\\x1b[B"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u001b[C",
+      "fg": "#ffffff",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "→",
+      "raw_data": "\\x1b[C"
+    },
+    {
+      "bg": "#0f172a",
+      "bold": false,
+      "borderColor": "#334155",
+      "borderRadius": "",
+      "borderWidth": "",
+      "data": "\u001b[D",
+      "fg": "#ffffff",
+      "fontFamily": "",
+      "fontSize": "",
+      "italic": false,
+      "label": "←",
+      "raw_data": "\\x1b[D"
+    }
+  ],
+  "snippets": [
+    {
+      "bg": "",
+      "command": "/usage",
+      "fg": "#f94b33",
+      "label": ""
+    },
+    {
+      "bg": "",
+      "command": "/status",
+      "fg": "#f94b33",
+      "label": ""
+    },
+    {
+      "bg": "",
+      "command": "/model",
+      "fg": "#94dfff",
+      "label": ""
+    },
+    {
+      "command": "continue",
+      "label": "",
+      "bg": "",
+      "fg": "#9ae622"
+    }
+  ],
+  "ai_system_prompts": [
+    {
+      "id": "sp-1783493722622",
+      "name": "cmd",
+      "text": "ur job is to help me in any situation related to my pc so whatever i ask u u will only give me a command based on pwsh or cmd also dont use anything else like ``` or anything only the raw command"
+    },
+    {
+      "id": "sp-1783505694770",
+      "name": "Study Note",
+      "text": "make a study note for this\nmd syntex formet is a bit different here is how i use them\n\n#1.5#text#/#  = extra big text\n##text##  = big text\n**text** = bold text, also dont ever use single star syntax i saw u sometime use them which are not defined in my project so they shows single star which is annoying and i have to fix them to double star\n@@text@@ = italic text\n__text__ = underline\n- text = list 1\n-- text = list 2\n--- text = list 3\nDont add unnecessary extra lines between heading and its content\ndont use --- or dash to add separator just keep single empty line for spacing\ntry to use table for organizing similar types things\nmostly use bengla language other than some names or important things\nNo advertisement or any other talk like about coaching etc only study note\nFor math use katex or latex formatting with \\(Math\\) or $Math$ and also dont use math signs for any number or math related text. just only use for any eqation or signs that need it\nFor math follow this kind of structure for question examples:-\n| সমস্যা নং | বিষয়বস্তু | ইকুয়েশন (Equation) ও সমাধান |\n| --- | --- | --- |\nAlso based on the lecture keep the sequene of rules properly and also dont skip any examples\nAlso at the end add a small suggestion/quick table so i can fast review the study note\n\nany shortcut for all the methods so we can easily calculate them without any x"
+    },
+    {
+      "id": "sp-1783562108743",
+      "name": "ahkv2",
+      "text": "ur job is to give me ahkv2 scripts fully closed with function for whatever task i ask u to do u will give me based on autohotkeyv2"
+    }
+  ],
+  "ai_active_system_prompt_id": "",
+  "ai_system_prompt_btn_style": {
+    "bg": "#9a3c3c",
+    "fg": "#ffffff",
+    "borderColor": "#fcfcfc",
+    "inactiveBg": "#000000",
+    "inactiveFg": "#ffffff",
+    "inactiveBorderColor": "#7a7a7a",
+    "borderWidth": "1px",
+    "borderRadius": "0px",
+    "fontFamily": "'JetBrainsMono NFP Regular'"
+  },
+  "git_exclude_patterns": [
+    "gg.json"
+  ],
+  "terminal_tabs": {
+    "Terminal TUI": {
+      "paneIds": [
+        "pane-1793545619246-8",
+        "pane-1793545625751-9",
+        "pane-1793546976093-10",
+        "pane-1793598397392-11"
+      ],
+      "activePaneId": "pane-1793598397392-11"
+    },
+    "Gemini CLI": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "Github Manager": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "myWizTree": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "Code Merger": {
+      "paneIds": [
+        "main",
+        "pane-1793547060701-1",
+        "pane-1793547085189-2",
+        "pane-1793547105877-3",
+        "pane-1793547130248-4"
+      ],
+      "activePaneId": "pane-1793547130248-4"
+    },
+    "MS1": {
+      "paneIds": [
+        "main",
+        "pane-1793550969476-1",
+        "pane-1793551018505-2",
+        "pane-1793596247478-3"
+      ],
+      "activePaneId": "pane-1793596247478-3"
+    },
+    "Speed-Hack": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "TV Show - 5011": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "Job Search": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    },
+    "db": {
+      "paneIds": [
+        "main",
+        "pane-1793596296033-1"
+      ],
+      "activePaneId": "pane-1793596296033-1"
+    },
+    "msBackups": {
+      "paneIds": [
+        "main",
+        "pane-1793596367801-1"
+      ],
+      "activePaneId": "pane-1793596367801-1"
+    },
+    "Default": {
+      "paneIds": [
+        "main"
+      ],
+      "activePaneId": "main"
+    }
+  },
+  "codex_usage_accounts": [
+    {
+      "id": "12aa59bd4b7349e881eb7381f410031b",
+      "name": "00",
+      "codexHome": "C:\\Users\\nahid\\.codex-00"
+    },
+    {
+      "id": "8bf475b91e0a403cb2376c0b9725af1c",
+      "name": "01",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-01"
+    },
+    {
+      "id": "8c3b65fbfe944a57a36156d3e153e9a3",
+      "name": "02",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-02"
+    },
+    {
+      "id": "79565675298948ada3e02aa98403b915",
+      "name": "03",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-03"
+    },
+    {
+      "id": "72adb6ab924c491cb17ef46be3f24b3d",
+      "name": "04",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-04"
+    },
+    {
+      "id": "55b88fee0daf4e1dad5d66aaf95e6a3f",
+      "name": "05",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-05"
+    },
+    {
+      "id": "6c98082f766e43dbbf4b056abfef1de5",
+      "name": "06",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-06"
+    },
+    {
+      "id": "63b09c7f768d41ab95ab94d602d5c1fb",
+      "name": "07",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-07"
+    },
+    {
+      "id": "0f031880d4dc47d89651cc6f6caa01ee",
+      "name": "08",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-08"
+    },
+    {
+      "id": "a8b7a42196c647f5aa7b35fdbd1d6d33",
+      "name": "BS",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-bs"
+    },
+    {
+      "id": "b31e4a8562cd4ffdb8353e3e71d23640",
+      "name": "du",
+      "codexHome": "C:\\Users\\nahid\\.codex-others\\.codex-du"
+    }
+  ],
+  "kiro_usage_accounts": [],
+  "antigravity_acp_accounts": [
+    {
+      "id": "10d54254caee451189908030ba576cb8",
+      "name": "00"
+    },
+    {
+      "id": "e6434f286cab44c5ad160abb1da63ced",
+      "name": "01"
+    },
+    {
+      "id": "a028545a12d24d80858fdb5d4dcfacd4",
+      "name": "02"
+    },
+    {
+      "id": "7138643fdc84469bb71d7f3dfbc39ac5",
+      "name": "14"
+    }
+  ],
+  "ai_usage_reset_warmup_enabled": false,
+  "ai_usage_kiro_default_cli_enabled": true,
+  "ai_usage_antigravity_default_cli_enabled": false,
+  "ai_usage_codex_default_cli_enabled": false,
+  "project_auto_checks": {
+    "github": {
+      "enabled": true,
+      "intervalMinutes": 60,
+      "concurrency": 1,
+      "manualCheckAll": true,
+      "notificationsEnabled": false,
+      "trayNotificationsEnabled": true
+    },
+    "rclone": {
+      "enabled": true,
+      "intervalMinutes": 60,
+      "concurrency": 0,
+      "notificationsEnabled": false,
+      "trayNotificationsEnabled": true
+    }
+  },
+  "workspace_header_action_order": [
+    "explorer-toggle-btn",
+    "workspace-quick-theme-btn",
+    "rclone-btn",
+    "workspace-duplicate-btn",
+    "workspace-delete-btn",
+    "workspace-add-btn"
+  ],
+  "hidden_project_specific_actions": [
+    "project-action-export-log-btn",
+    "project-action-split-btn",
+    "project-action-ports-btn"
+  ],
+  "orphaned_bookmarks_migrated": true,
+  "orphaned_bookmarks": [],
+  "gemini_proxy": {
+    "auto_start": false
+  }
+}
