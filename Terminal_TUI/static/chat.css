@@ -466,6 +466,15 @@
 .tchat-msg-bubble .katex { font-size: 1.04em; }
 .tchat-msg-bubble .katex-display > .katex { text-align: center; }
 
+.tchat-msg-bubble.tchat-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.tchat-seg-text {
+    margin: 0;
+}
+
 /* Tool call cards */
 .tchat-tools-list {
     display: flex;

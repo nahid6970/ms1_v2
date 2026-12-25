@@ -934,6 +934,22 @@ def _run_codex_app_server_turn(
         tool_by_item_id: Dict[str, Dict[str, Any]] = {}
         streamed_text_by_item: Dict[str, str] = {}
 
+        def _append_text_segment(text: str) -> None:
+            if not text:
+                return
+            segs = assistant_msg.setdefault("segments", [])
+            if segs and segs[-1].get("type") == "text":
+                segs[-1]["text"] = segs[-1].get("text", "") + text
+            else:
+                segs.append({"type": "text", "text": text})
+
+        def _append_tool_segment(tc_id: str) -> None:
+            if not tc_id:
+                return
+            segs = assistant_msg.setdefault("segments", [])
+            if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+                segs.append({"type": "tool", "id": tc_id})
+
         def _ensure_tool_record(item: Dict[str, Any]) -> Dict[str, Any]:
             item_id = str(item.get("id") or f"item_{uuid.uuid4().hex[:8]}")
             existing = tool_by_item_id.get(item_id)
@@ -965,6 +981,7 @@ def _run_codex_app_server_turn(
             }
             tool_by_item_id[item_id] = rec
             assistant_msg["tool_calls"].append(rec)
+            _append_tool_segment(item_id)
             return rec
 
         turn_error_msg = ""
@@ -1055,6 +1072,7 @@ def _run_codex_app_server_turn(
                         "result": "",
                     }
                     assistant_msg["tool_calls"].append(tc_record)
+                    _append_tool_segment(approval_id)
                     checkpoint(force=True)
                     yield _sse("approval_required", {
                         "run_id": run_id,
@@ -1091,6 +1109,7 @@ def _run_codex_app_server_turn(
                 if delta:
                     streamed_text_by_item[item_id] = streamed_text_by_item.get(item_id, "") + delta
                     assistant_msg["content"] += delta
+                    _append_text_segment(delta)
                     checkpoint()
                     yield _sse("token", {"text": delta})
                 continue
@@ -1128,6 +1147,7 @@ def _run_codex_app_server_turn(
                         full_text = str(item.get("text") or "")
                         if full_text:
                             assistant_msg["content"] += full_text
+                            _append_text_segment(full_text)
                             checkpoint()
                             yield _sse("token", {"text": full_text})
                 elif itype in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
@@ -1768,6 +1788,7 @@ def api_chat_stream():
             "role": "assistant",
             "content": "",
             "tool_calls": [],
+            "segments": [],
             "model": model,
             "provider": "codex" if is_codex else "gemini",
             "effort": effort,
@@ -1776,6 +1797,22 @@ def api_chat_stream():
             "in_progress": True,
             "status_text": "Starting…",
         }
+
+        def _append_msg_text(text: str) -> None:
+            if not text:
+                return
+            segs = assistant_msg.setdefault("segments", [])
+            if segs and segs[-1].get("type") == "text":
+                segs[-1]["text"] = segs[-1].get("text", "") + text
+            else:
+                segs.append({"type": "text", "text": text})
+
+        def _append_msg_tool(tc_id: str) -> None:
+            if not tc_id:
+                return
+            segs = assistant_msg.setdefault("segments", [])
+            if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+                segs.append({"type": "tool", "id": tc_id})
         chat["messages"].append(assistant_msg)
         last_checkpoint = [0.0]
 
@@ -1909,6 +1946,7 @@ def api_chat_stream():
                                     txt = str(part["text"])
                                     turn_text += txt
                                     assistant_msg["content"] += txt
+                                    _append_msg_text(txt)
                                     checkpoint()
                                     yield _sse("token", {"text": txt})
 
@@ -1932,6 +1970,7 @@ def api_chat_stream():
                             "result": "",
                         }
                         assistant_msg["tool_calls"].append(tc_record)
+                        _append_msg_tool(tc_id)
                         checkpoint(force=True)
 
                         if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:

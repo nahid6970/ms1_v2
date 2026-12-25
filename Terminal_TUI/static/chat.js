@@ -973,14 +973,36 @@
                     </div>
                 </div>`;
         }
-        const toolsHtml = (m.tool_calls || []).length
-            ? `<div class="tchat-tools-list">${m.tool_calls.map(renderToolCard).join('')}</div>`
-            : '';
+        const segs = Array.isArray(m.segments) ? m.segments : [];
+        const tcMap = new Map((m.tool_calls || []).map(tc => [tc.id, tc]));
+        let innerHtml = '';
+        if (segs.length) {
+            const renderedTcIds = new Set();
+            const parts = [];
+            for (const seg of segs) {
+                if (seg.type === 'text' && seg.text) {
+                    parts.push(`<div class="tchat-md tchat-seg-text">${renderMarkdown(seg.text)}</div>`);
+                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                    renderedTcIds.add(seg.id);
+                    parts.push(renderToolCard(tcMap.get(seg.id)));
+                }
+            }
+            // Append any tool calls missing from segments as fallback
+            for (const tc of (m.tool_calls || [])) {
+                if (!renderedTcIds.has(tc.id)) parts.push(renderToolCard(tc));
+            }
+            innerHtml = parts.join('');
+        } else {
+            const toolsHtml = (m.tool_calls || []).length
+                ? `<div class="tchat-tools-list">${m.tool_calls.map(renderToolCard).join('')}</div>`
+                : '';
+            const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
+            innerHtml = toolsHtml + bodyHtml;
+        }
         const statusHtml = m.in_progress && m.status_text
             ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
-        const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
         const isCodex = String(m.model || '').toLowerCase().startsWith('codex:') || m.provider === 'codex';
         const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
         const actionsHtml = !state.streaming && !m.in_progress && m.id ? `
@@ -992,10 +1014,9 @@
             </div>` : '';
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
-                <div class="tchat-msg-bubble">
-                    ${toolsHtml}
+                <div class="tchat-msg-bubble tchat-timeline">
+                    ${innerHtml}
                     ${statusHtml}
-                    ${bodyHtml}
                     ${errHtml}
                 </div>
                 <div class="tchat-msg-meta">
@@ -1175,6 +1196,7 @@
             role: 'assistant',
             content: '',
             tool_calls: [],
+            segments: [],
             model,
             provider: model.toLowerCase().startsWith('codex:') ? 'codex' : 'gemini',
             in_progress: true,
@@ -1265,6 +1287,25 @@
         }
     }
 
+    function ensureSegText(liveAssistant, text) {
+        if (!text) return;
+        liveAssistant.segments = liveAssistant.segments || [];
+        const segs = liveAssistant.segments;
+        if (segs.length && segs[segs.length - 1].type === 'text') {
+            segs[segs.length - 1].text += text;
+        } else {
+            segs.push({ type: 'text', text });
+        }
+    }
+
+    function ensureSegTool(liveAssistant, tcId) {
+        if (!tcId) return;
+        liveAssistant.segments = liveAssistant.segments || [];
+        if (!liveAssistant.segments.some(s => s.type === 'tool' && s.id === tcId)) {
+            liveAssistant.segments.push({ type: 'tool', id: tcId });
+        }
+    }
+
     function handleStreamEvent(evt, data, liveAssistant, scheduleRender) {
         if (evt === 'meta') {
             state.runId = data.run_id || null;
@@ -1275,17 +1316,21 @@
             scheduleRender();
         } else if (evt === 'token') {
             liveAssistant.status_text = '';
-            liveAssistant.content += data.text || '';
+            const txt = data.text || '';
+            liveAssistant.content += txt;
+            ensureSegText(liveAssistant, txt);
             scheduleRender();
         } else if (evt === 'tool_start') {
             const idx = liveAssistant.tool_calls.findIndex(t => t.id === data.id);
             if (idx >= 0) liveAssistant.tool_calls[idx] = data;
             else liveAssistant.tool_calls.push(data);
+            ensureSegTool(liveAssistant, data.id);
             scheduleRender();
         } else if (evt === 'tool_result') {
             const idx = liveAssistant.tool_calls.findIndex(t => t.id === data.id);
             if (idx >= 0) liveAssistant.tool_calls[idx] = data;
             else liveAssistant.tool_calls.push(data);
+            ensureSegTool(liveAssistant, data.id);
             scheduleRender();
         } else if (evt === 'approval_required') {
             const tc = data.tool_call;
@@ -1293,6 +1338,7 @@
                 const idx = liveAssistant.tool_calls.findIndex(t => t.id === tc.id);
                 if (idx >= 0) liveAssistant.tool_calls[idx] = tc;
                 else liveAssistant.tool_calls.push(tc);
+                ensureSegTool(liveAssistant, tc.id);
             }
             scheduleRender();
         } else if (evt === 'error') {
