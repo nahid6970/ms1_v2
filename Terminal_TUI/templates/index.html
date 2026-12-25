@@ -6478,6 +6478,7 @@ npm run build:app</pre>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
                     </button>
                     <pre id="git-rescue-output" style="white-space:pre-wrap;max-height:210px;overflow:auto;margin:0;padding:9px 40px 9px 9px;background:var(--bg-main);border-radius:5px;color:var(--text-secondary);font:0.69rem/1.5 'Fira Code',monospace;"></pre>
+                    <div id="git-rescue-suggestions" style="display:none;margin-top:7px;gap:6px;flex-wrap:wrap;"></div>
                 </div>
             </div>
 
@@ -19317,6 +19318,20 @@ npm run build:app</pre>
                 const data = await response.json();
                 if (!response.ok || data.error) throw new Error(data.error || 'Git rescue failed.');
                 if (action === 'inspect') {
+                    const suggestions = document.getElementById('git-rescue-suggestions');
+                    if (suggestions) {
+                        const details = data.fsck || '';
+                        const hasInvalidOriginRefs = /(?:refs\/remotes\/origin\/|badRefContent|invalid sha1 pointer)/i.test(details);
+                        const actions = [];
+                        if (data.config !== 'valid') actions.push(['restore-config', 'Restore corrupt config']);
+                        if (data.index !== 'valid') actions.push(['rebuild-index', 'Rebuild corrupt index']);
+                        if (data.locks?.length) actions.push(['move-locks', 'Move stale locks']);
+                        if (hasInvalidOriginRefs) actions.push(['repair-origin-refs', 'Repair origin refs']);
+                        suggestions.innerHTML = actions.length
+                            ? `<span style="width:100%;color:var(--text-secondary);font-size:0.7rem;">Suggested actions for these findings:</span>${actions.map(([repair, label]) => `<button type="button" data-rescue-action="${repair}" onclick="runGitRescue('${repair}')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">${label}</button>`).join('')}`
+                            : '<span style="color:var(--text-secondary);font-size:0.7rem;">No matching automatic repair was found. Review the report for details.</span>';
+                        suggestions.style.display = 'flex';
+                    }
                     const lines = [
                         `Repository: ${data.repo}`, `Branch: ${data.branch}`, `HEAD: ${data.head}`, `Config: ${data.config || 'unknown'}`, `Index: ${data.index}`,
                         `Lock files: ${data.locks.length ? data.locks.join(', ') : 'none'}`,

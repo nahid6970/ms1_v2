@@ -3,6 +3,7 @@
 
 - Added a confirmed Rescue action that backs up malformed `origin` tracking refs, removes the invalid entries, fetches `origin`, and refreshes `origin/HEAD`.
 - Added a copy icon to copy the Git health report.
+- Health results now suggest the matching repair action when config, index, lock, or remote-ref problems are detected.
 
 **Files Modified:** `app.py`, `templates/index.html`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
 
