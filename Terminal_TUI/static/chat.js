@@ -113,35 +113,37 @@
         const raw = String(text || '');
         if (!raw) return '';
         const source = normalizeMathDelimiters(raw);
+        const mathHtml = [];
+        const protectedSource = source.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`)/g).map((part, partIndex) => {
+            if (partIndex % 2) return part;
+            return part.replace(/(\$\$[\s\S]*?\$\$|(?<!\\)\$(?:\\.|[^$\\\n])+(?<!\\)\$)/g, formula => {
+                if (!window.katex || typeof window.katex.renderToString !== 'function') return formula;
+                const displayMode = formula.startsWith('$$') && formula.endsWith('$$');
+                const body = displayMode ? formula.slice(2, -2) : formula.slice(1, -1);
+                try {
+                    const rendered = window.katex.renderToString(body.replace(/\\\$/g, '\\char36 '), {
+                        displayMode, throwOnError: false, strict: 'ignore', trust: false,
+                    });
+                    const marker = `TCHATMATHBLOCK${mathHtml.length}END`;
+                    mathHtml.push(rendered);
+                    return marker;
+                } catch (_) { return formula; }
+            });
+        }).join('');
         let html = '';
         try {
             if (window.marked && typeof window.marked.parse === 'function') {
-                html = window.marked.parse(source, { breaks: true, gfm: true });
+                html = window.marked.parse(protectedSource, { breaks: true, gfm: true });
             } else {
-                html = escHtml(source).replace(/\n/g, '<br>');
+                html = escHtml(protectedSource).replace(/\n/g, '<br>');
             }
         } catch (_) {
-            html = escHtml(source).replace(/\n/g, '<br>');
+            html = escHtml(protectedSource).replace(/\n/g, '<br>');
         }
+        mathHtml.forEach((rendered, index) => { html = html.replace(`TCHATMATHBLOCK${index}END`, rendered); });
         const tmp = document.createElement('div');
         tmp.innerHTML = html;
         tmp.querySelectorAll('script').forEach(s => s.remove());
-        if (window.renderMathInElement && window.katex) {
-            try {
-                window.renderMathInElement(tmp, {
-                    delimiters: [
-                        { left: '$$', right: '$$', display: true },
-                        { left: '\\[', right: '\\]', display: true },
-                        { left: '\\(', right: '\\)', display: false },
-                        { left: '$', right: '$', display: false },
-                    ],
-                    throwOnError: false,
-                    strict: 'ignore',
-                    trust: false,
-                    ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
-                });
-            } catch (_) {}
-        }
         tmp.querySelectorAll('pre').forEach(pre => {
             const code = pre.querySelector('code');
             if (code && window.hljs) {
@@ -1659,6 +1661,10 @@
     // ------------------------------------------------------------------
 
     function bindEvents() {
+        loadProviderSettings();
+        ['gemini', 'codex', 'pi'].forEach(provider => {
+            $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
+        });
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         $('tchat-toggle-threads-btn')?.addEventListener('click', () => {
             state.threadsVisible = !state.threadsVisible;
@@ -1907,6 +1913,44 @@
                     applyViewVisibility();
                 }
             }, 100);
+        }
+    }
+
+    async function loadProviderSettings() {
+        try {
+            const res = await fetch('/api/chat/config', { cache: 'no-store' });
+            const data = await res.json();
+            const enabled = data.config?.enabled_providers || {};
+            ['gemini', 'codex', 'pi'].forEach(provider => {
+                const input = $(`chat-provider-${provider}`);
+                if (input) input.checked = enabled[provider] !== false;
+            });
+        } catch (_) {}
+    }
+
+    async function saveProviderSettings(changedProvider) {
+        const providers = {};
+        ['gemini', 'codex', 'pi'].forEach(provider => {
+            providers[provider] = Boolean($(`chat-provider-${provider}`)?.checked);
+        });
+        const status = $('chat-provider-settings-status');
+        if (!Object.values(providers).some(Boolean)) {
+            const changed = $(`chat-provider-${changedProvider}`);
+            if (changed) changed.checked = true;
+            if (status) status.textContent = 'Keep at least one provider enabled.';
+            return;
+        }
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled_providers: providers }),
+            });
+            if (!res.ok) throw new Error('Could not save provider settings.');
+            if (status) status.textContent = 'Provider settings saved.';
+            await loadModels(false);
+        } catch (err) {
+            await loadProviderSettings();
+            if (status) status.textContent = err.message || 'Could not save provider settings.';
         }
     }
 

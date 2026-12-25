@@ -5333,6 +5333,9 @@
                 <button type="button" class="settings-nav-item" data-label="AI Usage & Accounts" id="settings-tab-btn-ai-usage" onclick="switchSettingsTab('ai-usage')" title="AI Usage & Accounts" aria-label="AI Usage and Accounts">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/><path d="M19 14V9h-5"/></svg>
                 </button>
+                <button type="button" class="settings-nav-item" data-label="Chat Providers" aria-label="Chat Providers" id="settings-tab-btn-chat-providers" onclick="switchSettingsTab('chat-providers')" title="Chat Providers">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg>
+                </button>
                 <button type="button" class="settings-nav-item" data-label="Code Merger" aria-label="Code Merger Settings" id="settings-tab-btn-code-merger" onclick="switchSettingsTab('code-merger')" title="Code Merger Settings">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/><path d="M16 6h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/><line x1="12" y1="3" x2="12" y2="21"/><polyline points="9 9 12 6 15 9"/><polyline points="9 15 12 18 15 15"/></svg>
                 </button>
@@ -5346,6 +5349,14 @@
             
             <form id="settings-form" onsubmit="handleSaveSettings(event)">
                 <div id="settings-search-empty" class="settings-search-empty" role="status">No matching settings found. Try a different keyword.</div>
+                <div id="settings-sec-chat-providers" class="settings-section" style="display:none;">
+                    <div class="settings-section-title">Chat Providers</div>
+                    <p style="color:var(--text-secondary);margin:0 0 14px;">Choose which providers appear in Terminal TUI Chat. At least one provider must stay enabled.</p>
+                    <label class="settings-check" data-setting-item><input type="checkbox" id="chat-provider-gemini"><span>Gemini · Gemini CLI proxy</span></label>
+                    <label class="settings-check" data-setting-item><input type="checkbox" id="chat-provider-codex"><span>Codex · Codex app-server</span></label>
+                    <label class="settings-check" data-setting-item><input type="checkbox" id="chat-provider-pi"><span>Pi · Pi AI agent</span></label>
+                    <div id="chat-provider-settings-status" role="status" style="min-height:20px;color:var(--text-secondary);margin-top:10px;"></div>
+                </div>
 
                 <div id="settings-sec-notifications" class="settings-section" style="display:none;">
                     <div class="settings-section-title">Terminal Command Notifications</div>
@@ -17600,7 +17611,7 @@ npm run build:app</pre>
             updateAutoScrollBtn();
         }
 
-        const SETTINGS_TABS = ['general', 'layout', 'project-checks', 'notifications', 'behavior', 'voice', 'ai', 'ai-usage', 'code-merger', 'badge', 'icons'];
+        const SETTINGS_TABS = ['general', 'layout', 'project-checks', 'notifications', 'behavior', 'voice', 'ai', 'ai-usage', 'chat-providers', 'code-merger', 'badge', 'icons'];
         let _activeSettingsTab = 'general';
 
         function switchSettingsTab(tabName, options = {}) {

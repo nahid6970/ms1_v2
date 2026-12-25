@@ -50,6 +50,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_model": "gemini-4-hydrogen",
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
+    "enabled_providers": {"gemini": True, "codex": True, "pi": True},
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
@@ -167,6 +168,11 @@ def _load_chat_config() -> Dict[str, Any]:
         merged.update(raw)
         if not isinstance(merged.get("default_enabled_tools"), list):
             merged["default_enabled_tools"] = list(DEFAULT_CHAT_CONFIG["default_enabled_tools"])
+        enabled = merged.get("enabled_providers")
+        merged["enabled_providers"] = {
+            provider: bool(enabled.get(provider, True)) if isinstance(enabled, dict) else True
+            for provider in ("gemini", "codex", "pi")
+        }
         return merged
 
 
@@ -188,6 +194,10 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 raw[k] = [str(x) for x in v if isinstance(x, str)]
             elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
                 raw[k] = str(v)
+            elif k == "enabled_providers" and isinstance(v, dict):
+                providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi")}
+                if any(providers.values()):
+                    raw[k] = providers
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()
             elif k in ("default_model", "system_prompt"):
@@ -1783,6 +1793,10 @@ def api_chat_models():
 
     codex_models = _list_codex_app_server_models(force=force_refresh, account_id=account_id)
     pi_models = _list_pi_models(force=force_refresh)
+    enabled = _load_chat_config()["enabled_providers"]
+    gemini_models = gemini_models if enabled["gemini"] else []
+    codex_models = codex_models if enabled["codex"] else []
+    pi_models = pi_models if enabled["pi"] else []
     return jsonify({
         "models": gemini_models + codex_models + pi_models,
         "gemini": gemini_models,
@@ -2093,6 +2107,8 @@ def api_chat_stream():
 
     cfg = _load_chat_config()
     model = str(data.get("model") or chat.get("model") or cfg["default_model"]).strip()
+    if not cfg["enabled_providers"].get(_provider_for_model(model), True):
+        return jsonify({"error": f"{_provider_for_model(model).title()} is disabled in Chat Providers settings."}), 400
     effort = str(data.get("effort") or chat.get("effort") or cfg["default_effort"]).lower()
     access_mode = str(data.get("access_mode") or chat.get("access_mode") or cfg["default_access_mode"]).lower()
     if access_mode not in ("full", "ask", "read"):
