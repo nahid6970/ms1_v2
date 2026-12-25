@@ -1985,6 +1985,15 @@ def api_chat_open_project_file(project: str):
         return jsonify({"error": "File is outside the active project or does not exist."}), 404
 
     if request.method == "POST":
+        if fp.suffix.lower() not in {".html", ".htm"}:
+            try:
+                os.startfile(str(fp))
+            except AttributeError:
+                return jsonify({"error": "Opening files with their default app is supported on Windows only."}), 501
+            except OSError as exc:
+                return jsonify({"error": f"Could not open this file with its default app: {exc}"}), 500
+            return jsonify({"ok": True, "openedWith": "default-app"})
+
         file_url = request.host_url.rstrip("/") + (
             f"/api/chat/projects/{quote(proj['name'], safe='')}/file?path={quote(str(fp), safe='')}"
         )
