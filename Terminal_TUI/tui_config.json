@@ -266,6 +266,30 @@
       "bookmarks": []
     },
     {
+      "name": "Default",
+      "path": "C:\\Users\\nahid",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "",
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": true
+    },
+    {
       "name": "ms1_v2",
       "path": "C:\\Users\\nahid\\delta\\ms1",
       "androidPath": "",
@@ -286,6 +310,28 @@
       },
       "bookmarks": [],
       "gitRemote": "https://github.com/nahid6970/ms1_v2.git"
+    },
+    {
+      "name": "job-search",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "orderLocked": false
     },
     {
       "name": "Statusbar",
@@ -312,28 +358,6 @@
       "hideGitInit": false
     },
     {
-      "name": "job-search",
-      "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
-      "androidPath": "",
-      "category": "",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "orderLocked": false
-    },
-    {
       "name": "mycell - 5018",
       "path": "C:\\@delta\\ms1\\flask\\5018_cell",
       "pinned": true,
@@ -357,30 +381,6 @@
       "gitRemote": "",
       "hideGitInit": false,
       "iconPath": "static/favicon.svg"
-    },
-    {
-      "name": "Default",
-      "path": "C:\\Users\\nahid",
-      "pinned": false,
-      "theme": {
-        "background": "#0b140f",
-        "foreground": "#c8d5ce",
-        "cursor": "#ea3a1f",
-        "borderColor": "#ffffff",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#ffffff",
-        "textColor": "#ffffff",
-        "pathColor": "#163055",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "category": "",
-      "androidPath": "",
-      "gitRemote": "",
-      "hideGitInit": true
     },
     {
       "name": "Runner",

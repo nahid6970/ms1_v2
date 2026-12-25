@@ -7351,6 +7351,7 @@ npm run build:app</pre>
                 path.className = 'project-path';
                 path.innerText = proj.path;
                 path.style.paddingLeft = '13px';
+                if (proj.cardTheme?.pathColor) path.style.color = proj.cardTheme.pathColor;
                 
                 const showPathsSetting = localStorage.getItem('show-workspace-paths') !== 'false';
                 if (showPathsSetting) {
