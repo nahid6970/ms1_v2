@@ -860,11 +860,31 @@
             z-index: 10000;
             background-color: var(--bg-sidebar);
             border: 1px solid var(--border-color);
-            border-radius: 20px;
-            padding: 8px 12px;
+            border-radius: 12px;
+            padding: 6px;
             box-shadow: 0 8px 24px rgba(0,0,0,0.5);
-            gap: 12px;
+            gap: 4px;
             align-items: center;
+        }
+
+        #card-context-menu .workspace-context-action {
+            width: 34px;
+            height: 34px;
+            display: grid;
+            place-items: center;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: color .15s, background .15s, border-color .15s, transform .15s;
+        }
+        #card-context-menu .workspace-context-action:hover {
+            color: var(--text-primary);
+            background: var(--bg-card-hover);
+            border-color: var(--border-color);
+            transform: translateY(-1px);
         }
 
         .action-dot {
@@ -17381,53 +17401,40 @@ npm run build:app</pre>
             menu.style.left = `${e.pageX}px`;
             menu.style.top = `${e.pageY}px`;
 
-            // Build the action buttons horizontally
-            // 1. Pin Dot
-            const pinDot = document.createElement('button');
-            pinDot.className = `action-dot ${proj.pinned ? 'yellow' : 'grey'}`;
-            pinDot.title = proj.pinned ? 'Unpin Workspace' : 'Pin Workspace';
-            pinDot.onclick = (event) => {
-                event.stopPropagation();
-                togglePinProject(proj);
-                menu.style.display = 'none';
-            };
-            menu.appendChild(pinDot);
-            
-            // 2. Customize Dot
-            const customizeDot = document.createElement('button');
-            customizeDot.className = 'action-dot blue';
-            customizeDot.title = 'Customize Style & Theme';
-            customizeDot.onclick = (event) => {
-                event.stopPropagation();
-                contextProject = proj;
-                openThemeModal();
-                menu.style.display = 'none';
-            };
-            menu.appendChild(customizeDot);
-            
-            // 3. Stop Dot
-            if (proj.is_active) {
-                const stopDot = document.createElement('button');
-                stopDot.className = 'action-dot orange';
-                stopDot.title = 'Stop Session';
-                stopDot.onclick = (event) => {
+            const addAction = (label, color, icon, onClick) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'workspace-context-action';
+                button.title = label;
+                button.setAttribute('aria-label', `${label} · ${proj.name}`);
+                button.dataset.testid = `workspace-context-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+                button.style.color = color;
+                button.innerHTML = icon;
+                button.onclick = event => {
                     event.stopPropagation();
-                    stopProjectSession(proj.name);
+                    onClick();
                     menu.style.display = 'none';
                 };
-                menu.appendChild(stopDot);
-            }
-            
-            // 4. Delete Dot
-            const deleteDot = document.createElement('button');
-            deleteDot.className = 'action-dot red';
-            deleteDot.title = 'Remove Workspace';
-            deleteDot.onclick = (event) => {
-                event.stopPropagation();
-                deleteProject(proj.name);
-                menu.style.display = 'none';
+                menu.appendChild(button);
             };
-            menu.appendChild(deleteDot);
+
+            addAction(proj.pinned ? 'Unpin workspace' : 'Pin workspace', proj.pinned ? '#fbbf24' : 'var(--text-secondary)',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l1 5 3 3v2H5v-2l3-3 1-5Z"/><path d="M12 13v8"/></svg>',
+                () => togglePinProject(proj));
+
+            addAction('Customize workspace', '#60a5fa',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="15" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="10" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>',
+                () => { contextProject = proj; openThemeModal(); });
+
+            if (proj.is_active) {
+                addAction('Stop workspace session', '#fb923c',
+                    '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none"/></svg>',
+                    () => stopProjectSession(proj.name));
+            }
+
+            addAction('Remove workspace', '#f87171',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>',
+                () => deleteProject(proj.name));
         }
 
         function updateAutoScrollBtn() {
