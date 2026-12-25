@@ -13,6 +13,9 @@
         project: null,
         chats: [],
         activeChat: null,
+        threadSearch: '',
+        threadSearchTimer: null,
+        threadDragSuppressClickUntil: 0,
         models: [],
         geminiModels: [],
         codexModels: [],
@@ -74,6 +77,7 @@
     const EDIT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
     const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
     const FORK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>`;
+    const LOCK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`;
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
     const SLASH_COMMANDS = [
@@ -447,9 +451,15 @@
         await loadProjectThreads(projName);
     }
 
+    function threadListUrl(projName, query = state.threadSearch) {
+        const q = String(query || '').trim();
+        const base = `/api/chat/projects/${encodeURIComponent(projName)}/threads`;
+        return q ? `${base}?q=${encodeURIComponent(q)}` : base;
+    }
+
     async function loadProjectThreads(projName) {
         try {
-            const res = await fetch(`/api/chat/projects/${encodeURIComponent(projName)}/threads`, { cache: 'no-store' });
+            const res = await fetch(threadListUrl(projName), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
             state.chats = data.chats || [];
@@ -511,12 +521,92 @@
 
     async function refreshThreadListOnly() {
         if (!state.project) return;
+        const requestedQuery = state.threadSearch;
+        const requestedProject = state.project;
         try {
-            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, { cache: 'no-store' });
+            const res = await fetch(threadListUrl(requestedProject, requestedQuery), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
+            if (state.project !== requestedProject || state.threadSearch !== requestedQuery) return;
             state.chats = data.chats || [];
             renderThreadList();
+        } catch (_) {}
+    }
+
+    function keepLockedThreadSlots(proposedIds, currentItems) {
+        const result = [...proposedIds];
+        currentItems.forEach((item, fixedIndex) => {
+            if (!item.order_locked) return;
+            const movedIndex = result.indexOf(item.id);
+            if (movedIndex < 0 || movedIndex === fixedIndex) return;
+            result.splice(movedIndex, 1);
+            result.splice(Math.min(fixedIndex, result.length), 0, item.id);
+        });
+        return result;
+    }
+
+    function getDragAfterThreadElement(container, y) {
+        const rows = [...container.querySelectorAll('.tchat-thread-item:not(.dragging)')];
+        return rows.reduce((closest, child) => {
+            const box = child.getBoundingClientRect();
+            const offset = y - box.top - box.height / 2;
+            if (offset < 0 && offset > closest.offset) return { offset, element: child };
+            return closest;
+        }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
+
+    async function saveThreadOrder(sourceEl) {
+        if (!state.project || !sourceEl) return;
+        const visibleIds = [...sourceEl.querySelectorAll('.tchat-thread-item')].map(n => n.dataset.chatId).filter(Boolean);
+        if (!visibleIds.length) return;
+        const visibleSet = new Set(visibleIds);
+        const queue = [...visibleIds];
+        let newIds = state.chats.map(c => (visibleSet.has(c.id) ? queue.shift() : c.id));
+        newIds = keepLockedThreadSlots(newIds, state.chats);
+        const byId = new Map(state.chats.map(c => [c.id, c]));
+        state.chats = newIds.map(id => byId.get(id)).filter(Boolean);
+        renderThreadList();
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/reorder`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: newIds }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (!state.threadSearch.trim() && Array.isArray(data.chats)) {
+                    state.chats = data.chats;
+                    renderThreadList();
+                } else {
+                    await refreshThreadListOnly();
+                }
+            }
+        } catch (_) {}
+    }
+
+    async function toggleThreadOrderLock(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        const target = state.chats.find(c => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
+        if (!target) return;
+        const nextLocked = !target.order_locked;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/order-lock`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ locked: nextLocked }),
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (state.activeChat && state.activeChat.id === chatId) {
+                state.activeChat.order_locked = Boolean(data.chat?.order_locked);
+            }
+            if (!state.threadSearch.trim() && Array.isArray(data.chats)) {
+                state.chats = data.chats;
+                renderThreadList();
+            } else {
+                await refreshThreadListOnly();
+            }
         } catch (_) {}
     }
 
@@ -708,23 +798,48 @@
     function renderThreadList() {
         const el = $('tchat-thread-list');
         if (!el) return;
+        if (!el.dataset.dragBound) {
+            el.dataset.dragBound = 'true';
+            el.addEventListener('dragover', (e) => {
+                const dragging = el.querySelector('.tchat-thread-item.dragging');
+                if (!dragging) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const after = getDragAfterThreadElement(el, e.clientY);
+                if (after) el.insertBefore(dragging, after);
+                else el.appendChild(dragging);
+            });
+            el.addEventListener('drop', (e) => {
+                if (el.querySelector('.tchat-thread-item.dragging')) e.preventDefault();
+            });
+        }
+        const clearBtn = $('tchat-thread-search-clear');
+        if (clearBtn) clearBtn.hidden = !state.threadSearch;
+        const canReorder = !state.threadSearch.trim();
         if (!state.chats.length) {
-            el.innerHTML = '';
+            el.innerHTML = state.threadSearch.trim()
+                ? `<div class="tchat-thread-empty">No matching chats</div>`
+                : '';
             return;
         }
         el.innerHTML = state.chats.map(c => {
             const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
+            const locked = Boolean(c.order_locked);
             const badgeCls = c.provider || 'gemini';
             const badgeTxt = providerBadgeText(c.provider);
+            const lockBadge = locked
+                ? `<span class="tchat-thread-lock-icon" title="Position locked" aria-label="Position locked">${LOCK_ICON_SVG}</span>`
+                : '';
             return `
-                <div class="tchat-thread-item ${active}" data-chat-id="${escHtml(c.id)}">
-                    <div class="tchat-thread-name" title="${escHtml(c.title)}">${escHtml(c.title)}</div>
+                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''}" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${lockBadge}</div>
                     <div class="tchat-thread-meta">
                         <span class="tchat-badge ${badgeCls}">${badgeTxt}</span>
                         <span>${c.message_count || 0} msgs</span>
                         <span>${escHtml(formatTime(c.updated_at))}</span>
                     </div>
                     <div class="tchat-thread-actions">
+                        <button class="tchat-thread-act-btn ${locked ? 'locked' : ''}" type="button" title="${locked ? 'Unlock position' : 'Lock position'}" aria-label="${locked ? 'Unlock position' : 'Lock position'}" data-lock-id="${escHtml(c.id)}">${LOCK_ICON_SVG}</button>
                         <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
                         <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
                         <button class="tchat-thread-act-btn del" type="button" title="Delete chat" aria-label="Delete chat" data-del-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
@@ -733,7 +848,27 @@
         }).join('');
 
         el.querySelectorAll('.tchat-thread-item').forEach(node => {
-            node.onclick = () => openChatThread(node.dataset.chatId);
+            node.onclick = () => {
+                if (Date.now() < state.threadDragSuppressClickUntil) return;
+                openChatThread(node.dataset.chatId);
+            };
+            if (canReorder) {
+                node.ondragstart = (e) => {
+                    if (e.target.closest('.tchat-thread-actions')) { e.preventDefault(); return; }
+                    e.stopPropagation();
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', node.dataset.chatId);
+                    setTimeout(() => node.classList.add('dragging'), 0);
+                };
+                node.ondragend = async () => {
+                    node.classList.remove('dragging');
+                    state.threadDragSuppressClickUntil = Date.now() + 400;
+                    await saveThreadOrder(el);
+                };
+            }
+        });
+        el.querySelectorAll('[data-lock-id]').forEach(btn => {
+            btn.onclick = (e) => toggleThreadOrderLock(btn.dataset.lockId, e);
         });
         el.querySelectorAll('[data-fork-id]').forEach(btn => {
             btn.onclick = (e) => forkChatThread(btn.dataset.forkId, null, e);
@@ -2017,6 +2152,35 @@
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
+        const threadSearchInput = $('tchat-thread-search');
+        if (threadSearchInput) {
+            threadSearchInput.addEventListener('input', () => {
+                state.threadSearch = threadSearchInput.value;
+                const clearBtn = $('tchat-thread-search-clear');
+                if (clearBtn) clearBtn.hidden = !state.threadSearch;
+                clearTimeout(state.threadSearchTimer);
+                state.threadSearchTimer = setTimeout(() => { refreshThreadListOnly(); }, 150);
+            });
+            threadSearchInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && threadSearchInput.value) {
+                    e.stopPropagation();
+                    threadSearchInput.value = '';
+                    state.threadSearch = '';
+                    clearTimeout(state.threadSearchTimer);
+                    refreshThreadListOnly();
+                }
+            });
+        }
+        $('tchat-thread-search-clear')?.addEventListener('click', () => {
+            const input = $('tchat-thread-search');
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+            state.threadSearch = '';
+            clearTimeout(state.threadSearchTimer);
+            refreshThreadListOnly();
+        });
         $('tchat-toggle-threads-btn')?.addEventListener('click', () => {
             state.threadsVisible = !state.threadsVisible;
             $('tchat-threads')?.classList.toggle('collapsed', !state.threadsVisible);

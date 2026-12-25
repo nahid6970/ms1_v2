@@ -331,10 +331,107 @@ def _estimate_chat_tokens(chat: Dict[str, Any]) -> int:
     return total
 
 
-def _list_chats(project_name: str) -> List[Dict[str, Any]]:
+def _chat_order_path(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "_order.json"
+
+
+def _load_chat_order(project_name: str) -> List[str]:
+    data = _read_json(_chat_order_path(project_name))
+    if isinstance(data, list):
+        return [str(x) for x in data if isinstance(x, str) and x]
+    if isinstance(data, dict) and isinstance(data.get("ids"), list):
+        return [str(x) for x in data["ids"] if isinstance(x, str) and x]
+    return []
+
+
+def _save_chat_order(project_name: str, ids: List[str]) -> None:
+    seen = set()
+    clean: List[str] = []
+    for cid in ids:
+        s = str(cid or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            clean.append(s)
+    with _CHAT_LOCK:
+        _atomic_write_json(_chat_order_path(project_name), {"ids": clean})
+
+
+def _keep_locked_chat_slots(proposed_ids: List[str], current_items: List[Dict[str, Any]]) -> List[str]:
+    current_ids = [str(item.get("id") or "") for item in current_items if item.get("id")]
+    result = [str(x) for x in proposed_ids if x]
+    for fixed_index, item in enumerate(current_items):
+        if not item.get("order_locked"):
+            continue
+        cid = str(item.get("id") or "")
+        if not cid or cid not in result:
+            continue
+        moved_index = result.index(cid)
+        if fixed_index == moved_index:
+            continue
+        result.pop(moved_index)
+        result.insert(min(fixed_index, len(result)), cid)
+    # Append any current IDs missing from proposed_ids while preserving order.
+    for cid in current_ids:
+        if cid not in result:
+            result.append(cid)
+    return result
+
+
+def _register_new_chat_in_order(project_name: str, chat_id: str) -> None:
+    order_path = _chat_order_path(project_name)
+    if not order_path.is_file():
+        return
+    saved_ids = _load_chat_order(project_name)
+    if not saved_ids or chat_id in saved_ids:
+        return
+    # Build current_items strictly from saved order before chat_id was added so locked
+    # chats retain their exact prior slot indices.
+    prior_items: List[Dict[str, Any]] = []
+    for cid in saved_ids:
+        data = _load_chat(project_name, cid)
+        if isinstance(data, dict) and data.get("id"):
+            prior_items.append({"id": str(data["id"]), "order_locked": bool(data.get("order_locked", False))})
+    prior_ids = [item["id"] for item in prior_items]
+    proposed = [chat_id] + prior_ids
+    final_ids = _keep_locked_chat_slots(proposed, prior_items)
+    _save_chat_order(project_name, final_ids)
+
+
+def _remove_chat_from_order(project_name: str, chat_id: str) -> None:
+    order_path = _chat_order_path(project_name)
+    if not order_path.is_file():
+        return
+    saved = _load_chat_order(project_name)
+    filtered = [cid for cid in saved if cid != chat_id]
+    if len(filtered) != len(saved):
+        _save_chat_order(project_name, filtered)
+
+
+def _chat_matches_query(data: Dict[str, Any], query_low: str, preview: str, model_id: str, provider: str) -> bool:
+    if not query_low:
+        return True
+    haystacks = (
+        str(data.get("title") or ""),
+        preview,
+        model_id,
+        provider,
+        str(data.get("summary") or ""),
+    )
+    if any(query_low in h.lower() for h in haystacks):
+        return True
+    for m in data.get("messages") or []:
+        if query_low in str(m.get("content") or "").lower():
+            return True
+    return False
+
+
+def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
     d = _project_chat_dir(project_name)
+    query_low = str(query or "").strip().lower()
     items: List[Dict[str, Any]] = []
     for p in d.glob("*.json"):
+        if p.name.startswith("_"):
+            continue
         data = _read_json(p)
         if not isinstance(data, dict) or not data.get("id"):
             continue
@@ -346,14 +443,18 @@ def _list_chats(project_name: str) -> List[Dict[str, Any]]:
                 last_preview = body.replace("\n", " ")[:120]
                 break
         model_id = str(data.get("model") or "")
+        provider = _provider_for_model(model_id)
+        if query_low and not _chat_matches_query(data, query_low, last_preview, model_id, provider):
+            continue
         items.append({
             "id": data["id"],
             "project": project_name,
             "title": str(data.get("title") or "New chat"),
             "model": model_id,
-            "provider": _provider_for_model(model_id),
+            "provider": provider,
             "effort": str(data.get("effort") or "medium"),
             "access_mode": str(data.get("access_mode") or "full"),
+            "order_locked": bool(data.get("order_locked", False)),
             "created_at": str(data.get("created_at") or ""),
             "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
             "message_count": len(msgs),
@@ -363,6 +464,24 @@ def _list_chats(project_name: str) -> List[Dict[str, Any]]:
             "preview": last_preview,
         })
     items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
+    saved_order = _load_chat_order(project_name)
+    if saved_order:
+        rank = {cid: idx for idx, cid in enumerate(saved_order)}
+        ordered_items = sorted(
+            items,
+            key=lambda x: (0, rank[x["id"]]) if x["id"] in rank else (1, 0),
+        )
+        # Keep unlisted chats grouped at the top only when no explicit lock would be displaced.
+        unlisted = [x for x in items if x["id"] not in rank]
+        listed = [x for x in ordered_items if x["id"] in rank]
+        if unlisted and listed:
+            merged = unlisted + listed
+            # Preserve locked slots relative to the previously saved list.
+            merged_ids = _keep_locked_chat_slots([x["id"] for x in merged], listed)
+            by_id = {x["id"]: x for x in merged}
+            items = [by_id[cid] for cid in merged_ids if cid in by_id]
+        else:
+            items = ordered_items
     return items
 
 
@@ -378,6 +497,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
         "effort": str(cfg["default_effort"]),
         "access_mode": str(cfg["default_access_mode"]),
         "enabled_tools": list(cfg["default_enabled_tools"]),
+        "order_locked": False,
         "codex_thread_id": "",
         "pi_session_id": "",
         "kiro_session_id": "",
@@ -388,6 +508,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
         "messages": [],
     }
     _save_chat(chat)
+    _register_new_chat_in_order(project_name, chat_id)
     return chat
 
 
@@ -2447,8 +2568,59 @@ def api_chat_threads(project: str):
         return jsonify({"chat": chat})
     return jsonify({
         "project": proj,
-        "chats": _list_chats(proj["name"]),
+        "chats": _list_chats(proj["name"], query=request.args.get("q", "")),
     })
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/reorder", methods=["POST"])
+def api_chat_threads_reorder(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    ordered_ids = data.get("ids") if isinstance(data, dict) else None
+    if not isinstance(ordered_ids, list) or not ordered_ids:
+        return jsonify({"error": "Thread ids are required"}), 400
+    current_items = _list_chats(proj["name"])
+    current_id_set = {str(item.get("id") or "") for item in current_items if item.get("id")}
+    proposed: List[str] = []
+    seen = set()
+    for raw_id in ordered_ids:
+        cid = str(raw_id or "").strip()
+        if cid and cid in current_id_set and cid not in seen:
+            seen.add(cid)
+            proposed.append(cid)
+    for item in current_items:
+        cid = str(item.get("id") or "")
+        if cid and cid not in seen:
+            seen.add(cid)
+            proposed.append(cid)
+    final_ids = _keep_locked_chat_slots(proposed, current_items)
+    _save_chat_order(proj["name"], final_ids)
+    return jsonify({"chats": _list_chats(proj["name"])})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/order-lock", methods=["POST"])
+def api_chat_thread_order_lock(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or "locked" not in data:
+        return jsonify({"error": "Lock state is required"}), 400
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    # Snapshot the current visible order before locking so the slot stays anchored.
+    if not _chat_order_path(proj["name"]).is_file():
+        _save_chat_order(proj["name"], [str(item["id"]) for item in _list_chats(proj["name"])])
+    chat["order_locked"] = bool(data["locked"])
+    path = _safe_chat_path(proj["name"], chat_id)
+    if not path:
+        return jsonify({"error": "Invalid chat id"}), 400
+    with _CHAT_LOCK:
+        _atomic_write_json(path, chat)
+    return jsonify({"chat": chat, "chats": _list_chats(proj["name"])})
 
 
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>", methods=["GET", "PATCH", "DELETE"])
@@ -2460,6 +2632,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
         path = _safe_chat_path(proj["name"], chat_id)
         if path and path.is_file():
             path.unlink()
+            _remove_chat_from_order(proj["name"], chat_id)
             return jsonify({"deleted": True})
         return jsonify({"error": "Chat not found"}), 404
 
@@ -2722,6 +2895,7 @@ def api_chat_fork(project: str, chat_id: str):
         "effort": str(src.get("effort") or cfg["default_effort"]),
         "access_mode": str(src.get("access_mode") or cfg["default_access_mode"]),
         "enabled_tools": list(src.get("enabled_tools") if isinstance(src.get("enabled_tools"), list) else cfg["default_enabled_tools"]),
+        "order_locked": False,
         # Reset provider session/thread IDs so the branch starts its own history seeded from messages.
         "codex_thread_id": "",
         "pi_session_id": "",
@@ -2738,6 +2912,7 @@ def api_chat_fork(project: str, chat_id: str):
         "messages": copied_msgs,
     }
     _save_chat(forked)
+    _register_new_chat_in_order(proj["name"], forked["id"])
     return jsonify({"ok": True, "chat": forked})
 
 

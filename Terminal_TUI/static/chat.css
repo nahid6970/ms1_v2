@@ -83,6 +83,70 @@
     color: #fff;
 }
 
+.tchat-thread-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 6px 2px;
+    padding: 0 7px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-main);
+    flex-shrink: 0;
+}
+
+.tchat-thread-search-wrap:focus-within {
+    border-color: rgba(59,130,246,.55);
+}
+
+.tchat-thread-search-wrap svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.tchat-thread-search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.74rem;
+}
+
+.tchat-thread-search-input::placeholder {
+    color: var(--text-muted);
+}
+
+.tchat-thread-search-clear {
+    width: 16px;
+    height: 16px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+}
+
+.tchat-thread-search-clear:hover {
+    color: var(--text-primary);
+    background: rgba(148,163,184,.16);
+}
+
+.tchat-thread-empty {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    padding: 20px 8px;
+}
+
 .tchat-thread-list {
     flex: 1;
     overflow-y: auto;
@@ -114,13 +178,38 @@
     border-color: rgba(59,130,246,.45);
 }
 
+.tchat-thread-item.dragging {
+    opacity: 0.45;
+}
+
 .tchat-thread-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     font-size: 0.8rem;
     font-weight: 500;
     color: var(--text-primary);
+    min-width: 0;
+}
+
+.tchat-thread-name-text {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.tchat-thread-lock-icon {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    color: #fbbf24;
+    opacity: 0.88;
+}
+
+.tchat-thread-lock-icon svg {
+    width: 11px;
+    height: 11px;
+    display: block;
 }
 
 .tchat-thread-meta {
@@ -200,6 +289,13 @@
 .tchat-thread-act-btn:hover {
     color: var(--text-primary);
     background: rgba(148,163,184,.16);
+}
+.tchat-thread-act-btn.locked {
+    color: #fbbf24;
+}
+.tchat-thread-act-btn.locked:hover {
+    color: #fde68a;
+    background: rgba(251,191,36,.15);
 }
 .tchat-thread-act-btn.del:hover {
     color: #f87171;
