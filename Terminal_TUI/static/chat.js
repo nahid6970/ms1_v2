@@ -55,7 +55,7 @@
         fav: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
         codex: `<img src="/static/icon-codex.svg" alt="Codex">`,
         gemini: `<img src="/static/icon-gemini.svg" alt="Gemini">`,
-        pi: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M8 6v12M16 6v12"/></svg>`,
+        pi: `<img src="/static/icon-pi.svg" alt="Pi">`,
         starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
         starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
     };
@@ -189,6 +189,9 @@
     }
 
     function cleanModelDisplayName(m) {
+        if (String(m?.provider || '').toLowerCase() === 'pi') {
+            return String(m?.raw_id || m?.label || m?.val || '').split(' · ')[0].trim();
+        }
         return String(m?.label || m?.raw_id || m?.val || '')
             .replace(/\s*\(Codex\)\s*$/i, '')
             .trim();
@@ -933,7 +936,7 @@
                 ? 'Codex uses its native app-server tools (shell, patch, MCP)'
                 : (selectedProvider === 'pi' ? 'Pi uses its configured native tools and access mode' : 'Configure Gemini CLI tools for this chat');
             toolsBtn.style.opacity = selectedProvider === 'gemini' ? '1' : '0.65';
-            toolsBtn.disabled = selectedProvider !== 'gemini';
+            toolsBtn.disabled = false;
         }
         if (ctxPill) {
             const tokens = Number(chat?.context_tokens || 0);
@@ -1630,8 +1633,6 @@
     // ------------------------------------------------------------------
 
     function openToolsModal() {
-        const selectedModel = state.activeChat?.model || state.selectedModel || '';
-        if (/^(codex:|pi:)/i.test(selectedModel)) return;
         const modal = $('tchat-tools-modal');
         if (!modal) return;
         renderToolsModal('');

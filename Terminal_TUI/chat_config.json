@@ -1,6 +1,6 @@
 {
   "enabled_providers": {
-    "gemini": false,
+    "gemini": true,
     "codex": true,
     "pi": true
   }
