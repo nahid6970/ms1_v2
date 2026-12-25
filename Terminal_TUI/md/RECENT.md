@@ -2,7 +2,10 @@
 ## [2026-12-25] - Image Previews, Edit/Retry/Delete Messages, Rename & Copy Conversation
 
 - Replaced text-chip image attachments with thumbnail tiles (`.tchat-img-tile`) in the composer and inline image thumbnails (`.tchat-msg-img`) in user messages, plus a click-to-zoom lightbox (`#tchat-lightbox`, `Escape` or click to close).
-- Added conversation management: **Copy** whole conversation as Markdown (`#tchat-copy-chat-btn`), **Rename** conversation (click the active title or the `✎` icon in the thread list).
+- Added conversation management: **Copy** whole conversation as Markdown (`#tchat-copy-chat-btn`), **Rename** conversation (click the active title or the rename icon in the thread list).
+- Replaced chat top-bar and message/thread action controls with inline SVG icons (`#tchat-toggle-threads-btn`, `#tchat-copy-chat-btn`, `#tchat-refresh-models-btn`, `#tchat-summ-btn`, `#tchat-back-terminal-btn`, plus copy/edit/retry/delete icons on messages and threads).
+- Kept the **Copy** SVG icon permanently visible on assistant responses while revealing Edit/Retry/Delete on hover.
+- Fixed Chat view resetting to Terminal on browser refresh by restoring `localStorage['tui-chat-open']` after `restoreTerminalLayout` completes (and clearing it in `goHome`).
 - Added per-message hover actions: **Copy**, **Edit** (inline editor with **Save only** and **Save & resend** for user messages), **Retry** (re-run from a user message or regenerate from an assistant response), and **Delete**.
 - Extended `PATCH /api/chat/projects/<project>/threads/<chat_id>` (`edit_message`, `delete_message_id`, `truncate_from_id`) and `POST /api/chat/stream` (`replace_from_id` with preserved image attachments and prior-turn context carry-over for Codex threads) in `chat_backend.py`.
 

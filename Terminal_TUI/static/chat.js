@@ -54,6 +54,10 @@
     };
 
     const COPY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>`;
+    const CHECK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+    const EDIT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
+    const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+    const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
     const SLASH_COMMANDS = [
         { cmd: '/new', desc: 'Start a new chat in this project' },
@@ -531,10 +535,10 @@
         try {
             await navigator.clipboard.writeText(md);
             if (btn) {
-                const orig = btn.textContent;
-                btn.textContent = 'Copied!';
+                const origHtml = btn.innerHTML;
+                btn.innerHTML = CHECK_ICON_SVG;
                 btn.style.color = '#34d399';
-                setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 1500);
+                setTimeout(() => { btn.innerHTML = origHtml; btn.style.color = ''; }, 1500);
             }
         } catch (_) {
             alert('Could not copy to clipboard.');
@@ -561,8 +565,8 @@
                         <span>${escHtml(formatTime(c.updated_at))}</span>
                     </div>
                     <div class="tchat-thread-actions">
-                        <button class="tchat-thread-act-btn" type="button" title="Rename chat" data-ren-id="${escHtml(c.id)}">✎</button>
-                        <button class="tchat-thread-act-btn del" type="button" title="Delete chat" data-del-id="${escHtml(c.id)}">×</button>
+                        <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
+                        <button class="tchat-thread-act-btn del" type="button" title="Delete chat" aria-label="Delete chat" data-del-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
                     </div>
                 </div>`;
         }).join('');
@@ -953,10 +957,10 @@
             (m.skills || []).forEach(s => chipParts.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
             const actionsHtml = !state.streaming && m.id ? `
                 <div class="tchat-msg-actions">
-                    <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message">Copy</button>
-                    <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit message">Edit</button>
-                    <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here">Retry</button>
-                    <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message">Delete</button>
+                    <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
+                    <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit message" aria-label="Edit message">${EDIT_ICON_SVG}</button>
+                    <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here" aria-label="Regenerate from here">${RETRY_ICON_SVG}</button>
+                    <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message" aria-label="Delete message">${TRASH_ICON_SVG}</button>
                 </div>` : '';
             return `
                 <div class="tchat-msg user" data-msg-id="${escHtml(m.id || '')}">
@@ -981,10 +985,10 @@
         const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
         const actionsHtml = !state.streaming && !m.in_progress && m.id ? `
             <div class="tchat-msg-actions">
-                <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response">Copy</button>
-                <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response">Edit</button>
-                <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response">Retry</button>
-                <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response">Delete</button>
+                <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response" aria-label="Edit response">${EDIT_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response" aria-label="Regenerate response">${RETRY_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response" aria-label="Delete response">${TRASH_ICON_SVG}</button>
             </div>` : '';
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
@@ -1309,8 +1313,8 @@
 
     async function summarizeActiveChat() {
         if (!state.project || !state.activeChat) return;
-        const btn = $('tchat-summ-btn');
-        if (btn) btn.textContent = 'Summarizing…';
+        const lbl = $('tchat-summ-label');
+        if (lbl) lbl.textContent = 'Summarizing…';
         try {
             const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/summarize`, {
                 method: 'POST',
@@ -1324,7 +1328,7 @@
         } catch (err) {
             alert(err.message || 'Could not summarize chat');
         } finally {
-            if (btn) btn.textContent = 'Summarize';
+            if (lbl) lbl.textContent = 'Summarize';
         }
     }
 
@@ -1591,10 +1595,9 @@
                 const msg = (state.activeChat.messages || []).find(m => m.id === copyMsgBtn.dataset.msgCopy);
                 if (msg) {
                     navigator.clipboard?.writeText(msg.content || '').then(() => {
-                        const orig = copyMsgBtn.textContent;
-                        copyMsgBtn.textContent = 'Copied';
+                        copyMsgBtn.innerHTML = CHECK_ICON_SVG;
                         copyMsgBtn.style.color = '#34d399';
-                        setTimeout(() => { copyMsgBtn.textContent = orig; copyMsgBtn.style.color = ''; }, 1300);
+                        setTimeout(() => { copyMsgBtn.innerHTML = COPY_ICON_SVG; copyMsgBtn.style.color = ''; }, 1300);
                     }).catch(() => {});
                 }
                 return;
@@ -1746,7 +1749,13 @@
         if (typeof origRestore === 'function') {
             window.restoreTerminalLayout = async function (projectName, ...args) {
                 const res = await origRestore.call(this, projectName, ...args);
-                try { await window.onTUIChatProjectChanged(projectName); } catch (_) {}
+                try {
+                    if (state.open) {
+                        await window.onTUIChatProjectChanged(projectName);
+                    } else {
+                        state.project = projectName;
+                    }
+                } catch (_) {}
                 return res;
             };
         }
@@ -1754,9 +1763,33 @@
         if (typeof origGoHome === 'function') {
             window.goHome = function (...args) {
                 state.open = false;
+                try { localStorage.setItem('tui-chat-open', '0'); } catch (_) {}
                 applyViewVisibility();
                 return origGoHome.apply(this, args);
             };
+        }
+
+        // Restore Chat view across page refresh if it was open before reload
+        let wantsChatOpen = false;
+        try { wantsChatOpen = localStorage.getItem('tui-chat-open') === '1'; } catch (_) {}
+        if (wantsChatOpen) {
+            state.open = true;
+            let attempts = 0;
+            const poll = setInterval(async () => {
+                attempts += 1;
+                if (!state.open || state.project) { clearInterval(poll); return; }
+                const proj = activeProjectName();
+                if (proj) {
+                    clearInterval(poll);
+                    applyViewVisibility();
+                    await ensureBootstrapLoaded();
+                    await syncChatProject(proj);
+                } else if (attempts >= 60) {
+                    clearInterval(poll);
+                    state.open = false;
+                    applyViewVisibility();
+                }
+            }, 100);
         }
     }
 

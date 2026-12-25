@@ -250,9 +250,15 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
     transition: all 0.14s ease;
 }
+.tchat-icon-btn.icon-only {
+    width: 28px;
+    padding: 0;
+}
+.tchat-icon-btn svg { display: block; flex-shrink: 0; }
 
 .tchat-icon-btn:hover {
     color: var(--text-primary);
@@ -648,7 +654,7 @@
     box-shadow: 0 20px 60px rgba(0,0,0,0.75);
 }
 
-/* Message hover actions (Edit / Retry / Copy / Delete) */
+/* Message actions: keep Copy visible on assistant responses, reveal others on hover */
 .tchat-msg-actions {
     display: flex;
     align-items: center;
@@ -656,24 +662,36 @@
     opacity: 0;
     transition: opacity 0.12s ease;
 }
-.tchat-msg:hover .tchat-msg-actions,
-.tchat-msg:focus-within .tchat-msg-actions {
+.tchat-msg.assistant .tchat-msg-actions {
     opacity: 1;
 }
+.tchat-msg.assistant .tchat-msg-actions .tchat-msg-act:not([data-msg-copy]) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.tchat-msg:hover .tchat-msg-actions,
+.tchat-msg:focus-within .tchat-msg-actions,
+.tchat-msg.assistant:hover .tchat-msg-actions .tchat-msg-act:not([data-msg-copy]),
+.tchat-msg.assistant:focus-within .tchat-msg-actions .tchat-msg-act:not([data-msg-copy]) {
+    opacity: 1;
+    pointer-events: auto;
+}
 .tchat-msg-act {
-    height: 22px;
-    padding: 0 6px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     border-radius: 5px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-muted);
-    font-size: 0.67rem;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    justify-content: center;
     transition: all 0.12s ease;
 }
+.tchat-msg-act svg { width: 13px; height: 13px; display: block; pointer-events: none; }
 .tchat-msg-act:hover {
     color: var(--text-primary);
     background: var(--bg-card);
