@@ -37,6 +37,7 @@
         mpKbIndex: 0,
         mpVisibleItems: [],
         favModels: [],
+        editingMsgId: null,
     };
 
     try {
@@ -452,6 +453,94 @@
     // Rendering
     // ------------------------------------------------------------------
 
+    async function renameChatThread(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        const target = state.chats.find(c => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
+        const current = target?.title || 'New chat';
+        const next = prompt('Rename conversation:', current);
+        if (next === null) return;
+        const trimmed = next.trim();
+        if (!trimmed || trimmed === current) return;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: trimmed }),
+            });
+            if (!res.ok) return;
+            if (state.activeChat && state.activeChat.id === chatId) {
+                state.activeChat.title = trimmed;
+                const titleEl = $('tchat-active-title');
+                if (titleEl) titleEl.textContent = trimmed;
+            }
+            await refreshThreadListOnly();
+        } catch (_) {}
+    }
+
+    function openLightbox(src, alt) {
+        const box = $('tchat-lightbox');
+        const img = $('tchat-lightbox-img');
+        if (!box || !img || !src) return;
+        img.src = src;
+        img.alt = alt || 'Image preview';
+        box.classList.add('show');
+    }
+
+    function formatConversationMarkdown() {
+        if (!state.activeChat) return '';
+        const chat = state.activeChat;
+        const lines = [
+            `# ${chat.title || 'Conversation'}`,
+            `Project: ${state.project || ''}  |  Model: ${chat.model || ''}  |  Updated: ${chat.updated_at || ''}`,
+            '',
+        ];
+        if (chat.summary) {
+            lines.push('## Summary', '', chat.summary, '');
+        }
+        for (const m of (chat.messages || [])) {
+            if (m.role === 'user') {
+                lines.push('## User', '');
+                const refs = [];
+                (m.attachments || []).forEach(a => refs.push(a.name || 'attachment'));
+                (m.skills || []).forEach(s => refs.push(`$${s}`));
+                if (refs.length) lines.push(`_Attachments: ${refs.join(', ')}_`, '');
+                if (m.content) lines.push(m.content, '');
+            } else {
+                const who = m.model ? `Assistant (${m.model})` : 'Assistant';
+                lines.push(`## ${who}`, '');
+                if ((m.tool_calls || []).length) {
+                    for (const tc of m.tool_calls) {
+                        lines.push(`<details><summary>Tool: \`${tc.name || 'tool'}\` (${tc.status || 'done'})</summary>`, '');
+                        if (tc.args) lines.push('```json', JSON.stringify(tc.args, null, 2), '```');
+                        if (tc.result) lines.push('```', String(tc.result).slice(0, 4000), '```');
+                        lines.push('</details>', '');
+                    }
+                }
+                if (m.content) lines.push(m.content, '');
+                if (m.error) lines.push(`> Error: ${m.error}`, '');
+            }
+        }
+        return lines.join('\n').trim() + '\n';
+    }
+
+    async function copyConversation() {
+        const md = formatConversationMarkdown();
+        if (!md) return;
+        const btn = $('tchat-copy-chat-btn');
+        try {
+            await navigator.clipboard.writeText(md);
+            if (btn) {
+                const orig = btn.textContent;
+                btn.textContent = 'Copied!';
+                btn.style.color = '#34d399';
+                setTimeout(() => { btn.textContent = orig; btn.style.color = ''; }, 1500);
+            }
+        } catch (_) {
+            alert('Could not copy to clipboard.');
+        }
+    }
+
     function renderThreadList() {
         const el = $('tchat-thread-list');
         if (!el) return;
@@ -471,14 +560,20 @@
                         <span>${c.message_count || 0} msgs</span>
                         <span>${escHtml(formatTime(c.updated_at))}</span>
                     </div>
-                    <button class="tchat-thread-del" type="button" title="Delete chat" data-del-id="${escHtml(c.id)}">×</button>
+                    <div class="tchat-thread-actions">
+                        <button class="tchat-thread-act-btn" type="button" title="Rename chat" data-ren-id="${escHtml(c.id)}">✎</button>
+                        <button class="tchat-thread-act-btn del" type="button" title="Delete chat" data-del-id="${escHtml(c.id)}">×</button>
+                    </div>
                 </div>`;
         }).join('');
 
         el.querySelectorAll('.tchat-thread-item').forEach(node => {
             node.onclick = () => openChatThread(node.dataset.chatId);
         });
-        el.querySelectorAll('.tchat-thread-del').forEach(btn => {
+        el.querySelectorAll('[data-ren-id]').forEach(btn => {
+            btn.onclick = (e) => renameChatThread(btn.dataset.renId, e);
+        });
+        el.querySelectorAll('[data-del-id]').forEach(btn => {
             btn.onclick = (e) => deleteChatThread(btn.dataset.delId, e);
         });
     }
@@ -820,15 +915,58 @@
             </details>`;
     }
 
+    function imageSrcFromAtt(a) {
+        if (!a) return '';
+        if (a.url) return a.url;
+        if (a.data) return `data:${a.mime || 'image/png'};base64,${a.data}`;
+        return '';
+    }
+
     function renderMessageHtml(m) {
+        const isEditing = state.editingMsgId && state.editingMsgId === m.id;
+        if (isEditing) {
+            const isUser = m.role === 'user';
+            return `
+                <div class="tchat-msg ${isUser ? 'user' : 'assistant'}" data-msg-id="${escHtml(m.id || '')}">
+                    <div class="tchat-edit-box">
+                        <textarea class="tchat-edit-ta" data-edit-ta="${escHtml(m.id)}">${escHtml(m.content || '')}</textarea>
+                        <div class="tchat-edit-actions">
+                            <button type="button" class="tchat-edit-btn" data-edit-cancel>Cancel</button>
+                            <button type="button" class="tchat-edit-btn" data-edit-save="${escHtml(m.id)}">Save only</button>
+                            ${isUser ? `<button type="button" class="tchat-edit-btn primary" data-edit-resend="${escHtml(m.id)}">Save &amp; resend</button>` : ''}
+                        </div>
+                    </div>
+                </div>`;
+        }
+
         if (m.role === 'user') {
+            const imgParts = [];
             const chipParts = [];
-            (m.attachments || []).forEach(a => chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`));
+            (m.attachments || []).forEach(a => {
+                const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
+                if (src) {
+                    imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                } else {
+                    chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                }
+            });
             (m.skills || []).forEach(s => chipParts.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
+            const actionsHtml = !state.streaming && m.id ? `
+                <div class="tchat-msg-actions">
+                    <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message">Copy</button>
+                    <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit message">Edit</button>
+                    <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here">Retry</button>
+                    <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message">Delete</button>
+                </div>` : '';
             return `
                 <div class="tchat-msg user" data-msg-id="${escHtml(m.id || '')}">
+                    ${imgParts.length ? `<div class="tchat-msg-imgs">${imgParts.join('')}</div>` : ''}
                     ${chipParts.length ? `<div class="tchat-chips">${chipParts.join('')}</div>` : ''}
-                    <div class="tchat-msg-bubble">${escHtml(m.content || '')}</div>
+                    ${m.content ? `<div class="tchat-msg-bubble">${escHtml(m.content)}</div>` : ''}
+                    <div class="tchat-msg-meta">
+                        ${m.edited_at ? '<span>edited</span>' : ''}
+                        ${actionsHtml}
+                    </div>
                 </div>`;
         }
         const toolsHtml = (m.tool_calls || []).length
@@ -841,6 +979,13 @@
         const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
         const isCodex = String(m.model || '').toLowerCase().startsWith('codex:') || m.provider === 'codex';
         const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
+        const actionsHtml = !state.streaming && !m.in_progress && m.id ? `
+            <div class="tchat-msg-actions">
+                <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response">Copy</button>
+                <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response">Edit</button>
+                <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response">Retry</button>
+                <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response">Delete</button>
+            </div>` : '';
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
                 <div class="tchat-msg-bubble">
@@ -851,7 +996,8 @@
                 </div>
                 <div class="tchat-msg-meta">
                     <span class="tchat-badge ${isCodex ? 'codex' : 'gemini'}">${isCodex ? 'Codex' : 'Gemini'}</span>
-                    <span>${escHtml(m.model || '')}${sec}</span>
+                    <span>${escHtml(m.model || '')}${sec}${m.edited_at ? ' · edited' : ''}</span>
+                    ${actionsHtml}
                 </div>
             </div>`;
     }
@@ -900,12 +1046,23 @@
             parts.push(`<span class="tchat-chip skill">$${escHtml(s)} <button type="button" data-rm-skill="${i}">×</button></span>`);
         });
         state.attachments.forEach((a, i) => {
-            parts.push(`<span class="tchat-chip">${escHtml(a.name)} <button type="button" data-rm-att="${i}">×</button></span>`);
+            const imgSrc = a.type === 'image' ? imageSrcFromAtt(a) : '';
+            if (imgSrc) {
+                parts.push(`
+                    <div class="tchat-img-tile" title="${escHtml(a.name || 'image')}">
+                        <img src="${escHtml(imgSrc)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(imgSrc)}" />
+                        <span class="tchat-img-tile-name">${escHtml(a.name || 'image')}</span>
+                        <button type="button" class="tchat-img-tile-rm" data-rm-att="${i}" aria-label="Remove image">×</button>
+                    </div>`);
+            } else {
+                parts.push(`<span class="tchat-chip">${escHtml(a.name)} <button type="button" data-rm-att="${i}">×</button></span>`);
+            }
         });
         el.innerHTML = parts.join('');
         el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-att]').forEach(b => b.onclick = () => { state.attachments.splice(Number(b.dataset.rmAtt), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-preview-src]').forEach(img => img.onclick = () => openLightbox(img.dataset.previewSrc, img.alt));
     }
 
     // ------------------------------------------------------------------
@@ -935,17 +1092,21 @@
         try { state.abortController?.abort(); } catch (_) {}
     }
 
-    async function sendMessage() {
+    async function sendMessage(overrideOpts) {
         if (state.streaming) {
             await stopActiveRun();
             return;
         }
         const input = $('tchat-input');
-        const text = (input?.value || '').trim();
-        if (!text && !state.attachments.length && !state.referencedFiles.length) return;
+        const isOverride = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.replaceFromId);
+        const text = isOverride ? String(overrideOpts.text || '').trim() : (input?.value || '').trim();
+        const attsToSend = isOverride ? (overrideOpts.attachments || []) : state.attachments;
+        const filesToSend = isOverride ? [] : state.referencedFiles;
+        const skillsToSend = isOverride ? (overrideOpts.skills || []) : state.referencedSkills;
+        if (!text && !attsToSend.length && !filesToSend.length) return;
 
-        // Slash commands
-        if (text.startsWith('/') && !state.attachments.length) {
+        // Slash commands (normal composer sends only)
+        if (!isOverride && text.startsWith('/') && !attsToSend.length) {
             const [cmd, ...rest] = text.split(/\s+/);
             const arg = rest.join(' ').trim().toLowerCase();
             if (cmd === '/new') { input.value = ''; await createNewChat(); return; }
@@ -982,20 +1143,28 @@
             effort,
             access_mode,
             enabled_tools: state.activeChat.enabled_tools || [],
-            attachments: state.attachments,
-            referenced_files: state.referencedFiles,
-            referenced_skills: state.referencedSkills,
+            attachments: attsToSend,
+            referenced_files: filesToSend,
+            referenced_skills: skillsToSend,
             codexAccountId: getSelectedCodexAccount(),
         };
+        if (isOverride) {
+            payload.replace_from_id = overrideOpts.replaceFromId;
+            const idx = (state.activeChat.messages || []).findIndex(m => m.id === overrideOpts.replaceFromId);
+            if (idx >= 0) {
+                state.activeChat.messages = state.activeChat.messages.slice(0, idx);
+                state.activeChat.codex_thread_id = '';
+            }
+        }
 
-        // Optimistically show user message
+        // Optimistically show user message (keep image URL for thumbnail preview)
         state.activeChat.messages = state.activeChat.messages || [];
         state.activeChat.messages.push({
             id: 'tmp_u_' + Date.now(),
             role: 'user',
             content: text,
-            attachments: payload.attachments.map(a => ({ name: a.name, type: a.type })),
-            skills: payload.referenced_skills,
+            attachments: attsToSend.map(a => ({ name: a.name, type: a.type, url: a.url, mime: a.mime })),
+            skills: skillsToSend,
         });
         const liveAssistant = {
             id: 'tmp_a_' + Date.now(),
@@ -1009,12 +1178,15 @@
         };
         state.activeChat.messages.push(liveAssistant);
 
-        input.value = '';
-        autoResizeInput();
-        state.attachments = [];
-        state.referencedFiles = [];
-        state.referencedSkills = [];
-        renderAttachmentChips();
+        if (!isOverride && input) {
+            input.value = '';
+            autoResizeInput();
+            state.attachments = [];
+            state.referencedFiles = [];
+            state.referencedSkills = [];
+            renderAttachmentChips();
+        }
+        state.editingMsgId = null;
 
         state.streaming = true;
         state.abortController = new AbortController();
@@ -1372,11 +1544,15 @@
             $('tchat-threads')?.classList.toggle('collapsed', !state.threadsVisible);
         });
         $('tchat-back-terminal-btn')?.addEventListener('click', () => window.toggleTUIChatView(false));
+        $('tchat-active-title')?.addEventListener('click', () => {
+            if (state.activeChat) renameChatThread(state.activeChat.id);
+        });
+        $('tchat-copy-chat-btn')?.addEventListener('click', copyConversation);
         $('tchat-summ-btn')?.addEventListener('click', summarizeActiveChat);
         $('tchat-refresh-models-btn')?.addEventListener('click', () => loadModels(true));
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);
         $('tchat-usage-pill')?.addEventListener('click', openUsageModal);
-        $('tchat-send-btn')?.addEventListener('click', sendMessage);
+        $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
@@ -1388,19 +1564,120 @@
         $('tchat-mode-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
         $('tchat-tools-search')?.addEventListener('input', (e) => renderToolsModal(e.target.value));
 
-        // Copy button delegation for syntax-highlighted code blocks
-        $('tchat-messages')?.addEventListener('click', (e) => {
+        $('tchat-lightbox')?.addEventListener('click', () => $('tchat-lightbox')?.classList.remove('show'));
+
+        // Delegated actions inside messages (copy code, preview image, edit/save/retry/delete message)
+        $('tchat-messages')?.addEventListener('click', async (e) => {
+            const img = e.target.closest('[data-preview-src]');
+            if (img) {
+                openLightbox(img.dataset.previewSrc, img.alt);
+                return;
+            }
             const copyBtn = e.target.closest('.tchat-code-copy');
-            if (!copyBtn) return;
-            const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
-            const code = pre?.querySelector('code');
-            const text = code ? code.textContent : (pre?.textContent || '');
-            navigator.clipboard?.writeText(text).then(() => {
-                const orig = copyBtn.title;
-                copyBtn.title = 'Copied!';
-                copyBtn.style.color = '#34d399';
-                setTimeout(() => { copyBtn.title = orig; copyBtn.style.color = ''; }, 1400);
-            }).catch(() => {});
+            if (copyBtn) {
+                const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
+                const code = pre?.querySelector('code');
+                const text = code ? code.textContent : (pre?.textContent || '');
+                navigator.clipboard?.writeText(text).then(() => {
+                    const orig = copyBtn.title;
+                    copyBtn.title = 'Copied!';
+                    copyBtn.style.color = '#34d399';
+                    setTimeout(() => { copyBtn.title = orig; copyBtn.style.color = ''; }, 1400);
+                }).catch(() => {});
+                return;
+            }
+            const copyMsgBtn = e.target.closest('[data-msg-copy]');
+            if (copyMsgBtn && state.activeChat) {
+                const msg = (state.activeChat.messages || []).find(m => m.id === copyMsgBtn.dataset.msgCopy);
+                if (msg) {
+                    navigator.clipboard?.writeText(msg.content || '').then(() => {
+                        const orig = copyMsgBtn.textContent;
+                        copyMsgBtn.textContent = 'Copied';
+                        copyMsgBtn.style.color = '#34d399';
+                        setTimeout(() => { copyMsgBtn.textContent = orig; copyMsgBtn.style.color = ''; }, 1300);
+                    }).catch(() => {});
+                }
+                return;
+            }
+            const editBtn = e.target.closest('[data-msg-edit]');
+            if (editBtn) {
+                state.editingMsgId = editBtn.dataset.msgEdit;
+                renderActiveChat(false);
+                const ta = document.querySelector(`[data-edit-ta="${CSS.escape(state.editingMsgId)}"]`);
+                if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+                return;
+            }
+            if (e.target.closest('[data-edit-cancel]')) {
+                state.editingMsgId = null;
+                renderActiveChat(false);
+                return;
+            }
+            const saveOnlyBtn = e.target.closest('[data-edit-save]');
+            if (saveOnlyBtn && state.activeChat) {
+                const id = saveOnlyBtn.dataset.editSave;
+                const ta = document.querySelector(`[data-edit-ta="${CSS.escape(id)}"]`);
+                const newText = ta ? ta.value : '';
+                const msg = (state.activeChat.messages || []).find(m => m.id === id);
+                if (msg) { msg.content = newText; msg.edited_at = new Date().toISOString(); }
+                state.editingMsgId = null;
+                renderActiveChat(false);
+                await patchActiveChat({ edit_message: { id, content: newText } });
+                return;
+            }
+            const resendBtn = e.target.closest('[data-edit-resend]');
+            if (resendBtn && state.activeChat) {
+                const id = resendBtn.dataset.editResend;
+                const ta = document.querySelector(`[data-edit-ta="${CSS.escape(id)}"]`);
+                const newText = ta ? ta.value : '';
+                const msg = (state.activeChat.messages || []).find(m => m.id === id);
+                if (!msg) return;
+                await sendMessage({
+                    replaceFromId: id,
+                    text: newText,
+                    attachments: msg.attachments || [],
+                    skills: msg.skills || [],
+                });
+                return;
+            }
+            const retryUserBtn = e.target.closest('[data-msg-retry]');
+            if (retryUserBtn && state.activeChat) {
+                const id = retryUserBtn.dataset.msgRetry;
+                const msg = (state.activeChat.messages || []).find(m => m.id === id);
+                if (!msg) return;
+                await sendMessage({
+                    replaceFromId: id,
+                    text: msg.content || '',
+                    attachments: msg.attachments || [],
+                    skills: msg.skills || [],
+                });
+                return;
+            }
+            const regenBtn = e.target.closest('[data-msg-regen]');
+            if (regenBtn && state.activeChat) {
+                const id = regenBtn.dataset.msgRegen;
+                const msgs = state.activeChat.messages || [];
+                const idx = msgs.findIndex(m => m.id === id);
+                let prevUser = null;
+                for (let i = idx - 1; i >= 0; i--) {
+                    if (msgs[i].role === 'user') { prevUser = msgs[i]; break; }
+                }
+                if (!prevUser) return;
+                await sendMessage({
+                    replaceFromId: prevUser.id,
+                    text: prevUser.content || '',
+                    attachments: prevUser.attachments || [],
+                    skills: prevUser.skills || [],
+                });
+                return;
+            }
+            const delBtn = e.target.closest('[data-msg-del]');
+            if (delBtn && state.activeChat) {
+                const id = delBtn.dataset.msgDel;
+                if (!confirm('Delete this message?')) return;
+                state.activeChat.messages = (state.activeChat.messages || []).filter(m => m.id !== id);
+                renderActiveChat(false);
+                await patchActiveChat({ delete_message_id: id });
+            }
         });
 
         // Close ChatBOX-style dropdowns on outside click / Escape
@@ -1413,6 +1690,10 @@
             closeDropdown();
         });
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && $('tchat-lightbox')?.classList.contains('show')) {
+                $('tchat-lightbox').classList.remove('show');
+                return;
+            }
             if (e.key === 'Escape' && state.openDropdown) {
                 closeDropdown();
                 return;

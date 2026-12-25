@@ -152,10 +152,20 @@
     border: 1px solid rgba(6,182,212,.3);
 }
 
-.tchat-thread-del {
+.tchat-thread-actions {
     position: absolute;
-    top: 7px;
-    right: 6px;
+    top: 6px;
+    right: 5px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.tchat-thread-item:hover .tchat-thread-actions {
+    opacity: 1;
+}
+.tchat-thread-act-btn {
     width: 20px;
     height: 20px;
     border: none;
@@ -163,18 +173,17 @@
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
-    opacity: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: opacity 0.12s, color 0.12s, background 0.12s;
+    font-size: 0.78rem;
+    transition: color 0.12s, background 0.12s;
 }
-
-.tchat-thread-item:hover .tchat-thread-del {
-    opacity: 1;
+.tchat-thread-act-btn:hover {
+    color: var(--text-primary);
+    background: rgba(148,163,184,.16);
 }
-
-.tchat-thread-del:hover {
+.tchat-thread-act-btn.del:hover {
     color: #f87171;
     background: rgba(239,68,68,.15);
 }
@@ -215,6 +224,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
+    border-radius: 5px;
+    padding: 2px 6px;
+}
+.tchat-active-title:hover {
+    background: rgba(255,255,255,0.05);
 }
 
 .tchat-topbar-actions {
@@ -538,11 +553,198 @@
 .tchat-approve-all { background: rgba(59,130,246,.2); border-color: rgba(59,130,246,.5) !important; color: #bfdbfe; }
 .tchat-approve-deny { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.5) !important; color: #fecaca; }
 
+/* Image previews (composer & message history) */
+.tchat-img-tile {
+    position: relative;
+    width: 68px;
+    height: 68px;
+    border-radius: 9px;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: #0b0e14;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.tchat-img-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    cursor: zoom-in;
+}
+.tchat-img-tile-rm {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(8, 11, 17, 0.82);
+    color: #e2e8f0;
+    font-size: 12px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.tchat-img-tile:hover .tchat-img-tile-rm { opacity: 1; }
+.tchat-img-tile-rm:hover { background: #dc2626; color: #fff; border-color: #ef4444; }
+.tchat-img-tile-name {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 2px 4px;
+    font-size: 9.5px;
+    color: #e2e8f0;
+    background: linear-gradient(transparent, rgba(0,0,0,0.82));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
+.tchat-msg-imgs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+    max-width: 82%;
+}
+.tchat-msg-img {
+    max-width: 220px;
+    max-height: 150px;
+    border-radius: 9px;
+    border: 1px solid var(--border-color);
+    object-fit: cover;
+    cursor: zoom-in;
+    background: #0b0e14;
+    transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.tchat-msg-img:hover { border-color: rgba(56, 189, 248, 0.55); transform: scale(1.01); }
+
+/* Image lightbox */
+.tchat-lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.84);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    padding: 24px;
+    cursor: zoom-out;
+}
+.tchat-lightbox.show { display: flex; }
+.tchat-lightbox img {
+    max-width: 92vw;
+    max-height: 90vh;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.75);
+}
+
+/* Message hover actions (Edit / Retry / Copy / Delete) */
+.tchat-msg-actions {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+.tchat-msg:hover .tchat-msg-actions,
+.tchat-msg:focus-within .tchat-msg-actions {
+    opacity: 1;
+}
+.tchat-msg-act {
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.67rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    transition: all 0.12s ease;
+}
+.tchat-msg-act:hover {
+    color: var(--text-primary);
+    background: var(--bg-card);
+    border-color: var(--border-color);
+}
+.tchat-msg-act.del:hover {
+    color: #fca5a5;
+    border-color: rgba(239,68,68,.4);
+    background: rgba(239,68,68,.12);
+}
+
+/* Inline message editor */
+.tchat-edit-box {
+    width: 100%;
+    max-width: 780px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--bg-sidebar);
+    border: 1px solid rgba(59, 130, 246, 0.55);
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+.tchat-edit-ta {
+    width: 100%;
+    min-height: 64px;
+    max-height: 220px;
+    resize: vertical;
+    background: var(--bg-main);
+    border: 1px solid var(--border-color);
+    border-radius: 7px;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    padding: 7px 9px;
+    outline: none;
+    box-sizing: border-box;
+}
+.tchat-edit-ta:focus { border-color: var(--accent-color); }
+.tchat-edit-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+.tchat-edit-btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.tchat-edit-btn:hover { color: var(--text-primary); border-color: rgba(148,163,184,.45); }
+.tchat-edit-btn.primary {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+}
+.tchat-edit-btn.primary:hover { background: #3b82f6; }
+
 /* Attachment chips */
 .tchat-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 6px;
+    align-items: flex-end;
 }
 
 .tchat-chip {

@@ -1461,6 +1461,29 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["summary"] = ""
             chat["codex_thread_id"] = ""
             chat["context_tokens"] = 0
+        if data.get("delete_message_id"):
+            del_id = str(data["delete_message_id"])
+            before = len(chat.get("messages") or [])
+            chat["messages"] = [m for m in (chat.get("messages") or []) if m.get("id") != del_id]
+            if len(chat["messages"]) != before:
+                chat["codex_thread_id"] = ""
+        if data.get("truncate_from_id"):
+            trunc_id = str(data["truncate_from_id"])
+            msgs = chat.get("messages") or []
+            idx = next((i for i, m in enumerate(msgs) if m.get("id") == trunc_id), -1)
+            if idx >= 0:
+                chat["messages"] = msgs[:idx]
+                chat["codex_thread_id"] = ""
+        if isinstance(data.get("edit_message"), dict):
+            em = data["edit_message"]
+            em_id = str(em.get("id") or "")
+            em_text = str(em.get("content") or "")
+            for m in (chat.get("messages") or []):
+                if m.get("id") == em_id:
+                    m["content"] = em_text
+                    m["edited_at"] = _now_iso()
+                    chat["codex_thread_id"] = ""
+                    break
         _save_chat(chat)
 
     cfg = _load_chat_config()
@@ -1631,6 +1654,7 @@ def api_chat_stream():
     referenced_files = data.get("referenced_files") or []
     referenced_skills = data.get("referenced_skills") or []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
+    replace_from_id = str(data.get("replace_from_id") or "").strip()
 
     proj = _find_project(proj_name)
     if not proj:
@@ -1638,7 +1662,21 @@ def api_chat_stream():
     chat = _load_chat(proj["name"], chat_id)
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
-    if not user_text and not attachments_in and not referenced_files:
+
+    rewrote_history = False
+    preserved_attachments: List[Dict[str, Any]] = []
+    if replace_from_id:
+        msgs = chat.get("messages") or []
+        idx = next((i for i, m in enumerate(msgs) if m.get("id") == replace_from_id), -1)
+        if idx >= 0:
+            old_msg = msgs[idx]
+            if old_msg.get("role") == "user" and not attachments_in:
+                preserved_attachments = [a for a in (old_msg.get("attachments") or []) if isinstance(a, dict)]
+            chat["messages"] = msgs[:idx]
+            chat["codex_thread_id"] = ""
+            rewrote_history = True
+
+    if not user_text and not attachments_in and not referenced_files and not preserved_attachments:
         return jsonify({"error": "Message is empty"}), 400
 
     cfg = _load_chat_config()
@@ -1661,7 +1699,26 @@ def api_chat_stream():
     attachments: List[Dict[str, Any]] = []
     for att in attachments_in:
         if isinstance(att, dict) and att.get("type") in ("text", "image"):
+            if att.get("type") == "image" and not att.get("data") and att.get("path") and os.path.isfile(str(att["path"])):
+                try:
+                    raw_b = Path(str(att["path"])).read_bytes()
+                    attachments.append({**att, "data": base64.b64encode(raw_b).decode("ascii")})
+                    continue
+                except Exception:
+                    pass
             attachments.append(att)
+
+    # Restore preserved attachments when editing/regenerating a previous turn
+    if preserved_attachments and not attachments:
+        for pa in preserved_attachments:
+            if pa.get("type") == "image" and pa.get("path") and os.path.isfile(str(pa["path"])):
+                try:
+                    raw_b = Path(str(pa["path"])).read_bytes()
+                    attachments.append({**pa, "data": base64.b64encode(raw_b).decode("ascii")})
+                except Exception:
+                    attachments.append(pa)
+            else:
+                attachments.append(pa)
 
     for rel in referenced_files[:15]:
         fp = _resolve_safe_project_file(proj["path"], str(rel))
@@ -1749,6 +1806,24 @@ def api_chat_stream():
 
             if is_codex:
                 raw_model_id = model.split(":", 1)[1].strip()
+                codex_prompt = user_text
+                # If history was rewritten (edit/regenerate) or we switched from Gemini without a Codex thread id,
+                # carry prior conversation turns into the new Codex thread.
+                if (rewrote_history or not chat.get("codex_thread_id")) and len(chat.get("messages") or []) > 2:
+                    prior_lines: List[str] = []
+                    if chat.get("summary"):
+                        prior_lines.append(f"Conversation summary:\n{chat['summary']}")
+                    for pm in (chat.get("messages") or [])[:-2][-12:]:
+                        role_lbl = "User" if pm.get("role") == "user" else "Assistant"
+                        body = str(pm.get("content") or "").strip()
+                        if body:
+                            prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
+                    if prior_lines:
+                        codex_prompt = (
+                            "Previous conversation context:\n\n"
+                            + "\n\n---\n\n".join(prior_lines)
+                            + f"\n\n---\n\nCurrent User message:\n{user_text}"
+                        )
                 yield from _run_codex_app_server_turn(
                     chat=chat,
                     assistant_msg=assistant_msg,
@@ -1756,7 +1831,7 @@ def api_chat_stream():
                     effort=effort,
                     access_mode=access_mode,
                     cwd=proj["path"],
-                    user_text=user_text,
+                    user_text=codex_prompt,
                     attachments=attachments,
                     skill_blocks=skill_blocks,
                     codex_account_id=codex_account_id,

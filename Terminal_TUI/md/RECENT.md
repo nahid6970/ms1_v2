@@ -1,4 +1,13 @@
 # Recent Development Log
+## [2026-12-25] - Image Previews, Edit/Retry/Delete Messages, Rename & Copy Conversation
+
+- Replaced text-chip image attachments with thumbnail tiles (`.tchat-img-tile`) in the composer and inline image thumbnails (`.tchat-msg-img`) in user messages, plus a click-to-zoom lightbox (`#tchat-lightbox`, `Escape` or click to close).
+- Added conversation management: **Copy** whole conversation as Markdown (`#tchat-copy-chat-btn`), **Rename** conversation (click the active title or the `✎` icon in the thread list).
+- Added per-message hover actions: **Copy**, **Edit** (inline editor with **Save only** and **Save & resend** for user messages), **Retry** (re-run from a user message or regenerate from an assistant response), and **Delete**.
+- Extended `PATCH /api/chat/projects/<project>/threads/<chat_id>` (`edit_message`, `delete_message_id`, `truncate_from_id`) and `POST /api/chat/stream` (`replace_from_id` with preserved image attachments and prior-turn context carry-over for Codex threads) in `chat_backend.py`.
+
+**Files Modified:** `chat_backend.py`, `templates/index.html`, `static/chat.css`, `static/chat.js`, `md/RECENT.md`.
+
 ## [2026-12-25] - ChatBOX-Style Dropdowns, KaTeX Math & Syntax Highlighting in Integrated Chat
 
 - Replaced the emoji attach/tools buttons with `ChatBOX`'s inline SVG paperclip (`#tchat-attach-btn`) and blue hammer + count pill (`#tchat-tools-btn` / `#tchat-tools-count`).

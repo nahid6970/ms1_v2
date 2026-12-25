@@ -3484,9 +3484,10 @@
                 <div class="tchat-topbar">
                     <div class="tchat-topbar-left">
                         <button type="button" class="tchat-icon-btn" id="tchat-toggle-threads-btn" title="Toggle chat list">☰</button>
-                        <span class="tchat-active-title" id="tchat-active-title">Chat</span>
+                        <span class="tchat-active-title" id="tchat-active-title" title="Click to rename conversation">Chat</span>
                     </div>
                     <div class="tchat-topbar-actions">
+                        <button type="button" class="tchat-icon-btn" id="tchat-copy-chat-btn" title="Copy entire conversation as Markdown">Copy</button>
                         <button type="button" class="tchat-icon-btn" id="tchat-refresh-models-btn" title="Refresh Gemini & Codex models">↻ Models</button>
                         <button type="button" class="tchat-icon-btn" id="tchat-summ-btn" title="Summarize older messages">Summarize</button>
                         <button type="button" class="tchat-icon-btn" id="tchat-back-terminal-btn" title="Switch back to Terminal">&gt;_ Terminal</button>
@@ -29186,6 +29187,10 @@ Always wrap your **entire response** in a single markdown code block.`;
             </div>
             <div id="tchat-usage-body"></div>
         </div>
+    </div>
+
+    <div class="tchat-lightbox" id="tchat-lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
+        <img id="tchat-lightbox-img" alt="Preview" />
     </div>
 
     <script src="{{ url_for('static', filename='chat.js') }}"></script>
