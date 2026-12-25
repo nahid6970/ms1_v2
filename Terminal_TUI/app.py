@@ -98,7 +98,7 @@ import subprocess
 import time
 import uuid
 import platform
-from flask import Flask, render_template, request, jsonify, Response, stream_with_context
+from flask import Flask, render_template, request, jsonify, Response, stream_with_context, send_file
 from flask_socketio import SocketIO, emit, disconnect
 if os.name == "nt":
     from winpty import Backend, PTY
@@ -1405,6 +1405,7 @@ def scan_projects():
             "theme": theme,
             "cardTheme": card_theme,
             "bookmarks": bookmarks,
+            "iconPath": str(p.get("iconPath") or ""),
             "layout": layout,
             "gitRemote": p.get("gitRemote", ""),
             "hideGitInit": bool(p.get("hideGitInit", False)),
@@ -1415,6 +1416,92 @@ def scan_projects():
             "androidPullOnly": bool((p.get("rclone") or {}).get("androidPullOnly", False))
         })
     return projects
+
+
+PROJECT_ICON_EXTENSIONS = {".svg", ".png", ".ico"}
+PROJECT_ICON_IGNORED_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next", ".cache"}
+
+
+def project_icon_file(project_name, relative_path):
+    """Resolve a project icon only when its real path stays inside the project."""
+    project = next((item for item in scan_projects() if item["name"].casefold() == str(project_name).casefold()), None)
+    if not project:
+        return None, (jsonify({"error": "Project not found"}), 404)
+    base_path = os.path.realpath(os.path.abspath(project["path"]))
+    candidate = os.path.realpath(os.path.abspath(os.path.join(base_path, str(relative_path or ""))))
+    try:
+        if os.path.commonpath([base_path, candidate]) != base_path:
+            return None, (jsonify({"error": "Icon path must stay inside the project"}), 403)
+    except ValueError:
+        return None, (jsonify({"error": "Invalid icon path"}), 403)
+    if os.path.splitext(candidate)[1].lower() not in PROJECT_ICON_EXTENSIONS:
+        return None, (jsonify({"error": "Choose an SVG, PNG, or ICO file"}), 400)
+    if not os.path.isfile(candidate):
+        return None, (jsonify({"error": "Icon file was not found"}), 404)
+    return (base_path, candidate), None
+
+
+@app.route('/api/project/<project>/icon-files', methods=['GET'])
+def api_project_icon_files(project):
+    projects = scan_projects()
+    details = next((item for item in projects if item["name"].casefold() == project.casefold()), None)
+    if not details:
+        return jsonify({"error": "Project not found"}), 404
+    base_path = os.path.realpath(os.path.abspath(details["path"]))
+    if not os.path.isdir(base_path):
+        return jsonify({"error": "Project directory does not exist"}), 404
+    files = []
+    try:
+        for root, dirs, names in os.walk(base_path, followlinks=False):
+            dirs[:] = [name for name in dirs if name not in PROJECT_ICON_IGNORED_DIRS]
+            for name in names:
+                if os.path.splitext(name)[1].lower() not in PROJECT_ICON_EXTENSIONS:
+                    continue
+                absolute_path = os.path.realpath(os.path.join(root, name))
+                try:
+                    if os.path.commonpath([base_path, absolute_path]) != base_path or not os.path.isfile(absolute_path):
+                        continue
+                    relative_path = os.path.relpath(absolute_path, base_path).replace('\\', '/')
+                    files.append({"path": relative_path, "name": name})
+                except ValueError:
+                    continue
+                if len(files) >= 5000:
+                    break
+            if len(files) >= 5000:
+                break
+        files.sort(key=lambda item: item["path"].casefold())
+        return jsonify({"files": files, "selected": details.get("iconPath", "")})
+    except OSError as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route('/api/projects/<project>/icon', methods=['POST'])
+def api_project_icon_save(project):
+    data = request.get_json(silent=True) or {}
+    relative_path = str(data.get("path") or "").strip()
+    projects = load_projects_config()
+    target = next((item for item in projects if item["name"].casefold() == project.casefold()), None)
+    if not target:
+        return jsonify({"error": "Project not found"}), 404
+    if relative_path:
+        resolved, error = project_icon_file(project, relative_path)
+        if error:
+            return error
+        _, absolute_path = resolved
+        relative_path = os.path.relpath(absolute_path, os.path.realpath(os.path.abspath(project_path_for_runtime(target)))).replace('\\', '/')
+    target["iconPath"] = relative_path
+    save_projects_config(projects)
+    return jsonify(scan_projects())
+
+
+@app.route('/api/project/<project>/icon', methods=['GET'])
+def api_project_icon_get(project):
+    relative_path = request.args.get("path", "")
+    resolved, error = project_icon_file(project, relative_path)
+    if error:
+        return error
+    _, absolute_path = resolved
+    return send_file(absolute_path, conditional=True, max_age=0)
 
 @app.route('/')
 def index():

@@ -112,6 +112,9 @@ Always state one clear outcome at the end of the response. Do not say “restart
 **Files Involved:** `app.py` (routes: `/api/projects/*`), `templates/index.html` (sidebar UI)
 **Usage:** Click `+` in sidebar → enter name + folder path → click workspace card to spawn terminal.
 
+**Workspace icons:** Click the small icon or dot beside a workspace name in the sidebar or workspace dropdown to choose an SVG, PNG, or ICO already in that project's folder. Search filters the project files, and **Use dot** clears the custom icon. The relative icon path is saved with the workspace, so it follows the project when opened on a platform with the same file.
+**Implementation:** `app.py` lists and serves only supported icon files inside the selected project and stores `iconPath` in the workspace configuration. `templates/index.html` renders the picker and uses the selected icon in both workspace lists.
+
 **Local path picker:** In the Add Workspace modal, focus Local Directory Path and press Tab to browse local drives and folders. Select the current folder to fill the path; if Workspace Name is empty, it is filled from the selected folder name. The picker can create a new folder in the current directory. Its **Bookmarked Directories** section saves frequently used paths in browser localStorage; click a path to navigate there, or remove it with ×.
 
 **Duplicate path warning:** Adding a workspace whose folder path is already registered is rejected with a warning naming the existing workspace. Path comparison ignores case and separator differences and resolves equivalent filesystem paths.

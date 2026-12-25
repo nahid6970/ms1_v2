@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Per-Workspace Project File Icons
+
+- Added a searchable picker for SVG, PNG, and ICO files in a workspace project. Clicking the workspace marker in the sidebar or selector opens the picker; the selected icon appears in both places, and **Use dot** restores the default marker.
+- Saved the project-relative `iconPath` in workspace configuration and added backend path validation and icon serving.
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Run Codex in Foreground for Shared Account Profiles
 
 - Selected Codex account sessions now define a PowerShell `codex` wrapper that forwards the original arguments with `--no-daemon`; Terminal TUI's app-server quota fallback also starts in no-daemon mode. This avoids daemon privacy errors while preserving shared profile ACLs.

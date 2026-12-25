@@ -773,7 +773,7 @@
             gap: 6px;
             flex: 1 1 auto;
             min-width: 0;
-            pointer-events: none;
+            pointer-events: auto;
         }
 
         .project-card.active .project-title {
@@ -4725,6 +4725,22 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="workspace-icon-picker-modal" style="z-index:1900;" onclick="if(event.target===this)closeWorkspaceIconPicker()">
+        <div id="workspace-icon-picker-dialog" class="modal-content" role="dialog" aria-modal="true" aria-labelledby="workspace-icon-picker-title" style="width:520px;max-width:94vw;max-height:min(78vh,680px);display:flex;flex-direction:column;gap:12px;padding:18px;border:1px solid var(--border-color);border-radius:12px;box-shadow:0 22px 70px rgba(0,0,0,.5);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div style="min-width:0;"><h2 id="workspace-icon-picker-title" style="margin:0;color:var(--text-primary);font-size:1rem;">Choose Workspace Icon</h2><div id="workspace-icon-picker-subtitle" style="margin-top:4px;color:var(--text-muted);font-size:.72rem;">Choose an SVG, PNG, or ICO file from this project.</div></div>
+                <button id="workspace-icon-picker-close" type="button" onclick="closeWorkspaceIconPicker()" aria-label="Close workspace icon picker" style="width:30px;height:30px;flex:0 0 30px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-secondary);font-size:18px;cursor:pointer;">×</button>
+            </div>
+            <input id="workspace-icon-picker-search" type="search" placeholder="Search project icons…" autocomplete="off" oninput="filterWorkspaceIconPicker()" style="height:34px;box-sizing:border-box;padding:6px 10px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-primary);font:inherit;font-size:.78rem;">
+            <div id="workspace-icon-picker-status" role="status" style="min-height:16px;color:var(--text-muted);font-size:.72rem;"></div>
+            <div id="workspace-icon-picker-list" role="listbox" aria-label="Project icon files" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:7px;overflow:auto;min-height:100px;padding:1px;"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border-color);padding-top:10px;">
+                <button id="workspace-icon-picker-clear" type="button" onclick="saveWorkspaceIcon('')" style="padding:7px 11px;border:1px solid var(--border-color);border-radius:7px;background:transparent;color:var(--text-secondary);cursor:pointer;">Use dot</button>
+                <button id="workspace-icon-picker-done" type="button" onclick="closeWorkspaceIconPicker()" style="padding:7px 12px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-primary);cursor:pointer;">Done</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Subcommand Edit Modal -->
     <div class="modal-overlay" id="subcmd-add-modal">
         <div class="modal-content" style="width:480px;max-width:94vw;max-height:90vh;overflow-y:auto;padding:22px;border:1px solid var(--border-color);border-radius:14px;box-shadow:0 22px 70px rgba(0,0,0,0.48);">
@@ -7065,6 +7081,132 @@ npm run build:app</pre>
             };
         }
 
+        let workspaceIconPickerProject = '';
+        let workspaceIconPickerFiles = [];
+
+        function workspaceIconUrl(projectName, iconPath) {
+            return `/api/project/${encodeURIComponent(projectName)}/icon?path=${encodeURIComponent(iconPath || '')}`;
+        }
+
+        function createWorkspaceIconTrigger(project, compactTheme, location = 'sidebar') {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `workspace-icon-trigger workspace-icon-trigger-${location}`;
+            button.dataset.projectIconTrigger = project.name;
+            button.title = `Choose icon for ${project.name}`;
+            button.setAttribute('aria-label', `Choose icon for ${project.name}`);
+            button.draggable = false;
+            button.style.cssText = 'width:20px;height:20px;flex:0 0 20px;display:inline-flex;align-items:center;justify-content:center;padding:1px;border:0;background:transparent;border-radius:5px;cursor:pointer;';
+            button.onclick = event => {
+                event.preventDefault();
+                event.stopPropagation();
+                openWorkspaceIconPicker(project.name);
+            };
+            const dot = document.createElement('span');
+            dot.className = 'workspace-icon-fallback-dot';
+            const swatchColor = compactTheme?.dotColor;
+            const dotColor = project.is_active ? (swatchColor || '#10b981') : (swatchColor || 'rgba(148,163,184,0.38)');
+            dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};opacity:${swatchColor && !project.is_active && !compactTheme?.tintColor ? '.55' : '1'};${project.is_active ? `box-shadow:0 0 5px ${dotColor};` : ''}`;
+            button.appendChild(dot);
+            if (project.iconPath) {
+                const image = document.createElement('img');
+                image.className = 'workspace-icon-image';
+                image.dataset.testid = 'workspace-icon-image';
+                image.alt = '';
+                image.draggable = false;
+                image.src = workspaceIconUrl(project.name, project.iconPath);
+                image.style.cssText = 'display:block;width:16px;height:16px;object-fit:contain;border-radius:3px;';
+                image.onerror = () => { image.remove(); dot.style.display = ''; };
+                button.appendChild(image);
+                dot.style.display = 'none';
+            }
+            return button;
+        }
+
+        async function openWorkspaceIconPicker(projectName) {
+            workspaceIconPickerProject = projectName;
+            workspaceIconPickerFiles = [];
+            const modal = document.getElementById('workspace-icon-picker-modal');
+            const title = document.getElementById('workspace-icon-picker-title');
+            const search = document.getElementById('workspace-icon-picker-search');
+            title.textContent = `Choose Icon · ${projectName}`;
+            search.value = '';
+            document.getElementById('workspace-icon-picker-list').innerHTML = '';
+            document.getElementById('workspace-icon-picker-status').textContent = 'Loading project image files…';
+            modal.classList.add('show');
+            try {
+                const response = await fetch(`/api/project/${encodeURIComponent(projectName)}/icon-files`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load project image files.');
+                workspaceIconPickerFiles = data.files || [];
+                filterWorkspaceIconPicker();
+                setTimeout(() => search.focus(), 30);
+            } catch (error) {
+                document.getElementById('workspace-icon-picker-status').textContent = error.message || 'Could not load project image files.';
+            }
+        }
+
+        function filterWorkspaceIconPicker() {
+            const query = document.getElementById('workspace-icon-picker-search').value.trim().toLowerCase();
+            const list = document.getElementById('workspace-icon-picker-list');
+            const current = projects.find(project => project.name === workspaceIconPickerProject);
+            const filtered = workspaceIconPickerFiles.filter(file => !query || file.path.toLowerCase().includes(query));
+            list.innerHTML = '';
+            document.getElementById('workspace-icon-picker-status').textContent = workspaceIconPickerFiles.length
+                ? `${filtered.length} of ${workspaceIconPickerFiles.length} icon file${workspaceIconPickerFiles.length === 1 ? '' : 's'}`
+                : 'No SVG, PNG, or ICO files found in this project.';
+            filtered.forEach(file => {
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'workspace-icon-file-option';
+                option.dataset.iconPath = file.path;
+                option.setAttribute('role', 'option');
+                option.setAttribute('aria-selected', current?.iconPath === file.path ? 'true' : 'false');
+                option.title = file.path;
+                option.style.cssText = `min-width:0;display:flex;align-items:center;gap:8px;padding:8px;border:1px solid ${current?.iconPath === file.path ? 'var(--accent-color)' : 'var(--border-color)'};border-radius:7px;background:${current?.iconPath === file.path ? 'rgba(59,130,246,.1)' : 'var(--bg-main)'};color:var(--text-primary);text-align:left;cursor:pointer;`;
+                const preview = document.createElement('img');
+                preview.dataset.testid = 'workspace-icon-file-preview';
+                preview.src = workspaceIconUrl(workspaceIconPickerProject, file.path);
+                preview.alt = '';
+                preview.draggable = false;
+                preview.style.cssText = 'width:24px;height:24px;flex:0 0 24px;object-fit:contain;';
+                preview.onerror = () => { preview.style.visibility = 'hidden'; };
+                const label = document.createElement('span');
+                label.textContent = file.path;
+                label.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem;';
+                option.append(preview, label);
+                option.onclick = () => saveWorkspaceIcon(file.path);
+                list.appendChild(option);
+            });
+        }
+
+        async function saveWorkspaceIcon(iconPath) {
+            if (!workspaceIconPickerProject) return;
+            const projectName = workspaceIconPickerProject;
+            const status = document.getElementById('workspace-icon-picker-status');
+            status.textContent = iconPath ? 'Saving workspace icon…' : 'Removing workspace icon…';
+            try {
+                const response = await fetch(`/api/projects/${encodeURIComponent(projectName)}/icon`, {
+                    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({path: iconPath})
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not save workspace icon.');
+                projects = data;
+                renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
+                updateWorkspaceSelectorDropdown(document.getElementById('workspace-dropdown-search')?.value.toLowerCase().trim() || '');
+                status.textContent = 'Workspace icon saved.';
+                if (iconPath) closeWorkspaceIconPicker();
+                else filterWorkspaceIconPicker();
+            } catch (error) {
+                status.textContent = error.message || 'Could not save workspace icon.';
+            }
+        }
+
+        function closeWorkspaceIconPicker() {
+            document.getElementById('workspace-icon-picker-modal').classList.remove('show');
+            workspaceIconPickerProject = '';
+        }
+
         function renderSidebar(searchQuery = '') {
             const container = document.getElementById('project-list-container');
             container.innerHTML = '';
@@ -7187,18 +7329,7 @@ npm run build:app</pre>
                 const title = document.createElement('span');
                 title.className = 'project-title';
 
-                // Status / color swatch dot
-                const dot = document.createElement('span');
-                const swatchColor = compactTheme.dotColor;
-                if (proj.is_active) {
-                    const dotColor = swatchColor || '#10b981';
-                    dot.className = 'active-dot';
-                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};box-shadow:0 0 5px ${dotColor};flex-shrink:0;`;
-                    dot.title = 'Running session';
-                } else {
-                    dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${swatchColor || 'rgba(148,163,184,0.28)'};opacity:${swatchColor ? (compactTheme.tintColor ? '0.9' : '0.55') : '1'};flex-shrink:0;`;
-                }
-                title.appendChild(dot);
+                title.appendChild(createWorkspaceIconTrigger(proj, compactTheme, 'sidebar'));
 
                 const titleTextSpan = document.createElement('span');
                 titleTextSpan.className = 'project-title-text';
@@ -15165,22 +15296,7 @@ npm run build:app</pre>
                     showCardContextMenu(e, proj);
                 };
 
-                // Status / color swatch dot
-                const dot = document.createElement('span');
-                dot.className = 'ws-opt-dot';
-                const swatchColor = compactTheme.dotColor;
-                if (proj.is_active) {
-                    const dotColor = swatchColor || '#10b981';
-                    dot.style.background = dotColor;
-                    dot.style.boxShadow = `0 0 5px ${dotColor}`;
-                    dot.title = 'Session running';
-                } else if (swatchColor) {
-                    dot.style.background = swatchColor;
-                    dot.style.opacity = compactTheme.tintColor ? '0.9' : '0.55';
-                } else {
-                    dot.style.background = 'rgba(148,163,184,0.28)';
-                }
-                opt.appendChild(dot);
+                opt.appendChild(createWorkspaceIconTrigger(proj, compactTheme, 'dropdown'));
 
                 // Name
                 const nameSpan = document.createElement('span');
@@ -21545,6 +21661,8 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                const workspaceIconPicker = document.getElementById('workspace-icon-picker-modal');
+                if (workspaceIconPicker && workspaceIconPicker.classList.contains('show')) { closeWorkspaceIconPicker(); return; }
                 const bookmarkParameters = document.getElementById('bookmark-parameters-modal');
                 if (bookmarkParameters && bookmarkParameters.classList.contains('show')) { closeBookmarkParametersModal(); return; }
                 const aiUsageTimingHelp = document.getElementById('ai-usage-timing-help-modal');
