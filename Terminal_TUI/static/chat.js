@@ -1730,7 +1730,16 @@
                 state.editingMsgId = editBtn.dataset.msgEdit;
                 renderActiveChat(false);
                 const ta = document.querySelector(`[data-edit-ta="${CSS.escape(state.editingMsgId)}"]`);
-                if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+                if (ta) {
+                    const fitEditor = () => {
+                        ta.style.height = 'auto';
+                        ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.7)}px`;
+                    };
+                    ta.addEventListener('input', fitEditor);
+                    fitEditor();
+                    ta.focus();
+                    ta.setSelectionRange(ta.value.length, ta.value.length);
+                }
                 return;
             }
             if (e.target.closest('[data-edit-cancel]')) {

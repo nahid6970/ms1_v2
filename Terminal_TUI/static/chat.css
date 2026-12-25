@@ -801,7 +801,7 @@
 /* Inline message editor */
 .tchat-edit-box {
     width: 100%;
-    max-width: 780px;
+    max-width: min(980px, 100%);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -812,17 +812,21 @@
 }
 .tchat-edit-ta {
     width: 100%;
-    min-height: 64px;
-    max-height: 220px;
-    resize: vertical;
+    min-height: 110px;
+    max-height: min(70vh, 760px);
+    resize: none;
+    overflow-x: hidden;
+    overflow-y: auto;
     background: var(--bg-main);
     border: 1px solid var(--border-color);
     border-radius: 7px;
     color: var(--text-primary);
     font-family: inherit;
-    font-size: 0.84rem;
-    line-height: 1.45;
-    padding: 7px 9px;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    padding: 11px 13px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     outline: none;
     box-sizing: border-box;
 }
