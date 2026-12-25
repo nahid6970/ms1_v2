@@ -51,6 +51,8 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
     "enabled_providers": {"gemini": True, "codex": True, "pi": True},
+    "pi_auto_continue_truncated": False,
+    "pi_auto_continue_overload": False,
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
@@ -198,6 +200,8 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi")}
                 if any(providers.values()):
                     raw[k] = providers
+            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload"):
+                raw[k] = bool(v)
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()
             elif k in ("default_model", "system_prompt"):
@@ -1281,6 +1285,7 @@ def _run_pi_rpc_turn(
     *, chat: Dict[str, Any], assistant_msg: Dict[str, Any], model_ref: str,
     effort: str, access_mode: str, cwd: str, user_text: str,
     attachments: List[Dict[str, Any]], system_instruction: str,
+    auto_continue_truncated: bool, auto_continue_overload: bool,
     run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
     checkpoint: Callable[..., None], status_event: Callable[[str], str],
 ) -> Generator[str, None, None]:
@@ -1457,6 +1462,7 @@ def _run_pi_rpc_turn(
         saw_settled = False
         prompt_error = ""
         abort_sent = False
+        retry_counts = {"truncated": 0, "overload": 0}
         while not saw_settled:
             if cancel_event.is_set() and not abort_sent:
                 abort_sent = True
@@ -1571,7 +1577,39 @@ def _run_pi_rpc_turn(
                 if ended.get("role") == "assistant" and str(ended.get("stopReason") or "").lower() == "error":
                     prompt_error = str(ended.get("errorMessage") or ended.get("content") or "Pi model request failed.")[:1200]
                 continue
+            if event_type == "agent_end":
+                for ended in reversed(rec.get("messages") or []):
+                    if not isinstance(ended, dict) or ended.get("role") != "assistant":
+                        continue
+                    reason = str(ended.get("stopReason") or "").lower()
+                    if reason == "error":
+                        content = ended.get("content") or ""
+                        if isinstance(content, list):
+                            content = " ".join(str(x.get("text") or x.get("thinking") or "") for x in content if isinstance(x, dict))
+                        prompt_error = str(ended.get("errorMessage") or content or "Pi model request failed.")[:1200]
+                    break
+                continue
             if event_type == "agent_settled":
+                error = prompt_error.lower()
+                truncated = any(x in error for x in (
+                    "incomplete json", "unexpected end of json", "json stream terminated",
+                    "unterminated string", "malformed_response", "malformed_function_call", "truncated response",
+                ))
+                overload = any(x in error for x in (
+                    "unavailable", "503", "high demand", "overloaded", "temporarily unavailable",
+                    "service unavailable", "resource exhausted", "529",
+                ))
+                retry_kind = "truncated" if truncated and auto_continue_truncated else ("overload" if overload and auto_continue_overload else "")
+                if retry_kind and retry_counts[retry_kind] < 3 and not cancel_event.is_set() and not rec.get("aborted"):
+                    retry_counts[retry_kind] += 1
+                    delay = 0.5 if retry_kind == "truncated" else (10, 20, 30)[retry_counts[retry_kind] - 1]
+                    yield status_event(f"Provider retry: {retry_kind} response, attempt {retry_counts[retry_kind]}/3 in {delay:g}s…")
+                    if cancel_event.wait(delay):
+                        break
+                    prompt_error = ""
+                    prompt_req = f"continue_{uuid.uuid4().hex[:8]}"
+                    send({"id": prompt_req, "type": "prompt", "message": "continue"})
+                    continue
                 saw_settled = True
 
         if not assistant_msg["content"] and prompt_error and not cancel_event.is_set():
@@ -2310,6 +2348,8 @@ def api_chat_stream():
                     user_text=user_text,
                     attachments=attachments,
                     system_instruction=pi_instruction,
+                    auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                    auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
                     run_id=run_id,
                     run_state=run_state,
                     cancel_event=cancel_event,

@@ -1717,6 +1717,9 @@
         ['gemini', 'codex', 'pi'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
+        ['truncated', 'overload'].forEach(kind => {
+            $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
+        });
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         $('tchat-toggle-threads-btn')?.addEventListener('click', () => {
             state.threadsVisible = !state.threadsVisible;
@@ -1986,7 +1989,27 @@
                 const input = $(`chat-provider-${provider}`);
                 if (input) input.checked = enabled[provider] !== false;
             });
+            if ($('chat-pi-auto-continue-truncated')) $('chat-pi-auto-continue-truncated').checked = data.config?.pi_auto_continue_truncated === true;
+            if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
         } catch (_) {}
+    }
+
+    async function savePiRecoverySettings() {
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    pi_auto_continue_truncated: Boolean($('chat-pi-auto-continue-truncated')?.checked),
+                    pi_auto_continue_overload: Boolean($('chat-pi-auto-continue-overload')?.checked),
+                }),
+            });
+            if (!res.ok) throw new Error('Could not save Pi recovery settings.');
+            if (status) status.textContent = 'Pi recovery settings saved.';
+        } catch (err) {
+            await loadProviderSettings();
+            if (status) status.textContent = err.message || 'Could not save Pi recovery settings.';
+        }
     }
 
     async function saveProviderSettings(changedProvider) {
