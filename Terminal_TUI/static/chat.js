@@ -885,13 +885,64 @@
         }
     }
 
+    function toolStatusIconSvg(status) {
+        if (status === 'running') {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+        }
+        if (status === 'done') {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>`;
+        }
+        if (status === 'error' || status === 'denied') {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>`;
+        }
+        if (status === 'waiting_approval') {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        }
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="9" y1="12" x2="15" y2="12"/></svg>`;
+    }
+
+    function toolStatusLabel(status) {
+        if (status === 'running') return 'Running…';
+        if (status === 'done') return 'Completed';
+        if (status === 'error') return 'Failed';
+        if (status === 'denied') return 'Denied';
+        if (status === 'waiting_approval') return 'Approval';
+        if (status === 'interrupted') return 'Stopped';
+        return status || 'Done';
+    }
+
+    function formatToolSummary(tc) {
+        const name = String(tc.name || 'tool');
+        const args = tc.args && typeof tc.args === 'object' ? tc.args : {};
+        if (name === 'codex_shell' || name === 'run_powershell' || name === 'run_shell_command') {
+            let cmd = String(args.command || args.cmd || '').trim();
+            // Strip verbose pwsh.exe / powershell.exe -Command wrapper for readable previews
+            const wrapped = cmd.match(/(?:pwsh|powershell)(?:\.exe)?["']?\s+(?:-\w+\s+)*-Command\s+['"]?([\s\S]+?)['"]?$/i);
+            if (wrapped && wrapped[1]) cmd = wrapped[1].trim();
+            cmd = cmd.replace(/\s+/g, ' ');
+            return cmd.length > 100 ? cmd.slice(0, 97) + '…' : cmd;
+        }
+        if (name === 'codex_file_change' && Array.isArray(args.files)) {
+            const joined = args.files.filter(Boolean).join(', ');
+            return joined.length > 100 ? joined.slice(0, 97) + '…' : joined;
+        }
+        if (args.path || args.file_path || args.filename) {
+            return String(args.path || args.file_path || args.filename);
+        }
+        if (args.query) {
+            return String(args.query);
+        }
+        const raw = Object.keys(args).length ? JSON.stringify(args) : '';
+        return raw.length > 90 ? raw.slice(0, 87) + '…' : raw;
+    }
+
     function renderToolCard(tc) {
         const status = tc.status || 'running';
-        const argsPreview = tc.args ? JSON.stringify(tc.args) : '';
-        const shortPreview = argsPreview.length > 90 ? argsPreview.slice(0, 87) + '...' : argsPreview;
+        const argsPretty = tc.args && Object.keys(tc.args).length ? JSON.stringify(tc.args, null, 2) : '';
+        const shortPreview = formatToolSummary(tc);
         const bodyParts = [];
-        if (argsPreview && argsPreview !== '{}') {
-            bodyParts.push('ARGS:\n' + argsPreview);
+        if (argsPretty) {
+            bodyParts.push('ARGS:\n' + argsPretty);
         }
         if (tc.result) {
             bodyParts.push('RESULT:\n' + tc.result);
@@ -906,13 +957,15 @@
                     <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
                 </div>`;
         }
+        const chevron = `<svg class="tchat-tool-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
         return `
-            <details class="tchat-tool-card" data-tc-id="${escHtml(tc.id)}" ${status === 'waiting_approval' ? 'open' : ''}>
+            <details class="tchat-tool-card status-${escHtml(status)}" data-tc-id="${escHtml(tc.id)}" ${status === 'waiting_approval' ? 'open' : ''}>
                 <summary>
-                    <span class="tchat-tool-dot ${escHtml(status)}"></span>
+                    <span class="tchat-tool-status-icon ${escHtml(status)}">${toolStatusIconSvg(status)}</span>
                     <span class="tchat-tool-name">${escHtml(tc.name || 'tool')}</span>
-                    <span class="tchat-tool-preview">${escHtml(shortPreview)}</span>
-                    <span style="color:var(--text-muted);font-size:0.65rem;">${escHtml(status)}</span>
+                    <span class="tchat-tool-preview" title="${escHtml(shortPreview)}">${escHtml(shortPreview)}</span>
+                    <span class="tchat-tool-state ${escHtml(status)}">${escHtml(toolStatusLabel(status))}</span>
+                    ${chevron}
                 </summary>
                 ${approvalHtml}
                 ${bodyParts.length ? `<div class="tchat-tool-body">${escHtml(bodyParts.join('\n\n'))}</div>` : ''}

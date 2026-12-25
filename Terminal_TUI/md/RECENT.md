@@ -3,6 +3,7 @@
 
 - Replaced text-chip image attachments with thumbnail tiles (`.tchat-img-tile`) in the composer and inline image thumbnails (`.tchat-msg-img`) in user messages, plus a click-to-zoom lightbox (`#tchat-lightbox`, `Escape` or click to close).
 - Added conversation management: **Copy** whole conversation as Markdown (`#tchat-copy-chat-btn`), **Rename** conversation (click the active title or the rename icon in the thread list).
+- Replaced plain green/blue status dots on tool/command cards with animated SVG status icons (spinning loader for **Running…**, check-circle for **Completed**, x-circle for **Failed/Denied**, shield alert for **Approval**), pill badges, chevron toggle indicator, and cleaner command previews (stripping verbose `pwsh.exe -Command` wrappers).
 - Fixed assistant responses grouping all tool/command cards above all text: `chat_backend.py` now records chronological `segments` (`{type: "text", text}` / `{type: "tool", id}`) for both **Codex app-server** and **Gemini** turns, and `static/chat.js` renders them in exact interleaved order during live streaming and after reload (falling back gracefully for older chats without `segments`).
 - Replaced chat top-bar and message/thread action controls with inline SVG icons (`#tchat-toggle-threads-btn`, `#tchat-copy-chat-btn`, `#tchat-refresh-models-btn`, `#tchat-summ-btn`, `#tchat-back-terminal-btn`, plus copy/edit/retry/delete icons on messages and threads).
 - Kept the **Copy** SVG icon permanently visible on assistant responses while revealing Edit/Retry/Delete on hover.
