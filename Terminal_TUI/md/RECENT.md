@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-26] - Repair Invalid Git Origin Refs
+
+- Added a confirmed Rescue action that backs up malformed `origin` tracking refs, removes the invalid entries, fetches `origin`, and refreshes `origin/HEAD`.
+- Added a copy icon to copy the Git health report.
+
+**Files Modified:** `app.py`, `templates/index.html`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-26] - Regenerate Integrated Chat Titles
 
 - Added a regenerate-title action to each chat row. It asks for a concise title and updates the chat title without appending a conversation message.

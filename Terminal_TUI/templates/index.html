@@ -6471,8 +6471,14 @@ npm run build:app</pre>
                     <button onclick="runGitRescue('restore-config')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.45);border-radius:5px;background:rgba(251,191,36,0.1);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Restore corrupt config</button>
                     <button onclick="runGitRescue('rebuild-index')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Rebuild corrupt index</button>
                     <button onclick="runGitRescue('move-locks')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Move stale locks</button>
+                    <button onclick="runGitRescue('repair-origin-refs')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Repair origin refs</button>
                 </div>
-                <pre id="git-rescue-output" style="display:none;white-space:pre-wrap;max-height:210px;overflow:auto;margin:9px 0 0;padding:9px;background:var(--bg-main);border-radius:5px;color:var(--text-secondary);font:0.69rem/1.5 'Fira Code',monospace;"></pre>
+                <div id="git-rescue-result" style="display:none;position:relative;margin-top:9px;">
+                    <button id="git-rescue-copy" onclick="copyGitRescueOutput()" title="Copy health report" aria-label="Copy health report" style="position:absolute;top:6px;right:6px;z-index:1;display:flex;align-items:center;justify-content:center;width:27px;height:27px;border:1px solid var(--border-color);border-radius:5px;background:var(--bg-sidebar);color:var(--text-secondary);cursor:pointer;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+                    </button>
+                    <pre id="git-rescue-output" style="white-space:pre-wrap;max-height:210px;overflow:auto;margin:0;padding:9px 40px 9px 9px;background:var(--bg-main);border-radius:5px;color:var(--text-secondary);font:0.69rem/1.5 'Fira Code',monospace;"></pre>
+                </div>
             </div>
 
             <!-- Case-rename warning banner -->
@@ -19242,13 +19248,49 @@ npm run build:app</pre>
             if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
         }
 
+        async function copyGitRescueOutput() {
+            const output = document.getElementById('git-rescue-output');
+            const button = document.getElementById('git-rescue-copy');
+            const text = output?.textContent || '';
+            if (!text || !button) return;
+            const originalTitle = button.title;
+            const legacyCopy = () => {
+                const temporary = document.createElement('textarea');
+                temporary.value = text;
+                temporary.style.position = 'fixed';
+                temporary.style.opacity = '0';
+                document.body.appendChild(temporary);
+                temporary.select();
+                const copied = document.execCommand('copy');
+                temporary.remove();
+                return copied;
+            };
+            try {
+                if (navigator.clipboard?.writeText) {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                    } catch (clipboardError) {
+                        if (!legacyCopy()) throw clipboardError;
+                    }
+                } else {
+                    if (!legacyCopy()) throw new Error('Clipboard access is unavailable.');
+                }
+                button.title = 'Copied health report';
+                button.setAttribute('aria-label', 'Copied health report');
+                button.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>';
+                setTimeout(() => {
+                    button.title = originalTitle;
+                    button.setAttribute('aria-label', originalTitle);
+                    button.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
+                }, 1500);
+            } catch (error) {
+                console.error('Failed to copy Git health report:', error);
+            }
+        }
+
         async function runGitRescue(action) {
             if (!activeProject) return;
             const output = document.getElementById('git-rescue-output');
-            if (output) {
-                output.style.display = 'block';
-                output.textContent = action === 'inspect' ? 'Checking repository health…' : 'Preparing rescue action…';
-            }
             let confirmAction = false;
             if (action === 'rebuild-index') {
                 confirmAction = confirm('Rebuild the corrupt Git index from HEAD? The damaged index will be backed up and working files will stay untouched. Staged changes recorded only in that index may be lost.');
@@ -19259,7 +19301,13 @@ npm run build:app</pre>
             } else if (action === 'move-locks') {
                 confirmAction = confirm('Move Git .lock files into a recoverable backup folder? This only proceeds when no git.exe process is running.');
                 if (!confirmAction) return;
+            } else if (action === 'repair-origin-refs') {
+                confirmAction = confirm('Back up and remove only invalid refs under refs/remotes/origin, then fetch origin and refresh origin/HEAD? This does not delete dangling commits or change working files. It requires a configured, reachable origin remote.');
+                if (!confirmAction) return;
             }
+            const result = document.getElementById('git-rescue-result');
+            if (result) result.style.display = 'block';
+            if (output) output.textContent = action === 'inspect' ? 'Checking repository health…' : 'Preparing rescue action…';
             try {
                 const response = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/rescue`, {
                     method: action === 'inspect' ? 'GET' : 'POST',
@@ -19426,9 +19474,10 @@ npm run build:app</pre>
                         filesEl.innerHTML = `<div style="padding:10px 14px;color:#f87171;font-size:.8rem;">Git found repository metadata but cannot read it. Use Rescue below to inspect and repair it.<div style="margin-top:5px;color:var(--text-muted);font-size:.7rem;">${escapeHtml(errData.error || '')}</div></div>`;
                         const rescuePanel = document.getElementById('git-rescue-panel');
                         if (rescuePanel) rescuePanel.style.display = 'block';
+                        const rescueResult = document.getElementById('git-rescue-result');
+                        if (rescueResult) rescueResult.style.display = 'block';
                         const rescueOutput = document.getElementById('git-rescue-output');
                         if (rescueOutput) {
-                            rescueOutput.style.display = 'block';
                             rescueOutput.textContent = `Repository metadata detected, but Git cannot read it.\n${errData.error || ''}\n\nRun Check health, then Restore corrupt config if the config is invalid.`;
                         }
                     } else {

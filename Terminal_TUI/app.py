@@ -6549,6 +6549,91 @@ def api_git_rescue(project):
                 moved.append(os.path.relpath(source, git_dir))
             invalidate_git_status_cache(repo)
             return jsonify({"message": f"Moved {len(moved)} lock file(s) into a recoverable backup.", "locks": moved, "backup": backup_root if moved else None})
+        if action == "repair-origin-refs":
+            if not (request.get_json(silent=True) or {}).get("confirm"):
+                return jsonify({"error": "Confirmation required"}), 400
+            if active_git_process():
+                return jsonify({"error": "A Git process is running. Close it and retry; repository metadata was not changed."}), 409
+            remote = git("remote", "get-url", "origin")
+            if remote.returncode:
+                return jsonify({"error": "Remote 'origin' is not configured. No refs were changed."}), 409
+
+            refs_root = os.path.join(config_dir, "refs", "remotes", "origin")
+            bad_loose_refs = []
+            if os.path.isdir(refs_root):
+                for base, dirs, files in os.walk(refs_root):
+                    dirs[:] = [name for name in dirs if name != "git-ref-rescue-backups"]
+                    for name in files:
+                        source = os.path.join(base, name)
+                        try:
+                            with open(source, "rb") as handle:
+                                value = handle.read().strip()
+                        except OSError:
+                            bad_loose_refs.append(source)
+                            continue
+                        is_symbolic = value.startswith(b"ref: refs/remotes/origin/")
+                        is_oid = len(value) == 40 and all(byte in b"0123456789abcdefABCDEF" for byte in value)
+                        if not is_symbolic and (not is_oid or value == b"0" * 40):
+                            bad_loose_refs.append(source)
+
+            packed_refs = os.path.join(config_dir, "packed-refs")
+            packed_lines = None
+            bad_packed_lines = []
+            if os.path.isfile(packed_refs):
+                with open(packed_refs, "rb") as handle:
+                    packed_data = handle.read()
+                packed_lines = packed_data.splitlines(keepends=True)
+                for line in packed_lines:
+                    parts = line.strip().split()
+                    if len(parts) == 2 and parts[1].startswith(b"refs/remotes/origin/") and parts[0] == b"0" * 40:
+                        bad_packed_lines.append(line)
+
+            if not bad_loose_refs and not bad_packed_lines:
+                return jsonify({"error": "No invalid origin tracking refs were found. Run Check health again; no refs were changed."}), 409
+
+            os.makedirs(backup_root, exist_ok=True)
+            backed_up = []
+            try:
+                for source in bad_loose_refs:
+                    relative = os.path.relpath(source, config_dir)
+                    destination = os.path.join(backup_root, "refs", relative)
+                    os.makedirs(os.path.dirname(destination), exist_ok=True)
+                    shutil.copy2(source, destination)
+                    backed_up.append((source, destination))
+                packed_backup = None
+                if bad_packed_lines:
+                    packed_backup = os.path.join(backup_root, "packed-refs")
+                    shutil.copy2(packed_refs, packed_backup)
+
+                for source in bad_loose_refs:
+                    os.remove(source)
+                if bad_packed_lines:
+                    bad_set = set(bad_packed_lines)
+                    remaining = b"".join(line for line in packed_lines if line not in bad_set)
+                    temp_path = packed_refs + ".rescue-tmp"
+                    with open(temp_path, "wb") as handle:
+                        handle.write(remaining)
+                    os.replace(temp_path, packed_refs)
+
+                fetch = git("fetch", "--no-tags", "origin", timeout=120)
+                if fetch.returncode:
+                    raise RuntimeError((fetch.stderr or fetch.stdout or "git fetch origin failed").strip())
+                set_head = git("remote", "set-head", "origin", "-a", timeout=15)
+                if set_head.returncode:
+                    raise RuntimeError((set_head.stderr or set_head.stdout or "git remote set-head origin -a failed").strip())
+            except Exception as repair_error:
+                for source, destination in backed_up:
+                    if os.path.exists(destination):
+                        os.makedirs(os.path.dirname(source), exist_ok=True)
+                        shutil.copy2(destination, source)
+                if bad_packed_lines:
+                    packed_backup = os.path.join(backup_root, "packed-refs")
+                    if os.path.isfile(packed_backup):
+                        shutil.copy2(packed_backup, packed_refs)
+                return jsonify({"error": f"Remote ref repair failed: {repair_error}. Backups were kept at {backup_root}."}), 502
+
+            invalidate_git_status_cache(repo)
+            return jsonify({"message": "Removed the invalid origin tracking refs, fetched origin, and refreshed origin/HEAD.", "backup": backup_root})
         return jsonify({"error": "Unknown rescue action"}), 400
     except subprocess.TimeoutExpired:
         return jsonify({"error": "Git rescue inspection timed out."}), 504

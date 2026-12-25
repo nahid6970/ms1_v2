@@ -55,7 +55,7 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 - When a Termux sync reads from or writes to Android shared storage, the command uses Rclone's local encoding for characters that Android rejects in filenames.
 - The AI ignore suggester calls `GET /api/project/<project>/rclone/scan` to collect a bounded directory inventory and then `POST /api/project/<project>/rclone/suggest-ignore` to call Gemini with the selected model.
 - The Git modal's AI `.gitignore` suggester scans all workspace paths locally (skipping `.git` internals and not following symlinks), sends a bounded inventory plus any existing root `.gitignore` to Gemini, and opens an editable proposal. The prompt requires concise, evidence-based rules rather than generic ecosystem templates. `POST /api/project/<project>/git/suggest-ignore` generates it; `POST /api/project/<project>/git/gitignore` saves the reviewed file atomically at the workspace root and invalidates cached Git status.
-- The Git modal Rescue panel uses `GET/POST /api/project/<project>/git/rescue` to inspect repository health and perform confirmed config/index/lock repairs. If Git cannot parse `.git/config`, repository detection falls back to locating `.git` directly so the status modal and rescue route remain available. Invalid config is backed up before safe defaults are written; a NUL-corrupt `FETCH_HEAD` is backed up and removed. Index rebuild backs up the damaged index and refuses to run during active Git processes or interrupted operations; lock files are moved into `.git/git-ref-rescue-backups` only when no Git process is active.
+- The Git modal Rescue panel uses `GET/POST /api/project/<project>/git/rescue` to inspect repository health and perform confirmed config/index/lock/ref repairs. If Git cannot parse `.git/config`, repository detection falls back to locating `.git` directly so the status modal and rescue route remain available. Invalid config is backed up before safe defaults are written; a NUL-corrupt `FETCH_HEAD` is backed up and removed. Index rebuild backs up the damaged index and refuses to run during active Git processes or interrupted operations; lock files are moved into `.git/git-ref-rescue-backups` only when no Git process is active. Invalid refs are limited to `refs/remotes/origin`, backed up, removed, then recreated by fetching `origin` and refreshing its symbolic `HEAD`.
 - The scanner records directory paths and immediate file/subfolder counts at all depths, plus a bounded extension and top-level filename summary. It prunes known heavy and hidden directories, and sends at most 500 directory records rather than individual file paths.
 - Suggested bare glob patterns are previewed and saved through the project file-overwrite route. An absolute configured path outside the workspace is redirected to `<workspace>/ignorelist.txt`.
 
@@ -284,7 +284,7 @@ Global bookmarks remain owned by a workspace until that workspace entry is delet
 
 ### Git (see section 4 above)
 - `GET /api/project/<project>/git/rescue` - Inspect branch/HEAD, config/index health, lock files, interrupted operations, working-tree state, and `git fsck`
-- `POST /api/project/<project>/git/rescue` - Perform confirmed `restore-config`, `rebuild-index`, or `move-locks` rescue action
+- `POST /api/project/<project>/git/rescue` - Perform confirmed `restore-config`, `rebuild-index`, `move-locks`, or `repair-origin-refs` rescue action
 
 ### Files
 - `GET /api/project/<project>/files` - List directory contents
