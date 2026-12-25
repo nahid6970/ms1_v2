@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Add Running Projects Filter
+
+- Added a synchronized Running filter to the sidebar and workspace dropdown project filters.
+- It shows projects with active sessions and the currently selected workspace.
+
+**Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Save Composer Drafts Per Chat
 
 - Autosave unsent composer text per project and conversation in browser local storage; restore it on chat selection and browser refresh.
