@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Reorder Integrated Chat Favorite Models
+
+- Added drag-and-drop ordering in the model picker Favorites tab, with a visible handle and insertion indicator.
+- Persisted the custom order in the existing `tui-chat-fav-models` local storage setting.
+
+**Files Modified:** `static/chat.js`, `static/chat.css`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Add Kiro CLI ACP v3 Provider to Integrated Chat
 
 - Added Kiro as the fourth integrated chat provider using `kiro-cli acp --agent-engine=v3 --auth-method=cli` (matching T3 Code's V3 launch flags) and model discovery via `kiro-cli chat --list-models --format json` (120s cache, plus per-model effort mapping).

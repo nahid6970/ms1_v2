@@ -813,11 +813,18 @@
             filtered.forEach((m, idx) => {
                 const isCurrent = m.val === current;
                 const isFav = state.favModels.includes(m.val);
+                const canReorderFavs = state.mpTab === 'fav' && !q && isFav;
                 const row = document.createElement('div');
                 row.className = 'tchat-mp-item' + (isCurrent ? ' active' : '') + (idx === state.mpKbIndex ? ' kb-focus' : '');
+                if (canReorderFavs) {
+                    row.classList.add('tchat-mp-item-reorderable');
+                    row.dataset.modelId = m.val;
+                    row.draggable = true;
+                }
                 const pBadge = providerBadgeText(m.provider);
                 const shortcut = idx < 9 ? `<span class="tchat-mp-kbd">Ctrl+${idx + 1}</span>` : '';
                 row.innerHTML = `
+                    ${canReorderFavs ? '<span class="tchat-mp-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">⠿</span>' : ''}
                     <span class="tchat-mp-item-icon">${providerIconHtml(m.provider)}</span>
                     <span class="tchat-mp-item-name" title="${escHtml(m.val)}">${escHtml(cleanModelDisplayName(m))}</span>
                     ${isCurrent ? '<span class="tchat-mp-item-check" title="Selected">✓</span>' : ''}
@@ -839,6 +846,48 @@
                     state.mpKbIndex = idx;
                     listEl.querySelectorAll('.tchat-mp-item').forEach((n, i) => n.classList.toggle('kb-focus', i === idx));
                 });
+                if (canReorderFavs) {
+                    const dragHandle = row.querySelector('.tchat-mp-drag-handle');
+                    dragHandle.addEventListener('pointerdown', () => { row.dataset.dragArmed = 'true'; });
+                    dragHandle.addEventListener('pointerup', () => { delete row.dataset.dragArmed; });
+                    dragHandle.addEventListener('pointercancel', () => { delete row.dataset.dragArmed; });
+                    row.addEventListener('dragstart', (e) => {
+                        if (row.dataset.dragArmed !== 'true') {
+                            e.preventDefault();
+                            return;
+                        }
+                        delete row.dataset.dragArmed;
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', m.val);
+                        row.classList.add('dragging');
+                    });
+                    row.addEventListener('dragend', () => {
+                        row.classList.remove('dragging');
+                        listEl.querySelectorAll('.tchat-mp-item').forEach(n => n.classList.remove('drag-over'));
+                    });
+                    row.addEventListener('dragover', (e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        listEl.querySelectorAll('.tchat-mp-item').forEach(n => n.classList.remove('drag-over'));
+                        row.classList.add('drag-over');
+                    });
+                    row.addEventListener('drop', (e) => {
+                        e.preventDefault();
+                        const fromId = e.dataTransfer.getData('text/plain');
+                        const toId = m.val;
+                        if (!fromId || fromId === toId) return;
+                        const ordered = state.favModels.filter(id => id !== fromId);
+                        const targetIndex = ordered.indexOf(toId);
+                        if (targetIndex < 0) return;
+                        const rect = row.getBoundingClientRect();
+                        const insertIndex = targetIndex + (e.clientY > rect.top + rect.height / 2 ? 1 : 0);
+                        ordered.splice(insertIndex, 0, fromId);
+                        state.favModels = ordered;
+                        saveFavModels();
+                        state.mpKbIndex = Math.max(0, insertIndex);
+                        renderList();
+                    });
+                }
                 listEl.appendChild(row);
             });
         };

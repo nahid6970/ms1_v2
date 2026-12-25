@@ -397,6 +397,7 @@ Right-click the same folder button to open the active project folder in Windows 
 **Sub-features:**
 - Multi-provider: Gemini, Groq, Morph, OpenRouter
 - Dynamic model list fetched live from each provider's API
+- Integrated chat model picker Favorites can be reordered by dragging; order persists in browser local storage
 - Model visibility toggle (hide/show per provider)
 - Bookmarked models sorted to top
 - Speed tags (Fast / Medium / Slow) per model — manually set or auto-measured by batch tester
