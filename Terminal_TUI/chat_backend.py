@@ -9,6 +9,7 @@ mode and the user's existing Pi provider configuration.
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
 import json
@@ -2361,34 +2362,47 @@ def api_chat_models():
     force_refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
     account_id = str(request.args.get("codexAccountId") or "").strip()
 
-    gemini_models: List[Dict[str, Any]] = []
-    seen = set()
-    loader = _DEPS.get("load_models_from_usage_counts")
-    if loader:
-        for m in loader():
-            val = str(m.get("val") or "").strip()
-            if not val or val in seen:
-                continue
-            # Explicitly exclude Gemini_CLI's codex:* models; Codex comes from codex app-server.
-            if val.lower().startswith("codex:") or str(m.get("provider") or "").lower() == "codex":
-                continue
-            seen.add(val)
-            gemini_models.append({
-                "val": val,
-                "label": str(m.get("label") or val),
-                "provider": "gemini",
-                "uses": int(m.get("uses") or 0),
-                "efforts": ["low", "medium", "high", "xhigh"],
-            })
-
-    codex_models = _list_codex_app_server_models(force=force_refresh, account_id=account_id)
-    pi_models = _list_pi_models(force=force_refresh)
-    kiro_models = _list_kiro_models(force=force_refresh)
     enabled = _load_chat_config()["enabled_providers"]
-    gemini_models = gemini_models if enabled["gemini"] else []
-    codex_models = codex_models if enabled["codex"] else []
-    pi_models = pi_models if enabled["pi"] else []
-    kiro_models = kiro_models if enabled["kiro"] else []
+    gemini_models: List[Dict[str, Any]] = []
+    if enabled["gemini"]:
+        seen = set()
+        loader = _DEPS.get("load_models_from_usage_counts")
+        if loader:
+            for m in loader():
+                val = str(m.get("val") or "").strip()
+                if not val or val in seen:
+                    continue
+                # Explicitly exclude Gemini_CLI's codex:* models; Codex comes from codex app-server.
+                if val.lower().startswith("codex:") or str(m.get("provider") or "").lower() == "codex":
+                    continue
+                seen.add(val)
+                gemini_models.append({
+                    "val": val,
+                    "label": str(m.get("label") or val),
+                    "provider": "gemini",
+                    "uses": int(m.get("uses") or 0),
+                    "efforts": ["low", "medium", "high", "xhigh"],
+                })
+
+    provider_results: Dict[str, List[Dict[str, Any]]] = {"codex": [], "pi": [], "kiro": []}
+    tasks: Dict[str, Callable[[], List[Dict[str, Any]]]] = {}
+    if enabled["codex"]:
+        tasks["codex"] = lambda: _list_codex_app_server_models(force=force_refresh, account_id=account_id)
+    if enabled["pi"]:
+        tasks["pi"] = lambda: _list_pi_models(force=force_refresh)
+    if enabled["kiro"]:
+        tasks["kiro"] = lambda: _list_kiro_models(force=force_refresh)
+    if tasks:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futures = {name: pool.submit(fn) for name, fn in tasks.items()}
+            for name, fut in futures.items():
+                try:
+                    provider_results[name] = fut.result()
+                except Exception:
+                    provider_results[name] = []
+    codex_models = provider_results["codex"]
+    pi_models = provider_results["pi"]
+    kiro_models = provider_results["kiro"]
     return jsonify({
         "models": gemini_models + codex_models + pi_models + kiro_models,
         "gemini": gemini_models,

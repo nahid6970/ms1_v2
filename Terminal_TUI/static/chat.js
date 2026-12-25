@@ -47,6 +47,9 @@
         mpTab: 'fav',
         mpKbIndex: 0,
         mpVisibleItems: [],
+        mpAnchor: null,
+        modelsLoading: false,
+        modelsLoadError: false,
         favModels: [],
         editingMsgId: null,
     };
@@ -343,35 +346,68 @@
     // ------------------------------------------------------------------
 
     let bootstrapPromise = null;
+    let modelsLoadPromise = null;
+    let modelsLoadSeq = 0;
+
     async function ensureBootstrapLoaded() {
-        if (bootstrapPromise) return bootstrapPromise;
-        bootstrapPromise = Promise.all([
-            loadModels(false),
-            loadToolsCatalog(),
-            loadSkills(),
-            loadUsage(),
-        ]).catch(() => {});
+        if (!bootstrapPromise) {
+            bootstrapPromise = Promise.all([
+                loadModels(false),
+                loadToolsCatalog(),
+                loadSkills(),
+                loadUsage(),
+            ]).catch(() => {});
+        } else if (!state.models.length && !state.modelsLoading) {
+            await Promise.all([bootstrapPromise, loadModels(false)]).catch(() => {});
+            return;
+        }
         return bootstrapPromise;
     }
 
     async function loadModels(forceRefresh) {
-        try {
-            const acc = getSelectedCodexAccount();
-            const qs = new URLSearchParams();
-            if (forceRefresh) qs.set('refresh', '1');
-            if (acc) qs.set('codexAccountId', acc);
-            const res = await fetch('/api/chat/models?' + qs.toString(), { cache: 'no-store' });
-            if (!res.ok) return;
-            const data = await res.json();
-            state.geminiModels = data.gemini || [];
-            state.codexModels = data.codex || [];
-            state.piModels = data.pi || [];
-            state.kiroModels = data.kiro || [];
-            state.models = data.models || [];
-            state.enabledProviders = data.enabled_providers || state.enabledProviders;
-            await ensureActiveModelProviderEnabled();
-            renderModelSelect();
-        } catch (_) {}
+        if (!forceRefresh && modelsLoadPromise) return modelsLoadPromise;
+        const seq = ++modelsLoadSeq;
+        state.modelsLoading = true;
+        state.modelsLoadError = false;
+        refreshOpenModelPicker();
+
+        const p = (async () => {
+            try {
+                const acc = getSelectedCodexAccount();
+                const qs = new URLSearchParams();
+                if (forceRefresh) qs.set('refresh', '1');
+                if (acc) qs.set('codexAccountId', acc);
+                const res = await fetch('/api/chat/models?' + qs.toString(), { cache: 'no-store' });
+                if (seq !== modelsLoadSeq) return;
+                if (!res.ok) {
+                    state.modelsLoadError = true;
+                    return;
+                }
+                const data = await res.json();
+                if (seq !== modelsLoadSeq) return;
+                state.geminiModels = data.gemini || [];
+                state.codexModels = data.codex || [];
+                state.piModels = data.pi || [];
+                state.kiroModels = data.kiro || [];
+                state.models = data.models || [];
+                state.enabledProviders = data.enabled_providers || state.enabledProviders;
+                state.modelsLoadError = false;
+                await ensureActiveModelProviderEnabled();
+                if (seq !== modelsLoadSeq) return;
+                renderModelSelect();
+            } catch (_) {
+                if (seq === modelsLoadSeq) state.modelsLoadError = true;
+            } finally {
+                if (seq === modelsLoadSeq) {
+                    state.modelsLoading = false;
+                    modelsLoadPromise = null;
+                    refreshOpenModelPicker();
+                }
+            }
+        })();
+
+        modelsLoadPromise = p;
+        return p;
     }
 
     async function loadToolsCatalog() {
@@ -667,6 +703,13 @@
             state.selectedModel = state.models[0].val;
         }
         updateComposerMeta();
+        refreshOpenModelPicker();
+    }
+
+    function refreshOpenModelPicker() {
+        if (state.openDropdown === 'model' && state.mpAnchor) {
+            renderModelPickerMenu(state.mpAnchor, { preserveFocus: true });
+        }
     }
 
     async function ensureActiveModelProviderEnabled() {
@@ -698,6 +741,7 @@
 
     function closeDropdown() {
         state.openDropdown = null;
+        state.mpAnchor = null;
         const dm = $('tchat-dropdown-menu');
         if (dm) { dm.classList.remove('show'); dm.innerHTML = ''; }
         const mp = $('tchat-model-picker-menu');
@@ -721,10 +765,23 @@
         if (state.openDropdown === 'model') { closeDropdown(); return; }
         closeDropdown();
         state.openDropdown = 'model';
+        state.mpAnchor = anchor;
         state.mpKbIndex = 0;
 
+        renderModelPickerMenu(anchor, { preserveFocus: false });
+        if (!state.models.length && !state.modelsLoading) {
+            loadModels(false);
+        }
+    }
+
+    function renderModelPickerMenu(anchor, opts = {}) {
         const menu = $('tchat-model-picker-menu');
         if (!menu) return;
+        const prevInput = menu.querySelector('.tchat-mp-search-input');
+        const prevQuery = prevInput ? prevInput.value : '';
+        const wasInputFocused = Boolean(prevInput && document.activeElement === prevInput);
+        const selStart = wasInputFocused ? prevInput.selectionStart : null;
+        const selEnd = wasInputFocused ? prevInput.selectionEnd : null;
         menu.innerHTML = '';
 
         const providers = [];
@@ -777,6 +834,7 @@
         searchInput.className = 'tchat-mp-search-input';
         searchInput.placeholder = 'Search models...';
         searchInput.autocomplete = 'off';
+        searchInput.value = prevQuery;
         searchWrap.appendChild(searchInput);
 
         const listEl = document.createElement('div');
@@ -806,7 +864,19 @@
 
             listEl.innerHTML = '';
             if (!filtered.length) {
-                listEl.innerHTML = `<div class="tchat-mp-empty">${q ? 'No matching models' : 'No models in this tab'}</div>`;
+                if (q) {
+                    listEl.innerHTML = `<div class="tchat-mp-empty">No matching models</div>`;
+                } else if (state.modelsLoading && !state.models.length) {
+                    listEl.innerHTML = `<div class="tchat-mp-empty">Loading models…</div>`;
+                } else if (state.modelsLoadError && !state.models.length) {
+                    listEl.innerHTML = `<div class="tchat-mp-empty"><div>Could not load models</div><button type="button" class="tchat-mp-retry-btn">Retry</button></div>`;
+                    listEl.querySelector('.tchat-mp-retry-btn')?.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        loadModels(true);
+                    });
+                } else {
+                    listEl.innerHTML = `<div class="tchat-mp-empty">No models in this tab</div>`;
+                }
                 return;
             }
             const current = state.activeChat?.model || state.selectedModel;
@@ -917,7 +987,16 @@
 
         renderList();
         positionMenu(menu, anchor);
-        setTimeout(() => searchInput.focus(), 10);
+        if (opts.preserveFocus) {
+            if (wasInputFocused) {
+                searchInput.focus();
+                if (selStart !== null && selEnd !== null) {
+                    try { searchInput.setSelectionRange(selStart, selEnd); } catch (_) {}
+                }
+            }
+        } else {
+            setTimeout(() => searchInput.focus(), 10);
+        }
     }
 
     function openEffortDropdown(anchor) {

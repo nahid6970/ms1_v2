@@ -1284,6 +1284,20 @@
     font-size: 0.78rem;
     padding: 28px 12px;
 }
+.tchat-mp-retry-btn {
+    margin-top: 10px;
+    padding: 4px 12px;
+    border-radius: 6px;
+    border: 1px solid #303640;
+    background: #1e2228;
+    color: #e5e7eb;
+    font-size: 0.74rem;
+    cursor: pointer;
+}
+.tchat-mp-retry-btn:hover {
+    background: #272c35;
+    border-color: #4b5563;
+}
 
 .tchat-pill {
     height: 22px;
