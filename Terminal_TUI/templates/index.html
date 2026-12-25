@@ -7322,15 +7322,6 @@ npm run build:app</pre>
                 titleTextSpan.innerText = proj.name;
                 title.appendChild(titleTextSpan);
 
-                // Add Pin icon suffix if workspace is pinned
-                if (proj.pinned) {
-                    const pin = document.createElement('span');
-                    pin.title = 'Pinned workspace';
-                    pin.setAttribute('aria-label', 'Pinned workspace');
-                    pin.style.cssText = 'display:inline-flex;align-items:center;margin-left:2px;opacity:0.72;color:var(--card-accent-color, var(--accent-color));flex-shrink:0;';
-                    pin.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.05 1.25h5.9l-.6 3.65 2.4 2.45v1.2H8.55l-.5 5.9-.55.3-.55-6.2H3.25v-1.2l2.4-2.45-.6-3.65Z"/></svg>';
-                    title.appendChild(pin);
-                }
                 titleContainer.appendChild(title);
 
                 const showCategoriesSetting = localStorage.getItem('show-workspace-categories') !== 'false';
@@ -15326,17 +15317,6 @@ npm run build:app</pre>
                     badge.className = 'ws-opt-category';
                     badge.innerText = proj.category;
                     opt.appendChild(badge);
-                }
-
-                // Pin icon
-                if (proj.pinned) {
-                    const pin = document.createElement('span');
-                    pin.className = 'ws-opt-pin';
-                    pin.title = 'Pinned workspace';
-                    pin.setAttribute('aria-label', 'Pinned workspace');
-                    pin.style.color = accent || 'var(--accent-color)';
-                    pin.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5.05 1.25h5.9l-.6 3.65 2.4 2.45v1.2H8.55l-.5 5.9-.55.3-.55-6.2H3.25v-1.2l2.4-2.45-.6-3.65Z"/></svg>';
-                    opt.appendChild(pin);
                 }
 
                 // Current workspace check icon
