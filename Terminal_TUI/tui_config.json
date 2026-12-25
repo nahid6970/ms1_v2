@@ -202,6 +202,31 @@
       "orderLocked": true
     },
     {
+      "name": "mycell - 5018",
+      "path": "C:\\@delta\\ms1\\flask\\5018_cell",
+      "pinned": true,
+      "theme": {
+        "background": "#212121",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#525252",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#000610",
+        "textColor": "#ffffff",
+        "pathColor": "#ff0055",
+        "accentColor": "#ffe600"
+      },
+      "bookmarks": [],
+      "category": "Flask",
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false,
+      "iconPath": "static/favicon.svg"
+    },
+    {
       "name": "md files",
       "path": "C:\\Users\\nahid\\delta\\ms1\\md",
       "androidPath": "",
@@ -264,30 +289,6 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": []
-    },
-    {
-      "name": "Default",
-      "path": "C:\\Users\\nahid",
-      "pinned": false,
-      "theme": {
-        "background": "#0b140f",
-        "foreground": "#c8d5ce",
-        "cursor": "#ea3a1f",
-        "borderColor": "#ffffff",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#ffffff",
-        "textColor": "#ffffff",
-        "pathColor": "#163055",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "category": "",
-      "androidPath": "",
-      "gitRemote": "",
-      "hideGitInit": true
     },
     {
       "name": "ms1_v2",
@@ -358,31 +359,6 @@
       "hideGitInit": false
     },
     {
-      "name": "mycell - 5018",
-      "path": "C:\\@delta\\ms1\\flask\\5018_cell",
-      "pinned": true,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "borderColor": "#232c3d",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#4478c9",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#ffffff"
-      },
-      "bookmarks": [],
-      "category": "Flask",
-      "androidPath": "",
-      "gitRemote": "",
-      "hideGitInit": false,
-      "iconPath": "static/favicon.svg"
-    },
-    {
       "name": "Runner",
       "path": "C:\\Users\\nahid\\delta\\ms1\\Runner",
       "androidPath": "",
@@ -425,6 +401,30 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": []
+    },
+    {
+      "name": "Default",
+      "path": "C:\\Users\\nahid",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "category": "",
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": true
     },
     {
       "name": "Delta",

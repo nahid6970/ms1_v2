@@ -4762,6 +4762,20 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="workspace-position-modal" style="z-index:1950;" onclick="if(event.target===this)closeWorkspacePositionModal()">
+        <form id="workspace-position-dialog" class="modal-content" role="dialog" aria-modal="true" aria-labelledby="workspace-position-title" onsubmit="submitWorkspacePosition(event)" style="width:360px;max-width:92vw;padding:18px;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-sidebar);box-shadow:0 20px 60px rgba(0,0,0,.55);">
+            <h2 id="workspace-position-title" style="margin:0 0 6px;color:var(--text-primary);font-size:1rem;">Move workspace</h2>
+            <p id="workspace-position-description" style="margin:0 0 14px;color:var(--text-secondary);font-size:.76rem;"></p>
+            <label for="workspace-position-input" style="display:block;margin-bottom:6px;color:var(--text-muted);font-size:.7rem;font-weight:600;">POSITION</label>
+            <input id="workspace-position-input" type="number" min="1" step="1" required style="width:100%;height:38px;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-primary);font:inherit;font-size:.86rem;outline:none;">
+            <div id="workspace-position-error" role="alert" style="min-height:16px;margin-top:5px;color:#f87171;font-size:.7rem;"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+                <button id="workspace-position-cancel" type="button" onclick="closeWorkspacePositionModal()" style="padding:7px 11px;border:1px solid var(--border-color);border-radius:7px;background:transparent;color:var(--text-secondary);cursor:pointer;">Cancel</button>
+                <button id="workspace-position-submit" type="submit" style="padding:7px 13px;border:1px solid var(--accent-color);border-radius:7px;background:var(--accent-color);color:#fff;font-weight:600;cursor:pointer;">Move</button>
+            </div>
+        </form>
+    </div>
+
     <!-- Subcommand Edit Modal -->
     <div class="modal-overlay" id="subcmd-add-modal">
         <div class="modal-content" style="width:480px;max-width:94vw;max-height:90vh;overflow-y:auto;padding:22px;border:1px solid var(--border-color);border-radius:14px;box-shadow:0 22px 70px rgba(0,0,0,0.48);">
@@ -17385,6 +17399,40 @@ npm run build:app</pre>
             return openProjectInApp(projectName, 't3code');
         }
 
+        let workspacePositionProject = '';
+
+        function openWorkspacePositionModal(projectName) {
+            workspacePositionProject = projectName;
+            const project = projects.find(item => item.name === projectName);
+            const input = document.getElementById('workspace-position-input');
+            document.getElementById('workspace-position-title').textContent = 'Move workspace';
+            document.getElementById('workspace-position-description').textContent = `Choose a position for “${projectName}” (1–${projects.length}).`;
+            document.getElementById('workspace-position-error').textContent = '';
+            input.max = String(Math.max(1, projects.length));
+            input.value = String(Math.max(1, projects.indexOf(project) + 1));
+            document.getElementById('workspace-position-modal').classList.add('show');
+            setTimeout(() => { input.focus(); input.select(); }, 30);
+        }
+
+        function closeWorkspacePositionModal() {
+            document.getElementById('workspace-position-modal').classList.remove('show');
+            workspacePositionProject = '';
+        }
+
+        async function submitWorkspacePosition(event) {
+            event.preventDefault();
+            const input = document.getElementById('workspace-position-input');
+            const position = Number.parseInt(input.value, 10);
+            if (!Number.isInteger(position) || position < 1 || position > projects.length) {
+                document.getElementById('workspace-position-error').textContent = `Enter a whole number from 1 to ${projects.length}.`;
+                input.focus();
+                return;
+            }
+            const projectName = workspacePositionProject;
+            closeWorkspacePositionModal();
+            await moveWorkspaceToIndex(projectName, position - 1);
+        }
+
         function showCardContextMenu(e, proj) {
             const menu = document.getElementById('card-context-menu');
             if (!menu) return;
@@ -17424,11 +17472,8 @@ npm run build:app</pre>
                 '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m6-6-6 6-6-6M5 3h14"/></svg>',
                 () => moveWorkspaceToIndex(proj.name, projects.length - 1));
             addAction('Move to position', '#a78bfa',
-                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="16" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="11" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>',
-                () => {
-                    const requested = Number.parseInt(prompt(`Move “${proj.name}” to position 1–${projects.length}:`, String(projects.indexOf(proj) + 1)), 10);
-                    if (Number.isInteger(requested) && requested >= 1 && requested <= projects.length) moveWorkspaceToIndex(proj.name, requested - 1);
-                });
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><path d="M4 5h.01M4 12h.01M4 19h.01"/><path d="M3 3h4v4H3zM3 10h4v4H3zM3 17h4v4H3z"/></svg>',
+                () => openWorkspacePositionModal(proj.name));
 
             addAction('Customize workspace', '#60a5fa',
                 '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="15" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="10" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>',
@@ -21674,6 +21719,8 @@ Always wrap your **entire response** in a single markdown code block.`;
 
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                const workspacePositionModal = document.getElementById('workspace-position-modal');
+                if (workspacePositionModal && workspacePositionModal.classList.contains('show')) { closeWorkspacePositionModal(); return; }
                 const workspaceIconPicker = document.getElementById('workspace-icon-picker-modal');
                 if (workspaceIconPicker && workspaceIconPicker.classList.contains('show')) { closeWorkspaceIconPicker(); return; }
                 const bookmarkParameters = document.getElementById('bookmark-parameters-modal');
