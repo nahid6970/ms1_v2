@@ -56,6 +56,12 @@
     
     <!-- Xterm.js CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+    <!-- KaTeX & highlight.js for Integrated Chat math & syntax highlighting (matches ChatBOX) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/common.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}" />
     
     <style>
@@ -3499,20 +3505,21 @@
                                 <button type="button" class="tchat-ctrl-btn tools-btn" id="tchat-tools-btn" title="Configure Gemini CLI tools">
                                     <span>🔧</span><span id="tchat-tools-count">0</span>
                                 </button>
-                                <select id="tchat-mode-select" class="tchat-select mode-full" title="Execution & approval mode">
-                                    <option value="full">Full access</option>
-                                    <option value="ask">Ask approval</option>
-                                    <option value="read">Read-only</option>
-                                </select>
                             </div>
                             <div class="tchat-footer-right">
-                                <select id="tchat-model-select" class="tchat-select" title="Model (Gemini CLI or Codex app-server)"></select>
-                                <select id="tchat-effort-select" class="tchat-select" title="Reasoning effort">
-                                    <option value="low">Low</option>
-                                    <option value="medium" selected>Medium</option>
-                                    <option value="high">High</option>
-                                    <option value="xhigh">XHigh</option>
-                                </select>
+                                <button type="button" class="tchat-select-btn" id="tchat-model-btn" title="Switch model (Gemini CLI or Codex app-server)">
+                                    <span id="tchat-model-btn-icon" style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;"></span>
+                                    <span id="tchat-model-label">Loading…</span>
+                                </button>
+                                <button type="button" class="tchat-select-btn" id="tchat-effort-btn" title="Reasoning effort">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a4 4 0 0 0-3.5 2.05A3.5 3.5 0 0 0 5 9.5c0 .7.2 1.35.55 1.9A3.5 3.5 0 0 0 6 18h1a3 3 0 0 0 5 2 3 3 0 0 0 5-2h1a3.5 3.5 0 0 0 .45-6.6c.35-.55.55-1.2.55-1.9a3.5 3.5 0 0 0-3.5-3.45A4 4 0 0 0 12 4z"/><path d="M12 4v16"/></svg>
+                                    <span id="tchat-effort-label">Medium</span>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;opacity:0.7;"><path d="m6 9 6 6 6-6"/></svg>
+                                </button>
+                                <button type="button" class="tchat-select-btn access-full" id="tchat-mode-btn" title="Tool access mode">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                    <span id="tchat-mode-label">Full access</span>
+                                </button>
                                 <span class="tchat-pill ctx" id="tchat-ctx-pill" title="Estimated context window usage">0% ctx</span>
                                 <span class="tchat-pill usage" id="tchat-usage-pill" title="Today's Gemini CLI requests">0/200</span>
                                 <button type="button" class="tchat-send-btn" id="tchat-send-btn" title="Send (Enter)" aria-label="Send message">
@@ -29154,6 +29161,9 @@ Always wrap your **entire response** in a single markdown code block.`;
             completeRestartProgress();
         };
     </script>
+    <div class="tchat-dropdown-menu" id="tchat-dropdown-menu"></div>
+    <div class="tchat-mp-menu" id="tchat-model-picker-menu"></div>
+
     <div class="modal-overlay" id="tchat-tools-modal" role="dialog" aria-modal="true" aria-label="Chat Tools Manager">
         <div class="modal-content" style="max-width:640px;width:92vw;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">

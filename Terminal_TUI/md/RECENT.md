@@ -1,4 +1,13 @@
 # Recent Development Log
+## [2026-12-25] - ChatBOX-Style Dropdowns, KaTeX Math & Syntax Highlighting in Integrated Chat
+
+- Replaced native `<select>` controls for Model, Reasoning Effort, and Approval/Access Mode with ChatBOX-style floating popovers (`#tchat-model-btn` + two-pane `#tchat-model-picker-menu` with Favorites/Codex/Gemini rail, live search, star favorites persisted in `localStorage`, and `Ctrl+1..9`; `#tchat-effort-btn` and `#tchat-mode-btn` with `#tchat-dropdown-menu` and red/amber/blue access styling).
+- Copied `static/icon-codex.svg` and `static/icon-gemini.svg` from `ChatBOX` for model/provider icons.
+- Added pinned KaTeX `0.16.22` (`auto-render`) with ChatBOX's `normalizeMathDelimiters()` helper (supports `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, `$$$...$$$`, escaped `\$`, and common undelimited Gemini LaTeX commands while keeping code blocks literal) plus scrollable `.katex-display` panels.
+- Added `highlight.js@11.10.0` (`github-dark`) syntax highlighting, styled tables, and wrapped `<pre>` blocks with language headers and copy buttons.
+
+**Files Modified:** `templates/index.html`, `static/chat.css`, `static/chat.js`, `md/FEATURES.md`, `md/RECENT.md`. **Added:** `static/icon-codex.svg`, `static/icon-gemini.svg`.
+
 ## [2026-12-25] - Integrated Chat GUI (Gemini CLI + Codex App-Server Harness)
 
 - Added a zero-build integrated Chat view inside Terminal TUI (`#tui-chat-toggle-btn` in the workspace header next to the agent session picker, switching `#terminal-wrapper` ↔ `#tui-chat-panel` per active workspace).

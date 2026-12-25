@@ -28,7 +28,31 @@
         acIndex: 0,
         acMode: null,           // '@' | '$' | '/'
         acRange: null,          // {start, end}
+        // ChatBOX-style dropdown & model picker state
+        selectedModel: 'gemini-4-hydrogen',
+        selectedEffort: 'medium',
+        selectedAccessMode: 'full',
+        openDropdown: null,     // 'model' | 'effort' | 'access' | null
+        mpTab: 'fav',
+        mpKbIndex: 0,
+        mpVisibleItems: [],
+        favModels: [],
     };
+
+    try {
+        const savedFavs = JSON.parse(localStorage.getItem('tui-chat-fav-models') || '[]');
+        if (Array.isArray(savedFavs)) state.favModels = savedFavs.filter(x => typeof x === 'string');
+    } catch (_) {}
+
+    const PROVIDER_ICONS = {
+        fav: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
+        codex: `<img src="/static/icon-codex.svg" alt="Codex">`,
+        gemini: `<img src="/static/icon-gemini.svg" alt="Gemini">`,
+        starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
+        starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
+    };
+
+    const COPY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>`;
 
     const SLASH_COMMANDS = [
         { cmd: '/new', desc: 'Start a new chat in this project' },
@@ -50,15 +74,135 @@
             .replace(/"/g, '&quot;');
     }
 
+    function normalizeMathDelimiters(text) {
+        // Keep fenced and inline code untouched while supporting Gemini's common
+        // LaTeX wrappers in addition to Markdown's $ / $$ notation (matches ChatBOX).
+        const parts = String(text).split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`)/g);
+        return parts.map((part, index) => {
+            if (index % 2) return part;
+            const normalized = part
+                .replace(/\\\[([\s\S]*?)\\\]/g, (_, formula) => `$$${formula.trim()}$$`)
+                .replace(/\\\(([\s\S]*?)\\\)/g, (_, formula) => `$${formula.trim()}$`)
+                .replace(/\$\$\$([\s\S]*?)\$\$\$/g, (_, formula) => `$$${formula.trim()}$$`);
+            const mathParts = normalized.split(/(\$\$[\s\S]*?\$\$|(?<!\\)\$(?:\\.|[^$\\\n])+(?<!\\)\$)/g);
+            return mathParts.map((mathPart, mathIndex) => {
+                if (mathIndex % 2) return mathPart.replace(/\\\$/g, '\\char36 ');
+                return mathPart.split('\n').map(line => {
+                    const command = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt|times|div|cdot)\b/.exec(line);
+                    if (command && !line.includes('$')) {
+                        const colon = line.lastIndexOf(':', command.index);
+                        if (colon >= 0 && line.slice(colon + 1).trim()) {
+                            return `${line.slice(0, colon + 1)} $${line.slice(colon + 1).trim()}$`;
+                        }
+                    }
+                    return line.replace(/\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}|\\sqrt(?:\[[^\]\n]*\])?\s*\{[^{}\n]*\}/g, formula => `$${formula}$`);
+                }).join('\n');
+            }).join('');
+        }).join('');
+    }
+
     function renderMarkdown(text) {
         const raw = String(text || '');
         if (!raw) return '';
+        const source = normalizeMathDelimiters(raw);
+        let html = '';
         try {
             if (window.marked && typeof window.marked.parse === 'function') {
-                return window.marked.parse(raw, { breaks: true, gfm: true });
+                html = window.marked.parse(source, { breaks: true, gfm: true });
+            } else {
+                html = escHtml(source).replace(/\n/g, '<br>');
             }
-        } catch (_) {}
-        return escHtml(raw).replace(/\n/g, '<br>');
+        } catch (_) {
+            html = escHtml(source).replace(/\n/g, '<br>');
+        }
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        tmp.querySelectorAll('script').forEach(s => s.remove());
+        if (window.renderMathInElement && window.katex) {
+            try {
+                window.renderMathInElement(tmp, {
+                    delimiters: [
+                        { left: '$$', right: '$$', display: true },
+                        { left: '\\[', right: '\\]', display: true },
+                        { left: '\\(', right: '\\)', display: false },
+                        { left: '$', right: '$', display: false },
+                    ],
+                    throwOnError: false,
+                    strict: 'ignore',
+                    trust: false,
+                    ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
+                });
+            } catch (_) {}
+        }
+        tmp.querySelectorAll('pre').forEach(pre => {
+            const code = pre.querySelector('code');
+            if (code && window.hljs) {
+                try { window.hljs.highlightElement(code); } catch (_) {}
+            }
+            const cls = code ? (code.className || '') : '';
+            const langMatch = cls.match(/language-([\w+-]+)/);
+            const lang = langMatch ? langMatch[1] : 'code';
+            const wrap = document.createElement('div');
+            wrap.className = 'tchat-code-wrap';
+            const head = document.createElement('div');
+            head.className = 'tchat-code-head';
+            head.innerHTML = `<span>${escHtml(lang)}</span><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button>`;
+            pre.parentNode.insertBefore(wrap, pre);
+            wrap.appendChild(head);
+            wrap.appendChild(pre);
+        });
+        return tmp.innerHTML;
+    }
+
+    function cap(s) {
+        const str = String(s || '');
+        if (!str) return '';
+        if (str.toLowerCase() === 'xhigh') return 'XHigh';
+        return str.charAt(0).toUpperCase() + str.slice(1);
+    }
+
+    function providerIconHtml(provider) {
+        const p = String(provider || 'gemini').toLowerCase();
+        return p === 'codex' ? PROVIDER_ICONS.codex : PROVIDER_ICONS.gemini;
+    }
+
+    function providerBadgeText(provider) {
+        const p = String(provider || 'gemini').toLowerCase();
+        if (p === 'codex') return 'Codex';
+        if (p === 'gemini') return 'Gemini';
+        return cap(p);
+    }
+
+    function cleanModelDisplayName(m) {
+        return String(m?.label || m?.raw_id || m?.val || '')
+            .replace(/\s*\(Codex\)\s*$/i, '')
+            .trim();
+    }
+
+    function shortModelName(id) {
+        if (!id) return 'Model';
+        const found = state.models.find(m => m.val === id);
+        if (found) {
+            return cleanModelDisplayName(found).replace(/^Gemini\s+/i, '');
+        }
+        return String(id).replace(/^codex:/i, '').replace(/^gemini-/i, '');
+    }
+
+    function saveFavModels() {
+        try { localStorage.setItem('tui-chat-fav-models', JSON.stringify(state.favModels)); } catch (_) {}
+    }
+
+    function toggleFavModel(id) {
+        const idx = state.favModels.indexOf(id);
+        if (idx >= 0) state.favModels.splice(idx, 1);
+        else state.favModels.push(id);
+        saveFavModels();
+    }
+
+    function getFavModelList() {
+        const byId = new Map(state.models.map(m => [m.val, m]));
+        const list = state.favModels.map(id => byId.get(id)).filter(Boolean);
+        return list.length ? list : state.models.slice(0, 6);
     }
 
     function getSelectedCodexAccount() {
@@ -237,8 +381,7 @@
 
     async function createNewChat() {
         if (!state.project) return;
-        const modelSel = $('tchat-model-select');
-        const model = modelSel?.value || undefined;
+        const model = state.activeChat?.model || state.selectedModel || undefined;
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -341,53 +484,278 @@
     }
 
     function renderModelSelect() {
-        const sel = $('tchat-model-select');
-        if (!sel) return;
-        const currentVal = state.activeChat?.model || sel.value;
-        let html = '';
-        if (state.geminiModels.length) {
-            html += '<optgroup label="Gemini (Gemini CLI Proxy)">';
-            for (const m of state.geminiModels) {
-                html += `<option value="${escHtml(m.val)}">${escHtml(m.label || m.val)}</option>`;
+        if (!state.selectedModel && state.models.length) {
+            state.selectedModel = state.models[0].val;
+        }
+        updateComposerMeta();
+    }
+
+    function selectModelById(modelId) {
+        state.selectedModel = modelId;
+        if (state.activeChat) {
+            patchActiveChat({ model: modelId });
+        } else {
+            updateComposerMeta();
+        }
+    }
+
+    function closeDropdown() {
+        state.openDropdown = null;
+        const dm = $('tchat-dropdown-menu');
+        if (dm) { dm.classList.remove('show'); dm.innerHTML = ''; }
+        const mp = $('tchat-model-picker-menu');
+        if (mp) { mp.classList.remove('show'); mp.innerHTML = ''; }
+    }
+
+    function positionMenu(menu, anchor) {
+        if (!menu || !anchor) return;
+        const r = anchor.getBoundingClientRect();
+        menu.classList.add('show');
+        const mw = menu.offsetWidth || 260;
+        const mh = menu.offsetHeight || 220;
+        const left = Math.min(window.innerWidth - mw - 12, Math.max(12, r.right - mw));
+        let top = r.top - mh - 8;
+        if (top < 12) top = Math.max(12, r.bottom + 8);
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+    }
+
+    function openModelDropdown(anchor) {
+        if (state.openDropdown === 'model') { closeDropdown(); return; }
+        closeDropdown();
+        state.openDropdown = 'model';
+        state.mpKbIndex = 0;
+
+        const menu = $('tchat-model-picker-menu');
+        if (!menu) return;
+        menu.innerHTML = '';
+
+        const providers = [];
+        if (state.models.some(m => m.provider === 'codex')) providers.push('codex');
+        if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
+        state.models.forEach(m => {
+            const p = String(m.provider || 'gemini').toLowerCase();
+            if (!providers.includes(p)) providers.push(p);
+        });
+        if (state.mpTab !== 'fav' && !providers.includes(state.mpTab)) {
+            state.mpTab = 'fav';
+        }
+
+        const rail = document.createElement('div');
+        rail.className = 'tchat-mp-rail';
+        const makeRailBtn = (tabId, title, iconHtml) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tchat-mp-rail-btn' + (state.mpTab === tabId ? ' active' : '');
+            btn.title = title;
+            btn.innerHTML = iconHtml;
+            btn.addEventListener('click', () => {
+                state.mpTab = tabId;
+                state.mpKbIndex = 0;
+                rail.querySelectorAll('.tchat-mp-rail-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                renderList();
+                searchInput.focus();
+            });
+            return btn;
+        };
+
+        rail.appendChild(makeRailBtn('fav', 'Favorites', PROVIDER_ICONS.fav));
+        const sep = document.createElement('div');
+        sep.className = 'tchat-mp-rail-sep';
+        rail.appendChild(sep);
+        providers.forEach(p => {
+            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : cap(p));
+            rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
+        });
+
+        const main = document.createElement('div');
+        main.className = 'tchat-mp-main';
+        const searchWrap = document.createElement('div');
+        searchWrap.className = 'tchat-mp-search-wrap';
+        searchWrap.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`;
+        const searchInput = document.createElement('input');
+        searchInput.className = 'tchat-mp-search-input';
+        searchInput.placeholder = 'Search models...';
+        searchInput.autocomplete = 'off';
+        searchWrap.appendChild(searchInput);
+
+        const listEl = document.createElement('div');
+        listEl.className = 'tchat-mp-list';
+        main.appendChild(searchWrap);
+        main.appendChild(listEl);
+        menu.appendChild(rail);
+        menu.appendChild(main);
+
+        const renderList = () => {
+            const q = searchInput.value.trim().toLowerCase();
+            let pool;
+            if (q) pool = state.models;
+            else if (state.mpTab === 'fav') pool = getFavModelList();
+            else pool = state.models.filter(m => String(m.provider || 'gemini').toLowerCase() === state.mpTab);
+
+            const filtered = q
+                ? pool.filter(m =>
+                    m.val.toLowerCase().includes(q) ||
+                    (m.label || '').toLowerCase().includes(q) ||
+                    (m.provider || '').toLowerCase().includes(q)
+                )
+                : pool;
+
+            state.mpVisibleItems = filtered;
+            if (state.mpKbIndex >= filtered.length) state.mpKbIndex = Math.max(0, filtered.length - 1);
+
+            listEl.innerHTML = '';
+            if (!filtered.length) {
+                listEl.innerHTML = `<div class="tchat-mp-empty">${q ? 'No matching models' : 'No models in this tab'}</div>`;
+                return;
             }
-            html += '</optgroup>';
-        }
-        if (state.codexModels.length) {
-            html += '<optgroup label="Codex (App-Server Harness)">';
-            for (const m of state.codexModels) {
-                html += `<option value="${escHtml(m.val)}">${escHtml(m.label || m.raw_id || m.val)}</option>`;
+            const current = state.activeChat?.model || state.selectedModel;
+            filtered.forEach((m, idx) => {
+                const isCurrent = m.val === current;
+                const isFav = state.favModels.includes(m.val);
+                const row = document.createElement('div');
+                row.className = 'tchat-mp-item' + (isCurrent ? ' active' : '') + (idx === state.mpKbIndex ? ' kb-focus' : '');
+                const pBadge = providerBadgeText(m.provider);
+                const shortcut = idx < 9 ? `<span class="tchat-mp-kbd">Ctrl+${idx + 1}</span>` : '';
+                row.innerHTML = `
+                    <span class="tchat-mp-item-icon">${providerIconHtml(m.provider)}</span>
+                    <span class="tchat-mp-item-name" title="${escHtml(m.val)}">${escHtml(cleanModelDisplayName(m))}</span>
+                    ${isCurrent ? '<span class="tchat-mp-item-check" title="Selected">✓</span>' : ''}
+                    ${pBadge ? `<span class="tchat-mp-item-provider">${escHtml(pBadge)}</span>` : ''}
+                    <button type="button" class="tchat-mp-star-btn ${isFav ? 'fav' : ''}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">${isFav ? PROVIDER_ICONS.starFilled : PROVIDER_ICONS.starOutline}</button>
+                    ${shortcut}
+                `;
+                row.addEventListener('click', (e) => {
+                    if (e.target.closest('.tchat-mp-star-btn')) {
+                        e.stopPropagation();
+                        toggleFavModel(m.val);
+                        renderList();
+                        return;
+                    }
+                    selectModelById(m.val);
+                    closeDropdown();
+                });
+                row.addEventListener('mouseenter', () => {
+                    state.mpKbIndex = idx;
+                    listEl.querySelectorAll('.tchat-mp-item').forEach((n, i) => n.classList.toggle('kb-focus', i === idx));
+                });
+                listEl.appendChild(row);
+            });
+        };
+
+        searchInput.addEventListener('input', () => { state.mpKbIndex = 0; renderList(); });
+        searchInput.addEventListener('keydown', (e) => {
+            const items = state.mpVisibleItems;
+            if (e.key === 'ArrowDown' && items.length) {
+                e.preventDefault();
+                state.mpKbIndex = (state.mpKbIndex + 1) % items.length;
+                renderList();
+                listEl.children[state.mpKbIndex]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp' && items.length) {
+                e.preventDefault();
+                state.mpKbIndex = (state.mpKbIndex - 1 + items.length) % items.length;
+                renderList();
+                listEl.children[state.mpKbIndex]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' && items[state.mpKbIndex]) {
+                e.preventDefault();
+                selectModelById(items[state.mpKbIndex].val);
+                closeDropdown();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closeDropdown();
             }
-            html += '</optgroup>';
-        }
-        if (!html) {
-            html = '<option value="gemini-4-hydrogen">gemini-4-hydrogen</option>';
-        }
-        sel.innerHTML = html;
-        if (currentVal && [...sel.options].some(o => o.value === currentVal)) {
-            sel.value = currentVal;
-        }
+        });
+
+        renderList();
+        positionMenu(menu, anchor);
+        setTimeout(() => searchInput.focus(), 10);
+    }
+
+    function openEffortDropdown(anchor) {
+        if (state.openDropdown === 'effort') { closeDropdown(); return; }
+        closeDropdown();
+        state.openDropdown = 'effort';
+        const menu = $('tchat-dropdown-menu');
+        if (!menu) return;
+        const current = state.activeChat?.effort || state.selectedEffort || 'medium';
+        const opts = [
+            { id: 'low', label: 'Low', desc: 'Fast, light thinking' },
+            { id: 'medium', label: 'Medium', desc: 'Balanced' },
+            { id: 'high', label: 'High', desc: 'Deeper reasoning' },
+            { id: 'xhigh', label: 'XHigh', desc: 'Maximum budget' },
+        ];
+        opts.forEach(o => {
+            const it = document.createElement('div');
+            it.className = 'tchat-dd-item' + (o.id === current ? ' active' : '');
+            it.innerHTML = `<span>${o.label}</span><span class="tchat-dd-tag">${o.desc}</span>`;
+            it.addEventListener('click', () => {
+                state.selectedEffort = o.id;
+                if (state.activeChat) patchActiveChat({ effort: o.id });
+                else updateComposerMeta();
+                closeDropdown();
+            });
+            menu.appendChild(it);
+        });
+        positionMenu(menu, anchor);
+    }
+
+    function openAccessDropdown(anchor) {
+        if (state.openDropdown === 'access') { closeDropdown(); return; }
+        closeDropdown();
+        state.openDropdown = 'access';
+        const menu = $('tchat-dropdown-menu');
+        if (!menu) return;
+        const current = state.activeChat?.access_mode || state.selectedAccessMode || 'full';
+        const opts = [
+            { id: 'full', label: 'Full access', desc: 'Run tools without asking' },
+            { id: 'ask', label: 'Ask approval', desc: 'Confirm edits & commands' },
+            { id: 'read', label: 'Read-only', desc: 'Inspect & search only' },
+        ];
+        opts.forEach(o => {
+            const it = document.createElement('div');
+            it.className = 'tchat-dd-item' + (o.id === current ? ' active' : '');
+            it.innerHTML = `<span>${o.label}</span><span class="tchat-dd-tag">${o.desc}</span>`;
+            it.addEventListener('click', () => {
+                state.selectedAccessMode = o.id;
+                if (state.activeChat) patchActiveChat({ access_mode: o.id });
+                else updateComposerMeta();
+                closeDropdown();
+            });
+            menu.appendChild(it);
+        });
+        positionMenu(menu, anchor);
     }
 
     function updateComposerMeta() {
         const chat = state.activeChat;
-        const modelSel = $('tchat-model-select');
-        const effortSel = $('tchat-effort-select');
-        const modeSel = $('tchat-mode-select');
+        const modelLabel = $('tchat-model-label');
+        const modelIcon = $('tchat-model-btn-icon');
+        const effortLabel = $('tchat-effort-label');
+        const modeBtn = $('tchat-mode-btn');
+        const modeLabel = $('tchat-mode-label');
         const toolsCount = $('tchat-tools-count');
         const ctxPill = $('tchat-ctx-pill');
         const usagePill = $('tchat-usage-pill');
         const toolsBtn = $('tchat-tools-btn');
 
-        const selectedModel = chat?.model || modelSel?.value || '';
+        const selectedModel = chat?.model || state.selectedModel || '';
+        const selectedEffort = chat?.effort || state.selectedEffort || 'medium';
+        const selectedMode = chat?.access_mode || state.selectedAccessMode || 'full';
         const isCodex = selectedModel.toLowerCase().startsWith('codex:');
-        if (modelSel && chat?.model && [...modelSel.options].some(o => o.value === chat.model)) {
-            modelSel.value = chat.model;
+        state.selectedModel = selectedModel || state.selectedModel;
+        state.selectedEffort = selectedEffort;
+        state.selectedAccessMode = selectedMode;
+
+        if (modelLabel) modelLabel.textContent = selectedModel ? shortModelName(selectedModel) : 'Model';
+        if (modelIcon) modelIcon.innerHTML = providerIconHtml(isCodex ? 'codex' : 'gemini');
+        if (effortLabel) effortLabel.textContent = cap(selectedEffort);
+        if (modeBtn) {
+            modeBtn.classList.remove('access-full', 'access-ask', 'access-read');
+            modeBtn.classList.add('access-' + selectedMode);
         }
-        if (effortSel && chat?.effort) effortSel.value = chat.effort;
-        if (modeSel && chat?.access_mode) {
-            modeSel.value = chat.access_mode;
-            modeSel.classList.remove('mode-full', 'mode-ask', 'mode-read');
-            modeSel.classList.add('mode-' + chat.access_mode);
+        if (modeLabel) {
+            modeLabel.textContent = selectedMode === 'ask' ? 'Ask approval' : (selectedMode === 'read' ? 'Read-only' : 'Full access');
         }
         if (toolsCount) {
             toolsCount.textContent = isCodex ? 'Codex' : String((chat?.enabled_tools || []).length);
@@ -602,9 +970,9 @@
             if (!state.activeChat) return;
         }
 
-        const model = $('tchat-model-select')?.value || state.activeChat.model;
-        const effort = $('tchat-effort-select')?.value || state.activeChat.effort;
-        const access_mode = $('tchat-mode-select')?.value || state.activeChat.access_mode;
+        const model = state.activeChat.model || state.selectedModel;
+        const effort = state.activeChat.effort || state.selectedEffort;
+        const access_mode = state.activeChat.access_mode || state.selectedAccessMode;
 
         const payload = {
             project: state.project,
@@ -775,7 +1143,7 @@
             const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/summarize`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: $('tchat-model-select')?.value }),
+                body: JSON.stringify({ model: state.activeChat.model || state.selectedModel }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Summarize failed');
@@ -1015,16 +1383,49 @@
             e.target.value = '';
         });
 
-        $('tchat-model-select')?.addEventListener('change', (e) => {
-            patchActiveChat({ model: e.target.value });
-        });
-        $('tchat-effort-select')?.addEventListener('change', (e) => {
-            patchActiveChat({ effort: e.target.value });
-        });
-        $('tchat-mode-select')?.addEventListener('change', (e) => {
-            patchActiveChat({ access_mode: e.target.value });
-        });
+        $('tchat-model-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget); });
+        $('tchat-effort-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });
+        $('tchat-mode-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
         $('tchat-tools-search')?.addEventListener('input', (e) => renderToolsModal(e.target.value));
+
+        // Copy button delegation for syntax-highlighted code blocks
+        $('tchat-messages')?.addEventListener('click', (e) => {
+            const copyBtn = e.target.closest('.tchat-code-copy');
+            if (!copyBtn) return;
+            const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
+            const code = pre?.querySelector('code');
+            const text = code ? code.textContent : (pre?.textContent || '');
+            navigator.clipboard?.writeText(text).then(() => {
+                const orig = copyBtn.title;
+                copyBtn.title = 'Copied!';
+                copyBtn.style.color = '#34d399';
+                setTimeout(() => { copyBtn.title = orig; copyBtn.style.color = ''; }, 1400);
+            }).catch(() => {});
+        });
+
+        // Close ChatBOX-style dropdowns on outside click / Escape
+        document.addEventListener('click', (e) => {
+            if (!state.openDropdown) return;
+            const dm = $('tchat-dropdown-menu');
+            const mp = $('tchat-model-picker-menu');
+            if (dm?.contains(e.target) || mp?.contains(e.target)) return;
+            if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn')) return;
+            closeDropdown();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && state.openDropdown) {
+                closeDropdown();
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && state.openDropdown === 'model' && e.key >= '1' && e.key <= '9') {
+                const idx = Number(e.key) - 1;
+                if (state.mpVisibleItems[idx]) {
+                    e.preventDefault();
+                    selectModelById(state.mpVisibleItems[idx].val);
+                    closeDropdown();
+                }
+            }
+        });
 
         const input = $('tchat-input');
         if (input) {
