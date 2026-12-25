@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 from urllib.parse import quote
 
 import requests
-from flask import Blueprint, Response, jsonify, request, send_from_directory, stream_with_context
+from flask import Blueprint, Response, jsonify, request, send_file, send_from_directory, stream_with_context
 
 chat_bp = Blueprint("tui_chat", __name__)
 
@@ -1964,6 +1964,47 @@ def api_chat_project_files(project: str):
         return jsonify({"error": "Project not found"}), 404
     query = request.args.get("q", "")
     return jsonify({"files": _list_project_files(proj["path"], query=query, limit=120)})
+
+
+@chat_bp.route("/api/chat/projects/<project>/file", methods=["GET", "POST"])
+def api_chat_open_project_file(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    requested_path = str(request.args.get("path") or "")
+    if os.path.isabs(requested_path):
+        candidate = Path(requested_path).resolve()
+        try:
+            candidate.relative_to(Path(proj["path"]).resolve())
+            fp = candidate if candidate.is_file() else None
+        except ValueError:
+            fp = None
+    else:
+        fp = _resolve_safe_project_file(proj["path"], requested_path)
+    if not fp:
+        return jsonify({"error": "File is outside the active project or does not exist."}), 404
+
+    if request.method == "POST":
+        file_url = request.host_url.rstrip("/") + (
+            f"/api/chat/projects/{quote(proj['name'], safe='')}/file?path={quote(str(fp), safe='')}"
+        )
+        chrome_candidates = [
+            shutil.which("chrome.exe"),
+            shutil.which("chrome"),
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
+        ]
+        chrome = next((candidate for candidate in chrome_candidates if candidate and os.path.isfile(candidate)), None)
+        if not chrome:
+            return jsonify({"error": "Google Chrome was not found. Install Chrome or add chrome.exe to PATH."}), 503
+        try:
+            subprocess.Popen([chrome, "--new-tab", file_url], close_fds=True, creationflags=_CREATE_NO_WINDOW)
+        except OSError as exc:
+            return jsonify({"error": f"Could not launch Chrome: {exc}"}), 500
+        return jsonify({"ok": True})
+
+    return send_file(fp, as_attachment=False, download_name=fp.name)
 
 
 @chat_bp.route("/api/chat/uploads", methods=["POST"])

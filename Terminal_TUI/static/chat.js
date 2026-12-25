@@ -148,6 +148,17 @@
         const tmp = document.createElement('div');
         tmp.innerHTML = html;
         tmp.querySelectorAll('script').forEach(s => s.remove());
+        tmp.querySelectorAll('a[href]').forEach(link => {
+            let url;
+            try { url = new URL(link.getAttribute('href'), window.location.href); } catch (_) { return; }
+            if (url.protocol !== 'file:' || !state.project) return;
+            let localPath = decodeURIComponent(url.pathname || '').replace(/^\/([A-Za-z]:)/, '$1');
+            if (url.host) localPath = `\\\\${url.host}${localPath}`;
+            localPath = localPath.replace(/\//g, '\\\\');
+            link.href = `/api/chat/projects/${encodeURIComponent(state.project)}/file?path=${encodeURIComponent(localPath)}`;
+            link.title = 'Open in Chrome';
+            link.dataset.openInChrome = 'true';
+        });
         tmp.querySelectorAll('pre').forEach(pre => {
             const code = pre.querySelector('code');
             if (code && window.hljs) {
@@ -1751,6 +1762,20 @@
 
         // Delegated actions inside messages (copy code, preview image, edit/save/retry/delete message)
         $('tchat-messages')?.addEventListener('click', async (e) => {
+            const chromeLink = e.target.closest('a[data-open-in-chrome="true"]');
+            if (chromeLink) {
+                e.preventDefault();
+                try {
+                    const response = await fetch(chromeLink.href, { method: 'POST' });
+                    if (!response.ok) {
+                        const result = await response.json().catch(() => ({}));
+                        throw new Error(result.error || 'Could not open this file in Chrome.');
+                    }
+                } catch (error) {
+                    alert(error.message || 'Could not open this file in Chrome.');
+                }
+                return;
+            }
             const img = e.target.closest('[data-preview-src]');
             if (img) {
                 openLightbox(img.dataset.previewSrc, img.alt);
