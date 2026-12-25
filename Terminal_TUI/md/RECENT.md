@@ -1,4 +1,13 @@
 # Recent Development Log
+## [2026-12-25] - Add Pi AI Agent Models to Integrated Chat
+
+- Added Pi CLI model discovery to the chat model picker using the installed `pi --list-models` catalog, preserving provider/model ids so existing Pi authentication and provider configuration are used.
+- Added a persistent Pi RPC chat adapter with streaming text, native image inputs, tool activity cards, cancellation, per-project sessions, conversation context carry-over, and reasoning-level controls.
+- Added Pi read-only tool limits and a `tool_call` approval extension that routes Pi confirmations through the existing Ask approval cards.
+- Added Pi branding to the model picker, thread badges, and chat controls; documented the direct Pi CLI integration.
+
+**Files Modified:** `chat_backend.py`, `static/chat.js`, `static/chat.css`, `static/pi_chat_approval.ts`, `templates/index.html`, `md/ARCHITECTURE.md`, `md/PROJECT_INTEGRATIONS.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Image Previews, Edit/Retry/Delete Messages, Rename & Copy Conversation
 
 - Replaced text-chip image attachments with thumbnail tiles (`.tchat-img-tile`) in the composer and inline image thumbnails (`.tchat-msg-img`) in user messages, plus a click-to-zoom lightbox (`#tchat-lightbox`, `Escape` or click to close).

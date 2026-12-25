@@ -3,7 +3,8 @@
 Routes Gemini models through Gemini_CLI's local failover proxy and shared
 FUNCTIONS/execute_tool() catalog, and routes Codex models directly through
 the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness
-(using the same protocol T3 Code uses).
+(using the same protocol T3 Code uses), and Pi models through Pi's native RPC
+mode and the user's existing Pi provider configuration.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import queue
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -124,6 +126,8 @@ _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
 _CODEX_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _CODEX_MODELS_LOCK = threading.Lock()
 _CODEX_CLIENT_VERSION = "1.0.0"
+_PI_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
+_PI_MODELS_LOCK = threading.Lock()
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 
@@ -235,6 +239,15 @@ def _project_slug(name: str) -> str:
     return f"{safe[:40]}-{digest}"
 
 
+def _provider_for_model(model_id: str) -> str:
+    model_id = str(model_id or "").lower()
+    if model_id.startswith("codex:"):
+        return "codex"
+    if model_id.startswith("pi:"):
+        return "pi"
+    return "gemini"
+
+
 def _project_chat_dir(project_name: str) -> Path:
     d = PROJECT_DATA_DIR / project_name / "chats"
     if not d.exists():
@@ -302,7 +315,7 @@ def _list_chats(project_name: str) -> List[Dict[str, Any]]:
             "project": project_name,
             "title": str(data.get("title") or "New chat"),
             "model": model_id,
-            "provider": "codex" if model_id.lower().startswith("codex:") else "gemini",
+            "provider": _provider_for_model(model_id),
             "effort": str(data.get("effort") or "medium"),
             "access_mode": str(data.get("access_mode") or "full"),
             "created_at": str(data.get("created_at") or ""),
@@ -329,6 +342,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
         "access_mode": str(cfg["default_access_mode"]),
         "enabled_tools": list(cfg["default_enabled_tools"]),
         "codex_thread_id": "",
+        "pi_session_id": "",
         "summary": "",
         "created_at": now,
         "updated_at": now,
@@ -586,6 +600,52 @@ def _resolve_codex_command() -> List[str]:
             f'"{codex_exe}" --no-daemon app-server --listen stdio://',
         ]
     return [codex_exe, "--no-daemon", "app-server", "--listen", "stdio://"]
+
+
+def _resolve_pi_command() -> str:
+    pi_exe = shutil.which("pi")
+    if not pi_exe:
+        raise FileNotFoundError("Pi CLI (`pi`) was not found on PATH.")
+    return pi_exe
+
+
+def _list_pi_models(force: bool = False) -> List[Dict[str, Any]]:
+    """Read the available model catalog from the installed Pi CLI."""
+    now = time.monotonic()
+    with _PI_MODELS_LOCK:
+        if not force and _PI_MODELS_CACHE["models"] and now - _PI_MODELS_CACHE["fetched_at"] < 120:
+            return list(_PI_MODELS_CACHE["models"])
+    try:
+        completed = subprocess.run(
+            [_resolve_pi_command(), "--list-models"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=25, creationflags=_CREATE_NO_WINDOW,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError((completed.stderr or completed.stdout or "Pi model listing failed.").strip()[-1200:])
+        rows: List[Dict[str, Any]] = []
+        for line in completed.stdout.splitlines():
+            cols = line.split()
+            if len(cols) < 6 or cols[0].lower() == "provider" or not cols[1]:
+                continue
+            provider_id, model_id = cols[0], cols[1]
+            supports_thinking = cols[4].lower() in {"yes", "true", "✓"}
+            rows.append({
+                "val": f"pi:{provider_id}/{model_id}",
+                "raw_id": model_id,
+                "provider_id": provider_id,
+                "label": f"{model_id} · {provider_id}",
+                "provider": "pi",
+                "context": cols[2],
+                "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"] if supports_thinking else ["off"],
+            })
+        with _PI_MODELS_LOCK:
+            _PI_MODELS_CACHE["fetched_at"] = time.monotonic()
+            _PI_MODELS_CACHE["models"] = list(rows)
+        return rows
+    except Exception:
+        with _PI_MODELS_LOCK:
+            return list(_PI_MODELS_CACHE["models"])
 
 
 def _resolve_codex_home(account_id: str = "") -> Optional[str]:
@@ -1207,6 +1267,327 @@ def _run_codex_app_server_turn(
                 pass
 
 
+def _run_pi_rpc_turn(
+    *, chat: Dict[str, Any], assistant_msg: Dict[str, Any], model_ref: str,
+    effort: str, access_mode: str, cwd: str, user_text: str,
+    attachments: List[Dict[str, Any]], system_instruction: str,
+    run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
+    checkpoint: Callable[..., None], status_event: Callable[[str], str],
+) -> Generator[str, None, None]:
+    """Run a persistent Pi agent session using its documented JSONL RPC protocol."""
+    try:
+        provider_id, model_id = model_ref.split("/", 1)
+    except ValueError:
+        raise RuntimeError(f"Invalid Pi model id: {model_ref}")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", provider_id) or not model_id:
+        raise RuntimeError(f"Invalid Pi model id: {model_ref}")
+
+    pi_exe = _resolve_pi_command()
+    target_cwd = cwd if cwd and os.path.isdir(cwd) else str(BASE_DIR)
+    session_dir = _project_chat_dir(str(chat.get("project") or "project")) / "pi_sessions"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    is_new_session = not str(chat.get("pi_session_id") or "").strip()
+    if not chat.get("pi_session_id"):
+        chat["pi_session_id"] = f"tui_{chat['id']}_{uuid.uuid4().hex[:6]}"
+    session_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(chat["pi_session_id"]))[:80]
+
+    temp_prompt_path = ""
+    proc: Optional[subprocess.Popen] = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as prompt_file:
+            prompt_file.write(system_instruction)
+            temp_prompt_path = prompt_file.name
+        cmd = [
+            pi_exe, "--mode", "rpc", "--approve",
+            "--session-dir", str(session_dir), "--session-id", session_id,
+            "--append-system-prompt", temp_prompt_path,
+        ]
+        if access_mode == "read":
+            cmd.extend(["--tools", "read,grep,find,ls", "--no-mcp"])
+        elif access_mode == "ask":
+            cmd.extend(["--extension", str(BASE_DIR / "static" / "pi_chat_approval.ts")])
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            cwd=target_cwd, creationflags=_CREATE_NO_WINDOW,
+        )
+        records: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+        stderr_lines: List[str] = []
+
+        def read_stdout() -> None:
+            try:
+                assert proc and proc.stdout
+                for line in proc.stdout:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        records.put(json.loads(line))
+                    except json.JSONDecodeError:
+                        continue
+            finally:
+                records.put(None)
+
+        def read_stderr() -> None:
+            try:
+                assert proc and proc.stderr
+                for line in proc.stderr:
+                    if len(stderr_lines) < 40:
+                        stderr_lines.append(line.rstrip())
+            except Exception:
+                pass
+
+        threading.Thread(target=read_stdout, daemon=True).start()
+        threading.Thread(target=read_stderr, daemon=True).start()
+        stdin_lock = threading.Lock()
+
+        def send(payload: Dict[str, Any]) -> None:
+            with stdin_lock:
+                if not proc or not proc.stdin:
+                    raise RuntimeError("Pi RPC process is not accepting commands.")
+                proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                proc.stdin.flush()
+
+        def wait_response(req_id: str, timeout: float = 25.0) -> Dict[str, Any]:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if cancel_event.is_set():
+                    raise RuntimeError("Cancelled by user.")
+                try:
+                    rec = records.get(timeout=min(0.35, max(0.05, deadline - time.monotonic())))
+                except queue.Empty:
+                    continue
+                if rec is None:
+                    detail = "\n".join(stderr_lines[-6:])
+                    raise RuntimeError(f"Pi RPC closed unexpectedly. {detail}".strip())
+                if rec.get("type") == "response" and rec.get("id") == req_id:
+                    if not rec.get("success"):
+                        raise RuntimeError(str(rec.get("error") or f"Pi {rec.get('command')} failed."))
+                    return rec
+            raise TimeoutError("Timed out waiting for Pi RPC response.")
+
+        yield status_event(f"Starting Pi session ({provider_id}/{model_id})…")
+        model_req = f"set_model_{uuid.uuid4().hex[:8]}"
+        send({"id": model_req, "type": "set_model", "provider": provider_id, "modelId": model_id})
+        wait_response(model_req)
+        think_req = f"thinking_{uuid.uuid4().hex[:8]}"
+        thinking_level = effort if effort in {"off", "minimal", "low", "medium", "high", "xhigh", "max"} else "medium"
+        pi_model_info = next((
+            item for item in _list_pi_models()
+            if item.get("provider_id") == provider_id and item.get("raw_id") == model_id
+        ), None)
+        supported_efforts = pi_model_info.get("efforts") if isinstance(pi_model_info, dict) else None
+        if isinstance(supported_efforts, list) and supported_efforts:
+            if thinking_level not in supported_efforts:
+                thinking_level = "medium" if "medium" in supported_efforts else supported_efforts[0]
+        send({"id": think_req, "type": "set_thinking_level", "level": thinking_level})
+        wait_response(think_req)
+
+        prompt_parts: List[str] = []
+        if chat.get("summary") and is_new_session:
+            prompt_parts.append(f"Conversation summary so far:\n{chat['summary']}")
+        if is_new_session:
+            prior_lines: List[str] = []
+            for previous in (chat.get("messages") or [])[:-2][-12:]:
+                body = str(previous.get("content") or "").strip()
+                if body:
+                    role = "User" if previous.get("role") == "user" else "Assistant"
+                    prior_lines.append(f"{role}:\n{body[:3000]}")
+            if prior_lines:
+                prompt_parts.append("Previous conversation context:\n\n" + "\n\n---\n\n".join(prior_lines))
+        for attachment in attachments:
+            if attachment.get("type") == "text" and attachment.get("content"):
+                prompt_parts.append(
+                    f"[Attached file: {attachment.get('name', 'file')}]\n````\n"
+                    f"{attachment['content']}\n````"
+                )
+        if user_text:
+            prompt_parts.append(user_text)
+        prompt = "\n\n".join(prompt_parts).strip() or "Continue."
+        images: List[Dict[str, str]] = []
+        for attachment in attachments:
+            if attachment.get("type") != "image":
+                continue
+            image_data = str(attachment.get("data") or "")
+            image_path = str(attachment.get("path") or "")
+            if not image_data and image_path and os.path.isfile(image_path):
+                try:
+                    image_data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+                except OSError:
+                    image_data = ""
+            if image_data:
+                images.append({
+                    "type": "image", "data": image_data,
+                    "mimeType": str(attachment.get("mime") or "image/png"),
+                })
+
+        prompt_req = f"prompt_{uuid.uuid4().hex[:8]}"
+        send({"id": prompt_req, "type": "prompt", "message": prompt, **({"images": images} if images else {})})
+        yield status_event(f"Pi is thinking with {model_id}…")
+        tool_by_id: Dict[str, Dict[str, Any]] = {}
+
+        def ensure_tool(tool_id: str, name: str, args: Any) -> Dict[str, Any]:
+            record = tool_by_id.get(tool_id)
+            if record:
+                if isinstance(args, dict):
+                    record["args"] = args
+                return record
+            record = {
+                "id": tool_id or f"pi_{uuid.uuid4().hex[:8]}",
+                "name": name or "Pi tool", "args": args if isinstance(args, dict) else {},
+                "status": "running", "result": "",
+            }
+            tool_by_id[record["id"]] = record
+            assistant_msg["tool_calls"].append(record)
+            segments = assistant_msg.setdefault("segments", [])
+            if not any(s.get("type") == "tool" and s.get("id") == record["id"] for s in segments):
+                segments.append({"type": "tool", "id": record["id"]})
+            return record
+
+        saw_settled = False
+        prompt_error = ""
+        abort_sent = False
+        while not saw_settled:
+            if cancel_event.is_set() and not abort_sent:
+                abort_sent = True
+                try:
+                    send({"type": "abort"})
+                except Exception:
+                    pass
+            try:
+                rec = records.get(timeout=0.35)
+            except queue.Empty:
+                continue
+            if rec is None:
+                if not cancel_event.is_set():
+                    detail = "\n".join(stderr_lines[-6:])
+                    raise RuntimeError(f"Pi RPC closed before completing the turn. {detail}".strip())
+                break
+            if rec.get("type") == "response":
+                if rec.get("id") == prompt_req and not rec.get("success"):
+                    raise RuntimeError(str(rec.get("error") or "Pi rejected the prompt."))
+                if rec.get("id") == prompt_req and (rec.get("data") or {}).get("disposition") == "handled":
+                    saw_settled = True
+                continue
+            if rec.get("type") == "extension_ui_request":
+                ui_method = str(rec.get("method") or "")
+                if ui_method == "confirm" and access_mode == "ask":
+                    if run_state.get("allow_all"):
+                        send({"type": "extension_ui_response", "id": rec.get("id"), "confirmed": True})
+                        continue
+                    approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                    title = str(rec.get("title") or "Pi tool approval")
+                    detail = str(rec.get("message") or "Pi requests permission to continue.")
+                    tool_name = title.removeprefix("Allow Pi tool: ").strip()
+                    tc = next((
+                        existing for existing in reversed(list(tool_by_id.values()))
+                        if existing.get("status") == "running" and existing.get("name") == tool_name
+                    ), None)
+                    if tc is None:
+                        tc = ensure_tool(f"pi_approval_{approval_id}", tool_name or title, {"request": detail[:4000]})
+                    tc["status"] = "waiting_approval"
+                    tc["approval_id"] = approval_id
+                    tc["args"] = {**(tc.get("args") or {}), "approval_request": detail[:4000]}
+                    ev = threading.Event()
+                    with _ACTIVE_RUNS_LOCK:
+                        run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                    checkpoint(force=True)
+                    yield _sse("approval_required", {"run_id": run_id, "approval_id": approval_id, "tool_call": tc})
+                    while not ev.wait(0.25):
+                        if cancel_event.is_set():
+                            break
+                    with _ACTIVE_RUNS_LOCK:
+                        decision = run_state["approvals"].pop(approval_id, {"decision": "deny"}).get("decision")
+                    send({"type": "extension_ui_response", "id": rec.get("id"), "confirmed": decision == "allow" and not cancel_event.is_set()})
+                    allowed = decision == "allow" and not cancel_event.is_set()
+                    tc["status"] = "running" if allowed else "denied"
+                    tc["result"] = "" if allowed else "Denied by user."
+                    tc.pop("approval_id", None)
+                    checkpoint(force=True)
+                    yield _sse("tool_start" if allowed else "tool_result", tc)
+                elif ui_method in {"confirm", "select", "input", "editor"}:
+                    send({"type": "extension_ui_response", "id": rec.get("id"), "cancelled": True})
+                continue
+
+            event_type = str(rec.get("type") or "")
+            if event_type == "message_update":
+                update = rec.get("assistantMessageEvent") or {}
+                if update.get("type") == "text_delta":
+                    delta = str(update.get("delta") or "")
+                    if delta:
+                        assistant_msg["content"] += delta
+                        segments = assistant_msg.setdefault("segments", [])
+                        if segments and segments[-1].get("type") == "text":
+                            segments[-1]["text"] += delta
+                        else:
+                            segments.append({"type": "text", "text": delta})
+                        assistant_msg["status_text"] = ""
+                        checkpoint()
+                        yield _sse("token", {"text": delta})
+                continue
+            if event_type == "tool_execution_start":
+                tool_id = str(rec.get("toolCallId") or f"pi_{uuid.uuid4().hex[:8]}")
+                tc = ensure_tool(tool_id, str(rec.get("toolName") or "Pi tool"), rec.get("args"))
+                checkpoint(force=True)
+                yield _sse("tool_start", tc)
+                continue
+            if event_type == "tool_execution_update":
+                tool_id = str(rec.get("toolCallId") or "")
+                tc = ensure_tool(tool_id, str(rec.get("toolName") or "Pi tool"), rec.get("args"))
+                result = rec.get("partialResult") or {}
+                content = result.get("content") if isinstance(result, dict) else None
+                if isinstance(content, list):
+                    tc["result"] = "\n".join(str(x.get("text") or "") for x in content if isinstance(x, dict))[:24000]
+                    yield _sse("tool_result", tc)
+                continue
+            if event_type == "tool_execution_end":
+                tool_id = str(rec.get("toolCallId") or "")
+                tc = ensure_tool(tool_id, str(rec.get("toolName") or "Pi tool"), rec.get("args"))
+                result = rec.get("result") or {}
+                content = result.get("content") if isinstance(result, dict) else None
+                if isinstance(content, list):
+                    tc["result"] = "\n".join(str(x.get("text") or "") for x in content if isinstance(x, dict))[:24000]
+                elif result:
+                    tc["result"] = str(result)[:24000]
+                if tc.get("status") != "denied":
+                    tc["status"] = "error" if rec.get("isError") else "done"
+                if rec.get("isError") and tc["result"] and tc.get("status") != "denied":
+                    prompt_error = tc["result"][:1200]
+                checkpoint(force=True)
+                yield _sse("tool_result", tc)
+                continue
+            if event_type == "message_end":
+                ended = rec.get("message") or {}
+                if ended.get("role") == "assistant" and str(ended.get("stopReason") or "").lower() == "error":
+                    prompt_error = str(ended.get("errorMessage") or ended.get("content") or "Pi model request failed.")[:1200]
+                continue
+            if event_type == "agent_settled":
+                saw_settled = True
+
+        if not assistant_msg["content"] and prompt_error and not cancel_event.is_set():
+            raise RuntimeError(prompt_error)
+    finally:
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        if temp_prompt_path:
+            try:
+                os.unlink(temp_prompt_path)
+            except OSError:
+                pass
+
+
 # ---------------------------------------------------------------------------
 # Gemini CLI Proxy Streaming Helpers
 # ---------------------------------------------------------------------------
@@ -1376,8 +1757,8 @@ def api_chat_config():
 
 @chat_bp.route("/api/chat/models", methods=["GET"])
 def api_chat_models():
-    """Return Gemini models from Gemini_CLI + live Codex models from codex app-server."""
-    force_codex = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
+    """Return Gemini, Codex app-server, and Pi-native model catalogs."""
+    force_refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
     account_id = str(request.args.get("codexAccountId") or "").strip()
 
     gemini_models: List[Dict[str, Any]] = []
@@ -1400,12 +1781,15 @@ def api_chat_models():
                 "efforts": ["low", "medium", "high", "xhigh"],
             })
 
-    codex_models = _list_codex_app_server_models(force=force_codex, account_id=account_id)
+    codex_models = _list_codex_app_server_models(force=force_refresh, account_id=account_id)
+    pi_models = _list_pi_models(force=force_refresh)
     return jsonify({
-        "models": gemini_models + codex_models,
+        "models": gemini_models + codex_models + pi_models,
         "gemini": gemini_models,
         "codex": codex_models,
+        "pi": pi_models,
         "codex_source": "app-server",
+        "pi_source": "pi-cli",
     })
 
 
@@ -1469,8 +1853,11 @@ def api_chat_thread_detail(project: str, chat_id: str):
             if new_model.lower().startswith("codex:") != old_model.lower().startswith("codex:"):
                 # Keep thread id when staying on Codex; clearing not needed when switching to Gemini
                 pass
+            if _provider_for_model(new_model) != _provider_for_model(old_model):
+                if _provider_for_model(old_model) == "pi":
+                    chat["pi_session_id"] = ""
             chat["model"] = new_model
-        if "effort" in data and str(data["effort"]).lower() in ("low", "medium", "high", "xhigh", "max"):
+        if "effort" in data and str(data["effort"]).lower() in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
             chat["effort"] = str(data["effort"]).lower()
         if "access_mode" in data and str(data["access_mode"]) in ("full", "ask", "read"):
             chat["access_mode"] = str(data["access_mode"])
@@ -1480,6 +1867,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["messages"] = []
             chat["summary"] = ""
             chat["codex_thread_id"] = ""
+            chat["pi_session_id"] = ""
             chat["context_tokens"] = 0
         if data.get("delete_message_id"):
             del_id = str(data["delete_message_id"])
@@ -1487,6 +1875,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["messages"] = [m for m in (chat.get("messages") or []) if m.get("id") != del_id]
             if len(chat["messages"]) != before:
                 chat["codex_thread_id"] = ""
+                chat["pi_session_id"] = ""
         if data.get("truncate_from_id"):
             trunc_id = str(data["truncate_from_id"])
             msgs = chat.get("messages") or []
@@ -1494,6 +1883,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
             if idx >= 0:
                 chat["messages"] = msgs[:idx]
                 chat["codex_thread_id"] = ""
+                chat["pi_session_id"] = ""
         if isinstance(data.get("edit_message"), dict):
             em = data["edit_message"]
             em_id = str(em.get("id") or "")
@@ -1503,6 +1893,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
                     m["content"] = em_text
                     m["edited_at"] = _now_iso()
                     chat["codex_thread_id"] = ""
+                    chat["pi_session_id"] = ""
                     break
         _save_chat(chat)
 
@@ -1694,6 +2085,7 @@ def api_chat_stream():
                 preserved_attachments = [a for a in (old_msg.get("attachments") or []) if isinstance(a, dict)]
             chat["messages"] = msgs[:idx]
             chat["codex_thread_id"] = ""
+            chat["pi_session_id"] = ""
             rewrote_history = True
 
     if not user_text and not attachments_in and not referenced_files and not preserved_attachments:
@@ -1715,6 +2107,8 @@ def api_chat_stream():
     chat["effort"] = effort
     chat["access_mode"] = access_mode
     chat["enabled_tools"] = enabled_tools
+    if _provider_for_model(model) != "pi":
+        chat["pi_session_id"] = ""
 
     attachments: List[Dict[str, Any]] = []
     for att in attachments_in:
@@ -1783,6 +2177,8 @@ def api_chat_stream():
     def generate() -> Generator[str, None, None]:
         started = time.time()
         is_codex = model.lower().startswith("codex:")
+        is_pi = model.lower().startswith("pi:")
+        provider = "codex" if is_codex else ("pi" if is_pi else "gemini")
         assistant_msg: Dict[str, Any] = {
             "id": f"m_{uuid.uuid4().hex[:8]}",
             "role": "assistant",
@@ -1790,7 +2186,7 @@ def api_chat_stream():
             "tool_calls": [],
             "segments": [],
             "model": model,
-            "provider": "codex" if is_codex else "gemini",
+            "provider": provider,
             "effort": effort,
             "created_at": _now_iso(),
             "elapsed_ms": 0,
@@ -1835,7 +2231,7 @@ def api_chat_stream():
                 "chat_id": chat["id"],
                 "title": chat["title"],
                 "model": model,
-                "provider": "codex" if is_codex else "gemini",
+                "provider": provider,
                 "effort": effort,
                 "access_mode": access_mode,
                 "assistant_id": assistant_msg["id"],
@@ -1878,6 +2274,30 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     save_chat_fn=_save_chat,
+                )
+            elif is_pi:
+                pi_model_ref = model.split(":", 1)[1].strip()
+                pi_instruction = _build_system_instruction(proj, chat, skill_blocks)
+                if access_mode == "ask":
+                    pi_instruction += (
+                        "\n\nAccess mode: Ask approval. The host will ask the user before every Pi tool call; "
+                        "run a tool only after the host confirms it."
+                    )
+                yield from _run_pi_rpc_turn(
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model_ref=pi_model_ref,
+                    effort=effort,
+                    access_mode=access_mode,
+                    cwd=proj["path"],
+                    user_text=user_text,
+                    attachments=attachments,
+                    system_instruction=pi_instruction,
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
                 )
             else:
                 get_proxy = _DEPS.get("get_gemini_proxy_config")

@@ -3317,7 +3317,7 @@
                     </div>
                 </div>
                 <button class="action-btn agent-session-picker-trigger" id="agent-session-picker-btn" onclick="openAgentSessionPicker()" title="Browse saved chats or start a new agent session" aria-label="Browse saved agent chats" aria-haspopup="dialog" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M21.928 11.607c-.202-.488-.635-.605-.928-.633V8c0-1.103-.897-2-2-2h-6V4.61c.305-.274.5-.668.5-1.11a1.5 1.5 0 0 0-3 0c0 .442.195.836.5 1.11V6H5c-1.103 0-2 .897-2 2v2.997l-.082.006A1 1 0 0 0 1.99 12v2a1 1 0 0 0 1 1H3v5c0 1.103.897 2 2 2h14c1.103 0 2-.897 2-2v-5a1 1 0 0 0 1-1v-1.938a1.006 1.006 0 0 0-.072-.455zM5 20V8h14l.001 3.996L19 12v2l.001.005.001 5.995H5z"></path><ellipse cx="8.5" cy="12" rx="1.5" ry="2"></ellipse><ellipse cx="15.5" cy="12" rx="1.5" ry="2"></ellipse><path d="M8 16h8v2H8z"></path></svg></button>
-                <button class="action-btn" id="tui-chat-toggle-btn" onclick="toggleTUIChatView()" title="Toggle integrated AI Chat (Gemini CLI & Codex app-server)" aria-label="Toggle integrated AI Chat" style="height:34px; width:34px; padding:0; display:flex; align-items:center; justify-content:center; background-color:var(--bg-sidebar); border:1px solid rgba(56,189,248,0.38); border-radius:8px; cursor:pointer; color:#38bdf8; transition:all 0.2s;">
+                <button class="action-btn" id="tui-chat-toggle-btn" onclick="toggleTUIChatView()" title="Toggle integrated AI Chat (Gemini, Codex & Pi)" aria-label="Toggle integrated AI Chat" style="height:34px; width:34px; padding:0; display:flex; align-items:center; justify-content:center; background-color:var(--bg-sidebar); border:1px solid rgba(56,189,248,0.38); border-radius:8px; cursor:pointer; color:#38bdf8; transition:all 0.2s;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                 </button>
                 <div id="workspace-header-reorderable-actions" role="group" aria-label="Draggable workspace actions" title="Drag buttons to change their order"><button class="action-btn workspace-header-reorderable-action" draggable="true" id="rclone-btn" onclick="toggleRclonePopover(event)" title="Rclone — sync workspace to/from remote" aria-label="Rclone sync" style="height:34px; width:34px; padding:0; display:flex; align-items:center; justify-content:center; background-color:var(--bg-sidebar); border:1px solid rgba(148,163,184,0.35); border-radius:8px; cursor:pointer; color:#94a3b8; transition:all 0.2s;">
@@ -3492,7 +3492,7 @@
                         <button type="button" class="tchat-icon-btn icon-only" id="tchat-copy-chat-btn" title="Copy entire conversation as Markdown" aria-label="Copy entire conversation">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
                         </button>
-                        <button type="button" class="tchat-icon-btn icon-only" id="tchat-refresh-models-btn" title="Refresh Gemini & Codex models" aria-label="Refresh models">
+                        <button type="button" class="tchat-icon-btn icon-only" id="tchat-refresh-models-btn" title="Refresh Gemini, Codex, and Pi models" aria-label="Refresh models">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
                         </button>
                         <button type="button" class="tchat-icon-btn" id="tchat-summ-btn" title="Summarize older messages" aria-label="Summarize older messages">
@@ -3523,7 +3523,7 @@
                                 </button>
                             </div>
                             <div class="tchat-footer-right">
-                                <button type="button" class="tchat-select-btn" id="tchat-model-btn" title="Switch model (Gemini CLI or Codex app-server)">
+                                <button type="button" class="tchat-select-btn" id="tchat-model-btn" title="Switch between Gemini, Codex, and Pi models">
                                     <span id="tchat-model-btn-icon" style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;"></span>
                                     <span id="tchat-model-label">Loading…</span>
                                 </button>
