@@ -1,4 +1,14 @@
 # Recent Development Log
+## [2026-12-25] - Add Kiro CLI ACP v3 Provider to Integrated Chat
+
+- Added Kiro as the fourth integrated chat provider using `kiro-cli acp --agent-engine=v3 --auth-method=cli` (matching T3 Code's V3 launch flags) and model discovery via `kiro-cli chat --list-models --format json` (120s cache, plus per-model effort mapping).
+- Added `_run_kiro_acp_turn()` in `chat_backend.py`: `initialize` → `session/load` / `session/new` (`kiro_session_id`), `mode`/`autopilot`/`model`/`effortLevel` configuration, streaming `agent_message_chunk`, `agent_thought_chunk`, and `tool_call`/`tool_call_update`, inline `session/request_permission` approvals (preferring `allow_once` over `allow_always`), `session/cancel`, and prior-turn context carry-over on new sessions.
+- Wired `kiro` into `/api/chat/models`, `/api/chat/stream`, `enabled_providers` config, and session invalidation on provider switch, reset, delete, truncate, and edit.
+- Updated frontend with `providerForModelId()`, Kiro rail tab/icon (`static/icon-kiro.svg`), effort filtering, tool badge label/tooltip, `.tchat-badge.kiro` styling, and the **Kiro · Kiro CLI ACP v3** toggle in Chat Providers settings.
+- Verified with `py_compile`, `node --check`, and a live `kiro-cli 3.13.0` model list + ACP v3 turn smoke test.
+
+**Files Modified:** `chat_backend.py`, `static/chat.js`, `static/chat.css`, `templates/index.html`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/PROJECT_INTEGRATIONS.md`, `md/RECENT.md`. **Added:** `static/icon-kiro.svg`.
+
 ## [2026-12-25] - Add Running Projects Filter
 
 - Added a synchronized Running filter to the sidebar and workspace dropdown project filters.
