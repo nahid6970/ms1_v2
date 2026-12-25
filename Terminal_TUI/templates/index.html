@@ -841,12 +841,13 @@
             justify-content: center;
         }
 
+        /* Workspace actions live in the right-click menu, not a hover row. */
         .project-card:hover .card-actions {
-            opacity: 1;
-            pointer-events: auto;
-            height: 20px;
-            margin-top: 8px;
-            overflow: visible;
+            opacity: 0;
+            pointer-events: none;
+            height: 0;
+            margin-top: 0;
+            overflow: hidden;
         }
 
         body.context-menu-actions .card-actions {
@@ -7314,12 +7315,9 @@ npm run build:app</pre>
                 card.onclick = () => selectProject(proj.name);
                 
                 card.oncontextmenu = (e) => {
-                    const useMenu = localStorage.getItem('use-context-menu-actions') === 'true';
-                    if (useMenu) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        showCardContextMenu(e, proj);
-                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    showCardContextMenu(e, proj);
                 };
 
                 // Title bar container inside card
