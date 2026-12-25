@@ -15,10 +15,11 @@ A **web-based multi-workspace terminal dashboard** for Windows. Each workspace m
 | Storage | `projects.json` (server) + `localStorage` (client) |
 
 ## Entry Points
-- **`app.py`** — Flask server, all REST API routes, WebSocket handlers, terminal session management. Runs on port `5577`.
-- **`templates/index.html`** — Entire frontend SPA (~8700 lines). All JS/CSS is inline. No build step.
+- **`app.py`** — Flask server, all REST API routes, WebSocket handlers, terminal session management. Runs on port `5577`. Registers the integrated chat blueprint from `chat_backend.py`.
+- **`chat_backend.py`** — Flask blueprint (`/api/chat/*`) for the integrated Chat GUI: Gemini via the `Gemini_CLI` failover proxy + shared tools/skills/usage, and Codex directly via the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol as T3 Code).
+- **`templates/index.html`** — Entire frontend SPA (~8700 lines). All JS/CSS is inline except the integrated chat assets (`static/chat.css`, `static/chat.js`). No build step.
 - **`projects.json`** — Located at `C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\projects.json`. Stores workspace configs, bookmarks, themes, layouts.
-- **`Project_data/<workspace>/`** — Per-workspace PowerShell profile (`profile.ps1`) and command history (`history.txt`).
+- **`Project_data/<workspace>/`** — Per-workspace PowerShell profile (`profile.ps1`), command history (`history.txt`), and integrated chat threads (`chats/*.json`).
 
 ## External AI Dependency (`Gemini_CLI` Proxy)
 Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (Gemini branch), and model dropdowns through the local failover proxy in **`C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py --proxy`** (default `http://127.0.0.1:8765`).
@@ -28,6 +29,7 @@ Terminal TUI routes its Gemini and `codex:*` AI suggestions, `/api/ai-command` (
 - Generation: `_build_gemini_generate_url()` -> proxy `POST /v1beta/models/<model>:generateContent?key=...` (Gemini account failover + read-only ephemeral `codex:*` runs).
 - Keep the proxy running in the background; to bypass it temporarily, set `"gemini_proxy": {"enabled": false}` in `tui_config.json`.
 - Tool execution: `/api/ai-command` dynamically loads `C:\Users\nahid\delta\ms1\Gemini_CLI\gemini_cli.py` (overridable via `GEMINI_CLI_SCRIPT`) to reuse its `FUNCTIONS` schema catalog and `execute_tool()` (`Terminal_TUI/ai_tools.py` has been removed).
+- Integrated Chat GUI (`chat_backend.py`): Gemini models use the `Gemini_CLI` proxy (`streamGenerateContent`) and shared `FUNCTIONS` / `execute_tool()`, `tools.json`, `skills/*.md`, and `account_usage.json`. Codex models in the integrated chat bypass `Gemini_CLI`'s `codex:*` proxy and spawn `codex --no-daemon app-server --listen stdio://` directly over JSON-RPC.
 - Auto-start & health check: `Terminal_TUI` checks `127.0.0.1:8765` at startup (background thread) and on-demand before any proxied AI request (`_ensure_gemini_proxy_running()`, also exposed at `GET /api/ai/proxy-status`). If not running, it spawns `gemini_cli.py --proxy` in the background using `GEMINI_ACCOUNTS_PASSWORD` (resolved from env var, `tui_config.json` `gemini_proxy.password`, or `gemini_live_config.json` `cli_api_password`) and `GEMINI_PROXY_KEY` in the child environment (no `--password` CLI flag). Set `"gemini_proxy": {"auto_start": false}` in `tui_config.json` to disable auto-start.
 - Cross-project integration details: `C:\Users\nahid\delta\ms1\Gemini_CLI\md\INTEGRATIONS.md`.
 

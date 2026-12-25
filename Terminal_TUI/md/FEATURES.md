@@ -1,5 +1,16 @@
 # Feature Specifications
 
+## Integrated AI Chat GUI (Gemini CLI + Codex App-Server)
+**Status:** ✅ Complete
+**Description:** Zero-build chat workspace built directly inside Terminal TUI that toggles between Terminal and Chat views for the active project (`#tui-chat-toggle-btn` in the workspace header). Gemini models run through the local `Gemini_CLI` failover proxy and shared tool catalog; Codex models bypass `Gemini_CLI`'s `codex:*` proxy and connect directly to the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol used by T3 Code).
+**Implementation:**
+- **Backend:** `chat_backend.py` (Flask blueprint registered by `app.py` with injected helpers) exposing `/api/chat/config`, `/api/chat/models`, `/api/chat/tools`, `/api/chat/skills`, `/api/chat/usage`, `/api/chat/projects/<project>/threads`, `/api/chat/projects/<project>/threads/<chat_id>`, `/api/chat/projects/<project>/threads/<chat_id>/summarize`, `/api/chat/projects/<project>/files`, `/api/chat/uploads`, `/api/chat/stream`, `/api/chat/stop`, and `/api/chat/approve`.
+- **Frontend:** `static/chat.css`, `static/chat.js`, and `#tui-chat-panel` + Tools/Usage modals in `templates/index.html`.
+- **Gemini path:** Streams from `Gemini_CLI` proxy (`streamGenerateContent`), excludes `codex:*` from the Gemini group, supports `FUNCTIONS`/`execute_tool()`, and reads `tools.json`, `skills/*.md`, and `account_usage.json`.
+- **Codex path:** Spawns `codex --no-daemon app-server --listen stdio://` respecting the selected Codex account ID or `~/.terminal_tui/codex_profile.ps1`. Supports live `model/list`, persistent `thread/start` + `thread/resume` (`codex_thread_id`), streaming `item/agentMessage/delta`, native `localImage` attachments, tool cards (`commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`), inline approval requests, and `turn/interrupt`.
+- **Composer & UI:** Per-project threads in `Project_data/<project>/chats/*.json`, `@` project file search, `$` Gemini CLI skills, `/` commands (`/new`, `/reset`, `/summ`, `/tool`, `/usage`, `/effort`, `/folder`), file/image upload & paste, Full access / Ask approval / Read-only modes, reasoning effort picker, context `%` pill, daily usage pill, Tools Manager modal, and Usage modal.
+**Files Involved:** `chat_backend.py`, `app.py`, `static/chat.css`, `static/chat.js`, `templates/index.html`.
+
 ## Settings Interface Search
 **Status:** ✅ Complete
 **Description:** The Settings modal uses a compact category navigation and grouped, scrollable sections with cards and responsive field grids. Search filters and highlights matching settings, marks categories with matches, dims categories without matches, and shows a result count with a clear control.

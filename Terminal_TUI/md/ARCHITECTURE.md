@@ -360,6 +360,18 @@ Terminal TUI does **not** manage Gemini API-key failover or `codex:*` suggestion
 - **Direct fallback:** Setting `"gemini_proxy": { "enabled": false }` in `tui_config.json` falls back to `generativelanguage.googleapis.com` using the supplied `api_key`.
 - **AI Copilot & Model Visibility UI cleanup:** For the `gemini` provider, `#ai-acc-label-dd-container` (account-profile selector in `#ai-copilot-popover`) and `API Settings` / `🧪 Test All Models` / `#ai-modal-label-selector` in `#ai-model-filter-modal` are hidden and replaced with a **Managed by Gemini CLI (/test & Failover Proxy)** badge; they remain active for `groq`, `morph`, and `openrouter`.
 
+## Integrated Chat GUI Architecture (`chat_backend.py` + `static/chat.*`)
+
+Terminal TUI embeds a zero-build chat view alongside the terminal panes, toggled per active workspace via `#tui-chat-toggle-btn` (`#terminal-wrapper` ↔ `#tui-chat-panel`).
+
+- **Blueprint registration:** `app.py` registers `chat_bp` from `chat_backend.py` and injects `load_projects_config`, `project_path_for_runtime`, `_load_models_from_usage_counts`, `_get_gemini_proxy_config`, `_ensure_gemini_proxy_running`, `_load_gemini_cli_tools`, and `_codex_home_for_account_id`.
+- **Storage:** Per-project chat threads live in `Project_data/<project>/chats/*.json` (safe slug fallback when a project name contains invalid path characters); uploaded files/images live in `chat_uploads/`; chat settings live in `chat_config.json`.
+- **Dual model routing:**
+  - **Gemini:** Streams through the local `Gemini_CLI` failover proxy (`streamGenerateContent`), executes tools via `FUNCTIONS` / `execute_tool()`, and reads `Gemini_CLI/tools.json`, `skills/*.md`, and `account_usage.json`. `codex:*` entries from `Gemini_CLI` are filtered out of the Gemini group.
+  - **Codex:** Spawns `codex --no-daemon app-server --listen stdio://` directly over JSON-RPC (respecting the selected Codex account ID or `~/.terminal_tui/codex_profile.ps1`). Uses `initialize` → `model/list`, `thread/start` / `thread/resume` (persisted as `codex_thread_id`), `turn/start` (with native `localImage` inputs), streaming `item/agentMessage/delta`, live tool items (`commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`), server-initiated approval requests (`Ask approval` mode), and `turn/interrupt`.
+- **Routes (`/api/chat/*`):** `config`, `models`, `tools`, `skills`, `usage`, `projects/<project>/threads`, `projects/<project>/threads/<chat_id>`, `projects/<project>/threads/<chat_id>/summarize`, `projects/<project>/files`, `uploads`, `uploads/<filename>`, `stream`, `stop`, and `approve`.
+- **Frontend:** `static/chat.css` and `static/chat.js` (loaded by `templates/index.html`) reuse `marked` for Markdown rendering and hook `restoreTerminalLayout` and `goHome` to keep the active project and thread rail synchronized.
+
 ## WebSocket Handlers (namespace /pty)
 
 ```javascript

@@ -73,6 +73,11 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - `+` tab creates a new terminal tab using the existing tabbed split path.
 - Closing tabs keeps the remaining single terminal in tabbed mode.
 
+### Integrated Chat View
+- Header toggle button (`#tui-chat-toggle-btn`, next to `#agent-session-picker-btn`) swaps between `#terminal-wrapper` and `#tui-chat-panel` for the active workspace.
+- Layout: collapsible per-project thread rail (`.tchat-threads`), top bar with model refresh / Summarize / back-to-terminal controls, scrollable message stream with Markdown and collapsible tool-call cards (`.tchat-tool-card`), and a compact bottom composer supporting `@` files, `$` skills, `/` commands, attachments, access-mode coloring (red Full access, amber Ask approval, blue Read-only), model/effort selectors, context `%` pill, daily usage pill, and inline approval bars.
+- Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).
+
 ### Workspace Bar
 - Thin strip above the terminal area showing a chip per running workspace.
 - Auto-hides when only one workspace is running; reappears when a second one starts.
