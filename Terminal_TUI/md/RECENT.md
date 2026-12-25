@@ -1,4 +1,12 @@
 # Recent Development Log
+## [2026-12-26] - Regenerate Integrated Chat Titles
+
+- Added a regenerate-title action to each chat row. It asks for a concise title and updates the chat title without appending a conversation message.
+- Added provider and model selectors under Settings → Chat Providers, backed by saved `title_model` configuration and the integrated chat model catalog.
+- Routed generation through the selected Gemini proxy, Codex app-server, Pi RPC, or Kiro ACP adapter.
+
+**Files Modified:** `chat_backend.py`, `static/chat.js`, `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Reorder Integrated Chat Favorite Models
 
 - Added drag-and-drop ordering in the model picker Favorites tab, with a visible handle and insertion indicator.

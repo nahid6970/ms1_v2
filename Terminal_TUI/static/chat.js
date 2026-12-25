@@ -22,6 +22,8 @@
         piModels: [],
         kiroModels: [],
         enabledProviders: { gemini: true, codex: true, pi: true, kiro: true },
+        titleModel: '',
+        titleModels: [],
         toolsCatalog: [],
         skills: [],
         usage: null,
@@ -732,6 +734,32 @@
         } catch (_) {}
     }
 
+    async function regenerateChatTitle(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        const button = ev?.currentTarget;
+        if (button?.disabled) return;
+        if (button) { button.disabled = true; button.classList.add('busy'); }
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/regenerate-title`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: state.titleModel || undefined }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not regenerate chat title.');
+            if (state.activeChat?.id === chatId) {
+                state.activeChat.title = data.title;
+                const titleEl = $('tchat-active-title');
+                if (titleEl) titleEl.textContent = data.title;
+            }
+            await refreshThreadListOnly();
+        } catch (err) {
+            window.alert(err.message || 'Could not regenerate chat title.');
+        } finally {
+            if (button) { button.disabled = false; button.classList.remove('busy'); }
+        }
+    }
+
     function openLightbox(src, alt) {
         const box = $('tchat-lightbox');
         const img = $('tchat-lightbox-img');
@@ -841,6 +869,7 @@
                             <button class="tchat-thread-act-btn ${locked ? 'locked' : ''}" type="button" title="${locked ? 'Unlock position' : 'Lock position'}" aria-label="${locked ? 'Unlock position' : 'Lock position'}" data-lock-id="${escHtml(c.id)}">${LOCK_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
+                            <button class="tchat-thread-act-btn" type="button" title="Regenerate chat title" aria-label="Regenerate chat title" data-title-id="${escHtml(c.id)}">${RETRY_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn del" type="button" title="Delete chat" aria-label="Delete chat" data-del-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
                         </div>
                     </div>
@@ -875,6 +904,9 @@
         });
         el.querySelectorAll('[data-ren-id]').forEach(btn => {
             btn.onclick = (e) => renameChatThread(btn.dataset.renId, e);
+        });
+        el.querySelectorAll('[data-title-id]').forEach(btn => {
+            btn.onclick = (e) => regenerateChatTitle(btn.dataset.titleId, e);
         });
         el.querySelectorAll('[data-del-id]').forEach(btn => {
             btn.onclick = (e) => deleteChatThread(btn.dataset.delId, e);
@@ -2148,6 +2180,8 @@
         ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
+        $('chat-title-provider')?.addEventListener('change', () => renderTitleModelOptions());
+        $('chat-title-model')?.addEventListener('change', () => saveTitleModelSetting());
         ['truncated', 'overload'].forEach(kind => {
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
@@ -2482,7 +2516,51 @@
             });
             if ($('chat-pi-auto-continue-truncated')) $('chat-pi-auto-continue-truncated').checked = data.config?.pi_auto_continue_truncated === true;
             if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
+            state.titleModel = String(data.config?.title_model || '');
+            const modelRes = await fetch('/api/chat/models', { cache: 'no-store' });
+            if (modelRes.ok) {
+                const modelData = await modelRes.json();
+                state.titleModels = modelData.models || [];
+                renderTitleModelOptions(state.titleModel);
+            }
         } catch (_) {}
+    }
+
+    function renderTitleModelOptions(preferredModel = '') {
+        const providerSelect = $('chat-title-provider');
+        const modelSelect = $('chat-title-model');
+        if (!providerSelect || !modelSelect) return;
+        const models = state.titleModels || [];
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
+        const selectedModel = preferredModel || state.titleModel || models[0]?.val || '';
+        let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
+        if (!providers.includes(selectedProvider)) selectedProvider = providers[0] || 'gemini';
+        providerSelect.innerHTML = providers.map(provider => `<option value="${escHtml(provider)}">${escHtml(providerNames[provider] || cap(provider))}</option>`).join('');
+        providerSelect.value = selectedProvider;
+        const options = models.filter(model => String(model.provider || providerForModelId(model.val)) === selectedProvider);
+        modelSelect.innerHTML = options.map(model => `<option value="${escHtml(model.val)}">${escHtml(cleanModelDisplayName(model))}</option>`).join('');
+        if (options.some(model => model.val === selectedModel)) modelSelect.value = selectedModel;
+        else if (options.length) modelSelect.value = options[0].val;
+        modelSelect.disabled = !options.length;
+        if (modelSelect.value && modelSelect.value !== state.titleModel) saveTitleModelSetting();
+    }
+
+    async function saveTitleModelSetting() {
+        const selected = $('chat-title-model')?.value || '';
+        if (!selected || selected === state.titleModel) return;
+        state.titleModel = selected;
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title_model: selected }),
+            });
+            if (!res.ok) throw new Error('Could not save title generation model.');
+            if (status) status.textContent = 'Title generation model saved.';
+        } catch (err) {
+            if (status) status.textContent = err.message || 'Could not save title generation model.';
+        }
     }
 
     async function savePiRecoverySettings() {
