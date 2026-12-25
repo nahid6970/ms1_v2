@@ -4665,7 +4665,7 @@
                             <div class="form-group" style="margin-bottom:12px;">
                                 <label for="edit-bookmark-cmd" class="bookmark-editor-label">COMMAND</label>
                                 <textarea id="edit-bookmark-cmd" class="form-input bookmark-editor-textarea" required autocomplete="off" rows="5" placeholder="Enter a command or multi-line macro…"></textarea>
-                                <div style="font-size:.69rem;color:var(--text-muted);margin-top:5px;line-height:1.45;">Run multiple commands in sequence. Use <code style="padding:1px 4px;border-radius:4px;background:var(--bg-main);border:1px solid var(--border-color);">#wait 2</code> to pause; decimal delays work too. Add fill-in fields with <code style="padding:1px 4px;border-radius:4px;background:var(--bg-main);border:1px solid var(--border-color);">[[Name]]</code>; clicking prompts for each value.</div>
+                                <div style="font-size:.69rem;color:var(--text-muted);margin-top:5px;line-height:1.45;">Run multiple commands in sequence. Use <code style="padding:1px 4px;border-radius:4px;background:var(--bg-main);border:1px solid var(--border-color);">#wait 2</code> to pause; decimal delays work too. Add fill-in fields with <code style="padding:1px 4px;border-radius:4px;background:var(--bg-main);border:1px solid var(--border-color);">[[Name]]</code> or <code style="padding:1px 4px;border-radius:4px;background:var(--bg-main);border:1px solid var(--border-color);">&#123;&#123;field:Name&#125;&#125;</code>; clicking prompts for each value.</div>
                             </div>
                             <div style="margin-bottom:12px;">
                                 <label class="bookmark-editor-label">SVG ICON <span style="font-weight:400;letter-spacing:0;color:var(--text-muted);">· optional</span></label>
@@ -16499,13 +16499,14 @@ npm run build:app</pre>
         }
 
         let pendingParameterizedBookmark = null;
-        const BOOKMARK_FIELD_RE = /\[\[\s*([^\[\]]+?)\s*\]\]/g;
+        // Use Unicode escapes for brace placeholders so Jinja does not parse them.
+        const BOOKMARK_FIELD_RE = /\[\[\s*([^\[\]]+?)\s*\]\]|\u007b\u007b\s*field:\s*([^{}]+?)\s*\u007d\u007d/gi;
 
         function getBookmarkParameterNames(command) {
             const names = [];
             const seen = new Set();
             for (const match of String(command || '').matchAll(BOOKMARK_FIELD_RE)) {
-                const name = match[1].trim();
+                const name = (match[1] || match[2] || '').trim();
                 const key = name.toLowerCase();
                 if (name && !seen.has(key)) {
                     seen.add(key);
@@ -16558,7 +16559,10 @@ npm run build:app</pre>
                 values.set(input.dataset.parameterName.toLowerCase(), value);
             }
             const { command } = pendingParameterizedBookmark;
-            const expandedCommand = String(command).replace(BOOKMARK_FIELD_RE, (_match, name) => values.get(name.trim().toLowerCase()) ?? _match);
+            const expandedCommand = String(command).replace(BOOKMARK_FIELD_RE, (_match, bracketName, fieldName) => {
+                const name = (bracketName || fieldName || '').trim();
+                return values.get(name.toLowerCase()) ?? _match;
+            });
             closeBookmarkParametersModal();
             if (activeProject) {
                 const activePane = terminalPanes.find(p => p.socket === socket);
