@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-25] - Queue Composer Sends During Active Responses
+
+- Fixed Enter being interpreted as Stop when a new draft was typed while the previous response was still finishing. Enter now queues the draft for the same project and conversation, then sends it after the active stream ends; Shift+Enter remains a newline.
+
+**Files Modified:** `static/chat.js`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Open Chat File Links With the Appropriate App
 
 - Chat `file://` links now use a project-scoped backend route that rejects paths outside the active project.

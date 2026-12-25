@@ -22,6 +22,7 @@
         usage: null,
         contextBudget: 128000,
         streaming: false,
+        queuedSend: null,
         runId: null,
         abortController: null,
         attachments: [],        // uploaded {type,name,url,path,mime,size,data/content}
@@ -1421,6 +1422,11 @@
             renderActiveChat(true);
             refreshThreadListOnly();
             loadUsage();
+            const queuedSend = state.queuedSend;
+            state.queuedSend = null;
+            if (queuedSend && queuedSend.project === state.project && queuedSend.chatId === state.activeChat?.id) {
+                queueMicrotask(() => sendMessage());
+            }
         }
     }
 
@@ -1936,6 +1942,13 @@
                 }
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
+                    if (state.streaming && (input.value.trim() || state.attachments.length || state.referencedFiles.length || state.referencedSkills.length)) {
+                        state.queuedSend = {
+                            project: state.project,
+                            chatId: state.activeChat?.id || null,
+                        };
+                        return;
+                    }
                     sendMessage();
                 }
             });
