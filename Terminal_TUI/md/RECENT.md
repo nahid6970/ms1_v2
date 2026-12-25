@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Show and Cancel Queued Chat Messages
+
+- Added a floating **Queued to send** status above the composer when Enter queues a draft during an active response.
+- Added a **Cancel** action that cancels the queued send while leaving the draft in the composer.
+
+**Files Modified:** `templates/index.html`, `static/chat.css`, `static/chat.js`, `md/FEATURES.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Queue Composer Sends During Active Responses
 
 - Fixed Enter being interpreted as Stop when a new draft was typed while the previous response was still finishing. Enter now queues the draft for the same project and conversation, then sends it after the active stream ends; Shift+Enter remains a newline.

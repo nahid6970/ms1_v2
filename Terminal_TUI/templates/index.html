@@ -3508,6 +3508,10 @@
                 <div class="tchat-messages" id="tchat-messages"></div>
                 <div class="tchat-composer-wrap">
                     <div class="tchat-composer">
+                        <div id="tchat-queued-send-indicator" role="status" aria-live="polite" hidden>
+                            <span>Queued to send</span>
+                            <button type="button" id="tchat-cancel-queued-send">Cancel</button>
+                        </div>
                         <div class="tchat-ac" id="tchat-ac"></div>
                         <div class="tchat-chips" id="tchat-composer-chips"></div>
                         <textarea id="tchat-input" rows="2" placeholder="Ask anything… (@ files, $ skills, / commands, Ctrl+V image)"></textarea>

@@ -1168,6 +1168,7 @@
     function renderActiveChat(scrollBottom = true) {
         const titleEl = $('tchat-active-title');
         const msgEl = $('tchat-messages');
+        syncQueuedSendIndicator();
         if (!msgEl) return;
 
         if (!state.activeChat) {
@@ -1196,6 +1197,13 @@
             msgEl.scrollTop = msgEl.scrollHeight;
         }
         updateComposerMeta();
+    }
+
+    function syncQueuedSendIndicator() {
+        const indicator = $('tchat-queued-send-indicator');
+        if (!indicator) return;
+        const queued = state.queuedSend;
+        indicator.hidden = !(queued && queued.project === state.project && queued.chatId === state.activeChat?.id);
     }
 
     function renderAttachmentChips() {
@@ -1424,6 +1432,7 @@
             loadUsage();
             const queuedSend = state.queuedSend;
             state.queuedSend = null;
+            syncQueuedSendIndicator();
             if (queuedSend && queuedSend.project === state.project && queuedSend.chatId === state.activeChat?.id) {
                 queueMicrotask(() => sendMessage());
             }
@@ -1753,6 +1762,10 @@
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);
         $('tchat-usage-pill')?.addEventListener('click', openUsageModal);
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
+        $('tchat-cancel-queued-send')?.addEventListener('click', () => {
+            state.queuedSend = null;
+            syncQueuedSendIndicator();
+        });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
@@ -1947,6 +1960,7 @@
                             project: state.project,
                             chatId: state.activeChat?.id || null,
                         };
+                        syncQueuedSendIndicator();
                         return;
                     }
                     sendMessage();
