@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2026-12-25] - Save Composer Drafts Per Chat
+
+- Autosave unsent composer text per project and conversation in browser local storage; restore it on chat selection and browser refresh.
+- Clear saved text after send and remove it when its conversation is deleted.
+
+**Files Modified:** `static/chat.js`, `md/FEATURES.md`, `md/ARCHITECTURE.md`, `md/RECENT.md`.
+
 ## [2026-12-25] - Show and Cancel Queued Chat Messages
 
 - Added a floating **Queued to send** status above the composer when Enter queues a draft during an active response.

@@ -23,6 +23,8 @@
         contextBudget: 128000,
         streaming: false,
         queuedSend: null,
+        draftProject: null,
+        draftChatId: null,
         runId: null,
         abortController: null,
         attachments: [],        // uploaded {type,name,url,path,mime,size,data/content}
@@ -282,6 +284,7 @@
 
     window.onTUIChatProjectChanged = async function (projName) {
         if (!projName) {
+            persistComposerDraft();
             state.project = null;
             state.chats = [];
             state.activeChat = null;
@@ -387,6 +390,7 @@
     }
 
     async function syncChatProject(projName) {
+        persistComposerDraft();
         state.project = projName;
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
@@ -411,6 +415,7 @@
                 await openChatThread(pick.id);
             } else {
                 state.activeChat = null;
+                restoreComposerDraft(null);
                 renderActiveChat();
             }
         } catch (_) {}
@@ -418,6 +423,9 @@
 
     async function createNewChat() {
         if (!state.project) return;
+        persistComposerDraft();
+        const input = $('tchat-input');
+        const carriedDraft = input?.value || '';
         const model = state.activeChat?.model || state.selectedModel || undefined;
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
@@ -427,6 +435,16 @@
         if (!res.ok) return;
         const data = await res.json();
         state.activeChat = data.chat;
+        const hasNewChatDraft = readComposerDraft(state.project, data.chat?.id) !== null;
+        if (hasNewChatDraft) {
+            restoreComposerDraft(data.chat?.id);
+        } else {
+            setComposerDraftContext(state.project, data.chat?.id);
+            if (input) input.value = carriedDraft;
+            persistComposerDraft();
+            autoResizeInput();
+            updateAC();
+        }
         if (data.chat?.model) {
             state.selectedModel = data.chat.model;
             try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
@@ -454,10 +472,12 @@
 
     async function openChatThread(chatId) {
         if (!state.project || !chatId) return;
+        persistComposerDraft();
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         state.activeChat = data.chat;
+        restoreComposerDraft(chatId);
         if (data.chat?.model) {
             state.selectedModel = data.chat.model;
             try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
@@ -475,8 +495,14 @@
         if (!confirm('Delete this conversation?')) return;
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
         if (!res.ok) return;
+        removeComposerDraft(state.project, chatId);
         if (state.activeChat && state.activeChat.id === chatId) {
             state.activeChat = null;
+            setComposerDraftContext(state.project, null);
+            const input = $('tchat-input');
+            if (input) input.value = '';
+            persistComposerDraft();
+            autoResizeInput();
         }
         await loadProjectThreads(state.project);
     }
@@ -1199,6 +1225,47 @@
         updateComposerMeta();
     }
 
+    function composerDraftKey(project, chatId) {
+        if (!project) return null;
+        return `tui-chat-draft:${encodeURIComponent(project)}:${encodeURIComponent(chatId || 'new')}`;
+    }
+
+    function setComposerDraftContext(project, chatId) {
+        state.draftProject = project || null;
+        state.draftChatId = chatId || null;
+    }
+
+    function readComposerDraft(project, chatId) {
+        const key = composerDraftKey(project, chatId);
+        if (!key) return null;
+        try { return localStorage.getItem(key); } catch (_) { return null; }
+    }
+
+    function persistComposerDraft() {
+        const input = $('tchat-input');
+        const key = composerDraftKey(state.draftProject, state.draftChatId);
+        if (!input || !key) return;
+        try {
+            if (input.value) localStorage.setItem(key, input.value);
+            else localStorage.removeItem(key);
+        } catch (_) {}
+    }
+
+    function restoreComposerDraft(chatId) {
+        const input = $('tchat-input');
+        if (!state.project || !input) return;
+        setComposerDraftContext(state.project, chatId);
+        input.value = readComposerDraft(state.project, chatId) || '';
+        autoResizeInput();
+        updateAC();
+    }
+
+    function removeComposerDraft(project, chatId) {
+        const key = composerDraftKey(project, chatId);
+        if (!key) return;
+        try { localStorage.removeItem(key); } catch (_) {}
+    }
+
     function syncQueuedSendIndicator() {
         const indicator = $('tchat-queued-send-indicator');
         if (!indicator) return;
@@ -1280,18 +1347,20 @@
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
             const [cmd, ...rest] = text.split(/\s+/);
             const arg = rest.join(' ').trim().toLowerCase();
-            if (cmd === '/new') { input.value = ''; await createNewChat(); return; }
-            if (cmd === '/reset') { input.value = ''; if (state.activeChat) { await patchActiveChat({ reset_messages: true, messages: [], summary: '', codex_thread_id: '' }); renderActiveChat(); } return; }
-            if (cmd === '/tool') { input.value = ''; openToolsModal(); return; }
-            if (cmd === '/usage') { input.value = ''; openUsageModal(); return; }
-            if (cmd === '/folder') { input.value = ''; if (typeof openProjectInExplorer === 'function') openProjectInExplorer(); return; }
+            if (cmd === '/new') { input.value = ''; persistComposerDraft(); await createNewChat(); return; }
+            if (cmd === '/reset') { input.value = ''; persistComposerDraft(); if (state.activeChat) { await patchActiveChat({ reset_messages: true, messages: [], summary: '', codex_thread_id: '' }); renderActiveChat(); } return; }
+            if (cmd === '/tool') { input.value = ''; persistComposerDraft(); openToolsModal(); return; }
+            if (cmd === '/usage') { input.value = ''; persistComposerDraft(); openUsageModal(); return; }
+            if (cmd === '/folder') { input.value = ''; persistComposerDraft(); if (typeof openProjectInExplorer === 'function') openProjectInExplorer(); return; }
             if (cmd === '/effort' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(arg)) {
                 input.value = '';
+                persistComposerDraft();
                 await patchActiveChat({ effort: arg });
                 return;
             }
             if (cmd === '/summ') {
                 input.value = '';
+                persistComposerDraft();
                 await summarizeActiveChat();
                 return;
             }
@@ -1352,6 +1421,7 @@
 
         if (!isOverride && input) {
             input.value = '';
+            persistComposerDraft();
             autoResizeInput();
             state.attachments = [];
             state.referencedFiles = [];
@@ -1587,13 +1657,16 @@
         if (state.acMode === '@') {
             if (!state.referencedFiles.includes(item.value)) state.referencedFiles.push(item.value);
             input.value = before + after;
+            persistComposerDraft();
             renderAttachmentChips();
         } else if (state.acMode === '$') {
             if (!state.referencedSkills.includes(item.value)) state.referencedSkills.push(item.value);
             input.value = before + after;
+            persistComposerDraft();
             renderAttachmentChips();
         } else if (state.acMode === '/') {
             input.value = item.value + ' ';
+            persistComposerDraft();
         }
         hideAC();
         input.focus();
@@ -1945,7 +2018,7 @@
 
         const input = $('tchat-input');
         if (input) {
-            input.addEventListener('input', () => { autoResizeInput(); updateAC(); });
+            input.addEventListener('input', () => { autoResizeInput(); persistComposerDraft(); updateAC(); });
             input.addEventListener('keydown', (e) => {
                 if (state.acMode && state.acItems.length) {
                     if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; renderAC(); return; }

@@ -12,6 +12,7 @@
 - **Markdown, KaTeX & Syntax Highlighting:** Matches ChatBOX with KaTeX `0.16.22` + `auto-render` (with Gemini LaTeX delimiter normalization for `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, `$$$...$$$`, and common undelimited expressions while keeping code literal), horizontally scrollable display math panels, `highlight.js@11.10.0` (`github-dark`), and code block headers with copy buttons.
 - **File links:** Clicking a `file://` link in a chat response opens `.html` and `.htm` files in a new tab in installed Google Chrome. Other files open with their Windows default app. The backend verifies that each target is inside the active project.
 - **Composer submission:** Pressing Enter with a draft while a response is still streaming queues the draft for the active conversation, shows a floating **Queued to send** indicator, and sends it when that response finishes. The indicator's **Cancel** action clears the queued send while keeping the draft. Shift+Enter continues to insert a newline.
+- **Per-chat drafts:** Composer text is autosaved in browser local storage under the active project and conversation, restored when switching chats or refreshing, and cleared when sent or when its chat is deleted.
 **Files Involved:** `chat_backend.py`, `app.py`, `static/chat.css`, `static/chat.js`, `static/icon-codex.svg`, `static/icon-gemini.svg`, `templates/index.html`.
 
 ## Settings Interface Search
