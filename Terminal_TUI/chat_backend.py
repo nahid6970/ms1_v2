@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -2676,6 +2677,68 @@ def api_chat_approve():
         entry["decision"] = "allow" if decision == "allow" else "deny"
         entry["event"].set()
     return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/fork", methods=["POST"])
+def api_chat_fork(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    src = _load_chat(proj["name"], chat_id)
+    if not src:
+        return jsonify({"error": "Chat not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
+    msg_id = str(data.get("message_id") or "").strip()
+    src_msgs = src.get("messages") or []
+    if msg_id:
+        idx = next((i for i, m in enumerate(src_msgs) if str(m.get("id") or "") == msg_id), -1)
+        if idx < 0:
+            return jsonify({"error": "Message not found"}), 404
+        sliced_msgs = src_msgs[:idx + 1]
+    else:
+        sliced_msgs = src_msgs
+
+    copied_msgs: List[Dict[str, Any]] = []
+    for m in sliced_msgs:
+        cloned = copy.deepcopy(m)
+        if isinstance(cloned, dict):
+            cloned["id"] = f"m_{uuid.uuid4().hex[:10]}"
+            cloned.pop("in_progress", None)
+            cloned.pop("status_text", None)
+            copied_msgs.append(cloned)
+
+    base_title = re.sub(r"\s*\(fork\)\s*$", "", str(src.get("title") or "New chat").strip()).strip() or "New chat"
+    fork_title = f"{base_title[:113]} (fork)"
+    now = _now_iso()
+    cfg = _load_chat_config()
+    forked = {
+        "id": f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}",
+        "project": proj["name"],
+        "title": fork_title,
+        "model": str(src.get("model") or cfg["default_model"]),
+        "effort": str(src.get("effort") or cfg["default_effort"]),
+        "access_mode": str(src.get("access_mode") or cfg["default_access_mode"]),
+        "enabled_tools": list(src.get("enabled_tools") if isinstance(src.get("enabled_tools"), list) else cfg["default_enabled_tools"]),
+        # Reset provider session/thread IDs so the branch starts its own history seeded from messages.
+        "codex_thread_id": "",
+        "pi_session_id": "",
+        "kiro_session_id": "",
+        "summary": str(src.get("summary") or ""),
+        "forked_from": {
+            "chat_id": str(src.get("id") or chat_id),
+            "title": str(src.get("title") or ""),
+            "message_id": msg_id,
+        },
+        "created_at": now,
+        "updated_at": now,
+        "context_tokens": 0,
+        "messages": copied_msgs,
+    }
+    _save_chat(forked)
+    return jsonify({"ok": True, "chat": forked})
 
 
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/summarize", methods=["POST"])

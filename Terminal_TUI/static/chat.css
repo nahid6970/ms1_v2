@@ -191,6 +191,12 @@
     font-size: 0.78rem;
     transition: color 0.12s, background 0.12s;
 }
+.tchat-thread-act-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+    pointer-events: none;
+}
 .tchat-thread-act-btn:hover {
     color: var(--text-primary);
     background: rgba(148,163,184,.16);

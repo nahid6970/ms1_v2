@@ -73,6 +73,7 @@
     const CHECK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
     const EDIT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
     const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+    const FORK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>`;
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
     const SLASH_COMMANDS = [
@@ -538,6 +539,49 @@
         renderActiveChat();
     }
 
+    async function forkChatThread(chatId, messageId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId || state.streaming) return;
+        persistComposerDraft();
+        try {
+            const payload = messageId ? { message_id: messageId } : {};
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/fork`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.error || 'Could not fork conversation.');
+                return;
+            }
+            const data = await res.json();
+            if (!data.chat) return;
+            state.activeChat = data.chat;
+            state.editingMsgId = null;
+            setComposerDraftContext(state.project, data.chat.id);
+            const input = $('tchat-input');
+            if (input) input.value = '';
+            persistComposerDraft();
+            autoResizeInput();
+            updateAC();
+            if (data.chat.model) {
+                state.selectedModel = data.chat.model;
+                try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
+            }
+            state.attachments = [];
+            state.referencedFiles = [];
+            state.referencedSkills = [];
+            try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
+            await refreshThreadListOnly();
+            renderActiveChat();
+            renderAttachmentChips();
+            $('tchat-input')?.focus();
+        } catch (_) {
+            alert('Could not fork conversation.');
+        }
+    }
+
     async function deleteChatThread(chatId, ev) {
         if (ev) ev.stopPropagation();
         if (!state.project || !chatId) return;
@@ -681,6 +725,7 @@
                         <span>${escHtml(formatTime(c.updated_at))}</span>
                     </div>
                     <div class="tchat-thread-actions">
+                        <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
                         <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
                         <button class="tchat-thread-act-btn del" type="button" title="Delete chat" aria-label="Delete chat" data-del-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
                     </div>
@@ -689,6 +734,9 @@
 
         el.querySelectorAll('.tchat-thread-item').forEach(node => {
             node.onclick = () => openChatThread(node.dataset.chatId);
+        });
+        el.querySelectorAll('[data-fork-id]').forEach(btn => {
+            btn.onclick = (e) => forkChatThread(btn.dataset.forkId, null, e);
         });
         el.querySelectorAll('[data-ren-id]').forEach(btn => {
             btn.onclick = (e) => renameChatThread(btn.dataset.renId, e);
@@ -1270,6 +1318,7 @@
                     <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit message" aria-label="Edit message">${EDIT_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here" aria-label="Regenerate from here">${RETRY_ICON_SVG}</button>
+                    <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message" aria-label="Delete message">${TRASH_ICON_SVG}</button>
                 </div>` : '';
             return `
@@ -1320,6 +1369,7 @@
                 <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response" aria-label="Edit response">${EDIT_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response" aria-label="Regenerate response">${RETRY_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response" aria-label="Delete response">${TRASH_ICON_SVG}</button>
             </div>` : '';
         return `
@@ -2122,6 +2172,11 @@
                     attachments: prevUser.attachments || [],
                     skills: prevUser.skills || [],
                 });
+                return;
+            }
+            const forkBtn = e.target.closest('[data-msg-fork]');
+            if (forkBtn && state.activeChat) {
+                await forkChatThread(state.activeChat.id, forkBtn.dataset.msgFork, e);
                 return;
             }
             const delBtn = e.target.closest('[data-msg-del]');
