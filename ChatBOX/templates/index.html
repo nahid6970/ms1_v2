@@ -3217,7 +3217,11 @@
     if (msg.in_progress || msg.interrupted) {
       const status = document.createElement('div');
       status.className = 'status-line';
-      status.textContent = msg.interrupted ? 'Run interrupted. Saved work is shown above.' : 'Run in progress…';
+      if (msg.interrupted) {
+        status.textContent = 'Run interrupted. Saved work is shown above.';
+      } else {
+        status.innerHTML = `<span class="spinner"></span><span>${escapeHtml(msg.status_text || 'Run in progress…')}</span>`;
+      }
       wrap.appendChild(status);
     }
 

@@ -897,6 +897,40 @@ def _build_codex_prompt(chat: Dict[str, Any], user_text: str, attachments: List[
     return "\n\n---\n\n".join(lines)
 
 
+def _describe_images_for_codex(
+    proxy_url: str, proxy_key: str, model: str, attachments: List[Dict[str, Any]]
+) -> List[str]:
+    """Convert image attachments to grounded text context for Codex models."""
+    image_parts: List[Dict[str, Any]] = []
+    names: List[str] = []
+    for att in attachments:
+        if att.get("type") == "image" and att.get("data"):
+            names.append(str(att.get("name") or f"image {len(names) + 1}"))
+            image_parts.append({"text": f"Image attachment: {names[-1]}"})
+            image_parts.append({
+                "inlineData": {
+                    "mimeType": str(att.get("mime") or "image/png"),
+                    "data": att["data"],
+                }
+            })
+    if not image_parts:
+        return []
+
+    vision_model = model if model and not model.lower().startswith("codex:") else "gemini-4-hydrogen"
+    payload = {
+        "contents": [{"role": "user", "parts": [
+            {"text": "Describe each attached image accurately and in useful detail. Transcribe visible text when legible. Separate observations from uncertain interpretations."},
+            *image_parts,
+        ]}],
+    }
+    response = _call_proxy_generate(proxy_url, proxy_key, vision_model, payload, timeout=120)
+    parts = ((response.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    description = "\n".join(str(part.get("text") or "") for part in parts).strip()
+    if not description:
+        raise RuntimeError("The vision model returned no description for the attached image(s).")
+    return [f"[Visual analysis of attached image(s): {', '.join(names)}]\n{description}"]
+
+
 def _get_gemini_tool_decls(enabled_tools: List[str], access_mode: str) -> List[Dict[str, Any]]:
     if not enabled_tools:
         return []
@@ -1641,6 +1675,7 @@ def api_chat_stream():
             "created_at": _now_iso(),
             "elapsed_ms": 0,
             "in_progress": True,
+            "status_text": "Starting request…",
         }
         chat["messages"].append(assistant_msg)
         last_checkpoint = [0.0]
@@ -1651,6 +1686,11 @@ def api_chat_stream():
                 assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
                 _save_chat(chat)
                 last_checkpoint[0] = now
+
+        def status_event(text: str) -> str:
+            assistant_msg["status_text"] = text
+            checkpoint(force=True)
+            return _sse("status", {"text": text})
         try:
             # Persist the placeholder before waiting on the model so a refresh
             # can immediately restore the live message shell.
@@ -1679,6 +1719,11 @@ def api_chat_stream():
             if is_codex:
                 sandbox = "workspace-write" if access_mode == "full" else "read-only"
                 prompt_text = _build_codex_prompt(chat, user_text, attachments)
+                image_context = _describe_images_for_codex(
+                    proxy_url, proxy_key, str(cfg.get("default_model") or "gemini-4-hydrogen"), attachments
+                )
+                if image_context:
+                    prompt_text += "\n\n---\n\n" + "\n\n".join(image_context)
                 payload: Dict[str, Any] = {
                     "systemInstruction": {"parts": [{"text": sys_inst}]},
                     "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
@@ -1687,7 +1732,7 @@ def api_chat_stream():
                 if project["path"] and os.path.isdir(project["path"]):
                     payload["_codex_cwd"] = project["path"]
 
-                yield _sse("status", {"text": f"Running Codex ({sandbox})..."})
+                yield status_event(f"Running Codex ({sandbox})...")
                 for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=300):
                     if cancel_event.is_set():
                         break
@@ -1713,7 +1758,7 @@ def api_chat_stream():
                         tools_decl = _get_gemini_tool_decls(enabled_tools, access_mode)
                         gcli_mod = _load_gcli_module()
                     except Exception as exc:
-                        yield _sse("status", {"text": f"Tools unavailable: {exc}"})
+                        yield status_event(f"Tools unavailable: {exc}")
 
                 max_loops = int(cfg.get("max_tool_loops") or 15)
                 use_thinking = True
@@ -1726,7 +1771,7 @@ def api_chat_stream():
                         break
 
                     if loop_idx > 0:
-                        yield _sse("status", {"text": f"Thinking (step {loop_idx + 1})..."})
+                        yield status_event(f"Thinking (step {loop_idx + 1})...")
 
                     turn_text = ""
                     function_calls: List[Dict[str, Any]] = []
@@ -1803,9 +1848,7 @@ def api_chat_stream():
                             if attempt_text:
                                 contents.append({"role": "model", "parts": [{"text": attempt_text}]})
                                 contents.append({"role": "user", "parts": [{"text": "continue"}]})
-                            yield _sse("status", {
-                                "text": f"Truncated response ({str(retry_error)[:80]}) — auto-continuing ({trunc_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})..."
-                            })
+                            yield status_event(f"Truncated response ({str(retry_error)[:80]}) — auto-continuing ({trunc_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})...")
                             if cancel_event.wait(TRUNCATED_RETRY_DELAY_SECS):
                                 break
                             continue
@@ -1819,9 +1862,7 @@ def api_chat_stream():
                             for remaining in range(delay, 0, -1):
                                 if cancel_event.is_set():
                                     break
-                                yield _sse("status", {
-                                    "text": f"Temporary overload (503) — retrying in {remaining}s ({overload_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})..."
-                                })
+                                yield status_event(f"Temporary overload (503) — retrying in {remaining}s ({overload_attempts}/{MAX_AUTO_CONTINUE_ATTEMPTS})...")
                                 if cancel_event.wait(1.0):
                                     break
                             if cancel_event.is_set():
