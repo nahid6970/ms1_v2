@@ -146,18 +146,18 @@
       "category": "",
       "pinned": true,
       "theme": {
-        "background": "#000000",
+        "background": "#212121",
         "foreground": "#d1d5db",
         "cursor": "#3b82f6",
-        "borderColor": "#232c3d",
+        "borderColor": "#525252",
         "scrollbarColor": "#475569",
         "scrollbarIdleColor": "#2d3748"
       },
       "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
+        "bgColor": "#000610",
+        "textColor": "#ffffff",
+        "pathColor": "#ff0055",
+        "accentColor": "#ffe600"
       },
       "bookmarks": [
         {
