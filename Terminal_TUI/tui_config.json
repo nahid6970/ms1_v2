@@ -224,7 +224,56 @@
       "androidPath": "",
       "gitRemote": "",
       "hideGitInit": false,
-      "iconPath": "static/favicon.svg"
+      "iconPath": "static/favicon.svg",
+      "orderLocked": true
+    },
+    {
+      "name": "Gemini CLI",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI",
+      "category": "GG",
+      "pinned": true,
+      "theme": {
+        "background": "#212121",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "borderColor": "#525252",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#000610",
+        "textColor": "#ffffff",
+        "pathColor": "#ff0055",
+        "accentColor": "#ffe600"
+      },
+      "bookmarks": [],
+      "orderLocked": true,
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
+    },
+    {
+      "name": "job-search",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "orderLocked": false,
+      "iconPath": "svg.svg"
     },
     {
       "name": "md files",
@@ -246,7 +295,8 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": [],
-      "orderLocked": false
+      "orderLocked": false,
+      "iconPath": ""
     },
     {
       "name": "ChatBOX",
@@ -271,26 +321,6 @@
       "iconPath": ""
     },
     {
-      "name": "Gemini CLI",
-      "path": "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI",
-      "category": "GG",
-      "pinned": true,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": []
-    },
-    {
       "name": "ms1_v2",
       "path": "C:\\Users\\nahid\\delta\\ms1",
       "androidPath": "",
@@ -311,28 +341,6 @@
       },
       "bookmarks": [],
       "gitRemote": "https://github.com/nahid6970/ms1_v2.git"
-    },
-    {
-      "name": "job-search",
-      "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
-      "androidPath": "",
-      "category": "",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "orderLocked": false
     },
     {
       "name": "Statusbar",
