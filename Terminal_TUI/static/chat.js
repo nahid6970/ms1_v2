@@ -2,6 +2,7 @@
  * - Gemini models -> Gemini_CLI failover proxy + shared tools
  * - Codex models  -> Direct `codex --no-daemon app-server` JSON-RPC harness
  * - Pi models     -> Pi CLI's native RPC agent and configured providers
+ * - Kiro models   -> Kiro CLI ACP v3 (`kiro-cli acp --agent-engine=v3 --auth-method=cli`)
  */
 (function () {
     'use strict';
@@ -16,7 +17,8 @@
         geminiModels: [],
         codexModels: [],
         piModels: [],
-        enabledProviders: { gemini: true, codex: true, pi: true },
+        kiroModels: [],
+        enabledProviders: { gemini: true, codex: true, pi: true, kiro: true },
         toolsCatalog: [],
         skills: [],
         usage: null,
@@ -59,6 +61,7 @@
         codex: `<img src="/static/icon-codex.svg" alt="Codex">`,
         gemini: `<img src="/static/icon-gemini.svg" alt="Gemini">`,
         pi: `<img src="/static/icon-pi.svg" alt="Pi">`,
+        kiro: `<img src="/static/icon-kiro.svg" alt="Kiro">`,
         starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
         starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
     };
@@ -194,11 +197,20 @@
         return PROVIDER_ICONS[p] || PROVIDER_ICONS.gemini;
     }
 
+    function providerForModelId(modelId) {
+        const low = String(modelId || '').toLowerCase();
+        if (low.startsWith('codex:')) return 'codex';
+        if (low.startsWith('pi:')) return 'pi';
+        if (low.startsWith('kiro:')) return 'kiro';
+        return 'gemini';
+    }
+
     function providerBadgeText(provider) {
         const p = String(provider || 'gemini').toLowerCase();
         if (p === 'codex') return 'Codex';
         if (p === 'gemini') return 'Gemini';
         if (p === 'pi') return 'Pi';
+        if (p === 'kiro') return 'Kiro';
         return cap(p);
     }
 
@@ -217,7 +229,7 @@
         if (found) {
             return cleanModelDisplayName(found).replace(/^Gemini\s+/i, '');
         }
-        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^gemini-/i, '');
+        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^gemini-/i, '');
     }
 
     function saveFavModels() {
@@ -354,6 +366,7 @@
             state.geminiModels = data.gemini || [];
             state.codexModels = data.codex || [];
             state.piModels = data.pi || [];
+            state.kiroModels = data.kiro || [];
             state.models = data.models || [];
             state.enabledProviders = data.enabled_providers || state.enabledProviders;
             await ensureActiveModelProviderEnabled();
@@ -659,7 +672,7 @@
     async function ensureActiveModelProviderEnabled() {
         const current = state.activeChat?.model || state.selectedModel;
         if (!current) return;
-        const provider = current.toLowerCase().startsWith('codex:') ? 'codex' : (current.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
+        const provider = providerForModelId(current);
         if (state.enabledProviders[provider] !== false) return;
         const fallback = state.models[0]?.val;
         if (!fallback) return;
@@ -718,6 +731,7 @@
         if (state.models.some(m => m.provider === 'codex')) providers.push('codex');
         if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
         if (state.models.some(m => m.provider === 'pi')) providers.push('pi');
+        if (state.models.some(m => m.provider === 'kiro')) providers.push('kiro');
         state.models.forEach(m => {
             const p = String(m.provider || 'gemini').toLowerCase();
             if (!providers.includes(p)) providers.push(p);
@@ -750,7 +764,7 @@
         sep.className = 'tchat-mp-rail-sep';
         rail.appendChild(sep);
         providers.forEach(p => {
-            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : cap(p)));
+            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : cap(p))));
             rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
         });
 
@@ -875,7 +889,7 @@
         ];
         const selectedModel = state.activeChat?.model || state.selectedModel;
         const modelInfo = state.models.find(m => m.val === selectedModel);
-        const opts = modelInfo?.provider === 'pi' && Array.isArray(modelInfo.efforts)
+        const opts = (modelInfo?.provider === 'pi' || modelInfo?.provider === 'kiro') && Array.isArray(modelInfo.efforts) && modelInfo.efforts.length
             ? allOpts.filter(o => modelInfo.efforts.includes(o.id))
             : allOpts.filter(o => ['low', 'medium', 'high', 'xhigh'].includes(o.id));
         opts.forEach(o => {
@@ -933,7 +947,7 @@
         const toolsBtn = $('tchat-tools-btn');
 
         let selectedModel = chat?.model || state.selectedModel || '';
-        const selectedProviderKey = selectedModel.toLowerCase().startsWith('codex:') ? 'codex' : (selectedModel.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
+        const selectedProviderKey = providerForModelId(selectedModel);
         if (state.enabledProviders[selectedProviderKey] === false) {
             const fallback = state.models[0]?.val;
             if (fallback) {
@@ -950,7 +964,7 @@
         }
         const selectedEffort = chat?.effort || state.selectedEffort || 'medium';
         const selectedMode = chat?.access_mode || state.selectedAccessMode || 'full';
-        const selectedProvider = selectedModel.toLowerCase().startsWith('codex:') ? 'codex' : (selectedModel.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
+        const selectedProvider = providerForModelId(selectedModel);
         const isCodex = selectedProvider === 'codex';
         state.selectedModel = selectedModel || state.selectedModel;
         state.selectedEffort = selectedEffort;
@@ -967,12 +981,16 @@
             modeLabel.textContent = selectedMode === 'ask' ? 'Ask approval' : (selectedMode === 'read' ? 'Read-only' : 'Full access');
         }
         if (toolsCount) {
-            toolsCount.textContent = selectedProvider === 'codex' ? 'Codex' : (selectedProvider === 'pi' ? 'Pi' : String((chat?.enabled_tools || []).length));
+            toolsCount.textContent = selectedProvider === 'codex' ? 'Codex' : (selectedProvider === 'pi' ? 'Pi' : (selectedProvider === 'kiro' ? 'Kiro' : String((chat?.enabled_tools || []).length)));
         }
         if (toolsBtn) {
             toolsBtn.title = isCodex
                 ? 'Codex uses its native app-server tools (shell, patch, MCP)'
-                : (selectedProvider === 'pi' ? 'Pi uses its configured native tools and access mode' : 'Configure Gemini CLI tools for this chat');
+                : (selectedProvider === 'pi'
+                    ? 'Pi uses its configured native tools and access mode'
+                    : (selectedProvider === 'kiro'
+                        ? 'Kiro uses its native ACP tools, agents, and MCP servers'
+                        : 'Configure Gemini CLI tools for this chat'));
             toolsBtn.style.opacity = selectedProvider === 'gemini' ? '1' : '0.65';
             toolsBtn.disabled = false;
         }
@@ -1167,7 +1185,7 @@
             ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
-        const msgProvider = m.provider || (String(m.model || '').toLowerCase().startsWith('codex:') ? 'codex' : (String(m.model || '').toLowerCase().startsWith('pi:') ? 'pi' : 'gemini'));
+        const msgProvider = m.provider || providerForModelId(m.model);
         const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
         const actionsHtml = !state.streaming && !m.in_progress && m.id ? `
             <div class="tchat-msg-actions">
@@ -1202,7 +1220,7 @@
             msgEl.innerHTML = `
                 <div class="tchat-empty">
                     <h3>${escHtml(state.project || 'Terminal TUI Chat')}</h3>
-                    <p>Start a conversation scoped to this project. Choose <b>Gemini</b>, <b>Codex</b>, or a <b>Pi</b> model from the selector. Pi uses your existing Pi CLI providers and agent configuration.</p>
+                    <p>Start a conversation scoped to this project. Choose <b>Gemini</b>, <b>Codex</b>, <b>Pi</b>, or <b>Kiro</b> from the selector. Pi uses your existing Pi CLI configuration and Kiro runs over its native ACP v3 CLI session.</p>
                 </div>`;
             updateComposerMeta();
             return;
@@ -1413,7 +1431,7 @@
             tool_calls: [],
             segments: [],
             model,
-            provider: model.toLowerCase().startsWith('codex:') ? 'codex' : (model.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini'),
+            provider: providerForModelId(model),
             in_progress: true,
             status_text: 'Starting…',
         };
@@ -1814,7 +1832,7 @@
 
     function bindEvents() {
         loadProviderSettings();
-        ['gemini', 'codex', 'pi'].forEach(provider => {
+        ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
         ['truncated', 'overload'].forEach(kind => {
@@ -2111,7 +2129,7 @@
             const res = await fetch('/api/chat/config', { cache: 'no-store' });
             const data = await res.json();
             const enabled = data.config?.enabled_providers || {};
-            ['gemini', 'codex', 'pi'].forEach(provider => {
+            ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
                 const input = $(`chat-provider-${provider}`);
                 if (input) input.checked = enabled[provider] !== false;
             });
@@ -2140,7 +2158,7 @@
 
     async function saveProviderSettings(changedProvider) {
         const providers = {};
-        ['gemini', 'codex', 'pi'].forEach(provider => {
+        ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
             providers[provider] = Boolean($(`chat-provider-${provider}`)?.checked);
         });
         const status = $('chat-provider-settings-status');

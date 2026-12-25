@@ -50,7 +50,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_model": "gemini-4-hydrogen",
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
-    "enabled_providers": {"gemini": True, "codex": True, "pi": True},
+    "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True},
     "pi_auto_continue_truncated": False,
     "pi_auto_continue_overload": False,
     "max_tool_loops": 15,
@@ -131,6 +131,24 @@ _CODEX_MODELS_LOCK = threading.Lock()
 _CODEX_CLIENT_VERSION = "1.0.0"
 _PI_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _PI_MODELS_LOCK = threading.Lock()
+_KIRO_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
+_KIRO_MODELS_LOCK = threading.Lock()
+_KIRO_ACP_ARGS = ("acp", "--agent-engine=v3", "--auth-method=cli")
+_KIRO_MODEL_EFFORT: Dict[str, Tuple[List[str], str]] = {
+    "claude-fable-5.1": (["low", "medium", "high", "xhigh", "max"], "high"),
+    "claude-opus-5.5": (["low", "medium", "high", "xhigh", "max"], "medium"),
+    "claude-opus-5": (["low", "medium", "high", "xhigh", "max"], "high"),
+    "claude-opus-4.8": (["low", "medium", "high", "xhigh", "max"], "high"),
+    "claude-opus-4.7": (["low", "medium", "high", "xhigh", "max"], "xhigh"),
+    "claude-opus-4.6": (["low", "medium", "high", "max"], "high"),
+    "claude-sonnet-5.5": (["low", "medium", "high", "xhigh", "max"], "high"),
+    "claude-sonnet-5": (["low", "medium", "high", "xhigh", "max"], "high"),
+    "claude-sonnet-4.6": (["low", "medium", "high", "max"], "high"),
+    "gpt-5.6-sol": (["off", "low", "medium", "high", "xhigh", "max"], "high"),
+    "gpt-5.6-terra": (["off", "low", "medium", "high", "xhigh", "max"], "high"),
+    "gpt-5.6-luna": (["off", "low", "medium", "high", "xhigh", "max"], "high"),
+    "kimi-k3": (["low", "high", "max"], "max"),
+}
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 
@@ -173,7 +191,7 @@ def _load_chat_config() -> Dict[str, Any]:
         enabled = merged.get("enabled_providers")
         merged["enabled_providers"] = {
             provider: bool(enabled.get(provider, True)) if isinstance(enabled, dict) else True
-            for provider in ("gemini", "codex", "pi")
+            for provider in ("gemini", "codex", "pi", "kiro")
         }
         return merged
 
@@ -197,7 +215,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
             elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
                 raw[k] = str(v)
             elif k == "enabled_providers" and isinstance(v, dict):
-                providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi")}
+                providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi", "kiro")}
                 if any(providers.values()):
                     raw[k] = providers
             elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload"):
@@ -259,6 +277,8 @@ def _provider_for_model(model_id: str) -> str:
         return "codex"
     if model_id.startswith("pi:"):
         return "pi"
+    if model_id.startswith("kiro:"):
+        return "kiro"
     return "gemini"
 
 
@@ -337,6 +357,7 @@ def _list_chats(project_name: str) -> List[Dict[str, Any]]:
             "message_count": len(msgs),
             "context_tokens": int(data.get("context_tokens") or 0),
             "codex_thread_id": str(data.get("codex_thread_id") or ""),
+            "kiro_session_id": str(data.get("kiro_session_id") or ""),
             "preview": last_preview,
         })
     items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
@@ -357,6 +378,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
         "enabled_tools": list(cfg["default_enabled_tools"]),
         "codex_thread_id": "",
         "pi_session_id": "",
+        "kiro_session_id": "",
         "summary": "",
         "created_at": now,
         "updated_at": now,
@@ -660,6 +682,63 @@ def _list_pi_models(force: bool = False) -> List[Dict[str, Any]]:
     except Exception:
         with _PI_MODELS_LOCK:
             return list(_PI_MODELS_CACHE["models"])
+
+
+def _resolve_kiro_command() -> str:
+    kiro_exe = shutil.which("kiro-cli")
+    if not kiro_exe:
+        raise FileNotFoundError("Kiro CLI (`kiro-cli`) was not found on PATH.")
+    return kiro_exe
+
+
+def _list_kiro_models(force: bool = False) -> List[Dict[str, Any]]:
+    """Read the available model catalog from `kiro-cli chat --list-models --format json`."""
+    now = time.monotonic()
+    with _KIRO_MODELS_LOCK:
+        if not force and _KIRO_MODELS_CACHE["models"] and (now - _KIRO_MODELS_CACHE["fetched_at"] < 120):
+            return list(_KIRO_MODELS_CACHE["models"])
+    try:
+        completed = subprocess.run(
+            [_resolve_kiro_command(), "chat", "--list-models", "--format", "json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=20, creationflags=_CREATE_NO_WINDOW,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError((completed.stderr or completed.stdout or "Kiro model listing failed.").strip()[-1200:])
+        payload = json.loads((completed.stdout or "").strip())
+        raw_models = payload.get("models") if isinstance(payload, dict) else []
+        default_id = str(payload.get("default_model") or "auto") if isinstance(payload, dict) else "auto"
+        out: List[Dict[str, Any]] = []
+        for m in raw_models or []:
+            if not isinstance(m, dict):
+                continue
+            mid = str(m.get("model_id") or "").strip()
+            if not mid:
+                continue
+            label = str(m.get("model_name") or mid).strip()
+            effort_meta = _KIRO_MODEL_EFFORT.get(mid)
+            ctx = m.get("context_window_tokens")
+            rate = m.get("rate_multiplier")
+            out.append({
+                "val": f"kiro:{mid}",
+                "raw_id": mid,
+                "label": label,
+                "provider": "kiro",
+                "is_default": mid == default_id,
+                "description": str(m.get("description") or ""),
+                "context": f"{int(ctx)//1000}k" if isinstance(ctx, (int, float)) and ctx > 0 else "",
+                "rate": rate,
+                "efforts": list(effort_meta[0]) if effort_meta else [],
+                "default_effort": effort_meta[1] if effort_meta else "",
+            })
+        if out:
+            with _KIRO_MODELS_LOCK:
+                _KIRO_MODELS_CACHE["fetched_at"] = time.monotonic()
+                _KIRO_MODELS_CACHE["models"] = list(out)
+        return out
+    except Exception:
+        with _KIRO_MODELS_LOCK:
+            return list(_KIRO_MODELS_CACHE["models"])
 
 
 def _resolve_codex_home(account_id: str = "") -> Optional[str]:
@@ -1636,6 +1715,479 @@ def _run_pi_rpc_turn(
                 pass
 
 
+def _kiro_content_text(content: Any) -> str:
+    """Extract displayable text from ACP tool_call content blocks."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, dict):
+        ctype = str(content.get("type") or "")
+        if ctype == "content" and isinstance(content.get("content"), dict):
+            return _kiro_content_text(content["content"])
+        if ctype == "diff":
+            path = str(content.get("path") or "")
+            old_t = str(content.get("oldText") or "")
+            new_t = str(content.get("newText") or "")
+            header = f"diff: {path}".strip()
+            snippet = f"--- old\n{old_t[:2000]}\n+++ new\n{new_t[:2000]}" if (old_t or new_t) else ""
+            return f"{header}\n{snippet}".strip()
+        if ctype == "terminal":
+            return f"[terminal: {content.get('terminalId', '')}]"
+        if "text" in content:
+            return str(content.get("text") or "")
+        if "data" in content:
+            return f"[{ctype or 'data'}]"
+        return json.dumps(content, ensure_ascii=False)[:4000]
+    if isinstance(content, list):
+        parts = [_kiro_content_text(item) for item in content]
+        return "\n".join(p for p in parts if p)
+    return str(content)
+
+
+def _kiro_permission_option_id(options: List[Dict[str, Any]], allow: bool) -> Optional[str]:
+    """Select an ACP permission optionId, preferring allow_once to avoid persistent grants."""
+    preferred = ("allow_once", "allow_always") if allow else ("reject_once", "reject_always")
+    for kind in preferred:
+        for opt in options:
+            if not isinstance(opt, dict):
+                continue
+            oid = str(opt.get("optionId") or "").strip()
+            if oid and str(opt.get("kind") or "") == kind:
+                return oid
+    return None
+
+
+def _run_kiro_acp_turn(
+    *, chat: Dict[str, Any], assistant_msg: Dict[str, Any], model_id: str,
+    effort: str, access_mode: str, cwd: str, user_text: str,
+    attachments: List[Dict[str, Any]], skill_blocks: List[Dict[str, str]],
+    run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
+    checkpoint: Callable[..., None], status_event: Callable[[str], str],
+    save_chat_fn: Callable[[Dict[str, Any]], None],
+) -> Generator[str, None, None]:
+    """Run one turn against `kiro-cli acp --agent-engine=v3 --auth-method=cli`."""
+    kiro_exe = _resolve_kiro_command()
+    target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
+    cmd = [kiro_exe, *_KIRO_ACP_ARGS]
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+        cwd=target_cwd,
+        creationflags=_CREATE_NO_WINDOW,
+    )
+
+    msg_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+    stderr_buf: List[str] = []
+
+    def read_stdout() -> None:
+        try:
+            assert proc.stdout
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg_queue.put(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        finally:
+            msg_queue.put(None)
+
+    def read_stderr() -> None:
+        try:
+            assert proc.stderr
+            for line in proc.stderr:
+                if len(stderr_buf) < 40:
+                    stderr_buf.append(line.rstrip())
+        except Exception:
+            pass
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    threading.Thread(target=read_stderr, daemon=True).start()
+
+    stdin_lock = threading.Lock()
+    next_id = [1]
+
+    def send(payload: Dict[str, Any]) -> None:
+        with stdin_lock:
+            if not proc.stdin:
+                raise RuntimeError("Kiro ACP stdin closed.")
+            proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+
+    def rpc_send(method: str, params: Dict[str, Any]) -> int:
+        rid = next_id[0]
+        next_id[0] += 1
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        return rid
+
+    def wait_response(expected_id: int, timeout: float = 35.0) -> Dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if cancel_event.is_set():
+                raise RuntimeError("Cancelled by user.")
+            try:
+                msg = msg_queue.get(timeout=min(0.35, max(0.05, deadline - time.monotonic())))
+            except queue.Empty:
+                continue
+            if msg is None:
+                detail = "\n".join(stderr_buf[-8:])
+                raise RuntimeError(f"Kiro ACP exited unexpectedly. {detail}".strip())
+            if "method" in msg and "id" in msg:
+                # Unexpected server request during setup: cancel/decline cleanly.
+                send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "Busy initializing session"}})
+                continue
+            if msg.get("id") == expected_id and "method" not in msg:
+                if msg.get("error"):
+                    err = msg["error"]
+                    raise RuntimeError(str((err or {}).get("message") or err or "Kiro ACP error"))
+                return msg.get("result") or {}
+        raise TimeoutError(f"Timed out waiting for Kiro ACP response (id={expected_id}).")
+
+    def _append_text_segment(text: str) -> None:
+        if not text:
+            return
+        segs = assistant_msg.setdefault("segments", [])
+        if segs and segs[-1].get("type") == "text":
+            segs[-1]["text"] = segs[-1].get("text", "") + text
+        else:
+            segs.append({"type": "text", "text": text})
+
+    def _append_tool_segment(tc_id: str) -> None:
+        segs = assistant_msg.setdefault("segments", [])
+        if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+            segs.append({"type": "tool", "id": tc_id})
+
+    tool_by_id: Dict[str, Dict[str, Any]] = {}
+
+    def _ensure_tool(update: Dict[str, Any]) -> Dict[str, Any]:
+        tid = str(update.get("toolCallId") or f"kiro_{uuid.uuid4().hex[:8]}")
+        rec = tool_by_id.get(tid)
+        title = str(update.get("title") or "").strip()
+        kind = str(update.get("kind") or "").strip()
+        raw_input = update.get("rawInput")
+        if rec is None:
+            rec = {
+                "id": tid,
+                "name": title or (f"kiro_{kind}" if kind else "Kiro tool"),
+                "args": raw_input if isinstance(raw_input, dict) else ({"input": raw_input} if raw_input is not None else {}),
+                "status": "running",
+                "result": "",
+            }
+            tool_by_id[tid] = rec
+            assistant_msg["tool_calls"].append(rec)
+            _append_tool_segment(tid)
+        else:
+            if title:
+                rec["name"] = title
+            if isinstance(raw_input, dict) and raw_input:
+                rec["args"] = raw_input
+        return rec
+
+    def _set_config(sid: str, config_id: str, value: str) -> List[Dict[str, Any]]:
+        try:
+            rid = rpc_send("session/set_config_option", {"sessionId": sid, "configId": config_id, "value": value})
+            res = wait_response(rid, timeout=15.0)
+            opts = res.get("configOptions")
+            return opts if isinstance(opts, list) else []
+        except Exception:
+            return []
+
+    def _find_opt(config_options: List[Dict[str, Any]], config_id: str) -> Optional[Dict[str, Any]]:
+        for opt in config_options:
+            if isinstance(opt, dict) and opt.get("id") == config_id:
+                return opt
+        return None
+
+    try:
+        yield status_event("Connecting to Kiro ACP…")
+        init_id = rpc_send("initialize", {
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {"name": "terminal-tui-chat", "version": "1.0.0"},
+        })
+        wait_response(init_id, timeout=25.0)
+
+        existing_sid = str(chat.get("kiro_session_id") or "").strip()
+        session_id = ""
+        config_options: List[Dict[str, Any]] = []
+        loaded_existing = False
+
+        if existing_sid:
+            yield status_event("Resuming Kiro session…")
+            try:
+                load_id = rpc_send("session/load", {"sessionId": existing_sid, "cwd": target_cwd, "mcpServers": []})
+                load_res = wait_response(load_id, timeout=25.0)
+                session_id = existing_sid
+                opts = load_res.get("configOptions")
+                if isinstance(opts, list):
+                    config_options = opts
+                loaded_existing = True
+            except Exception:
+                session_id = ""
+                chat["kiro_session_id"] = ""
+
+        if not session_id:
+            yield status_event("Starting Kiro session…")
+            new_id = rpc_send("session/new", {"cwd": target_cwd, "mcpServers": []})
+            new_res = wait_response(new_id, timeout=30.0)
+            session_id = str(new_res.get("sessionId") or "").strip()
+            if not session_id:
+                raise RuntimeError("Kiro ACP did not return a sessionId.")
+            chat["kiro_session_id"] = session_id
+            opts = new_res.get("configOptions")
+            if isinstance(opts, list):
+                config_options = opts
+            save_chat_fn(chat)
+
+        # Configure access posture via Kiro's mode & autopilot options.
+        if access_mode == "read":
+            updated = _set_config(session_id, "mode", "plan")
+            if updated:
+                config_options = updated
+            updated = _set_config(session_id, "autopilot", "off")
+            if updated:
+                config_options = updated
+        else:
+            mode_opt = _find_opt(config_options, "mode")
+            if mode_opt and mode_opt.get("currentValue") == "plan":
+                updated = _set_config(session_id, "mode", "vibe")
+                if updated:
+                    config_options = updated
+            autopilot_val = "on" if access_mode == "full" else "off"
+            updated = _set_config(session_id, "autopilot", autopilot_val)
+            if updated:
+                config_options = updated
+
+        # Configure model (V3 applies model via session/set_config_option).
+        requested_model = model_id.strip()
+        if requested_model and requested_model != "default":
+            model_opt = _find_opt(config_options, "model")
+            current_model = str(model_opt.get("currentValue") or "") if model_opt else ""
+            if requested_model != current_model:
+                updated = _set_config(session_id, "model", requested_model)
+                if updated:
+                    config_options = updated
+
+        # Apply effortLevel only if Kiro advertises it for the active model.
+        effort_opt = _find_opt(config_options, "effortLevel")
+        if effort_opt and effort_opt.get("type") == "select":
+            desired = "none" if effort == "off" else effort
+            available = [str(o.get("value")) for o in (effort_opt.get("options") or []) if isinstance(o, dict) and o.get("value")]
+            if desired in available and desired != str(effort_opt.get("currentValue") or ""):
+                _set_config(session_id, "effortLevel", desired)
+
+        # Build ACP prompt content blocks.
+        prompt_parts: List[str] = []
+        if not loaded_existing and len(chat.get("messages") or []) > 2:
+            prior_lines: List[str] = []
+            if chat.get("summary"):
+                prior_lines.append(f"Conversation summary so far:\n{chat['summary']}")
+            for pm in (chat.get("messages") or [])[:-2][-12:]:
+                body = str(pm.get("content") or "").strip()
+                if body:
+                    role_lbl = "User" if pm.get("role") == "user" else "Assistant"
+                    prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
+            if prior_lines:
+                prompt_parts.append("Previous conversation context:\n\n" + "\n\n---\n\n".join(prior_lines))
+        for sk in skill_blocks:
+            prompt_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
+        for att in attachments:
+            if att.get("type") == "text" and att.get("content"):
+                prompt_parts.append(
+                    f"[Attached file: {att.get('name', 'file')}]\n````\n{att['content']}\n````"
+                )
+        if user_text:
+            prompt_parts.append(user_text)
+
+        prompt_blocks: List[Dict[str, Any]] = []
+        combined_text = "\n\n".join(prompt_parts).strip()
+        if combined_text:
+            prompt_blocks.append({"type": "text", "text": combined_text})
+        for att in attachments:
+            if att.get("type") != "image":
+                continue
+            img_data = str(att.get("data") or "")
+            img_path = str(att.get("path") or "")
+            if not img_data and img_path and os.path.isfile(img_path):
+                try:
+                    img_data = base64.b64encode(Path(img_path).read_bytes()).decode("ascii")
+                except OSError:
+                    img_data = ""
+            if img_data:
+                prompt_blocks.append({
+                    "type": "image",
+                    "data": img_data,
+                    "mimeType": str(att.get("mime") or "image/png"),
+                })
+        if not prompt_blocks:
+            prompt_blocks.append({"type": "text", "text": "Continue."})
+
+        prompt_id = rpc_send("session/prompt", {"sessionId": session_id, "prompt": prompt_blocks})
+        yield status_event(f"Kiro is thinking with {requested_model or 'auto'}…")
+
+        cancel_sent = False
+        while True:
+            if cancel_event.is_set() and not cancel_sent:
+                cancel_sent = True
+                try:
+                    send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}})
+                except Exception:
+                    pass
+            try:
+                msg = msg_queue.get(timeout=0.35)
+            except queue.Empty:
+                continue
+            if msg is None:
+                if not cancel_event.is_set():
+                    detail = "\n".join(stderr_buf[-8:])
+                    raise RuntimeError(f"Kiro ACP closed before finishing the turn. {detail}".strip())
+                break
+
+            method = str(msg.get("method") or "")
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+
+            # Final response to session/prompt
+            if not method and msg.get("id") == prompt_id:
+                if msg.get("error"):
+                    err = msg["error"]
+                    raise RuntimeError(str((err or {}).get("message") or err or "Kiro prompt failed."))
+                break
+
+            # Server -> client permission requests
+            if method == "session/request_permission" and "id" in msg:
+                req_id = msg["id"]
+                options = params.get("options") if isinstance(params.get("options"), list) else []
+                tc_info = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+
+                if access_mode == "full" or run_state.get("allow_all"):
+                    oid = _kiro_permission_option_id(options, allow=True)
+                    if oid:
+                        send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": {"outcome": "selected", "optionId": oid}}})
+                        continue
+                if access_mode == "read":
+                    oid = _kiro_permission_option_id(options, allow=False)
+                    if oid:
+                        send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": {"outcome": "selected", "optionId": oid}}})
+                    else:
+                        send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": {"outcome": "cancelled"}}})
+                    continue
+
+                # Ask mode (or full mode when Kiro only offered allow_always): ask user inline.
+                rec = _ensure_tool(tc_info) if tc_info else {
+                    "id": f"kiro_perm_{uuid.uuid4().hex[:8]}",
+                    "name": "Kiro permission",
+                    "args": {},
+                    "status": "running",
+                    "result": "",
+                }
+                if rec["id"] not in tool_by_id:
+                    tool_by_id[rec["id"]] = rec
+                    assistant_msg["tool_calls"].append(rec)
+                    _append_tool_segment(rec["id"])
+                approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                ev = threading.Event()
+                with _ACTIVE_RUNS_LOCK:
+                    run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                rec["status"] = "waiting_approval"
+                rec["approval_id"] = approval_id
+                checkpoint(force=True)
+                yield _sse("approval_required", {"run_id": run_id, "approval_id": approval_id, "tool_call": rec})
+                while not ev.wait(0.25):
+                    if cancel_event.is_set():
+                        break
+                with _ACTIVE_RUNS_LOCK:
+                    decision = run_state["approvals"].pop(approval_id, {"decision": "deny"}).get("decision")
+                allowed = decision == "allow" and not cancel_event.is_set()
+                oid = _kiro_permission_option_id(options, allow=allowed)
+                if cancel_event.is_set() or not oid:
+                    send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": {"outcome": "cancelled"}}})
+                else:
+                    send({"jsonrpc": "2.0", "id": req_id, "result": {"outcome": {"outcome": "selected", "optionId": oid}}})
+                rec["status"] = "running" if allowed else "denied"
+                rec.pop("approval_id", None)
+                if not allowed:
+                    rec["result"] = rec.get("result") or "Denied by user."
+                checkpoint(force=True)
+                yield _sse("tool_start" if allowed else "tool_result", rec)
+                continue
+
+            # Other unexpected server -> client requests
+            if method and "id" in msg:
+                send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"Unsupported client request: {method}"}})
+                continue
+
+            if method != "session/update":
+                continue
+
+            update = params.get("update") if isinstance(params.get("update"), dict) else {}
+            kind = str(update.get("sessionUpdate") or "")
+            if kind == "agent_message_chunk":
+                content = update.get("content") if isinstance(update.get("content"), dict) else {}
+                delta = str(content.get("text") or "") if content.get("type") == "text" else _kiro_content_text(content)
+                if delta:
+                    assistant_msg["content"] += delta
+                    _append_text_segment(delta)
+                    assistant_msg["status_text"] = ""
+                    checkpoint()
+                    yield _sse("token", {"text": delta})
+            elif kind == "agent_thought_chunk":
+                content = update.get("content") if isinstance(update.get("content"), dict) else {}
+                thought = str(content.get("text") or "").strip()
+                if thought:
+                    yield status_event(f"Thinking: {thought[:90]}")
+            elif kind in ("tool_call", "tool_call_update"):
+                rec = _ensure_tool(update)
+                status = str(update.get("status") or "").lower()
+                raw_out = update.get("rawOutput")
+                content_txt = _kiro_content_text(update.get("content"))
+                if content_txt:
+                    rec["result"] = content_txt[:24000]
+                elif raw_out is not None and raw_out != "":
+                    rec["result"] = (
+                        json.dumps(raw_out, ensure_ascii=False)[:24000]
+                        if isinstance(raw_out, (dict, list))
+                        else str(raw_out)[:24000]
+                    )
+                if status in ("completed", "done"):
+                    if rec.get("status") != "denied":
+                        rec["status"] = "done"
+                    checkpoint(force=True)
+                    yield _sse("tool_result", rec)
+                elif status in ("failed", "error"):
+                    if rec.get("status") != "denied":
+                        rec["status"] = "error"
+                    checkpoint(force=True)
+                    yield _sse("tool_result", rec)
+                else:
+                    if rec.get("status") != "waiting_approval":
+                        rec["status"] = "running"
+                    checkpoint(force=True)
+                    yield _sse("tool_start", rec)
+    finally:
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+            proc.wait(timeout=2)
+        except Exception:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+
 # ---------------------------------------------------------------------------
 # Gemini CLI Proxy Streaming Helpers
 # ---------------------------------------------------------------------------
@@ -1831,18 +2383,22 @@ def api_chat_models():
 
     codex_models = _list_codex_app_server_models(force=force_refresh, account_id=account_id)
     pi_models = _list_pi_models(force=force_refresh)
+    kiro_models = _list_kiro_models(force=force_refresh)
     enabled = _load_chat_config()["enabled_providers"]
     gemini_models = gemini_models if enabled["gemini"] else []
     codex_models = codex_models if enabled["codex"] else []
     pi_models = pi_models if enabled["pi"] else []
+    kiro_models = kiro_models if enabled["kiro"] else []
     return jsonify({
-        "models": gemini_models + codex_models + pi_models,
+        "models": gemini_models + codex_models + pi_models + kiro_models,
         "gemini": gemini_models,
         "codex": codex_models,
         "pi": pi_models,
+        "kiro": kiro_models,
         "enabled_providers": enabled,
         "codex_source": "app-server",
         "pi_source": "pi-cli",
+        "kiro_source": "kiro-acp",
     })
 
 
@@ -1909,6 +2465,8 @@ def api_chat_thread_detail(project: str, chat_id: str):
             if _provider_for_model(new_model) != _provider_for_model(old_model):
                 if _provider_for_model(old_model) == "pi":
                     chat["pi_session_id"] = ""
+                if _provider_for_model(old_model) == "kiro":
+                    chat["kiro_session_id"] = ""
             chat["model"] = new_model
         if "effort" in data and str(data["effort"]).lower() in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
             chat["effort"] = str(data["effort"]).lower()
@@ -1921,6 +2479,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["summary"] = ""
             chat["codex_thread_id"] = ""
             chat["pi_session_id"] = ""
+            chat["kiro_session_id"] = ""
             chat["context_tokens"] = 0
         if data.get("delete_message_id"):
             del_id = str(data["delete_message_id"])
@@ -1929,6 +2488,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
             if len(chat["messages"]) != before:
                 chat["codex_thread_id"] = ""
                 chat["pi_session_id"] = ""
+                chat["kiro_session_id"] = ""
         if data.get("truncate_from_id"):
             trunc_id = str(data["truncate_from_id"])
             msgs = chat.get("messages") or []
@@ -1937,6 +2497,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
                 chat["messages"] = msgs[:idx]
                 chat["codex_thread_id"] = ""
                 chat["pi_session_id"] = ""
+                chat["kiro_session_id"] = ""
         if isinstance(data.get("edit_message"), dict):
             em = data["edit_message"]
             em_id = str(em.get("id") or "")
@@ -1947,6 +2508,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
                     m["edited_at"] = _now_iso()
                     chat["codex_thread_id"] = ""
                     chat["pi_session_id"] = ""
+                    chat["kiro_session_id"] = ""
                     break
         _save_chat(chat)
 
@@ -2189,6 +2751,7 @@ def api_chat_stream():
             chat["messages"] = msgs[:idx]
             chat["codex_thread_id"] = ""
             chat["pi_session_id"] = ""
+            chat["kiro_session_id"] = ""
             rewrote_history = True
 
     if not user_text and not attachments_in and not referenced_files and not preserved_attachments:
@@ -2214,6 +2777,8 @@ def api_chat_stream():
     chat["enabled_tools"] = enabled_tools
     if _provider_for_model(model) != "pi":
         chat["pi_session_id"] = ""
+    if _provider_for_model(model) != "kiro":
+        chat["kiro_session_id"] = ""
 
     attachments: List[Dict[str, Any]] = []
     for att in attachments_in:
@@ -2283,7 +2848,8 @@ def api_chat_stream():
         started = time.time()
         is_codex = model.lower().startswith("codex:")
         is_pi = model.lower().startswith("pi:")
-        provider = "codex" if is_codex else ("pi" if is_pi else "gemini")
+        is_kiro = model.lower().startswith("kiro:")
+        provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
             "id": f"m_{uuid.uuid4().hex[:8]}",
             "role": "assistant",
@@ -2373,6 +2939,25 @@ def api_chat_stream():
                     attachments=attachments,
                     skill_blocks=skill_blocks,
                     codex_account_id=codex_account_id,
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
+                    save_chat_fn=_save_chat,
+                )
+            elif is_kiro:
+                kiro_model_id = model.split(":", 1)[1].strip()
+                yield from _run_kiro_acp_turn(
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model_id=kiro_model_id,
+                    effort=effort,
+                    access_mode=access_mode,
+                    cwd=proj["path"],
+                    user_text=user_text,
+                    attachments=attachments,
+                    skill_blocks=skill_blocks,
                     run_id=run_id,
                     run_state=run_state,
                     cancel_event=cancel_event,
@@ -2571,6 +3156,7 @@ def api_chat_stream():
                 "context_tokens": chat.get("context_tokens", 0),
                 "context_budget": cfg.get("context_budget_tokens", 128000),
                 "codex_thread_id": chat.get("codex_thread_id", ""),
+                "kiro_session_id": chat.get("kiro_session_id", ""),
                 "stopped": cancel_event.is_set(),
                 "title": chat["title"],
                 "usage": _load_usage_summary(),

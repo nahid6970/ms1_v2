@@ -158,6 +158,12 @@
     border: 1px solid rgba(217,70,239,.28);
 }
 
+.tchat-badge.kiro {
+    color: #d8b4fe;
+    background: rgba(144,70,255,.16);
+    border: 1px solid rgba(144,70,255,.35);
+}
+
 .tchat-thread-actions {
     position: absolute;
     top: 6px;
