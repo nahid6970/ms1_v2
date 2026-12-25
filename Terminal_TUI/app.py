@@ -1402,6 +1402,7 @@ def scan_projects():
             "category": category,
             "is_active": is_active,
             "pinned": pinned,
+            "orderLocked": bool(p.get("orderLocked", False)),
             "theme": theme,
             "cardTheme": card_theme,
             "bookmarks": bookmarks,
@@ -2509,9 +2510,19 @@ def api_projects_pin(project):
         return jsonify({"error": "Project not found"}), 404
 
     proj["pinned"] = bool(data["pinned"])
-    if proj["pinned"]:
-        projects.remove(proj)
-        projects.insert(0, proj)
+    save_projects_config(projects)
+    return jsonify(scan_projects())
+
+@app.route('/api/projects/<project>/order-lock', methods=['POST'])
+def api_projects_order_lock(project):
+    data = request.get_json(silent=True) or {}
+    if "locked" not in data:
+        return jsonify({"error": "Lock state is required"}), 400
+    projects = load_projects_config()
+    proj = next((p for p in projects if p["name"].casefold() == project.casefold()), None)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    proj["orderLocked"] = bool(data["locked"])
     save_projects_config(projects)
     return jsonify(scan_projects())
 

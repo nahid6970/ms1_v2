@@ -7240,35 +7240,9 @@ npm run build:app</pre>
                     const draggingCard = document.querySelector('.dragging');
                     if (!draggingCard) return;
                     
-                    const isDraggingPinned = draggingCard.dataset.pinned === 'true';
                     const afterElement = getDragAfterElement(container, e.clientY);
-                    
-                    // Find the first normal (unpinned) card in the list to act as the boundary
-                    const firstNormalCard = [...container.querySelectorAll('.project-card')].find(c => c !== draggingCard && c.dataset.pinned === 'false');
-                    
-                    if (isDraggingPinned) {
-                        // A pinned card can only be placed in the pinned section (above the first normal card)
-                        if (afterElement && afterElement.dataset.pinned === 'true') {
-                            container.insertBefore(draggingCard, afterElement);
-                        } else {
-                            if (firstNormalCard) {
-                                container.insertBefore(draggingCard, firstNormalCard);
-                            } else {
-                                container.appendChild(draggingCard);
-                            }
-                        }
-                    } else {
-                        // A normal card can only be placed in the normal section (at or below the first normal card)
-                        if (afterElement && afterElement.dataset.pinned === 'false') {
-                            container.insertBefore(draggingCard, afterElement);
-                        } else {
-                            if (firstNormalCard) {
-                                container.insertBefore(draggingCard, firstNormalCard);
-                            } else {
-                                container.appendChild(draggingCard);
-                            }
-                        }
-                    }
+                    if (afterElement) container.insertBefore(draggingCard, afterElement);
+                    else container.appendChild(draggingCard);
                 };
             }
 
@@ -7278,15 +7252,9 @@ npm run build:app</pre>
                 (p.category && p.category.toLowerCase().includes(searchQuery))
             ));
 
-            // Keep pinned workspaces above unpinned ones, then prioritize the active and running workspace.
+            // Preserve saved manual order; session state and favorite pin never change placement.
             filtered.sort((a, b) => {
-                if (a.pinned && !b.pinned) return -1;
-                if (b.pinned && !a.pinned) return 1;
-                if (a.name === activeProject && b.name !== activeProject) return -1;
-                if (b.name === activeProject && a.name !== activeProject) return 1;
-                if (a.is_active && !b.is_active) return -1;
-                if (!a.is_active && b.is_active) return 1;
-                return 0;
+                return projects.indexOf(a) - projects.indexOf(b);
             });
 
             if (filtered.length === 0) {
@@ -14597,9 +14565,10 @@ npm run build:app</pre>
 
             const visibleNameSet = new Set(visibleNames);
             const visibleOrder = [...visibleNames];
-            const newNames = projects.map(project =>
+            let newNames = projects.map(project =>
                 visibleNameSet.has(project.name) ? visibleOrder.shift() : project.name
             );
+            newNames = keepLockedWorkspaceSlots(newNames, projects.map(project => project.name));
             
             // Sync local projects array sorting
             const reordered = [];
@@ -14621,6 +14590,53 @@ npm run build:app</pre>
             } catch (err) {
                 console.error("Failed to save reordered list:", err);
             }
+        }
+
+        function keepLockedWorkspaceSlots(proposedNames, currentNames = projects.map(project => project.name)) {
+            const result = [...proposedNames];
+            projects.filter(project => project.orderLocked).forEach(project => {
+                const fixedIndex = currentNames.indexOf(project.name);
+                const movedIndex = result.indexOf(project.name);
+                if (fixedIndex < 0 || movedIndex < 0 || fixedIndex === movedIndex) return;
+                result.splice(movedIndex, 1);
+                result.splice(Math.min(fixedIndex, result.length), 0, project.name);
+            });
+            return result;
+        }
+
+        async function moveWorkspaceToIndex(projectName, index) {
+            const currentNames = projects.map(project => project.name);
+            const from = currentNames.indexOf(projectName);
+            if (from < 0) return;
+            const target = Math.max(0, Math.min(currentNames.length - 1, index));
+            const next = [...currentNames];
+            next.splice(from, 1);
+            next.splice(target, 0, projectName);
+            const finalNames = keepLockedWorkspaceSlots(next, currentNames);
+            await persistWorkspaceOrder(finalNames);
+        }
+
+        async function persistWorkspaceOrder(names) {
+            try {
+                const response = await fetch('/api/projects/reorder', {
+                    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({names})
+                });
+                if (!response.ok) throw new Error('Could not save workspace order.');
+                projects = await response.json();
+                localStorage.setItem('workspaces-order', JSON.stringify(projects.map(project => project.name)));
+                renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
+                updateWorkspaceSelectorDropdown(document.getElementById('workspace-dropdown-search')?.value.toLowerCase().trim() || '');
+            } catch (error) { console.error('Failed to save workspace order:', error); }
+        }
+
+        async function setWorkspaceOrderLocked(project) {
+            const response = await fetch(`/api/projects/${encodeURIComponent(project.name)}/order-lock`, {
+                method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({locked: !project.orderLocked})
+            });
+            if (!response.ok) return;
+            projects = await response.json();
+            renderSidebar(document.getElementById('search-input')?.value.toLowerCase().trim() || '');
+            updateWorkspaceSelectorDropdown(document.getElementById('workspace-dropdown-search')?.value.toLowerCase().trim() || '');
         }
 
         let appRestartInProgress = false;
@@ -15218,19 +15234,8 @@ npm run build:app</pre>
                     event.preventDefault();
                     event.dataTransfer.dropEffect = 'move';
                     const afterElement = getDragAfterElement(listEl, event.clientY);
-                    const firstNormalRow = [...listEl.querySelectorAll('[data-project-drag-row="true"]')]
-                        .find(row => row !== draggingRow && row.dataset.pinned === 'false');
-                    if (draggingRow.dataset.pinned === 'true') {
-                        if (afterElement && afterElement.dataset.pinned === 'true') listEl.insertBefore(draggingRow, afterElement);
-                        else if (firstNormalRow) listEl.insertBefore(draggingRow, firstNormalRow);
-                        else listEl.appendChild(draggingRow);
-                    } else if (afterElement && afterElement.dataset.pinned === 'false') {
-                        listEl.insertBefore(draggingRow, afterElement);
-                    } else if (firstNormalRow) {
-                        listEl.insertBefore(draggingRow, firstNormalRow);
-                    } else {
-                        listEl.appendChild(draggingRow);
-                    }
+                    if (afterElement) listEl.insertBefore(draggingRow, afterElement);
+                    else listEl.appendChild(draggingRow);
                 });
                 listEl.addEventListener('drop', event => {
                     if (listEl.querySelector('.workspace-selector-project-option.dragging')) event.preventDefault();
@@ -15248,14 +15253,7 @@ npm run build:app</pre>
                 (proj.category && proj.category.toLowerCase().includes(filterText))
             ));
 
-            // Active/running workspaces first
-            filtered.sort((a, b) => {
-                if (a.name === activeProject && b.name !== activeProject) return -1;
-                if (b.name === activeProject && a.name !== activeProject) return 1;
-                if (a.is_active && !b.is_active) return -1;
-                if (!a.is_active && b.is_active) return 1;
-                return 0;
-            });
+            filtered.sort((a, b) => projects.indexOf(a) - projects.indexOf(b));
             
             if (filtered.length === 0) {
                 const emptyMsg = document.createElement('div');
@@ -15367,11 +15365,6 @@ npm run build:app</pre>
             }
             
             projects.sort((a, b) => {
-                // Rule 1: Pinned projects go first
-                if (a.pinned && !b.pinned) return -1;
-                if (!a.pinned && b.pinned) return 1;
-                
-                // Rule 2: Custom order
                 if (Array.isArray(order) && order.length > 0) {
                     const idxA = order.indexOf(a.name);
                     const idxB = order.indexOf(b.name);
@@ -17418,9 +17411,22 @@ npm run build:app</pre>
                 menu.appendChild(button);
             };
 
-            addAction(proj.pinned ? 'Unpin workspace' : 'Pin workspace', proj.pinned ? '#fbbf24' : 'var(--text-secondary)',
-                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l1 5 3 3v2H5v-2l3-3 1-5Z"/><path d="M12 13v8"/></svg>',
-                () => togglePinProject(proj));
+            addAction(proj.orderLocked ? 'Unlock position' : 'Lock position', proj.orderLocked ? '#fbbf24' : 'var(--text-secondary)',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>',
+                () => setWorkspaceOrderLocked(proj));
+
+            addAction('Move to top', '#a78bfa',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6M5 21h14"/></svg>',
+                () => moveWorkspaceToIndex(proj.name, 0));
+            addAction('Move to bottom', '#a78bfa',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m6-6-6 6-6-6M5 3h14"/></svg>',
+                () => moveWorkspaceToIndex(proj.name, projects.length - 1));
+            addAction('Move to position', '#a78bfa',
+                '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="16" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="11" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>',
+                () => {
+                    const requested = Number.parseInt(prompt(`Move “${proj.name}” to position 1–${projects.length}:`, String(projects.indexOf(proj) + 1)), 10);
+                    if (Number.isInteger(requested) && requested >= 1 && requested <= projects.length) moveWorkspaceToIndex(proj.name, requested - 1);
+                });
 
             addAction('Customize workspace', '#60a5fa',
                 '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="15" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="10" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>',
