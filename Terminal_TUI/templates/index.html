@@ -7126,8 +7126,8 @@ npm run build:app</pre>
             const dot = document.createElement('span');
             dot.className = 'workspace-icon-fallback-dot';
             const swatchColor = compactTheme?.dotColor;
-            const dotColor = project.is_active ? (swatchColor || '#10b981') : (swatchColor || 'rgba(148,163,184,0.38)');
-            dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};opacity:${swatchColor && !project.is_active && !compactTheme?.tintColor ? '.55' : '1'};${project.is_active ? `box-shadow:0 0 5px ${dotColor};` : ''}`;
+            const dotColor = project.is_active ? '#10b981' : (swatchColor || 'rgba(148,163,184,0.38)');
+            dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};opacity:${swatchColor && !project.is_active && !compactTheme?.tintColor ? '.55' : '1'};${project.is_active ? 'box-shadow:0 0 5px #10b981;' : ''}`;
             button.appendChild(dot);
             if (project.iconPath) {
                 const image = document.createElement('img');
@@ -7139,7 +7139,12 @@ npm run build:app</pre>
                 image.style.cssText = 'display:block;width:16px;height:16px;object-fit:contain;border-radius:3px;';
                 image.onerror = () => { image.remove(); dot.style.display = ''; };
                 button.appendChild(image);
-                dot.style.display = 'none';
+                if (project.is_active) {
+                    dot.style.cssText = 'position:absolute;width:6px;height:6px;right:0;bottom:0;border:1px solid var(--bg-sidebar);border-radius:50%;background:#10b981;box-shadow:0 0 5px #10b981;';
+                    button.style.position = 'relative';
+                } else {
+                    dot.style.display = 'none';
+                }
             }
             return button;
         }
@@ -7266,10 +7271,7 @@ npm run build:app</pre>
                 return;
             }
 
-            filtered.forEach((proj, index) => {
-                if (index > 0 && (filtered[index - 1].is_active || filtered[index - 1].name === activeProject) && !proj.is_active && proj.name !== activeProject) {
-                    container.appendChild(createInactiveWorkspacesSeparator('workspace-sidebar-inactive-workspaces-separator'));
-                }
+            filtered.forEach((proj) => {
                 const card = document.createElement('div');
                 card.className = `project-card ${activeProject === proj.name ? 'active' : ''} ${proj.is_active ? 'running' : ''}`;
                 
@@ -15265,10 +15267,7 @@ npm run build:app</pre>
                 return;
             }
             
-            filtered.forEach((proj, index) => {
-                if (index > 0 && filtered[index - 1].is_active && !proj.is_active) {
-                    listEl.appendChild(createInactiveWorkspacesSeparator('workspace-dropdown-inactive-workspaces-separator'));
-                }
+            filtered.forEach((proj) => {
                 const isCurrent = proj.name === activeProject;
                 const ct = proj.cardTheme;
                 const accent = ct && ct.accentColor ? ct.accentColor : null;
