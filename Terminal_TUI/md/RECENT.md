@@ -2,7 +2,7 @@
 ## [2026-12-25] - Add Running Projects Filter
 
 - Added a synchronized Running filter to the sidebar and workspace dropdown project filters.
-- It shows projects with active sessions and the currently selected workspace.
+- It appears second, after All, and shows projects with active sessions plus the currently selected workspace.
 
 **Files Modified:** `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
 
