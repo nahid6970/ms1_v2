@@ -1802,6 +1802,7 @@ def api_chat_models():
         "gemini": gemini_models,
         "codex": codex_models,
         "pi": pi_models,
+        "enabled_providers": enabled,
         "codex_source": "app-server",
         "pi_source": "pi-cli",
     })

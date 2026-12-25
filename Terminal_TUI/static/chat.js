@@ -16,6 +16,7 @@
         geminiModels: [],
         codexModels: [],
         piModels: [],
+        enabledProviders: { gemini: true, codex: true, pi: true },
         toolsCatalog: [],
         skills: [],
         usage: null,
@@ -31,7 +32,10 @@
         acMode: null,           // '@' | '$' | '/'
         acRange: null,          // {start, end}
         // ChatBOX-style dropdown & model picker state
-        selectedModel: 'gemini-4-hydrogen',
+        selectedModel: (() => {
+            try { return localStorage.getItem('tui-chat-last-model') || 'gemini-4-hydrogen'; }
+            catch (_) { return 'gemini-4-hydrogen'; }
+        })(),
         selectedEffort: 'medium',
         selectedAccessMode: 'full',
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
@@ -333,6 +337,8 @@
             state.codexModels = data.codex || [];
             state.piModels = data.pi || [];
             state.models = data.models || [];
+            state.enabledProviders = data.enabled_providers || state.enabledProviders;
+            await ensureActiveModelProviderEnabled();
             renderModelSelect();
         } catch (_) {}
     }
@@ -383,6 +389,10 @@
             const savedId = localStorage.getItem('tui-chat-last-' + projName);
             const pick = state.chats.find(c => c.id === savedId) || state.chats[0];
             if (pick) {
+                if (pick.model) {
+                    state.selectedModel = pick.model;
+                    updateComposerMeta();
+                }
                 await openChatThread(pick.id);
             } else {
                 state.activeChat = null;
@@ -402,6 +412,10 @@
         if (!res.ok) return;
         const data = await res.json();
         state.activeChat = data.chat;
+        if (data.chat?.model) {
+            state.selectedModel = data.chat.model;
+            try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
+        }
         state.attachments = [];
         state.referencedFiles = [];
         state.referencedSkills = [];
@@ -429,6 +443,11 @@
         if (!res.ok) return;
         const data = await res.json();
         state.activeChat = data.chat;
+        if (data.chat?.model) {
+            state.selectedModel = data.chat.model;
+            try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
+        }
+        await ensureActiveModelProviderEnabled();
         state.contextBudget = data.context_budget || state.contextBudget;
         try { localStorage.setItem('tui-chat-last-' + state.project, chatId); } catch (_) {}
         renderThreadList();
@@ -596,8 +615,26 @@
         updateComposerMeta();
     }
 
+    async function ensureActiveModelProviderEnabled() {
+        const current = state.activeChat?.model || state.selectedModel;
+        if (!current) return;
+        const provider = current.toLowerCase().startsWith('codex:') ? 'codex' : (current.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
+        if (state.enabledProviders[provider] !== false) return;
+        const fallback = state.models[0]?.val;
+        if (!fallback) return;
+        state.selectedModel = fallback;
+        if (state.activeChat) {
+            state.activeChat.model = fallback;
+            await patchActiveChat({ model: fallback });
+        } else {
+            try { localStorage.setItem('tui-chat-last-model', fallback); } catch (_) {}
+        }
+        updateComposerMeta();
+    }
+
     function selectModelById(modelId) {
         state.selectedModel = modelId;
+        try { localStorage.setItem('tui-chat-last-model', modelId); } catch (_) {}
         if (state.activeChat) {
             patchActiveChat({ model: modelId });
         } else {
@@ -854,7 +891,22 @@
         const usagePill = $('tchat-usage-pill');
         const toolsBtn = $('tchat-tools-btn');
 
-        const selectedModel = chat?.model || state.selectedModel || '';
+        let selectedModel = chat?.model || state.selectedModel || '';
+        const selectedProviderKey = selectedModel.toLowerCase().startsWith('codex:') ? 'codex' : (selectedModel.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
+        if (state.enabledProviders[selectedProviderKey] === false) {
+            const fallback = state.models[0]?.val;
+            if (fallback) {
+                selectedModel = fallback;
+                state.selectedModel = fallback;
+                if (chat && chat.model !== fallback) {
+                    chat.model = fallback;
+                    fetch(`/api/chat/projects/${encodeURIComponent(state.project || '')}/threads/${encodeURIComponent(chat.id)}`, {
+                        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ model: fallback }),
+                    }).catch(() => {});
+                }
+            }
+        }
         const selectedEffort = chat?.effort || state.selectedEffort || 'medium';
         const selectedMode = chat?.access_mode || state.selectedAccessMode || 'full';
         const selectedProvider = selectedModel.toLowerCase().startsWith('codex:') ? 'codex' : (selectedModel.toLowerCase().startsWith('pi:') ? 'pi' : 'gemini');
