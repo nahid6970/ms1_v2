@@ -1178,6 +1178,7 @@ def _run_codex_app_server_turn(
     checkpoint: Callable[..., None],
     status_event: Callable[[str], str],
     save_chat_fn: Callable[[Dict[str, Any]], None],
+    user_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> Generator[str, None, None]:
     """Run one turn directly against `codex --no-daemon app-server --listen stdio://`."""
     cmd = _resolve_codex_command()
@@ -1334,18 +1335,49 @@ def _run_codex_app_server_turn(
 
         # Build UserInput array (native text + localImage for attached images)
         inputs: List[Dict[str, Any]] = []
-        text_chunks: List[str] = []
-        for att in attachments:
-            if att.get("type") == "text" and att.get("content"):
-                text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
-            elif att.get("type") == "image":
+        has_inline_imgs = bool(user_segments and any(isinstance(s, dict) and s.get("type") == "image" for s in user_segments))
+        if has_inline_imgs:
+            file_chunks: List[str] = []
+            for att in attachments:
+                if att.get("type") == "text" and att.get("content"):
+                    file_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
+            if file_chunks:
+                inputs.append({"type": "text", "text": "\n\n".join(file_chunks)})
+            used_att_idxs = set()
+            for seg in user_segments or []:
+                if not isinstance(seg, dict):
+                    continue
+                if seg.get("type") == "text":
+                    t = str(seg.get("text") or "")
+                    if t:
+                        inputs.append({"type": "text", "text": t})
+                elif seg.get("type") == "image":
+                    idx = seg.get("index")
+                    if isinstance(idx, int) and 0 <= idx < len(attachments):
+                        att = attachments[idx]
+                        used_att_idxs.add(idx)
+                        img_path = str(att.get("path") or "")
+                        if att.get("type") == "image" and img_path and os.path.isfile(img_path):
+                            inputs.append({"type": "localImage", "path": img_path})
+            for idx, att in enumerate(attachments):
+                if idx in used_att_idxs or att.get("type") != "image":
+                    continue
                 img_path = str(att.get("path") or "")
                 if img_path and os.path.isfile(img_path):
                     inputs.append({"type": "localImage", "path": img_path})
-        if user_text:
-            text_chunks.append(user_text)
-        if text_chunks:
-            inputs.insert(0, {"type": "text", "text": "\n\n".join(text_chunks)})
+        else:
+            text_chunks: List[str] = []
+            for att in attachments:
+                if att.get("type") == "text" and att.get("content"):
+                    text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
+                elif att.get("type") == "image":
+                    img_path = str(att.get("path") or "")
+                    if img_path and os.path.isfile(img_path):
+                        inputs.append({"type": "localImage", "path": img_path})
+            if user_text:
+                text_chunks.append(user_text)
+            if text_chunks:
+                inputs.insert(0, {"type": "text", "text": "\n\n".join(text_chunks)})
         if not inputs:
             inputs = [{"type": "text", "text": "Continue."}]
 
@@ -1643,6 +1675,7 @@ def _run_pi_rpc_turn(
     auto_continue_truncated: bool, auto_continue_overload: bool,
     run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
     checkpoint: Callable[..., None], status_event: Callable[[str], str],
+    user_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> Generator[str, None, None]:
     """Run a persistent Pi agent session using its documented JSONL RPC protocol."""
     try:
@@ -1771,25 +1804,72 @@ def _run_pi_rpc_turn(
                     f"[Attached file: {attachment.get('name', 'file')}]\n````\n"
                     f"{attachment['content']}\n````"
                 )
-        if user_text:
-            prompt_parts.append(user_text)
-        prompt = "\n\n".join(prompt_parts).strip() or "Continue."
         images: List[Dict[str, str]] = []
-        for attachment in attachments:
-            if attachment.get("type") != "image":
-                continue
-            image_data = str(attachment.get("data") or "")
-            image_path = str(attachment.get("path") or "")
-            if not image_data and image_path and os.path.isfile(image_path):
-                try:
-                    image_data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
-                except OSError:
-                    image_data = ""
-            if image_data:
-                images.append({
+        has_inline_imgs = bool(user_segments and any(isinstance(s, dict) and s.get("type") == "image" for s in user_segments))
+        if has_inline_imgs:
+            def _load_pi_image(att: Dict[str, Any]) -> Optional[Dict[str, str]]:
+                if att.get("type") != "image":
+                    return None
+                image_data = str(att.get("data") or "")
+                image_path = str(att.get("path") or "")
+                if not image_data and image_path and os.path.isfile(image_path):
+                    try:
+                        image_data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+                    except OSError:
+                        image_data = ""
+                if not image_data:
+                    return None
+                return {
                     "type": "image", "data": image_data,
-                    "mimeType": str(attachment.get("mime") or "image/png"),
-                })
+                    "mimeType": str(att.get("mime") or "image/png"),
+                }
+
+            used_att_idxs = set()
+            inline_text_parts: List[str] = []
+            for seg in user_segments or []:
+                if not isinstance(seg, dict):
+                    continue
+                if seg.get("type") == "text":
+                    t = str(seg.get("text") or "")
+                    if t:
+                        inline_text_parts.append(t)
+                elif seg.get("type") == "image":
+                    idx = seg.get("index")
+                    if isinstance(idx, int) and 0 <= idx < len(attachments):
+                        used_att_idxs.add(idx)
+                        loaded = _load_pi_image(attachments[idx])
+                        if loaded:
+                            images.append(loaded)
+                            inline_text_parts.append(f"[Image {len(images)}]")
+            for idx, attachment in enumerate(attachments):
+                if idx in used_att_idxs:
+                    continue
+                loaded = _load_pi_image(attachment)
+                if loaded:
+                    images.append(loaded)
+                    inline_text_parts.append(f"[Image {len(images)}]")
+            combined_inline = "".join(inline_text_parts).strip()
+            if combined_inline:
+                prompt_parts.append(combined_inline)
+        else:
+            if user_text:
+                prompt_parts.append(user_text)
+            for attachment in attachments:
+                if attachment.get("type") != "image":
+                    continue
+                image_data = str(attachment.get("data") or "")
+                image_path = str(attachment.get("path") or "")
+                if not image_data and image_path and os.path.isfile(image_path):
+                    try:
+                        image_data = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+                    except OSError:
+                        image_data = ""
+                if image_data:
+                    images.append({
+                        "type": "image", "data": image_data,
+                        "mimeType": str(attachment.get("mime") or "image/png"),
+                    })
+        prompt = "\n\n".join(prompt_parts).strip() or "Continue."
 
         prompt_req = f"prompt_{uuid.uuid4().hex[:8]}"
         send({"id": prompt_req, "type": "prompt", "message": prompt, **({"images": images} if images else {})})
@@ -2039,6 +2119,7 @@ def _run_kiro_acp_turn(
     run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
     checkpoint: Callable[..., None], status_event: Callable[[str], str],
     save_chat_fn: Callable[[Dict[str, Any]], None],
+    user_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> Generator[str, None, None]:
     """Run one turn against `kiro-cli acp --agent-engine=v3 --auth-method=cli`."""
     kiro_exe = _resolve_kiro_command()
@@ -2279,16 +2360,11 @@ def _run_kiro_acp_turn(
                 prompt_parts.append(
                     f"[Attached file: {att.get('name', 'file')}]\n````\n{att['content']}\n````"
                 )
-        if user_text:
-            prompt_parts.append(user_text)
-
         prompt_blocks: List[Dict[str, Any]] = []
-        combined_text = "\n\n".join(prompt_parts).strip()
-        if combined_text:
-            prompt_blocks.append({"type": "text", "text": combined_text})
-        for att in attachments:
+        has_inline_imgs = bool(user_segments and any(isinstance(s, dict) and s.get("type") == "image" for s in user_segments))
+        def _load_kiro_image(att: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if att.get("type") != "image":
-                continue
+                return None
             img_data = str(att.get("data") or "")
             img_path = str(att.get("path") or "")
             if not img_data and img_path and os.path.isfile(img_path):
@@ -2296,12 +2372,49 @@ def _run_kiro_acp_turn(
                     img_data = base64.b64encode(Path(img_path).read_bytes()).decode("ascii")
                 except OSError:
                     img_data = ""
-            if img_data:
-                prompt_blocks.append({
-                    "type": "image",
-                    "data": img_data,
-                    "mimeType": str(att.get("mime") or "image/png"),
-                })
+            if not img_data:
+                return None
+            return {
+                "type": "image",
+                "data": img_data,
+                "mimeType": str(att.get("mime") or "image/png"),
+            }
+
+        if has_inline_imgs:
+            prefix_text = "\n\n".join(prompt_parts).strip()
+            if prefix_text:
+                prompt_blocks.append({"type": "text", "text": prefix_text})
+            used_att_idxs = set()
+            for seg in user_segments or []:
+                if not isinstance(seg, dict):
+                    continue
+                if seg.get("type") == "text":
+                    t = str(seg.get("text") or "")
+                    if t:
+                        prompt_blocks.append({"type": "text", "text": t})
+                elif seg.get("type") == "image":
+                    idx = seg.get("index")
+                    if isinstance(idx, int) and 0 <= idx < len(attachments):
+                        used_att_idxs.add(idx)
+                        loaded = _load_kiro_image(attachments[idx])
+                        if loaded:
+                            prompt_blocks.append(loaded)
+            for idx, att in enumerate(attachments):
+                if idx in used_att_idxs:
+                    continue
+                loaded = _load_kiro_image(att)
+                if loaded:
+                    prompt_blocks.append(loaded)
+        else:
+            if user_text:
+                prompt_parts.append(user_text)
+            combined_text = "\n\n".join(prompt_parts).strip()
+            if combined_text:
+                prompt_blocks.append({"type": "text", "text": combined_text})
+            for att in attachments:
+                loaded = _load_kiro_image(att)
+                if loaded:
+                    prompt_blocks.append(loaded)
         if not prompt_blocks:
             prompt_blocks.append({"type": "text", "text": "Continue."})
 
@@ -2501,20 +2614,60 @@ def _messages_to_gemini_contents(messages: List[Dict[str, Any]]) -> List[Dict[st
         if role == "user":
             parts: List[Dict[str, Any]] = []
             text = str(msg.get("content") or "")
-            for att in msg.get("attachments") or []:
-                if att.get("type") == "text" and att.get("content"):
-                    parts.append({
-                        "text": f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```"
-                    })
-                elif att.get("type") == "image" and att.get("data"):
-                    parts.append({
-                        "inlineData": {
-                            "mimeType": att.get("mime") or "image/png",
-                            "data": att["data"],
-                        }
-                    })
-            if text:
-                parts.append({"text": text})
+            atts = msg.get("attachments") or []
+            segs = msg.get("segments") or []
+            has_inline_imgs = bool(segs and any(isinstance(s, dict) and s.get("type") == "image" for s in segs))
+            if has_inline_imgs:
+                for att in atts:
+                    if att.get("type") == "text" and att.get("content"):
+                        parts.append({
+                            "text": f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```"
+                        })
+                used_idxs = set()
+                for seg in segs:
+                    if not isinstance(seg, dict):
+                        continue
+                    if seg.get("type") == "text":
+                        t = str(seg.get("text") or "")
+                        if t:
+                            parts.append({"text": t})
+                    elif seg.get("type") == "image":
+                        idx = seg.get("index")
+                        if isinstance(idx, int) and 0 <= idx < len(atts):
+                            used_idxs.add(idx)
+                            att = atts[idx]
+                            if att.get("type") == "image" and att.get("data"):
+                                parts.append({
+                                    "inlineData": {
+                                        "mimeType": att.get("mime") or "image/png",
+                                        "data": att["data"],
+                                    }
+                                })
+                for idx, att in enumerate(atts):
+                    if idx in used_idxs:
+                        continue
+                    if att.get("type") == "image" and att.get("data"):
+                        parts.append({
+                            "inlineData": {
+                                "mimeType": att.get("mime") or "image/png",
+                                "data": att["data"],
+                            }
+                        })
+            else:
+                for att in atts:
+                    if att.get("type") == "text" and att.get("content"):
+                        parts.append({
+                            "text": f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```"
+                        })
+                    elif att.get("type") == "image" and att.get("data"):
+                        parts.append({
+                            "inlineData": {
+                                "mimeType": att.get("mime") or "image/png",
+                                "data": att["data"],
+                            }
+                        })
+                if text:
+                    parts.append({"text": text})
             if parts:
                 contents.append({"role": "user", "parts": parts})
         elif role == "assistant":
@@ -3324,6 +3477,7 @@ def api_chat_stream():
     chat_id = str(data.get("chat_id") or "")
     user_text = str(data.get("message") or "").strip()
     attachments_in = data.get("attachments") or []
+    segments_in = data.get("segments") if isinstance(data.get("segments"), list) else []
     referenced_files = data.get("referenced_files") or []
     referenced_skills = data.get("referenced_skills") or []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
@@ -3342,6 +3496,7 @@ def api_chat_stream():
 
     rewrote_history = False
     preserved_attachments: List[Dict[str, Any]] = []
+    preserved_segments: List[Dict[str, Any]] = []
     if replace_from_id:
         msgs = chat.get("messages") or []
         idx = next((i for i, m in enumerate(msgs) if m.get("id") == replace_from_id), -1)
@@ -3349,6 +3504,8 @@ def api_chat_stream():
             old_msg = msgs[idx]
             if old_msg.get("role") == "user" and not attachments_in:
                 preserved_attachments = [a for a in (old_msg.get("attachments") or []) if isinstance(a, dict)]
+                if not segments_in and isinstance(old_msg.get("segments"), list):
+                    preserved_segments = [s for s in old_msg["segments"] if isinstance(s, dict)]
             chat["messages"] = msgs[:idx]
             chat["codex_thread_id"] = ""
             chat["pi_session_id"] = ""
@@ -3419,6 +3576,21 @@ def api_chat_stream():
         if sk:
             skill_blocks.append({"name": sk["name"], "content": sk["content"]})
 
+    user_segments: List[Dict[str, Any]] = []
+    raw_segments = segments_in if segments_in else preserved_segments
+    if raw_segments and any(isinstance(s, dict) and s.get("type") == "image" for s in raw_segments):
+        for seg in raw_segments:
+            if not isinstance(seg, dict):
+                continue
+            if seg.get("type") == "text":
+                t = str(seg.get("text") or "")
+                if t:
+                    user_segments.append({"type": "text", "text": t})
+            elif seg.get("type") == "image":
+                s_idx = seg.get("index")
+                if isinstance(s_idx, int) and 0 <= s_idx < len(attachments):
+                    user_segments.append({"type": "image", "index": s_idx})
+
     user_msg = {
         "id": f"m_{uuid.uuid4().hex[:8]}",
         "role": "user",
@@ -3430,6 +3602,8 @@ def api_chat_stream():
         "skills": [s["name"] for s in skill_blocks],
         "created_at": _now_iso(),
     }
+    if user_segments:
+        user_msg["segments"] = user_segments
     chat["messages"].append(user_msg)
     if chat.get("title") in ("", "New chat") and user_text:
         chat["title"] = _extract_auto_title(user_text)
@@ -3559,6 +3733,7 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     save_chat_fn=_save_chat,
+                    user_segments=user_segments or None,
                 )
             elif is_kiro:
                 kiro_model_id = model.split(":", 1)[1].strip()
@@ -3578,6 +3753,7 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     save_chat_fn=_save_chat,
+                    user_segments=user_segments or None,
                 )
             elif is_pi:
                 pi_model_ref = model.split(":", 1)[1].strip()
@@ -3604,6 +3780,7 @@ def api_chat_stream():
                     cancel_event=cancel_event,
                     checkpoint=checkpoint,
                     status_event=status_event,
+                    user_segments=user_segments or None,
                 )
             else:
                 get_proxy = _DEPS.get("get_gemini_proxy_config")

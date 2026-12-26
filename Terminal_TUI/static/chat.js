@@ -504,7 +504,7 @@
         const seq = ++state.openChatSeq;
         persistComposerDraft();
         const input = $('tchat-input');
-        const carriedDraft = input?.value || '';
+        const carriedDraft = getComposerDraftRaw();
         const model = state.activeChat?.model || state.selectedModel || undefined;
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
@@ -520,7 +520,7 @@
             restoreComposerDraft(data.chat?.id);
         } else {
             setComposerDraftContext(state.project, data.chat?.id);
-            if (input) input.value = carriedDraft;
+            applyComposerDraftRaw(carriedDraft);
             persistComposerDraft();
             autoResizeInput();
             updateAC();
@@ -684,7 +684,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
             }
         }
     }
@@ -710,8 +710,7 @@
             state.activeChat = data.chat;
             state.editingMsgId = null;
             setComposerDraftContext(state.project, data.chat.id);
-            const input = $('tchat-input');
-            if (input) input.value = '';
+            clearComposerEditor();
             persistComposerDraft();
             autoResizeInput();
             updateAC();
@@ -747,8 +746,7 @@
         if (state.activeChat && state.activeChat.id === chatId) {
             state.activeChat = null;
             setComposerDraftContext(state.project, null);
-            const input = $('tchat-input');
-            if (input) input.value = '';
+            clearComposerEditor();
             persistComposerDraft();
             autoResizeInput();
         }
@@ -1602,17 +1600,57 @@
         }
 
         if (m.role === 'user') {
+            const atts = m.attachments || [];
+            const segs = Array.isArray(m.segments) ? m.segments : [];
+            const hasInlineImgs = segs.some(s => s && s.type === 'image');
             const imgParts = [];
             const chipParts = [];
-            (m.attachments || []).forEach(a => {
-                const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
-                if (src) {
-                    imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
-                } else {
-                    chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
-                }
-            });
+            if (!hasInlineImgs) {
+                atts.forEach(a => {
+                    const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
+                    if (src) {
+                        imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                    } else {
+                        chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                    }
+                });
+            } else {
+                atts.forEach(a => {
+                    if (a.type !== 'image') {
+                        chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                    }
+                });
+            }
             (m.skills || []).forEach(s => chipParts.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
+            let bubbleHtml = '';
+            if (hasInlineImgs) {
+                const usedIdxs = new Set();
+                const parts = segs.map(s => {
+                    if (!s) return '';
+                    if (s.type === 'text') return escHtml(s.text || '');
+                    if (s.type === 'image') {
+                        const att = atts[s.index];
+                        if (att) {
+                            usedIdxs.add(s.index);
+                            const src = imageSrcFromAtt(att);
+                            if (src) {
+                                return `<img class="tchat-msg-inline-img" src="${escHtml(src)}" alt="${escHtml(att.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(att.name || 'Preview image')}" />`;
+                            }
+                        }
+                    }
+                    return '';
+                });
+                atts.forEach((a, idx) => {
+                    if (usedIdxs.has(idx) || a.type !== 'image') return;
+                    const src = imageSrcFromAtt(a);
+                    if (src) {
+                        parts.push(`<img class="tchat-msg-inline-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                    }
+                });
+                bubbleHtml = `<div class="tchat-msg-bubble has-inline-imgs">${parts.join('')}</div>`;
+            } else if (m.content) {
+                bubbleHtml = `<div class="tchat-msg-bubble">${escHtml(m.content)}</div>`;
+            }
             const actionsHtml = !isActiveChatStreaming() && m.id ? `
                 <div class="tchat-msg-actions">
                     <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
@@ -1625,7 +1663,7 @@
                 <div class="tchat-msg user" data-msg-id="${escHtml(m.id || '')}">
                     ${imgParts.length ? `<div class="tchat-msg-imgs">${imgParts.join('')}</div>` : ''}
                     ${chipParts.length ? `<div class="tchat-chips">${chipParts.join('')}</div>` : ''}
-                    ${m.content ? `<div class="tchat-msg-bubble">${escHtml(m.content)}</div>` : ''}
+                    ${bubbleHtml}
                     <div class="tchat-msg-meta">
                         ${m.edited_at ? '<span>edited</span>' : ''}
                         ${actionsHtml}
@@ -1759,6 +1797,297 @@
         return `tui-chat-draft:${encodeURIComponent(project)}:${encodeURIComponent(chatId || 'new')}`;
     }
 
+    // ------------------------------------------------------------------
+    // Contenteditable Composer (Inline Image Chips)
+    // ------------------------------------------------------------------
+
+    const inlineAttMap = new Map();
+    let inlineAttSeq = 0;
+
+    function createInlineImgChip(att) {
+        const uid = 'iatt_' + (++inlineAttSeq);
+        inlineAttMap.set(uid, { ...att });
+        const chip = document.createElement('span');
+        chip.className = 'tchat-inline-img';
+        chip.setAttribute('contenteditable', 'false');
+        chip.dataset.attUid = uid;
+        const src = imageSrcFromAtt(att);
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = att.name || 'image';
+        img.title = att.name || 'image';
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'tchat-inline-img-rm';
+        rm.title = 'Remove image';
+        rm.setAttribute('aria-label', 'Remove image');
+        rm.textContent = '×';
+        rm.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            inlineAttMap.delete(uid);
+            chip.remove();
+            cleanupEditorIfEmpty();
+            persistComposerDraft();
+            autoResizeInput();
+        });
+        chip.appendChild(img);
+        chip.appendChild(rm);
+        return chip;
+    }
+
+    function cleanupEditorIfEmpty() {
+        const input = $('tchat-input');
+        if (!input) return;
+        const hasChips = !!input.querySelector('.tchat-inline-img');
+        if (!hasChips) {
+            const raw = input.textContent || '';
+            if (!raw.length && input.innerHTML !== '') {
+                input.innerHTML = '';
+            }
+        }
+    }
+
+    function clearComposerEditor() {
+        const input = $('tchat-input');
+        if (input) input.innerHTML = '';
+        inlineAttMap.clear();
+    }
+
+    function insertNodesAtRange(nodes, savedRange) {
+        const input = $('tchat-input');
+        if (!input || !nodes.length) return;
+        const sel = window.getSelection();
+        let range = null;
+        if (savedRange && input.contains(savedRange.startContainer)) {
+            range = savedRange.cloneRange();
+        } else if (sel && sel.rangeCount && input.contains(sel.getRangeAt(0).startContainer)) {
+            range = sel.getRangeAt(0).cloneRange();
+        } else {
+            range = document.createRange();
+            range.selectNodeContents(input);
+            range.collapse(false);
+        }
+        range.deleteContents();
+        let lastNode = null;
+        const frag = document.createDocumentFragment();
+        for (const n of nodes) {
+            frag.appendChild(n);
+            lastNode = n;
+        }
+        range.insertNode(frag);
+        if (lastNode && sel) {
+            const after = document.createRange();
+            after.setStartAfter(lastNode);
+            after.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(after);
+        }
+        autoResizeInput();
+        persistComposerDraft();
+    }
+
+    function getComposerPayload() {
+        const input = $('tchat-input');
+        const segments = [];
+        const inlineAtts = [];
+        const textParts = [];
+        let hasInlineImg = false;
+
+        function pushText(str) {
+            if (!str) return;
+            textParts.push(str);
+            if (segments.length && segments[segments.length - 1].type === 'text') {
+                segments[segments.length - 1].text += str;
+            } else {
+                segments.push({ type: 'text', text: str });
+            }
+        }
+
+        function walk(node) {
+            if (!node) return;
+            if (node.nodeType === Node.TEXT_NODE) {
+                pushText(node.nodeValue || '');
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            const el = node;
+            if (el.classList && el.classList.contains('tchat-inline-img')) {
+                const uid = el.dataset.attUid;
+                const att = inlineAttMap.get(uid);
+                if (att) {
+                    const idx = inlineAtts.length;
+                    inlineAtts.push({ ...att });
+                    segments.push({ type: 'image', index: idx });
+                    hasInlineImg = true;
+                }
+                return;
+            }
+            if (el.tagName === 'BR') {
+                pushText('\n');
+                return;
+            }
+            const isBlock = el.tagName === 'DIV' || el.tagName === 'P';
+            if (isBlock && textParts.length && !textParts[textParts.length - 1].endsWith('\n')) {
+                pushText('\n');
+            }
+            for (const child of el.childNodes) {
+                walk(child);
+            }
+        }
+
+        if (input) {
+            for (const child of input.childNodes) {
+                walk(child);
+            }
+        }
+
+        const nonImgFiles = (state.attachments || []).filter(a => a && a.type !== 'image');
+        const legacyImgs = (state.attachments || []).filter(a => a && a.type === 'image');
+        const attachments = [...inlineAtts, ...legacyImgs, ...nonImgFiles];
+        const rawText = textParts.join('').replace(/\u00a0/g, ' ');
+        return {
+            text: rawText,
+            segments: hasInlineImg ? segments : [],
+            attachments,
+        };
+    }
+
+    function getComposerText() {
+        return getComposerPayload().text;
+    }
+
+    function setComposerTextOnly(text) {
+        const input = $('tchat-input');
+        clearComposerEditor();
+        if (!input || !text) return;
+        input.appendChild(document.createTextNode(String(text)));
+    }
+
+    function getComposerDraftRaw() {
+        const p = getComposerPayload();
+        if (p.segments.length) {
+            return JSON.stringify({ v: 2, text: p.text, segments: p.segments, attachments: p.attachments.filter(a => a.type === 'image') });
+        }
+        return p.text;
+    }
+
+    function applyComposerDraftRaw(raw) {
+        const input = $('tchat-input');
+        clearComposerEditor();
+        if (!input || !raw) return;
+        if (raw.startsWith('{') && raw.includes('"v":2')) {
+            try {
+                const parsed = JSON.parse(raw);
+                if (parsed && parsed.v === 2 && Array.isArray(parsed.segments)) {
+                    const atts = Array.isArray(parsed.attachments) ? parsed.attachments : [];
+                    const frag = document.createDocumentFragment();
+                    for (const seg of parsed.segments) {
+                        if (!seg) continue;
+                        if (seg.type === 'text' && seg.text) {
+                            frag.appendChild(document.createTextNode(seg.text));
+                        } else if (seg.type === 'image') {
+                            const att = atts[seg.index];
+                            if (att) frag.appendChild(createInlineImgChip(att));
+                        }
+                    }
+                    input.appendChild(frag);
+                    return;
+                }
+            } catch (_) {}
+        }
+        input.appendChild(document.createTextNode(raw));
+    }
+
+    function getCaretTextOffset(root) {
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount || !root) return 0;
+        const range = sel.getRangeAt(0);
+        if (!root.contains(range.startContainer)) return getComposerText().length;
+        let offset = 0;
+        let done = false;
+        function walk(node) {
+            if (done || !node) return;
+            if (node === range.startContainer) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    offset += range.startOffset;
+                } else {
+                    for (let i = 0; i < range.startOffset; i++) {
+                        countAll(node.childNodes[i]);
+                    }
+                }
+                done = true;
+                return;
+            }
+            if (node.nodeType === Node.TEXT_NODE) {
+                offset += (node.nodeValue || '').length;
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            if (node.classList?.contains('tchat-inline-img')) return;
+            if (node.tagName === 'BR') { offset += 1; return; }
+            for (const c of node.childNodes) {
+                walk(c);
+                if (done) return;
+            }
+        }
+        function countAll(node) {
+            if (!node) return;
+            if (node.nodeType === Node.TEXT_NODE) { offset += (node.nodeValue || '').length; return; }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            if (node.classList?.contains('tchat-inline-img')) return;
+            if (node.tagName === 'BR') { offset += 1; return; }
+            for (const c of node.childNodes) countAll(c);
+        }
+        walk(root);
+        return offset;
+    }
+
+    function replaceTextRangeBeforeCaret(root, startOffset, endOffset, replacement) {
+        if (!root) return;
+        let cur = 0;
+        let startNode = null, startOff = 0;
+        let endNode = null, endOff = 0;
+        function walk(node) {
+            if (!node) return;
+            if (node.nodeType === Node.TEXT_NODE) {
+                const len = (node.nodeValue || '').length;
+                if (!startNode && startOffset >= cur && startOffset <= cur + len) {
+                    startNode = node;
+                    startOff = startOffset - cur;
+                }
+                if (!endNode && endOffset >= cur && endOffset <= cur + len) {
+                    endNode = node;
+                    endOff = endOffset - cur;
+                }
+                cur += len;
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            if (node.classList?.contains('tchat-inline-img')) return;
+            if (node.tagName === 'BR') { cur += 1; return; }
+            for (const c of node.childNodes) walk(c);
+        }
+        walk(root);
+        if (startNode && endNode) {
+            const range = document.createRange();
+            range.setStart(startNode, startOff);
+            range.setEnd(endNode, endOff);
+            range.deleteContents();
+            const textNode = document.createTextNode(replacement);
+            range.insertNode(textNode);
+            const sel = window.getSelection();
+            if (sel) {
+                const after = document.createRange();
+                after.setStartAfter(textNode);
+                after.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(after);
+            }
+        }
+        cleanupEditorIfEmpty();
+    }
+
     function setComposerDraftContext(project, chatId) {
         state.draftProject = project || null;
         state.draftChatId = chatId || null;
@@ -1771,11 +2100,11 @@
     }
 
     function persistComposerDraft() {
-        const input = $('tchat-input');
         const key = composerDraftKey(state.draftProject, state.draftChatId);
-        if (!input || !key) return;
+        if (!key) return;
         try {
-            if (input.value) localStorage.setItem(key, input.value);
+            const raw = getComposerDraftRaw();
+            if (raw) localStorage.setItem(key, raw);
             else localStorage.removeItem(key);
         } catch (_) {}
     }
@@ -1784,7 +2113,7 @@
         const input = $('tchat-input');
         if (!state.project || !input) return;
         setComposerDraftContext(state.project, chatId);
-        input.value = readComposerDraft(state.project, chatId) || '';
+        applyComposerDraftRaw(readComposerDraft(state.project, chatId) || '');
         autoResizeInput();
         updateAC();
     }
@@ -1839,7 +2168,10 @@
                 if (message.type === 'transcript' && message.role === 'user' && message.text) {
                     const input = $('tchat-input'); if (!input) return;
                     const text = message.text.trim();
-                    if (text && !input.value.endsWith(text)) { input.value += `${input.value && !/\s$/.test(input.value) ? ' ' : ''}${text}`; autoResizeInput(); persistComposerDraft(); }
+                    const cur = getComposerText();
+                    if (text && !cur.endsWith(text)) {
+                        insertNodesAtRange([document.createTextNode(`${cur && !/\s$/.test(cur) ? ' ' : ''}${text}`)]);
+                    }
                 } else if (message.type === 'error') { console.warn('Gemini Live dictation:', message.message); }
             });
             source.connect(processor); processor.connect(mute); mute.connect(context.destination);
@@ -2142,8 +2474,10 @@
             return;
         }
         const input = $('tchat-input');
-        const text = (isOverride || isQueuedSend) ? String(overrideOpts.text || '').trim() : (input?.value || '').trim();
-        const attsToSend = isOverride ? (overrideOpts.attachments || []) : (isQueuedSend ? (overrideOpts.attachments || []) : state.attachments);
+        const composed = (!isOverride && !isQueuedSend) ? getComposerPayload() : null;
+        const text = (isOverride || isQueuedSend) ? String(overrideOpts.text || '').trim() : composed.text.trim();
+        const attsToSend = isOverride ? (overrideOpts.attachments || []) : (isQueuedSend ? (overrideOpts.attachments || []) : composed.attachments);
+        const segsToSend = isOverride ? (overrideOpts.segments || []) : (isQueuedSend ? (overrideOpts.segments || []) : composed.segments);
         const filesToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
         const skillsToSend = isOverride ? (overrideOpts.skills || []) : (isQueuedSend ? (overrideOpts.skills || []) : state.referencedSkills);
         if (!text && !attsToSend.length && !filesToSend.length) return;
@@ -2152,19 +2486,19 @@
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
             const [cmd, ...rest] = text.split(/\s+/);
             const arg = rest.join(' ').trim().toLowerCase();
-            if (cmd === '/new') { input.value = ''; persistComposerDraft(); await createNewChat(); return; }
-            if (cmd === '/reset') { input.value = ''; persistComposerDraft(); if (state.activeChat) { await patchActiveChat({ reset_messages: true, messages: [], summary: '', codex_thread_id: '' }); renderActiveChat(); } return; }
-            if (cmd === '/tool') { input.value = ''; persistComposerDraft(); openToolsModal(); return; }
-            if (cmd === '/usage') { input.value = ''; persistComposerDraft(); openUsageModal(); return; }
-            if (cmd === '/folder') { input.value = ''; persistComposerDraft(); if (typeof openProjectInExplorer === 'function') openProjectInExplorer(); return; }
+            if (cmd === '/new') { clearComposerEditor(); persistComposerDraft(); await createNewChat(); return; }
+            if (cmd === '/reset') { clearComposerEditor(); persistComposerDraft(); if (state.activeChat) { await patchActiveChat({ reset_messages: true, messages: [], summary: '', codex_thread_id: '' }); renderActiveChat(); } return; }
+            if (cmd === '/tool') { clearComposerEditor(); persistComposerDraft(); openToolsModal(); return; }
+            if (cmd === '/usage') { clearComposerEditor(); persistComposerDraft(); openUsageModal(); return; }
+            if (cmd === '/folder') { clearComposerEditor(); persistComposerDraft(); if (typeof openProjectInExplorer === 'function') openProjectInExplorer(); return; }
             if (cmd === '/effort' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(arg)) {
-                input.value = '';
+                clearComposerEditor();
                 persistComposerDraft();
                 await patchActiveChat({ effort: arg });
                 return;
             }
             if (cmd === '/summ') {
-                input.value = '';
+                clearComposerEditor();
                 persistComposerDraft();
                 await summarizeActiveChat();
                 return;
@@ -2192,6 +2526,7 @@
             access_mode,
             enabled_tools: state.activeChat.enabled_tools || [],
             attachments: attsToSend,
+            segments: segsToSend.length ? segsToSend : undefined,
             referenced_files: filesToSend,
             referenced_skills: skillsToSend,
             codexAccountId: getSelectedCodexAccount(),
@@ -2212,6 +2547,7 @@
             role: 'user',
             content: text,
             attachments: attsToSend.map(a => ({ name: a.name, type: a.type, url: a.url, mime: a.mime })),
+            segments: segsToSend.length ? segsToSend : undefined,
             skills: skillsToSend,
         };
         state.activeChat.messages.push(liveUser);
@@ -2229,7 +2565,7 @@
         state.activeChat.messages.push(liveAssistant);
 
         if (!isOverride && input) {
-            input.value = '';
+            clearComposerEditor();
             persistComposerDraft();
             autoResizeInput();
             state.attachments = [];
@@ -2363,7 +2699,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
             } else {
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
@@ -2483,9 +2819,23 @@
     async function copyMessageWithAttachments(msg, btn) {
         if (!msg) return;
         const text = String(msg.content || '');
-        const atts = (msg.attachments || []).filter(a => a && a.type === 'image' && (a.url || a.path || a.data));
+        const allAtts = Array.isArray(msg.attachments) ? msg.attachments : [];
+        const atts = allAtts.filter(a => a && a.type === 'image' && (a.url || a.path || a.data));
+        const rawSegs = Array.isArray(msg.segments) ? msg.segments : [];
+        const copiedSegments = rawSegs.some(s => s && s.type === 'image')
+            ? rawSegs.map(s => {
+                if (s.type === 'text') return { type: 'text', text: String(s.text || '') };
+                if (s.type === 'image') {
+                    const target = allAtts[s.index];
+                    const imgIdx = target ? atts.indexOf(target) : -1;
+                    return imgIdx >= 0 ? { type: 'image', index: imgIdx } : null;
+                }
+                return null;
+            }).filter(Boolean)
+            : [];
         _copiedMsgCache = {
             text,
+            segments: copiedSegments,
             attachments: atts.map(a => ({
                 name: a.name,
                 type: a.type,
@@ -2539,7 +2889,7 @@
     // File upload & image paste
     // ------------------------------------------------------------------
 
-    async function uploadFileObj(file) {
+    async function uploadFileObj(file, insertRange) {
         const fd = new FormData();
         fd.append('file', file);
         const res = await fetch('/api/chat/uploads', { method: 'POST', body: fd });
@@ -2548,8 +2898,14 @@
             alert(data.error || 'Upload failed');
             return;
         }
-        state.attachments.push(data.attachment);
-        renderAttachmentChips();
+        if (data.attachment.type === 'image') {
+            const chip = createInlineImgChip(data.attachment);
+            insertNodesAtRange([chip, document.createTextNode(' ')], insertRange);
+            $('tchat-input')?.focus();
+        } else {
+            state.attachments.push(data.attachment);
+            renderAttachmentChips();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -2587,20 +2943,18 @@
         const item = state.acItems[idx];
         const input = $('tchat-input');
         if (!item || !input || !state.acRange) { hideAC(); return; }
-        const before = input.value.slice(0, state.acRange.start);
-        const after = input.value.slice(state.acRange.end);
         if (state.acMode === '@') {
             if (!state.referencedFiles.includes(item.value)) state.referencedFiles.push(item.value);
-            input.value = before + after;
+            replaceTextRangeBeforeCaret(input, state.acRange.start, state.acRange.end, '');
             persistComposerDraft();
             renderAttachmentChips();
         } else if (state.acMode === '$') {
             if (!state.referencedSkills.includes(item.value)) state.referencedSkills.push(item.value);
-            input.value = before + after;
+            replaceTextRangeBeforeCaret(input, state.acRange.start, state.acRange.end, '');
             persistComposerDraft();
             renderAttachmentChips();
         } else if (state.acMode === '/') {
-            input.value = item.value + ' ';
+            setComposerTextOnly(item.value + ' ');
             persistComposerDraft();
         }
         hideAC();
@@ -2612,8 +2966,9 @@
     function updateAC() {
         const input = $('tchat-input');
         if (!input) return;
-        const pos = input.selectionStart || 0;
-        const before = input.value.slice(0, pos);
+        const fullText = getComposerText();
+        const pos = getCaretTextOffset(input);
+        const before = fullText.slice(0, pos);
         const match = before.match(/(?:^|\s)([@$/])([^\s]*)$/);
         if (!match) { hideAC(); return; }
         const trigger = match[1];
@@ -3007,7 +3362,7 @@
 
         const input = $('tchat-input');
         if (input) {
-            input.addEventListener('input', () => { autoResizeInput(); persistComposerDraft(); updateAC(); });
+            input.addEventListener('input', () => { cleanupEditorIfEmpty(); autoResizeInput(); persistComposerDraft(); updateAC(); });
             input.addEventListener('keydown', (e) => {
                 if (state.acMode && state.acItems.length) {
                     if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; renderAC(); return; }
@@ -3017,17 +3372,19 @@
                 }
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (isActiveChatStreaming() && (input.value.trim() || state.attachments.length || state.referencedFiles.length || state.referencedSkills.length)) {
+                    const composed = getComposerPayload();
+                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length)) {
                         if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
                         state.queuedSend.push({
                             project: state.project,
                             chatId: state.activeChat?.id || null,
-                            text: input.value,
-                            attachments: [...state.attachments],
+                            text: composed.text,
+                            segments: composed.segments,
+                            attachments: [...composed.attachments],
                             referencedFiles: [...state.referencedFiles],
                             skills: [...state.referencedSkills],
                         });
-                        input.value = '';
+                        clearComposerEditor();
                         autoResizeInput();
                         persistComposerDraft();
                         syncQueuedSendIndicator();
@@ -3038,29 +3395,56 @@
             });
             input.addEventListener('paste', (e) => {
                 const pastedText = e.clipboardData?.getData('text/plain') || '';
+                const sel = window.getSelection();
+                const savedRange = (sel && sel.rangeCount && input.contains(sel.getRangeAt(0).startContainer))
+                    ? sel.getRangeAt(0).cloneRange()
+                    : null;
                 if (
                     _copiedMsgCache &&
                     _copiedMsgCache.attachments?.length &&
                     pastedText === _copiedMsgCache.text &&
                     (Date.now() - _copiedMsgCache.copiedAt) < 30 * 60 * 1000
                 ) {
-                    // Re-attach all copied images directly without re-uploading duplicates.
-                    let added = false;
-                    for (const a of _copiedMsgCache.attachments) {
-                        if (!state.attachments.some(cur => (cur.path && cur.path === a.path) || (cur.url && cur.url === a.url))) {
-                            state.attachments.push({ ...a });
-                            added = true;
+                    e.preventDefault();
+                    const nodes = [];
+                    if (_copiedMsgCache.segments?.length) {
+                        for (const seg of _copiedMsgCache.segments) {
+                            if (seg.type === 'text' && seg.text) {
+                                nodes.push(document.createTextNode(seg.text));
+                            } else if (seg.type === 'image') {
+                                const att = _copiedMsgCache.attachments[seg.index];
+                                if (att) nodes.push(createInlineImgChip(att));
+                            }
+                        }
+                    } else {
+                        if (pastedText) nodes.push(document.createTextNode(pastedText));
+                        for (const a of _copiedMsgCache.attachments) {
+                            nodes.push(createInlineImgChip(a));
                         }
                     }
-                    if (added) renderAttachmentChips();
+                    insertNodesAtRange(nodes, savedRange);
                     return;
                 }
                 const items = e.clipboardData?.items || [];
+                let handledFile = false;
                 for (const it of items) {
                     if (it.kind === 'file') {
                         const f = it.getAsFile();
-                        if (f) uploadFileObj(f);
+                        if (f) {
+                            handledFile = true;
+                            uploadFileObj(f, savedRange);
+                        }
                     }
+                }
+                if (handledFile) {
+                    e.preventDefault();
+                    return;
+                }
+                // Paste plain text only (avoid bringing in external HTML styles).
+                if (pastedText) {
+                    e.preventDefault();
+                    insertNodesAtRange([document.createTextNode(pastedText)], savedRange);
+                    updateAC();
                 }
             });
         }
