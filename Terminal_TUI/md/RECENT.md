@@ -1,4 +1,16 @@
 # Recent Development Log
+## [2026-12-26] - Preserve Inline Image Positions and Copy Chat Attachments
+- Updated the chat composer to keep image thumbnails in the existing attachment strip while inserting a filename and size link at the caret position in the message text.
+- Persisted ordered text/image segments with user messages and forwarded them in order to Gemini, Codex, Pi, and Kiro; sent messages render clickable image links at their original positions.
+- Message copy now caches image attachments and inline segment positions for paste back into the chat composer; a single image is also written to the system clipboard when browser clipboard support allows it.
+
+## [2026-12-26] - Sync Thread Cards and Allow Locked Thread Reordering
+- Synchronize active thread model/provider changes into the thread list immediately so the card badge updates with the selected model.
+- Save manual drag-and-drop order directly, including locked threads; locked placement still applies when new threads are registered or thread lists are merged.
+
+## [2026-12-26] - Clear Completed Chat Loading Indicators Immediately
+- Render the final active-thread state as soon as a run ends, before waiting for the final background refresh, and only show message spinners while the message is still active.
+
 ## [2026-12-26] - Harden Integrated Chat Concurrency, Stop Cleanup, and Live Rendering
 - Added `_terminate_process_tree()` (`taskkill /T /F /PID` on Windows with terminate/kill fallback) and used it in Codex, Pi, and Kiro turn cleanup so stopping a thread immediately kills spawned grandchild shell commands.
 - Made `_atomic_write_json()` use unique temp filenames with brief `PermissionError` retries on Windows, and preserved external `title`, `order_locked`, and `needs_debug` edits when background checkpoints save a running chat.
