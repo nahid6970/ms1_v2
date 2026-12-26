@@ -30,6 +30,7 @@
         usage: null,
         contextBudget: 128000,
         streaming: false,
+        liveDictation: null,
         queuedSend: null,
         draftProject: null,
         draftChatId: null,
@@ -1653,6 +1654,62 @@
         try { localStorage.removeItem(key); } catch (_) {}
     }
 
+    async function toggleLiveDictation() {
+        const button = $('tchat-live-mic-btn');
+        if (state.liveDictation) {
+            const live = state.liveDictation;
+            state.liveDictation = null;
+            try { live.processor.disconnect(); live.source.disconnect(); live.mute.disconnect(); } catch (_) {}
+            live.stream.getTracks().forEach(track => track.stop());
+            live.context.close().catch(() => {});
+            try { live.socket.close(); } catch (_) {}
+            button?.classList.remove('recording');
+            button?.setAttribute('aria-pressed', 'false');
+            button?.setAttribute('aria-label', 'Start Gemini Live dictation');
+            button.title = 'Dictate with Gemini Live';
+            return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia || !window.WebSocket) {
+            alert('Microphone capture is unavailable in this browser.'); return;
+        }
+        try {
+            const socket = new WebSocket('ws://127.0.0.1:18765/live');
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('Gemini Live bridge did not connect. Start Gemini Live first.')), 5000);
+                socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+                socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Could not connect to the Gemini Live bridge. Start Gemini Live first.')); }, { once: true });
+            });
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+            const context = new AudioContext({ sampleRate: 16000 });
+            await context.resume();
+            const source = context.createMediaStreamSource(stream);
+            const processor = context.createScriptProcessor(4096, 1, 1);
+            const mute = context.createGain(); mute.gain.value = 0;
+            processor.onaudioprocess = event => {
+                if (socket.readyState !== WebSocket.OPEN) return;
+                const samples = event.inputBuffer.getChannelData(0), pcm = new Int16Array(samples.length);
+                for (let i = 0; i < samples.length; i++) pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
+                let raw = ''; const bytes = new Uint8Array(pcm.buffer);
+                for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
+                socket.send(JSON.stringify({ type: 'audio', data: btoa(raw) }));
+            };
+            socket.addEventListener('message', event => {
+                let message; try { message = JSON.parse(event.data); } catch (_) { return; }
+                if (message.type === 'transcript' && message.role === 'user' && message.text) {
+                    const input = $('tchat-input'); if (!input) return;
+                    const text = message.text.trim();
+                    if (text && !input.value.endsWith(text)) { input.value += `${input.value && !/\s$/.test(input.value) ? ' ' : ''}${text}`; autoResizeInput(); persistComposerDraft(); }
+                } else if (message.type === 'error') { console.warn('Gemini Live dictation:', message.message); }
+            });
+            source.connect(processor); processor.connect(mute); mute.connect(context.destination);
+            state.liveDictation = { socket, stream, context, source, processor, mute };
+            button?.classList.add('recording'); button?.setAttribute('aria-pressed', 'true');
+            button?.setAttribute('aria-label', 'Stop Gemini Live dictation'); button.title = 'Stop Gemini Live dictation';
+        } catch (error) {
+            console.error(error); alert(error.message || 'Could not start Gemini Live dictation.');
+        }
+    }
+
     function syncQueuedSendIndicator() {
         const indicator = $('tchat-queued-send-indicator');
         if (!indicator) return;
@@ -2272,6 +2329,7 @@
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);
         $('tchat-usage-pill')?.addEventListener('click', openUsageModal);
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
+        $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);
         $('tchat-cancel-queued-send')?.addEventListener('click', () => {
             state.queuedSend = null;
             syncQueuedSendIndicator();
