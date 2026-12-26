@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-26] - Flag Chat Threads for Bug Fixing
+- Added a per-conversation bug-fix flag action in the thread rail. Flagged threads show a red bug icon beside the title and a subtle red card edge.
+- Persisted the flag in each chat JSON and exposed it in the thread list, so it remains visible after refresh and when switching workspaces.
+
 ## [2026-12-26] - Keep Chat Responses Updating Across Thread Switches
 - Refresh the saved state of the chat that is still generating, even while another thread is open.
 - When the generating thread is selected, merge server checkpoints with the latest local stream events and render updates without forcing a scroll jump.

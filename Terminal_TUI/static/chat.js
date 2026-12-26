@@ -82,6 +82,7 @@
     const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
     const FORK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>`;
     const LOCK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`;
+    const DEBUG_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8 7 5M15 8l2-3M8 13H4m16 0h-4M9 17l-2 3m8-3 2 3M12 8v12"/><rect x="8" y="7" width="8" height="11" rx="4"/><path d="M10 4h4"/></svg>`;
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
     const SLASH_COMMANDS = [
@@ -626,6 +627,29 @@
         } catch (_) {}
     }
 
+    async function toggleThreadDebugFlag(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        const target = state.chats.find(c => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
+        if (!target) return;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/debug-flag`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ flagged: !target.needs_debug }),
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (state.activeChat?.id === chatId) state.activeChat.needs_debug = Boolean(data.chat?.needs_debug);
+            if (!state.threadSearch.trim() && Array.isArray(data.chats)) {
+                state.chats = data.chats;
+                renderThreadList();
+            } else {
+                await refreshThreadListOnly();
+            }
+        } catch (_) {}
+    }
+
     async function openChatThread(chatId) {
         if (!state.project || !chatId) return;
         persistComposerDraft();
@@ -867,20 +891,25 @@
         el.innerHTML = state.chats.map(c => {
             const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
             const locked = Boolean(c.order_locked);
+            const needsDebug = Boolean(c.needs_debug);
             const badgeCls = c.provider || 'gemini';
             const badgeTxt = providerBadgeText(c.provider);
             const lockBadge = locked
                 ? `<span class="tchat-thread-lock-icon" title="Position locked" aria-label="Position locked">${LOCK_ICON_SVG}</span>`
                 : '';
+            const debugBadge = needsDebug
+                ? `<span class="tchat-thread-debug-icon" data-testid="chat-debug-flag" title="Marked for bug fixing" aria-label="Marked for bug fixing">${DEBUG_ICON_SVG}</span>`
+                : '';
             return `
-                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''}" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
-                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${lockBadge}</div>
+                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}</div>
                     <div class="tchat-thread-meta">
                         <span class="tchat-badge ${badgeCls}">${badgeTxt}</span>
                         <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
                         <span class="tchat-thread-meta-time">${escHtml(formatTime(c.updated_at))}</span>
                         <div class="tchat-thread-actions">
                             <button class="tchat-thread-act-btn ${locked ? 'locked' : ''}" type="button" title="${locked ? 'Unlock position' : 'Lock position'}" aria-label="${locked ? 'Unlock position' : 'Lock position'}" data-lock-id="${escHtml(c.id)}">${LOCK_ICON_SVG}</button>
+                            <button class="tchat-thread-act-btn ${needsDebug ? 'debug-flagged' : ''}" type="button" title="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" aria-label="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" data-debug-id="${escHtml(c.id)}">${DEBUG_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Regenerate chat title" aria-label="Regenerate chat title" data-title-id="${escHtml(c.id)}">${RETRY_ICON_SVG}</button>
@@ -912,6 +941,9 @@
         });
         el.querySelectorAll('[data-lock-id]').forEach(btn => {
             btn.onclick = (e) => toggleThreadOrderLock(btn.dataset.lockId, e);
+        });
+        el.querySelectorAll('[data-debug-id]').forEach(btn => {
+            btn.onclick = (e) => toggleThreadDebugFlag(btn.dataset.debugId, e);
         });
         el.querySelectorAll('[data-fork-id]').forEach(btn => {
             btn.onclick = (e) => forkChatThread(btn.dataset.forkId, null, e);

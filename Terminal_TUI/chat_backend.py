@@ -461,6 +461,7 @@ def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
             "effort": str(data.get("effort") or "medium"),
             "access_mode": str(data.get("access_mode") or "full"),
             "order_locked": bool(data.get("order_locked", False)),
+            "needs_debug": bool(data.get("needs_debug", False)),
             "created_at": str(data.get("created_at") or ""),
             "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
             "message_count": len(msgs),
@@ -504,6 +505,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
         "access_mode": str(cfg["default_access_mode"]),
         "enabled_tools": list(cfg["default_enabled_tools"]),
         "order_locked": False,
+        "needs_debug": False,
         "codex_thread_id": "",
         "pi_session_id": "",
         "kiro_session_id": "",
@@ -2629,6 +2631,26 @@ def api_chat_thread_order_lock(project: str, chat_id: str):
     return jsonify({"chat": chat, "chats": _list_chats(proj["name"])})
 
 
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/debug-flag", methods=["POST"])
+def api_chat_thread_debug_flag(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or "flagged" not in data:
+        return jsonify({"error": "Debug flag state is required"}), 400
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    chat["needs_debug"] = bool(data["flagged"])
+    path = _safe_chat_path(proj["name"], chat_id)
+    if not path:
+        return jsonify({"error": "Invalid chat id"}), 400
+    with _CHAT_LOCK:
+        _atomic_write_json(path, chat)
+    return jsonify({"chat": chat, "chats": _list_chats(proj["name"])})
+
+
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>", methods=["GET", "PATCH", "DELETE"])
 def api_chat_thread_detail(project: str, chat_id: str):
     proj = _find_project(project)
@@ -3003,6 +3025,7 @@ def api_chat_fork(project: str, chat_id: str):
         "access_mode": str(src.get("access_mode") or cfg["default_access_mode"]),
         "enabled_tools": list(src.get("enabled_tools") if isinstance(src.get("enabled_tools"), list) else cfg["default_enabled_tools"]),
         "order_locked": False,
+        "needs_debug": False,
         # Reset provider session/thread IDs so the branch starts its own history seeded from messages.
         "codex_thread_id": "",
         "pi_session_id": "",

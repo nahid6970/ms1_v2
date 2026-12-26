@@ -230,6 +230,30 @@ body.tui-chat-open #terminal-wrapper {
     display: block;
 }
 
+.tchat-thread-debug-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 17px;
+    height: 17px;
+    border: 1px solid rgba(248, 113, 113, .48);
+    border-radius: 5px;
+    color: #fca5a5;
+    background: rgba(127, 29, 29, .28);
+    box-shadow: 0 0 8px rgba(239, 68, 68, .13);
+}
+
+.tchat-thread-debug-icon svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+}
+
+.tchat-thread-item.needs-debug {
+    border-color: rgba(239, 68, 68, .24);
+}
+
 .tchat-thread-meta {
     display: flex;
     align-items: center;
@@ -337,6 +361,13 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-thread-act-btn.locked:hover {
     color: #fde68a;
     background: rgba(251,191,36,.15);
+}
+.tchat-thread-act-btn.debug-flagged {
+    color: #f87171;
+}
+.tchat-thread-act-btn.debug-flagged:hover {
+    color: #fecaca;
+    background: rgba(239, 68, 68, .16);
 }
 .tchat-thread-act-btn.del:hover {
     color: #f87171;
