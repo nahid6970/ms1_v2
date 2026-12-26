@@ -2244,3 +2244,17 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 - Pasted files and images in chat now stay with the chat attachment flow instead of sending a `screenshot_temp` path to the active terminal.
 - Documented the root cause and fix in `md/PROBLEMS_AND_FIXES.md`.
 
+
+## [2026-12-26] - Add Default Provider and Model Selection for New Chats
+- Added configurable default provider and model in Settings → Chat Providers for new chat sessions.
+- Added toggle option "Inherit model from active chat" that controls new chat behavior:
+  - When enabled (default): New chats use the same model as the currently active conversation (previous behavior).
+  - When disabled: New chats automatically use the first available model from the configured default provider.
+- When the inherit toggle is disabled, the provider and model dropdowns become active and determine which AI provider and model is used for new chats.
+- The provider/model dropdowns are visually disabled (dimmed and unclickable) when "Inherit model from active chat" is enabled.
+- Added `default_provider`, `default_model`, and `inherit_model_from_active_chat` fields in `chat_config.json`.
+- Updated `_create_chat()` in `chat_backend.py` to intelligently select a model based on the configured provider when no explicit model is provided.
+- Frontend conditionally passes model to backend based on inherit setting: passes active chat's model when inherit is enabled, passes nothing when disabled (backend uses provider default).
+- Added `updateDefaultProviderUIState()` to toggle provider/model dropdown availability based on inherit checkbox state.
+
+**Files Modified:** `chat_backend.py`, `chat_config.json`, `static/chat.js`, `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.

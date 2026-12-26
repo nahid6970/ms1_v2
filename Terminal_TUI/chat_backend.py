@@ -50,6 +50,8 @@ CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_model": "gemini-4-hydrogen",
+    "default_provider": "gemini",  # Provider to use for new chats
+    "inherit_model_from_active_chat": False,  # If True, inherit model from active chat; if False, use default_provider
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
     "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True},
@@ -367,11 +369,11 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi", "kiro")}
                 if any(providers.values()):
                     raw[k] = providers
-            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval"):
+            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval", "inherit_model_from_active_chat"):
                 raw[k] = bool(v)
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()
-            elif k in ("default_model", "system_prompt"):
+            elif k in ("default_model", "default_provider", "system_prompt"):
                 raw[k] = str(v)
             elif k == "title_model":
                 raw[k] = str(v).strip()[:240]
@@ -642,11 +644,49 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
     cfg = _load_chat_config()
     now = _now_iso()
     chat_id = f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    
+    # Determine the model to use
+    selected_model = model
+    if not selected_model:
+        # No explicit model provided, use provider's first available model
+        default_provider = str(cfg.get("default_provider") or "gemini").lower()
+        enabled = cfg["enabled_providers"]
+        
+        # Try to get a model from the preferred provider
+        if enabled.get(default_provider):
+            try:
+                if default_provider == "gemini":
+                    loader = _DEPS.get("load_models_from_usage_counts")
+                    if loader:
+                        for m in loader():
+                            val = str(m.get("val") or "").strip()
+                            if val and not val.lower().startswith("codex:"):
+                                selected_model = val
+                                break
+                elif default_provider == "codex":
+                    codex_models = _list_codex_app_server_models(force=False)
+                    if codex_models:
+                        selected_model = codex_models[0].get("val", "")
+                elif default_provider == "pi":
+                    pi_models = _list_pi_models(force=False)
+                    if pi_models:
+                        selected_model = pi_models[0].get("val", "")
+                elif default_provider == "kiro":
+                    kiro_models = _list_kiro_models(force=False)
+                    if kiro_models:
+                        selected_model = kiro_models[0].get("val", "")
+            except Exception:
+                pass
+        
+        # Fallback to config default if provider lookup failed
+        if not selected_model:
+            selected_model = cfg["default_model"]
+    
     chat = {
         "id": chat_id,
         "project": project_name,
         "title": title.strip() or "New chat",
-        "model": str(model or cfg["default_model"]),
+        "model": str(selected_model),
         "effort": str(cfg["default_effort"]),
         "access_mode": str(cfg["default_access_mode"]),
         "enabled_tools": list(cfg["default_enabled_tools"]),

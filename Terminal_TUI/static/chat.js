@@ -516,7 +516,11 @@
         persistComposerDraft();
         const input = $('tchat-input');
         const carriedDraft = getComposerDraftRaw();
-        const model = state.activeChat?.model || state.selectedModel || undefined;
+        
+        // Only inherit model from active chat if the setting is enabled
+        const inheritModel = state.inheritModelFromActiveChat === true;
+        const model = inheritModel ? (state.activeChat?.model || state.selectedModel || undefined) : undefined;
+        
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3181,6 +3185,12 @@
         ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
+        $('chat-inherit-model')?.addEventListener('change', () => saveInheritModelSetting());
+        $('chat-default-provider')?.addEventListener('change', () => {
+            renderDefaultProviderOptions($('chat-default-provider')?.value || '', '');
+            saveDefaultProviderSetting();
+        });
+        $('chat-default-model')?.addEventListener('change', () => saveDefaultProviderSetting());
         $('chat-title-provider')?.addEventListener('change', () => renderTitleModelOptions());
         $('chat-title-model')?.addEventListener('change', () => saveTitleModelSetting());
         $('chat-summary-provider')?.addEventListener('change', () => renderSummaryModelOptions());
@@ -3604,6 +3614,11 @@
             });
             if ($('chat-pi-auto-continue-truncated')) $('chat-pi-auto-continue-truncated').checked = data.config?.pi_auto_continue_truncated === true;
             if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
+            
+            // Load inherit model setting
+            state.inheritModelFromActiveChat = data.config?.inherit_model_from_active_chat === true;
+            if ($('chat-inherit-model')) $('chat-inherit-model').checked = state.inheritModelFromActiveChat;
+            
             state.chatNotify = {
                 enabled: data.config?.chat_notify_enabled === true,
                 approval: data.config?.chat_notify_approval !== false,
@@ -3616,12 +3631,16 @@
             if ($('chat-notify-browser')) $('chat-notify-browser').checked = state.chatNotify.browser;
             state.titleModel = String(data.config?.title_model || '');
             state.summaryModel = String(data.config?.summary_model || '');
+            state.defaultProvider = String(data.config?.default_provider || 'gemini');
+            state.defaultModel = String(data.config?.default_model || '');
             const modelRes = await fetch('/api/chat/models', { cache: 'no-store' });
             if (modelRes.ok) {
                 const modelData = await modelRes.json();
                 state.titleModels = modelData.models || [];
                 renderTitleModelOptions(state.titleModel);
                 renderSummaryModelOptions(state.summaryModel);
+                renderDefaultProviderOptions(state.defaultProvider, state.defaultModel);
+                updateDefaultProviderUIState();
             }
         } catch (_) {}
     }
@@ -3664,6 +3683,84 @@
         else if (options.length) modelSelect.value = options[0].val;
         modelSelect.disabled = !options.length;
         if (modelSelect.value && modelSelect.value !== state.summaryModel) saveSummaryModelSetting();
+    }
+
+    function renderDefaultProviderOptions(preferredProvider = '', preferredModel = '') {
+        const providerSelect = $('chat-default-provider');
+        const modelSelect = $('chat-default-model');
+        if (!providerSelect || !modelSelect) return;
+        const models = state.titleModels || [];
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
+        
+        // Set provider dropdown
+        let selectedProvider = preferredProvider || state.defaultProvider || 'gemini';
+        if (!providers.includes(selectedProvider) && providers.length) selectedProvider = providers[0];
+        providerSelect.value = selectedProvider;
+        
+        // Filter models by selected provider
+        const options = models.filter(model => String(model.provider || providerForModelId(model.val)) === selectedProvider);
+        modelSelect.innerHTML = options.map(model => `<option value="${escHtml(model.val)}">${escHtml(cleanModelDisplayName(model))}</option>`).join('');
+        
+        // Set model dropdown
+        const selectedModel = preferredModel || state.defaultModel || options[0]?.val || '';
+        if (options.some(model => model.val === selectedModel)) modelSelect.value = selectedModel;
+        else if (options.length) modelSelect.value = options[0].val;
+        modelSelect.disabled = !options.length;
+    }
+
+    async function saveDefaultProviderSetting() {
+        const selectedProvider = $('chat-default-provider')?.value || '';
+        const selectedModel = $('chat-default-model')?.value || '';
+        if (!selectedProvider) return;
+        
+        state.defaultProvider = selectedProvider;
+        state.defaultModel = selectedModel;
+        
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ default_provider: selectedProvider, default_model: selectedModel }),
+            });
+            if (!res.ok) throw new Error('Could not save default provider settings.');
+            if (status) status.textContent = 'Default provider and model saved.';
+        } catch (err) {
+            if (status) status.textContent = err.message || 'Could not save default provider settings.';
+        }
+    }
+
+    function updateDefaultProviderUIState() {
+        const wrapper = $('chat-default-provider-wrapper');
+        const inheritCheckbox = $('chat-inherit-model');
+        if (!wrapper || !inheritCheckbox) return;
+        
+        const disabled = inheritCheckbox.checked;
+        wrapper.style.opacity = disabled ? '0.5' : '1';
+        wrapper.style.pointerEvents = disabled ? 'none' : 'auto';
+        
+        const providerSelect = $('chat-default-provider');
+        const modelSelect = $('chat-default-model');
+        if (providerSelect) providerSelect.disabled = disabled;
+        if (modelSelect) modelSelect.disabled = disabled;
+    }
+
+    async function saveInheritModelSetting() {
+        const checked = $('chat-inherit-model')?.checked || false;
+        state.inheritModelFromActiveChat = checked;
+        updateDefaultProviderUIState();
+        
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inherit_model_from_active_chat: checked }),
+            });
+            if (!res.ok) throw new Error('Could not save inherit model setting.');
+            if (status) status.textContent = checked ? 'New chats will inherit model from active chat.' : 'New chats will use default provider.';
+        } catch (err) {
+            if (status) status.textContent = err.message || 'Could not save inherit model setting.';
+        }
     }
 
     async function saveSummaryModelSetting() {

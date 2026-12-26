@@ -5395,6 +5395,28 @@
                     <label class="settings-check" data-setting-item><input type="checkbox" id="chat-provider-pi"><span>Pi · Pi AI agent</span></label>
                     <label class="settings-check" data-setting-item><input type="checkbox" id="chat-provider-kiro"><span>Kiro · Kiro CLI ACP v3</span></label>
                     <div class="settings-card" style="margin-top:14px;">
+                        <div style="font-weight:650;margin-bottom:8px;">New chat defaults</div>
+                        <p style="color:var(--text-secondary);font-size:.78rem;margin:0 0 10px;">Select which provider and model to use when opening a new chat.</p>
+                        <label class="settings-check" data-setting-item style="margin-bottom:12px;">
+                            <input type="checkbox" id="chat-inherit-model">
+                            <span>Inherit model from active chat</span>
+                        </label>
+                        <div id="chat-default-provider-wrapper" class="settings-grid-2">
+                            <label data-setting-item style="display:flex;flex-direction:column;gap:5px;color:var(--text-secondary);font-size:.76rem;">Provider
+                                <select id="chat-default-provider" class="form-input" aria-label="Default chat provider">
+                                    <option value="gemini">Gemini</option>
+                                    <option value="codex">Codex</option>
+                                    <option value="pi">Pi</option>
+                                    <option value="kiro">Kiro</option>
+                                </select>
+                            </label>
+                            <label data-setting-item style="display:flex;flex-direction:column;gap:5px;color:var(--text-secondary);font-size:.76rem;">Model
+                                <select id="chat-default-model" class="form-input" aria-label="Default chat model"></select>
+                            </label>
+                        </div>
+                        <div style="font-size:.78rem;color:var(--text-secondary);margin:8px 0 0 24px;">When enabled, new chats use the same model as your current conversation. When disabled, new chats use the provider and model selected above.</div>
+                    </div>
+                    <div class="settings-card" style="margin-top:14px;">
                         <div style="font-weight:650;margin-bottom:8px;">Chat title generation</div>
                         <p style="color:var(--text-secondary);font-size:.78rem;margin:0 0 10px;">Choose the provider and model used by the regenerate-title button in each chat row.</p>
                         <div class="settings-grid-2">
