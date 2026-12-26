@@ -3090,11 +3090,28 @@ def api_chat_summarize(project: str, chat_id: str):
             summary_text = str(assistant_msg.get("content") or "").strip()
         if not summary_text:
             return jsonify({"error": "Model returned empty summary"}), 502
-        chat["summary"] = summary_text
-        if len(chat["messages"]) > 6:
-            chat["messages"] = chat["messages"][-4:]
-        _save_chat(chat)
-        return jsonify({"ok": True, "summary": summary_text, "chat": chat})
+        summary_chat = {
+            "id": f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}",
+            "project": proj["name"],
+            "title": f"Summary — {str(chat.get('title') or 'Conversation')[:90]}",
+            "model": model,
+            "effort": "low",
+            "access_mode": "read",
+            "enabled_tools": [],
+            "order_locked": False,
+            "codex_thread_id": "",
+            "pi_session_id": "",
+            "kiro_session_id": "",
+            "summary": "",
+            "created_at": time.time(),
+            "updated_at": time.time(),
+            "context_tokens": 0,
+            "messages": [{"id": f"summary_{uuid.uuid4().hex[:8]}", "role": "assistant", "content": summary_text, "model": model, "provider": provider, "tool_calls": [], "segments": []}],
+            "summarized_from": {"chat_id": chat["id"], "title": chat.get("title", "")},
+        }
+        _save_chat(summary_chat)
+        _register_new_chat_in_order(proj["name"], summary_chat["id"])
+        return jsonify({"ok": True, "summary": summary_text, "chat": summary_chat})
     except Exception as exc:
         return jsonify({"error": str(exc)}), 502
 

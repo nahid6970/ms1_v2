@@ -1979,6 +1979,8 @@
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Summarize failed');
             state.activeChat = data.chat;
+            try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
+            await refreshThreadListOnly();
             renderActiveChat();
             const updatedMessages = $('tchat-messages');
             if (updatedMessages) updatedMessages.scrollTop = updatedMessages.scrollHeight;
