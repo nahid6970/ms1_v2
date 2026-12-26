@@ -115,6 +115,65 @@
             .replace(/"/g, '&quot;');
     }
 
+    // Custom confirmation dialog (replaces native confirm())
+    function showConfirmDialog(title = 'Confirm Action', message = 'Are you sure?', okText = 'OK', cancelText = 'Cancel') {
+        return new Promise((resolve) => {
+            const overlay = document.getElementById('confirm-dialog');
+            const titleEl = document.getElementById('confirm-title');
+            const messageEl = document.getElementById('confirm-message');
+            const okBtn = document.getElementById('confirm-ok-btn');
+            const cancelBtn = document.getElementById('confirm-cancel-btn');
+
+            titleEl.textContent = title;
+            messageEl.textContent = message;
+            okBtn.textContent = okText;
+            cancelBtn.textContent = cancelText;
+
+            const cleanup = () => {
+                overlay.classList.remove('show');
+                okBtn.removeEventListener('click', handleOk);
+                cancelBtn.removeEventListener('click', handleCancel);
+                overlay.removeEventListener('click', handleOverlayClick);
+                document.removeEventListener('keydown', handleKeyDown);
+            };
+
+            const handleOk = () => {
+                cleanup();
+                resolve(true);
+            };
+
+            const handleCancel = () => {
+                cleanup();
+                resolve(false);
+            };
+
+            const handleOverlayClick = (e) => {
+                if (e.target === overlay) {
+                    cleanup();
+                    resolve(false);
+                }
+            };
+
+            const handleKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    cleanup();
+                    resolve(false);
+                } else if (e.key === 'Enter') {
+                    cleanup();
+                    resolve(true);
+                }
+            };
+
+            okBtn.addEventListener('click', handleOk);
+            cancelBtn.addEventListener('click', handleCancel);
+            overlay.addEventListener('click', handleOverlayClick);
+            document.addEventListener('keydown', handleKeyDown);
+
+            overlay.classList.add('show');
+            cancelBtn.focus();
+        });
+    }
+
     function normalizeMathDelimiters(text) {
         // Keep fenced and inline code untouched while supporting Gemini's common
         // LaTeX wrappers in addition to Markdown's $ / $$ notation (matches ChatBOX).
@@ -750,7 +809,16 @@
     async function deleteChatThread(chatId, ev) {
         if (ev) ev.stopPropagation();
         if (!state.project || !chatId) return;
-        if (!confirm('Delete this conversation?')) return;
+        
+        const confirmed = await showConfirmDialog(
+            'Delete Conversation',
+            'Are you sure you want to delete this conversation? This action cannot be undone.',
+            'Delete',
+            'Cancel'
+        );
+        
+        if (!confirmed) return;
+        
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
         if (!res.ok) return;
         const deletedRun = getActiveRun(state.project, chatId);

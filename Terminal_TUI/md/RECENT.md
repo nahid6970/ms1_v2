@@ -1,4 +1,11 @@
 # Recent Development Log
+
+## [2026-12-26] - Custom Delete Confirmation Dialog
+- Replaced native browser `confirm()` dialog with a custom styled modal for conversation deletion.
+- Added smooth fade-in and slide-up animations, glassmorphism backdrop blur effect, warning icon, and clear visual hierarchy.
+- Features keyboard support (Enter to confirm, Escape to cancel), click-outside-to-dismiss, and matches the app's dark theme design language.
+- Files updated: `templates/index.html` (modal HTML), `static/chat.css` (styling), `static/chat.js` (`showConfirmDialog()` function).
+
 ## [2026-12-26] - Use Provider Icons Instead of Text in Chat UI
 - Replaced provider text badges with icons in both the conversation list (sidebar thread cards) and chat message footers.
 - Added CSS rules to properly size and display provider icons (14px) without background or border styling when icons are present.

@@ -29399,6 +29399,25 @@ Always wrap your **entire response** in a single markdown code block.`;
         <img id="tchat-lightbox-img" alt="Preview" />
     </div>
 
+    <!-- Custom Confirmation Dialog -->
+    <div class="confirm-overlay" id="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <div class="confirm-dialog">
+            <div class="confirm-header">
+                <svg class="confirm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="8" x2="12" y2="12"/>
+                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+                <h3 id="confirm-title" class="confirm-title">Confirm Action</h3>
+            </div>
+            <p id="confirm-message" class="confirm-message">Are you sure?</p>
+            <div class="confirm-actions">
+                <button id="confirm-cancel-btn" class="confirm-btn confirm-cancel">Cancel</button>
+                <button id="confirm-ok-btn" class="confirm-btn confirm-ok">Delete</button>
+            </div>
+        </div>
+    </div>
+
     <script src="{{ url_for('static', filename='chat.js') }}"></script>
 </body>
 </html>
