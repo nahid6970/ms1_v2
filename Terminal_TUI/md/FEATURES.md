@@ -1,5 +1,10 @@
 # Feature Specifications
 
+## Shared Browser Interface for Chat and Agents
+**Status:** ✅ Implemented
+**Description:** Integrated Chat includes a persistent Chromium browser pane. Chat providers and terminal shells can use the same live browser instance, sharing tabs, cookies, console output, and captured network errors.
+**Implementation:** `browser_backend.py` provides local Chrome DevTools Protocol control and lifecycle management; `tui_browser.py` exposes browser actions to command-line agents. Routes are registered by `app.py`, and the chat browser pane is implemented in `static/chat.js` and `static/chat.css`. The CDP WebSocket client uses the Python standard library.
+
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.
 **Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.

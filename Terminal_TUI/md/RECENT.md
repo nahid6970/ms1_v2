@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Add Shared Browser Interface for Chat and AI Agents
+- Added a persistent Chromium browser pane to integrated Chat, with shared tabs, cookies, console output, and network error capture available to supported AI agents and terminal shells.
+- Added the `tui_browser.py` command interface for browser actions and registered browser backend routes in the application.
+- Implemented local Chrome DevTools Protocol control and browser lifecycle management without adding a WebSocket package dependency.
+
 ## [2026-12-27] - Attach Conversation Threads as Chat Context
 - Added thread references to the composer, including attaching a thread from its context menu and pasting copied thread-reference links; references can target chats in other projects.
 - Preserve references in queued, edited, and retried messages. Save compact references with user messages and provide hydrated transcripts to the model across providers.
