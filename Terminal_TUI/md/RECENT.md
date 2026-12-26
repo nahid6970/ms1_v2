@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-26] - Add Configurable Chat Response Notifications
+- Added Chat Providers settings to enable alerts when an AI response finishes, with separate in-app and browser desktop notification options.
+- In-app alerts play the terminal notification sound and show a toast with the project, thread, provider/model, and response duration; clicking the toast returns to the related chat.
+- Browser notifications request permission when enabled, support click-through to the chat, and can be previewed with a test notification button.
+- Persisted the settings as `chat_notify_enabled`, `chat_notify_inapp`, and `chat_notify_browser` in `chat_config.json`.
+
 ## [2026-12-26] - Preserve Inline Image Positions and Copy Chat Attachments
 - Updated the chat composer to keep image thumbnails in the existing attachment strip while inserting a filename and size link at the caret position in the message text.
 - Persisted ordered text/image segments with user messages and forwarded them in order to Gemini, Codex, Pi, and Kiro; sent messages render clickable image links at their original positions.
