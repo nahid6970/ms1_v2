@@ -1,5 +1,10 @@
 # Feature Specifications
 
+## Gemini Live chat dictation
+**Status:** ✅ Implemented; requires the separate Gemini Live bridge at `127.0.0.1:18765` and browser microphone permission.
+**Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.
+**Implementation:** `templates/index.html` (`#tchat-live-mic-btn`), `static/chat.js` (WebSocket `/live` connection, 16 kHz PCM capture, transcript insertion and cleanup), and `static/chat.css` (recording indicator). Start the Gemini Live bridge before recording. Refresh the browser after frontend changes.
+
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete
 **Description:** Zero-build chat workspace built directly inside Terminal TUI that toggles between Terminal and Chat views for the active project (`#tui-chat-toggle-btn` in the workspace header). Gemini models run through the local `Gemini_CLI` failover proxy and shared tool catalog; Codex models bypass `Gemini_CLI`'s `codex:*` proxy and connect directly to the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol used by T3 Code); Pi models run through Pi's native JSONL RPC mode; Kiro models run through `kiro-cli acp --agent-engine=v3 --auth-method=cli` (ACP v3 over stdio).

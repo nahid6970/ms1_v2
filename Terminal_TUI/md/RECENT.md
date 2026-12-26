@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-26] - Add Gemini Live Dictation to Integrated Chat
+- Added a mic toggle before the chat send button. It streams microphone audio to the existing local Gemini Live bridge, appends input transcription to the composer, and persists dictated text through chat draft autosave.
+- Added a pulsing recording state and cleanup for microphone tracks, audio nodes, and the Live WebSocket when recording stops.
+- The Gemini Live bridge must be running at `127.0.0.1:18765`; the browser also needs microphone permission.
+- Updated `md/FEATURES.md` and `md/UI_UX.md`.
+
 ## [2026-12-26] - Chat Summary Threads and Fork Navigation
 
 - Added a configurable provider/model for chat summarization, routed Gemini, Codex, Pi, and Kiro summaries through their matching providers, and added an inline progress indicator.
