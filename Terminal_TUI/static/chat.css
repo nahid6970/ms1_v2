@@ -423,21 +423,16 @@ body.tui-chat-open #terminal-wrapper {
     min-width: 0;
 }
 .tchat-fork-origin {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    padding: 3px 7px;
+    width: 27px;
+    min-width: 27px;
+    height: 27px;
+    padding: 0;
     border: 1px solid rgba(56,189,248,.22);
     border-radius: 5px;
     background: rgba(56,189,248,.06);
-    color: #7dd3fc;
-    font: inherit;
-    font-size: .66rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
+    color: #7dd3fc !important;
 }
-.tchat-fork-origin:hover { background: rgba(56,189,248,.13); }
+.tchat-fork-origin:hover { background: rgba(56,189,248,.13); border-color: rgba(56,189,248,.42); }
 .tchat-fork-origin[hidden] { display: none; }
 
 .tchat-active-title {
