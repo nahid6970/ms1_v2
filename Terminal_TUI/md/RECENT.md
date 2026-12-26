@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-26] - Decouple Chat Runs From Browser SSE Connections
+- Ran `/api/chat/stream` generation in a background daemon thread with an in-memory event log and subscriber stream, so refreshing the browser no longer kills or interrupts an active chat run.
+- Added `GET /api/chat/runs/<run_id>/events` plus `active_run` metadata on thread detail and `is_running` on thread list responses; opening a running thread after refresh automatically reattaches to its live event stream and Stop button.
+- Cleared stale `in_progress`, `status_text`, and running tool markers when no backend run is active, and gated the "thinking…" line in the UI on an active stream so stopped messages never appear stuck thinking.
+- Also noted that the Gemini CLI proxy `ConnectionResetError [WinError 10054]` is a normal client disconnect during keep-alive/refresh (while the `429` / `503` lines are upstream quota/demand failover).
+
 ## [2026-12-26] - Scope Chat Stop Button and Running State Per Thread
 - Tracked active chat runs per `(project, chatId)` instead of globally, so switching to another thread or opening a new/draft chat shows the normal Send button instead of the red Stop button.
 - Cleared a thread's running state immediately when its stream emits `done`/`error` or finishes (before the final checkpoint fetch), preventing a stuck Stop button.

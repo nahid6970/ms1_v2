@@ -129,6 +129,77 @@ _CONFIG_LOCK = threading.Lock()
 _CHAT_LOCK = threading.Lock()
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
+_ACTIVE_CHAT_RUNS: Dict[Tuple[str, str], str] = {}
+
+
+def _get_active_run_state(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
+    with _ACTIVE_RUNS_LOCK:
+        run_id = _ACTIVE_CHAT_RUNS.get((project_name, chat_id))
+        if not run_id:
+            return None
+        st = _ACTIVE_RUNS.get(run_id)
+        if not st or st.get("done"):
+            return None
+        return st
+
+
+def _active_run_info(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
+    st = _get_active_run_state(project_name, chat_id)
+    if not st:
+        return None
+    return {
+        "run_id": st["run_id"],
+        "assistant_id": st.get("assistant_id") or "",
+        "status_text": st.get("status_text") or "",
+        "started_at": st.get("started_at") or 0.0,
+    }
+
+
+def _normalize_stale_in_progress(project_name: str, chat: Dict[str, Any]) -> bool:
+    """Clear orphaned in_progress/status markers when no background run is active."""
+    if _get_active_run_state(project_name, str(chat.get("id") or "")):
+        return False
+    changed = False
+    for m in (chat.get("messages") or []):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        if m.get("in_progress"):
+            m.pop("in_progress", None)
+            if not m.get("stopped") and not m.get("error"):
+                m["interrupted"] = True
+            changed = True
+        if m.get("status_text"):
+            m.pop("status_text", None)
+            changed = True
+        for tc in (m.get("tool_calls") or []):
+            if isinstance(tc, dict) and tc.get("status") in ("running", "waiting_approval"):
+                tc["status"] = "interrupted"
+                changed = True
+    if changed:
+        _save_chat(chat)
+    return changed
+
+
+def _subscribe_run(run_state: Dict[str, Any], since: int = 0) -> Generator[str, None, None]:
+    cond: threading.Condition = run_state["cond"]
+    events: List[str] = run_state["events"]
+    idx = max(0, int(since or 0))
+    while True:
+        with cond:
+            while idx >= len(events) and not run_state["done"]:
+                cond.wait(timeout=15.0)
+                if idx >= len(events) and not run_state["done"]:
+                    break
+            batch = events[idx:]
+            idx = len(events)
+            is_done = bool(run_state["done"])
+        if batch:
+            for chunk in batch:
+                yield chunk
+        elif not is_done:
+            yield ": ping\n\n"
+        if is_done:
+            break
 
 _CODEX_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _CODEX_MODELS_LOCK = threading.Lock()
@@ -469,6 +540,7 @@ def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
             "codex_thread_id": str(data.get("codex_thread_id") or ""),
             "kiro_session_id": str(data.get("kiro_session_id") or ""),
             "preview": last_preview,
+            "is_running": bool(_get_active_run_state(project_name, str(data["id"]))),
         })
     items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
     saved_order = _load_chat_order(project_name)
@@ -2659,6 +2731,13 @@ def api_chat_thread_detail(project: str, chat_id: str):
     if request.method == "DELETE":
         path = _safe_chat_path(proj["name"], chat_id)
         if path and path.is_file():
+            active = _get_active_run_state(proj["name"], chat_id)
+            if active:
+                active["cancel"].set()
+                with _ACTIVE_RUNS_LOCK:
+                    for pending in active["approvals"].values():
+                        pending["decision"] = "deny"
+                        pending["event"].set()
             path.unlink()
             _remove_chat_from_order(proj["name"], chat_id)
             return jsonify({"deleted": True})
@@ -2728,10 +2807,14 @@ def api_chat_thread_detail(project: str, chat_id: str):
                     break
         _save_chat(chat)
 
+    if request.method == "GET":
+        _normalize_stale_in_progress(proj["name"], chat)
+
     cfg = _load_chat_config()
     return jsonify({
         "chat": chat,
         "context_budget": cfg.get("context_budget_tokens", 128000),
+        "active_run": _active_run_info(proj["name"], chat_id),
     })
 
 
@@ -2945,11 +3028,37 @@ def api_chat_get_upload(filename: str):
     return send_from_directory(str(CHAT_UPLOADS_DIR), filename)
 
 
+@chat_bp.route("/api/chat/runs/<run_id>/events", methods=["GET"])
+def api_chat_run_events(run_id: str):
+    since_raw = request.args.get("since", "0")
+    try:
+        since = max(0, int(since_raw))
+    except (TypeError, ValueError):
+        since = 0
+    with _ACTIVE_RUNS_LOCK:
+        run_state = _ACTIVE_RUNS.get(run_id)
+    if not run_state:
+        return jsonify({"active": False, "error": "Run not active"}), 404
+    return Response(
+        stream_with_context(_subscribe_run(run_state, since=since)),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 @chat_bp.route("/api/chat/stop", methods=["POST"])
 def api_chat_stop():
     data = request.get_json(silent=True) or {}
     run_id = str(data.get("run_id") or "")
+    project_name = str(data.get("project") or "")
+    chat_id = str(data.get("chat_id") or "")
     with _ACTIVE_RUNS_LOCK:
+        if not run_id and project_name and chat_id:
+            run_id = _ACTIVE_CHAT_RUNS.get((project_name, chat_id), "")
         state = _ACTIVE_RUNS.get(run_id)
         if not state:
             return jsonify({"ok": False, "error": "Run not active"}), 404
@@ -3158,6 +3267,10 @@ def api_chat_stream():
     if not chat:
         return jsonify({"error": "Chat not found"}), 404
 
+    existing_run = _get_active_run_state(proj["name"], chat["id"])
+    if existing_run:
+        return jsonify({"error": "A response is already running for this chat.", "run_id": existing_run["run_id"]}), 409
+
     rewrote_history = False
     preserved_attachments: List[Dict[str, Any]] = []
     if replace_from_id:
@@ -3254,14 +3367,26 @@ def api_chat_stream():
     _save_chat(chat)
 
     run_id = f"r_{uuid.uuid4().hex[:10]}"
+    chat_key = (proj["name"], chat["id"])
     cancel_event = threading.Event()
+    assistant_msg_id = f"m_{uuid.uuid4().hex[:8]}"
     run_state: Dict[str, Any] = {
+        "run_id": run_id,
+        "project": proj["name"],
+        "chat_id": chat["id"],
+        "assistant_id": assistant_msg_id,
+        "status_text": "Starting…",
+        "started_at": time.time(),
         "cancel": cancel_event,
         "approvals": {},
         "allow_all": False,
+        "events": [],
+        "cond": threading.Condition(),
+        "done": False,
     }
     with _ACTIVE_RUNS_LOCK:
         _ACTIVE_RUNS[run_id] = run_state
+        _ACTIVE_CHAT_RUNS[chat_key] = run_id
 
     def generate() -> Generator[str, None, None]:
         started = time.time()
@@ -3270,7 +3395,7 @@ def api_chat_stream():
         is_kiro = model.lower().startswith("kiro:")
         provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
-            "id": f"m_{uuid.uuid4().hex[:8]}",
+            "id": assistant_msg_id,
             "role": "assistant",
             "content": "",
             "tool_calls": [],
@@ -3311,6 +3436,7 @@ def api_chat_stream():
 
         def status_event(text: str) -> str:
             assistant_msg["status_text"] = text
+            run_state["status_text"] = text
             checkpoint(force=True)
             return _sse("status", {"text": text})
 
@@ -3565,9 +3691,11 @@ def api_chat_stream():
                 assistant_msg["stopped"] = True
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
                 assistant_msg.pop("in_progress", None)
+                assistant_msg.pop("status_text", None)
                 checkpoint(force=True)
             else:
                 chat["messages"].remove(assistant_msg)
+                _save_chat(chat)
 
             yield _sse("done", {
                 "run_id": run_id,
@@ -3585,6 +3713,7 @@ def api_chat_stream():
             assistant_msg["error"] = str(exc)
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
                 assistant_msg.pop("in_progress", None)
+                assistant_msg.pop("status_text", None)
                 checkpoint(force=True)
             else:
                 if assistant_msg in chat.get("messages", []):
@@ -3594,16 +3723,46 @@ def api_chat_stream():
         finally:
             if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
                 assistant_msg.pop("in_progress", None)
+                assistant_msg.pop("status_text", None)
                 assistant_msg["interrupted"] = True
                 for tc in assistant_msg.get("tool_calls", []):
                     if tc.get("status") in ("running", "waiting_approval"):
                         tc["status"] = "interrupted"
                 checkpoint(force=True)
             with _ACTIVE_RUNS_LOCK:
+                if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:
+                    _ACTIVE_CHAT_RUNS.pop(chat_key, None)
                 _ACTIVE_RUNS.pop(run_id, None)
 
+    def _run_worker() -> None:
+        cond: threading.Condition = run_state["cond"]
+        events: List[str] = run_state["events"]
+        try:
+            for chunk in generate():
+                if not chunk:
+                    continue
+                with cond:
+                    events.append(chunk)
+                    cond.notify_all()
+        except Exception as exc:
+            err_chunk = _sse("error", {"message": str(exc), "run_id": run_id})
+            with cond:
+                events.append(err_chunk)
+                cond.notify_all()
+        finally:
+            with cond:
+                run_state["done"] = True
+                cond.notify_all()
+            with _ACTIVE_RUNS_LOCK:
+                if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:
+                    _ACTIVE_CHAT_RUNS.pop(chat_key, None)
+                _ACTIVE_RUNS.pop(run_id, None)
+
+    worker = threading.Thread(target=_run_worker, daemon=True, name=f"chat-run-{run_id}")
+    worker.start()
+
     return Response(
-        stream_with_context(generate()),
+        stream_with_context(_subscribe_run(run_state)),
         mimetype="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -673,6 +673,9 @@
         if (seq !== state.openChatSeq || state.project !== targetProject) return;
         state.contextBudget = data.context_budget || state.contextBudget;
         try { localStorage.setItem('tui-chat-last-' + targetProject, chatId); } catch (_) {}
+        if (data.active_run?.run_id && !getActiveRun(targetProject, chatId)) {
+            reattachActiveRun(targetProject, data.chat, data.active_run);
+        }
         renderThreadList();
         renderActiveChat();
     }
@@ -1586,13 +1589,14 @@
             const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
             innerHtml = toolsHtml + bodyHtml;
         }
-        const statusHtml = m.in_progress && m.status_text
+        const chatIsRunning = isChatStreaming(state.project, state.activeChat?.id);
+        const statusHtml = chatIsRunning && m.in_progress && m.status_text
             ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
         const msgProvider = m.provider || providerForModelId(m.model);
         const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
-        const actionsHtml = !isActiveChatStreaming() && !m.in_progress && m.id ? `
+        const actionsHtml = !chatIsRunning && !m.in_progress && m.id ? `
             <div class="tchat-msg-actions">
                 <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response" aria-label="Edit response">${EDIT_ICON_SVG}</button>
@@ -1864,14 +1868,163 @@
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {
         const run = getActiveRun(project, chatId);
         if (!run) return;
-        if (run.runId) {
-            fetch('/api/chat/stop', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ run_id: run.runId }),
-            }).catch(() => {});
-        }
+        fetch('/api/chat/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ run_id: run.runId || '', project, chat_id: chatId }),
+        }).catch(() => {});
         try { run.abortController?.abort(); } catch (_) {}
+    }
+
+    function reattachActiveRun(runProject, runChat, activeRunInfo) {
+        const runChatId = runChat?.id;
+        const runId = activeRunInfo?.run_id;
+        if (!runProject || !runChatId || !runId) return;
+        const runKey = runKeyFor(runProject, runChatId);
+        if (!runKey || state.activeRuns.has(runKey)) return;
+
+        const msgs = Array.isArray(runChat.messages) ? runChat.messages : [];
+        let liveAssistant = null;
+        if (activeRunInfo.assistant_id) {
+            liveAssistant = msgs.find(m => m.id === activeRunInfo.assistant_id) || null;
+        }
+        if (!liveAssistant) {
+            const last = msgs[msgs.length - 1];
+            if (last && last.role === 'assistant' && last.in_progress) {
+                liveAssistant = last;
+            }
+        }
+        if (!liveAssistant) {
+            liveAssistant = {
+                id: activeRunInfo.assistant_id || ('tmp_a_' + Date.now()),
+                role: 'assistant',
+                content: '',
+                tool_calls: [],
+                segments: [],
+                model: runChat.model || state.selectedModel,
+                provider: providerForModelId(runChat.model || state.selectedModel),
+                in_progress: true,
+                status_text: activeRunInfo.status_text || 'Running…',
+            };
+            msgs.push(liveAssistant);
+            runChat.messages = msgs;
+        } else {
+            liveAssistant.in_progress = true;
+            if (activeRunInfo.status_text) liveAssistant.status_text = activeRunInfo.status_text;
+        }
+
+        const runState = {
+            key: runKey,
+            project: runProject,
+            chatId: runChatId,
+            runId,
+            abortController: new AbortController(),
+            liveUser: null,
+            liveAssistant,
+        };
+        state.activeRuns.set(runKey, runState);
+
+        let refreshInFlight = null;
+        const refreshRunningChat = (mergeLive = true) => {
+            if (refreshInFlight) return refreshInFlight;
+            refreshInFlight = (async () => {
+                try {
+                    const res = await fetch(`/api/chat/projects/${encodeURIComponent(runProject)}/threads/${encodeURIComponent(runChatId)}`, { cache: 'no-store' });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (state.project !== runProject || state.activeChat?.id !== runChatId || !data.chat) return;
+                    if (mergeLive && state.activeRuns.get(runKey) === runState) {
+                        mergeLiveRunIntoChat(runProject, data.chat);
+                    }
+                    state.activeChat = data.chat;
+                    renderActiveChat(false);
+                } catch (_) {
+                } finally {
+                    refreshInFlight = null;
+                }
+            })();
+            return refreshInFlight;
+        };
+        const chatRefreshTimer = setInterval(() => refreshRunningChat(true), 1000);
+        const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
+        const msgContainer = $('tchat-messages');
+        const stickBottom = () => {
+            if (!msgContainer) return;
+            msgContainer.scrollTop = msgContainer.scrollHeight;
+        };
+        let rafScheduled = false;
+        const scheduleRender = () => {
+            if (rafScheduled) return;
+            rafScheduled = true;
+            requestAnimationFrame(() => {
+                rafScheduled = false;
+                if (!isRunChatVisible()) return;
+                renderActiveChat(true);
+                stickBottom();
+            });
+        };
+
+        (async () => {
+            let reader = null;
+            try {
+                const resp = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}/events?since=0`, {
+                    method: 'GET',
+                    signal: runState.abortController.signal,
+                    cache: 'no-store',
+                });
+                if (!resp.ok || !resp.body) return;
+                // Reset live buffers before replaying events from index 0 so we don't duplicate saved text.
+                liveAssistant.content = '';
+                liveAssistant.tool_calls = [];
+                liveAssistant.segments = [];
+
+                reader = resp.body.getReader();
+                const decoder = new TextDecoder();
+                let buf = '';
+                let streamFinished = false;
+                while (!streamFinished) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buf += decoder.decode(value, { stream: true });
+                    const parts = buf.split('\n\n');
+                    buf = parts.pop() || '';
+                    for (const block of parts) {
+                        const lines = block.split('\n');
+                        let evt = 'message';
+                        let dataStr = '';
+                        for (const ln of lines) {
+                            if (ln.startsWith('event:')) evt = ln.slice(6).trim();
+                            else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                        }
+                        if (!dataStr) continue;
+                        let data;
+                        try { data = JSON.parse(dataStr); } catch (_) { continue; }
+                        if (handleStreamEvent(evt, data, liveAssistant, scheduleRender, runChat, runState)) {
+                            streamFinished = true;
+                            break;
+                        }
+                    }
+                }
+                if (streamFinished && reader) {
+                    reader.cancel().catch(() => {});
+                }
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    liveAssistant.error = err.message || String(err);
+                }
+            } finally {
+                clearInterval(chatRefreshTimer);
+                liveAssistant.in_progress = false;
+                if (state.activeRuns.get(runKey) === runState) {
+                    state.activeRuns.delete(runKey);
+                }
+                if (isRunChatVisible()) updateComposerMeta();
+                await refreshRunningChat(false);
+                if (isRunChatVisible()) renderActiveChat(true);
+                refreshThreadListOnly();
+                loadUsage();
+            }
+        })();
     }
 
     async function sendMessage(overrideOpts) {
