@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-26] - Show Queued Message Beside Queue Status
+- Added a compact preview of queued composer text beside the **Queued to send** status.
+- Captured the queued text when Enter queues it, and show the full text on hover when the preview is clipped.
+
 ## [2026-12-26] - Configure Local Gemini Live Dictation Bridge
 - Added a gitignored `gemini_live_config.json` for the Live API key and a checked-in example config template.
 - Documented that the Node bridge starts with Terminal TUI and waits idle on localhost until the mic connects.

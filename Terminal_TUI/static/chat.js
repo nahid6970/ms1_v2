@@ -1714,7 +1714,13 @@
         const indicator = $('tchat-queued-send-indicator');
         if (!indicator) return;
         const queued = state.queuedSend;
-        indicator.hidden = !(queued && queued.project === state.project && queued.chatId === state.activeChat?.id);
+        const isQueued = !!(queued && queued.project === state.project && queued.chatId === state.activeChat?.id);
+        indicator.hidden = !isQueued;
+        const preview = $('tchat-queued-send-preview');
+        if (preview) {
+            preview.textContent = isQueued ? (queued.text || '').replace(/\s+/g, ' ').trim() : '';
+            preview.title = isQueued ? (queued.text || 'Queued message') : 'Queued message';
+        }
     }
 
     function renderAttachmentChips() {
@@ -2532,6 +2538,7 @@
                         state.queuedSend = {
                             project: state.project,
                             chatId: state.activeChat?.id || null,
+                            text: input.value,
                         };
                         syncQueuedSendIndicator();
                         return;
