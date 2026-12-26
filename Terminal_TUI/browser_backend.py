@@ -457,6 +457,20 @@ _INSPECT_POINT_JS_TMPL = r"""(() => {
   };
 })()"""
 
+_HOVER_POINT_JS_TMPL = r"""(() => {
+  const el = document.elementFromPoint(__X__, __Y__);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const cls = [...el.classList].filter(c => c && !/^\d/.test(c) && c.length < 30).slice(0, 2);
+  const label = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls.length ? '.' + cls.join('.') : '');
+  return {
+    label,
+    rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
+    vw: window.innerWidth,
+    vh: window.innerHeight,
+  };
+})()"""
+
 
 # ---------------------------------------------------------------------------
 # BrowserManager
@@ -1094,6 +1108,10 @@ class BrowserManager:
         recent_errors = [l for l in self._console_logs.get(tid, []) if l.get("level") == "error"][-5:]
         return {"element": info, "attachment": att, "recent_errors": recent_errors}
 
+    def hover_point(self, x: float, y: float, target_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        expr = _HOVER_POINT_JS_TMPL.replace("__X__", repr(float(x))).replace("__Y__", repr(float(y)))
+        return self.eval_js(expr, target_id)
+
     def get_console(self, target_id: Optional[str] = None, clear: bool = False) -> List[Dict[str, Any]]:
         tid = target_id or self._active_target_id
         items = list(self._console_logs.get(tid, []))
@@ -1355,6 +1373,19 @@ def api_browser_inspect_point():
         ))
     except LookupError as exc:
         return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/inspect-hover", methods=["POST"])
+def api_browser_inspect_hover():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"element": _MANAGER.hover_point(
+            x=float(data.get("x") or 0),
+            y=float(data.get("y") or 0),
+            target_id=data.get("target_id"),
+        )})
     except Exception as exc:
         return _err(exc, 500)
 

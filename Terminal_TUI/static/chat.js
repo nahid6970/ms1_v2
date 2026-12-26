@@ -40,6 +40,7 @@
         referencedFiles: [],    // @relative/path
         referencedSkills: [],   // $SkillName
         referencedThreads: [],  // {project, chat_id, title, message_count}
+        referencedElements: [], // picked DOM elements from live browser pane
         acItems: [],
         acIndex: 0,
         acMode: null,           // '@' | '$' | '/'
@@ -612,6 +613,7 @@
         state.referencedFiles = [];
         state.referencedSkills = [];
         state.referencedThreads = [];
+        state.referencedElements = [];
         try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
         await refreshThreadListOnly();
         renderActiveChat();
@@ -765,7 +767,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
             }
         }
     }
@@ -803,6 +805,7 @@
             state.referencedFiles = [];
             state.referencedSkills = [];
             state.referencedThreads = [];
+            state.referencedElements = [];
             try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
             await refreshThreadListOnly();
             renderActiveChat();
@@ -1931,6 +1934,98 @@
         return '';
     }
 
+    function shortUrlHost(url) {
+        try {
+            const u = new URL(url);
+            return u.host + (u.pathname && u.pathname !== '/' ? u.pathname : '');
+        } catch (_) {
+            return String(url || '').slice(0, 42);
+        }
+    }
+
+    function renderSentElementCard(el) {
+        const tag = String(el.tag || 'element');
+        const sel = String(el.selector || tag);
+        const imgUrl = el.image?.url || '';
+        const errCount = Array.isArray(el.recent_errors) ? el.recent_errors.length : 0;
+        const rect = el.rect || {};
+        const dimTxt = rect.width && rect.height ? `${rect.width}×${rect.height}` : '';
+        const subParts = [shortUrlHost(el.url)];
+        if (dimTxt) subParts.push(dimTxt);
+        if (errCount) subParts.push(`${errCount} err${errCount === 1 ? '' : 's'}`);
+        const thumbHtml = imgUrl
+            ? `<img src="${escHtml(imgUrl)}" alt="Element preview" data-preview-src="${escHtml(imgUrl)}" />`
+            : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 9h6M9 13h4"/></svg>`;
+        const chevron = `<svg class="tchat-el-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
+        const stylesStr = el.styles && typeof el.styles === 'object'
+            ? Object.entries(el.styles).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ')
+            : '';
+        return `
+            <details class="tchat-msg-el-card">
+                <summary>
+                    <span class="tchat-el-thumb">${thumbHtml}</span>
+                    <span class="tchat-el-info" style="padding-right:0;">
+                        <span class="tchat-el-title"><span class="tchat-el-tag-badge">&lt;${escHtml(tag)}&gt;</span><span class="tchat-el-sel">${escHtml(sel)}</span></span>
+                        <span class="tchat-el-sub">${errCount ? '<span class="tchat-el-err-dot"></span>' : ''}${escHtml(subParts.filter(Boolean).join(' · '))}</span>
+                    </span>
+                    ${chevron}
+                </summary>
+                <div class="tchat-msg-el-body">
+                    ${el.url ? `<div class="tchat-msg-el-row"><b>URL</b><span>${escHtml(el.url)}</span></div>` : ''}
+                    ${el.text ? `<div class="tchat-msg-el-row"><b>Text</b><span>${escHtml(el.text)}</span></div>` : ''}
+                    ${stylesStr ? `<div class="tchat-msg-el-row"><b>Style</b><span>${escHtml(stylesStr)}</span></div>` : ''}
+                    ${el.outerHTML ? `<pre class="tchat-msg-el-code">${escHtml(el.outerHTML)}</pre>` : ''}
+                    ${errCount ? `<div class="tchat-msg-el-row"><b style="color:#fca5a5;">Errors</b><span>${el.recent_errors.map(er => escHtml(er.text || er)).join(' | ')}</span></div>` : ''}
+                </div>
+            </details>`;
+    }
+
+    function openElementPreviewModal(el) {
+        if (!el) return;
+        let modal = $('tchat-el-preview-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-el-preview-modal';
+            modal.className = 'tchat-el-modal';
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.classList.remove('show');
+            });
+            document.body.appendChild(modal);
+        }
+        const tag = String(el.tag || 'element');
+        const sel = String(el.selector || tag);
+        const imgUrl = el.image?.url || '';
+        const errCount = Array.isArray(el.recent_errors) ? el.recent_errors.length : 0;
+        const stylesStr = el.styles && typeof el.styles === 'object'
+            ? Object.entries(el.styles).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ')
+            : '';
+        modal.innerHTML = `
+            <div class="tchat-el-modal-card">
+                <div class="tchat-el-modal-head">
+                    <h4 title="${escHtml(sel)}">&lt;${escHtml(tag)}&gt; ${escHtml(sel)}</h4>
+                    <div style="display:flex;gap:6px;flex-shrink:0;">
+                        <button type="button" class="tbr-btn secondary" style="height:26px;padding:0 9px;font-size:0.7rem;" id="tchat-el-copy-sel">Copy selector</button>
+                        <button type="button" class="tbr-icon-btn" id="tchat-el-modal-close" aria-label="Close">×</button>
+                    </div>
+                </div>
+                ${imgUrl ? `<img class="tchat-el-modal-shot" src="${escHtml(imgUrl)}" alt="Picked element" />` : ''}
+                <div class="tchat-msg-el-body" style="border-radius:8px;border:1px solid rgba(56,189,248,.22);">
+                    ${el.url ? `<div class="tchat-msg-el-row"><b>URL</b><span>${escHtml(el.url)}</span></div>` : ''}
+                    ${el.rect?.width ? `<div class="tchat-msg-el-row"><b>Bounds</b><span>${el.rect.width}×${el.rect.height} at (${el.rect.x || 0}, ${el.rect.y || 0})</span></div>` : ''}
+                    ${el.text ? `<div class="tchat-msg-el-row"><b>Text</b><span>${escHtml(el.text)}</span></div>` : ''}
+                    ${stylesStr ? `<div class="tchat-msg-el-row"><b>Style</b><span>${escHtml(stylesStr)}</span></div>` : ''}
+                    ${el.outerHTML ? `<pre class="tchat-msg-el-code">${escHtml(el.outerHTML)}</pre>` : ''}
+                    ${errCount ? `<div class="tchat-msg-el-row"><b style="color:#fca5a5;">Errors</b><span>${el.recent_errors.map(er => escHtml(er.text || er)).join(' | ')}</span></div>` : ''}
+                </div>
+            </div>`;
+        modal.querySelector('#tchat-el-modal-close').onclick = () => modal.classList.remove('show');
+        modal.querySelector('#tchat-el-copy-sel').onclick = async () => {
+            await writeTextToClipboard(sel);
+            showChatToast('Copied CSS selector');
+        };
+        modal.classList.add('show');
+    }
+
     function renderMessageHtml(m) {
         const isEditing = state.editingMsgId && state.editingMsgId === m.id;
         if (isEditing) {
@@ -1958,6 +2053,8 @@
                 const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
                 if (src) {
                     imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                } else if (a.type === 'element') {
+                    chipParts.push(renderSentElementCard(a));
                 } else if (a.type === 'thread' && a.chat_id) {
                     const label = a.title || a.name || a.chat_id;
                     const refProj = a.project || state.project || '';
@@ -2595,6 +2692,26 @@
         state.referencedFiles.forEach((f, i) => {
             parts.push(`<span class="tchat-chip file">@${escHtml(f)} <button type="button" data-rm-file="${i}">×</button></span>`);
         });
+        state.referencedElements.forEach((el, i) => {
+            const tag = String(el.tag || 'element');
+            const sel = String(el.selector || tag);
+            const imgUrl = el.image?.url || '';
+            const errCount = Array.isArray(el.recent_errors) ? el.recent_errors.length : 0;
+            const dimTxt = el.rect?.width && el.rect?.height ? `${el.rect.width}×${el.rect.height}` : '';
+            const subTxt = [dimTxt, el.text ? `"${el.text.slice(0, 26)}"` : shortUrlHost(el.url)].filter(Boolean).join(' · ');
+            const thumb = imgUrl
+                ? `<img src="${escHtml(imgUrl)}" alt="Element preview" data-preview-src="${escHtml(imgUrl)}" />`
+                : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 9h6M9 13h4"/></svg>`;
+            parts.push(`
+                <div class="tchat-el-chip" data-el-idx="${i}" title="Click to inspect details">
+                    <span class="tchat-el-thumb">${thumb}</span>
+                    <div class="tchat-el-info">
+                        <div class="tchat-el-title"><span class="tchat-el-tag-badge">&lt;${escHtml(tag)}&gt;</span><span class="tchat-el-sel">${escHtml(sel)}</span></div>
+                        <div class="tchat-el-sub">${errCount ? '<span class="tchat-el-err-dot" title="Has console errors"></span>' : ''}<span>${escHtml(subTxt || 'Picked element')}</span></div>
+                    </div>
+                    <button type="button" class="tchat-el-rm" data-rm-el="${i}" aria-label="Remove element">×</button>
+                </div>`);
+        });
         state.referencedThreads.forEach((t, i) => {
             const countTxt = Number(t.message_count) > 0 ? ` · ${Number(t.message_count)}` : '';
             parts.push(`<span class="tchat-chip thread" title="${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
@@ -2635,6 +2752,14 @@
             }
         });
         el.innerHTML = parts.join('');
+        el.querySelectorAll('[data-rm-el]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedElements.splice(Number(b.dataset.rmEl), 1); renderAttachmentChips(); });
+        el.querySelectorAll('.tchat-el-chip').forEach(card => {
+            card.onclick = (e) => {
+                if (e.target.closest('[data-rm-el]') || e.target.closest('[data-preview-src]')) return;
+                const picked = state.referencedElements[Number(card.dataset.elIdx)];
+                if (picked) openElementPreviewModal(picked);
+            };
+        });
         el.querySelectorAll('[data-rm-thread]').forEach(b => b.onclick = () => { state.referencedThreads.splice(Number(b.dataset.rmThread), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
@@ -2896,7 +3021,8 @@
         const filesToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
         const skillsToSend = isOverride ? (overrideOpts.skills || []) : (isQueuedSend ? (overrideOpts.skills || []) : state.referencedSkills);
         const threadsToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
-        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length) return;
+        const elsToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedElements || []) : state.referencedElements;
+        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length) return;
 
         // Slash commands (normal composer sends only)
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
@@ -2946,6 +3072,7 @@
             referenced_files: filesToSend,
             referenced_skills: skillsToSend,
             referenced_threads: threadsToSend,
+            referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
         };
         if (isOverride) {
@@ -2964,7 +3091,7 @@
             role: 'user',
             content: text,
             attachments: [
-                ...attsToSend.map(a => (a.type === 'thread'
+                ...attsToSend.map(a => (a.type === 'thread' || a.type === 'element'
                     ? { ...a }
                     : { name: a.name, type: a.type, url: a.url, mime: a.mime })),
                 ...threadsToSend.map(t => ({
@@ -2975,6 +3102,7 @@
                     name: `Thread: ${t.title}`,
                     message_count: t.message_count || 0,
                 })),
+                ...elsToSend.map(el => ({ ...el, type: 'element' })),
             ],
             segments: segsToSend.length ? segsToSend : undefined,
             skills: skillsToSend,
@@ -3001,6 +3129,7 @@
             state.referencedFiles = [];
             state.referencedSkills = [];
             state.referencedThreads = [];
+            state.referencedElements = [];
             renderAttachmentChips();
         }
         state.editingMsgId = null;
@@ -3131,7 +3260,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
             } else {
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
@@ -4099,6 +4228,10 @@
         window.addEventListener('resize', closeThreadContextMenu);
         window.addEventListener('blur', closeThreadContextMenu);
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && $('tchat-el-preview-modal')?.classList.contains('show')) {
+                $('tchat-el-preview-modal').classList.remove('show');
+                return;
+            }
             if (e.key === 'Escape' && $('tchat-thread-ctx-menu')?.classList.contains('show')) {
                 closeThreadContextMenu();
                 return;
@@ -4140,7 +4273,7 @@
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     const composed = getComposerPayload();
-                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length || state.referencedThreads.length)) {
+                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length || state.referencedThreads.length || state.referencedElements.length)) {
                         if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
                         state.queuedSend.push({
                             project: state.project,
@@ -4151,9 +4284,11 @@
                             referencedFiles: [...state.referencedFiles],
                             skills: [...state.referencedSkills],
                             referencedThreads: [...state.referencedThreads],
+                            referencedElements: [...state.referencedElements],
                         });
                         clearComposerEditor();
                         state.referencedThreads = [];
+                        state.referencedElements = [];
                         renderAttachmentChips();
                         autoResizeInput();
                         persistComposerDraft();
@@ -4775,6 +4910,7 @@
             </div>
             <div class="tbr-viewport" id="tbr-viewport">
                 <div class="tbr-inspect-banner" id="tbr-inspect-banner" hidden>Click any element to send to chat · Esc to cancel</div>
+                <div class="tbr-inspect-box" id="tbr-inspect-box" hidden><span class="tbr-inspect-tag" id="tbr-inspect-tag"></span></div>
                 <div class="tbr-start" id="tbr-start">
                     <h4>Shared Live Browser</h4>
                     <p>Same Chromium session for you and Gemini, Codex, Pi &amp; Kiro. Full CDP control with zero iframe restrictions.</p>
@@ -5124,6 +5260,8 @@
         $('tbr-canvas')?.classList.toggle('inspect-mode', br.inspectMode);
         const banner = $('tbr-inspect-banner');
         if (banner) banner.hidden = !br.inspectMode;
+        const box = $('tbr-inspect-box');
+        if (box && !br.inspectMode) box.hidden = true;
     }
 
     async function brAttachScreenshot() {
@@ -5299,6 +5437,62 @@
             }).catch(() => {});
         };
 
+        let hoverBusy = false;
+        let lastHoverAt = 0;
+        const paintHoverBox = (info) => {
+            const box = $('tbr-inspect-box');
+            const tagEl = $('tbr-inspect-tag');
+            const vp = $('tbr-viewport');
+            if (!box || !tagEl || !vp || !info || !info.rect || !br.inspectMode) {
+                if (box) box.hidden = true;
+                return;
+            }
+            const cRect = canvas.getBoundingClientRect();
+            const vpRect = vp.getBoundingClientRect();
+            const vw = canvas.width || br.viewport.width || 1280;
+            const vh = canvas.height || br.viewport.height || 820;
+            const scale = Math.min(cRect.width / vw, cRect.height / vh);
+            const drawW = vw * scale;
+            const drawH = vh * scale;
+            const offX = (cRect.left - vpRect.left) + (cRect.width - drawW) / 2;
+            const offY = (cRect.top - vpRect.top) + (cRect.height - drawH) / 2;
+            const r = info.rect;
+            box.style.left = (offX + r.x * scale) + 'px';
+            box.style.top = (offY + r.y * scale) + 'px';
+            box.style.width = Math.max(2, r.width * scale) + 'px';
+            box.style.height = Math.max(2, r.height * scale) + 'px';
+            tagEl.textContent = `${info.label || 'element'} · ${r.width}×${r.height}`;
+            box.hidden = false;
+        };
+
+        canvas.addEventListener('mousemove', async (e) => {
+            if (!br.inspectMode || hoverBusy) return;
+            const now = Date.now();
+            if (now - lastHoverAt < 65) return;
+            lastHoverAt = now;
+            hoverBusy = true;
+            try {
+                const pt = brCanvasCoords(canvas, e);
+                const res = await fetch('/api/browser/inspect-hover', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(pt),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    paintHoverBox(data.element);
+                }
+            } catch (_) {
+            } finally {
+                hoverBusy = false;
+            }
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            const box = $('tbr-inspect-box');
+            if (box) box.hidden = true;
+        });
+
         canvas.addEventListener('mousedown', async (e) => {
             canvas.focus();
             const pt = brCanvasCoords(canvas, e);
@@ -5314,23 +5508,30 @@
                     const data = await res.json();
                     if (!res.ok || !data.element) throw new Error(data.error || 'Could not inspect element');
                     const el = data.element;
-                    const nodes = [];
-                    if (data.attachment) {
-                        nodes.push(createInlineImgChip(data.attachment), document.createTextNode(' '));
-                    }
-                    const note = [
-                        `Picked element on ${el.url}:`,
-                        `- Selector: \`${el.selector}\` (<${el.tag}>${el.role ? ` role="${el.role}"` : ''})`,
-                        el.text ? `- Text: "${el.text}"` : '',
-                        el.outerHTML ? `- HTML:\n\`\`\`html\n${el.outerHTML}\n\`\`\`` : '',
-                        (data.recent_errors || []).length
-                            ? `- Recent console errors:\n${data.recent_errors.map(er => `  - ${er.text}`).join('\n')}`
-                            : '',
-                    ].filter(Boolean).join('\n');
-                    nodes.push(document.createTextNode(note + '\n'));
-                    insertNodesAtRange(nodes);
+                    state.referencedElements.push({
+                        type: 'element',
+                        id: 'el_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                        tag: el.tag || 'element',
+                        role: el.role || '',
+                        selector: el.selector || el.tag || 'element',
+                        url: el.url || '',
+                        title: el.title || '',
+                        text: el.text || '',
+                        outerHTML: el.outerHTML || '',
+                        rect: el.rect || {},
+                        styles: el.styles || {},
+                        recent_errors: data.recent_errors || [],
+                        image: data.attachment ? {
+                            name: data.attachment.name,
+                            url: data.attachment.url,
+                            path: data.attachment.path,
+                            mime: data.attachment.mime,
+                            size: data.attachment.size,
+                        } : null,
+                    });
+                    renderAttachmentChips();
                     $('tchat-input')?.focus();
-                    showChatToast(`Picked <${el.tag}> — sent to chat`);
+                    showChatToast(`Attached <${el.tag}> — type your question`);
                 } catch (err) {
                     showChatToast(err.message || 'Inspect failed');
                 }

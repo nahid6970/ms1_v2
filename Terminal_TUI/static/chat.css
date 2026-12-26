@@ -3060,3 +3060,274 @@ body.tui-chat-open #terminal-wrapper {
     word-break: break-word;
 }
 .tbr-error-item.net { color: #fed7aa; background: rgba(249, 115, 22, 0.1); }
+
+/* Live element hover highlight overlay during Inspect mode */
+.tbr-inspect-box {
+    position: absolute;
+    pointer-events: none;
+    border: 1.5px solid #38bdf8;
+    background: rgba(56, 189, 248, 0.15);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(8, 47, 73, 0.55);
+    z-index: 4;
+    transition: left 55ms linear, top 55ms linear, width 55ms linear, height 55ms linear;
+}
+.tbr-inspect-box[hidden] { display: none !important; }
+.tbr-inspect-tag {
+    position: absolute;
+    left: -1.5px;
+    bottom: calc(100% + 4px);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #0ea5e9;
+    color: #082f49;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* T3-style Element Attachment Chip (composer) */
+.tchat-el-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 52px;
+    max-width: 290px;
+    padding: 5px 10px 5px 6px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.88));
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #e0f2fe;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.14s ease, background 0.14s ease;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+.tchat-el-chip:hover {
+    border-color: rgba(125, 211, 252, 0.78);
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(20, 30, 48, 0.94));
+}
+.tchat-el-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: #070a10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #7dd3fc;
+}
+.tchat-el-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    cursor: zoom-in;
+}
+.tchat-el-thumb svg {
+    width: 18px;
+    height: 18px;
+}
+.tchat-el-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding-right: 12px;
+}
+.tchat-el-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: #f0f9ff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tchat-el-tag-badge {
+    font-size: 0.63rem;
+    font-weight: 700;
+    color: #082f49;
+    background: #38bdf8;
+    padding: 0 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+.tchat-el-sel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-el-sub {
+    font-size: 0.63rem;
+    color: #93c5fd;
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.tchat-el-err-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #f87171;
+    box-shadow: 0 0 6px rgba(248, 113, 113, 0.8);
+    flex-shrink: 0;
+}
+.tchat-el-rm {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(8, 11, 17, 0.85);
+    color: #cbd5e1;
+    font-size: 11px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.tchat-el-chip:hover .tchat-el-rm { opacity: 1; }
+.tchat-el-rm:hover { background: #dc2626; color: #fff; border-color: #ef4444; }
+
+/* Sent user message expandable element card */
+.tchat-msg-el-card {
+    max-width: min(460px, 82vw);
+    border-radius: 9px;
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.11), rgba(15, 23, 42, 0.82));
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    overflow: hidden;
+    font-size: 0.72rem;
+}
+.tchat-msg-el-card summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 6px;
+    user-select: none;
+}
+.tchat-msg-el-card summary::-webkit-details-marker { display: none; }
+.tchat-msg-el-card summary .tchat-el-thumb {
+    width: 34px;
+    height: 34px;
+}
+.tchat-msg-el-card .tchat-el-chevron {
+    width: 12px;
+    height: 12px;
+    color: #7dd3fc;
+    margin-left: auto;
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+.tchat-msg-el-card[open] .tchat-el-chevron {
+    transform: rotate(90deg);
+}
+.tchat-msg-el-body {
+    border-top: 1px solid rgba(56, 189, 248, 0.22);
+    background: rgba(5, 8, 14, 0.72);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.69rem;
+    color: #cbd5e1;
+}
+.tchat-msg-el-row {
+    display: flex;
+    gap: 6px;
+    word-break: break-word;
+}
+.tchat-msg-el-row b {
+    color: #7dd3fc;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+.tchat-msg-el-code {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: #05070b;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    font-family: 'Fira Code', monospace;
+    font-size: 0.65rem;
+    color: #e2e8f0;
+    overflow-x: auto;
+    max-height: 160px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* Composer element preview overlay */
+.tchat-el-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2100;
+    padding: 20px;
+}
+.tchat-el-modal.show { display: flex; }
+.tchat-el-modal-card {
+    width: min(520px, 94vw);
+    max-height: 82vh;
+    overflow-y: auto;
+    border-radius: 12px;
+    background: #101520;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.75);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.tchat-el-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.tchat-el-modal-head h4 {
+    margin: 0;
+    font-size: 0.88rem;
+    font-family: 'Fira Code', monospace;
+    color: #f0f9ff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-el-modal-shot {
+    max-width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: #06090f;
+    align-self: center;
+}

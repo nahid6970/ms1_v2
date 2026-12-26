@@ -2971,16 +2971,111 @@ def _format_thread_context(
     return "\n\n".join(parts)
 
 
+def _format_element_context(el: Dict[str, Any]) -> str:
+    """Format a compact picked DOM element descriptor into structured context for the AI."""
+    tag = str(el.get("tag") or "element")
+    role = str(el.get("role") or "")
+    selector = str(el.get("selector") or tag)
+    url = str(el.get("url") or "")
+    lines = [f"# Picked Browser Element: <{tag}>"]
+    if url:
+        lines.append(f"- Page URL: {url}")
+    if el.get("title"):
+        lines.append(f"- Page Title: {el['title']}")
+    lines.append(f"- Selector: `{selector}`" + (f' (role="{role}")' if role else ""))
+    rect = el.get("rect") or {}
+    if isinstance(rect, dict) and rect.get("width") and rect.get("height"):
+        lines.append(f"- Bounds: {rect['width']}x{rect['height']} at ({rect.get('x', 0)}, {rect.get('y', 0)})")
+    if el.get("text"):
+        lines.append(f"- Text: {str(el['text'])[:300]}")
+    styles = el.get("styles") or {}
+    if isinstance(styles, dict) and styles:
+        st_str = ", ".join(f"{k}: {v}" for k, v in styles.items() if v)
+        if st_str:
+            lines.append(f"- Computed styles: {st_str}")
+    if el.get("outerHTML"):
+        lines.append(f"- HTML:\n```html\n{str(el['outerHTML'])[:1200]}\n```")
+    errs = el.get("recent_errors") or []
+    if isinstance(errs, list) and errs:
+        lines.append("- Recent console errors:")
+        for er in errs[:5]:
+            txt = er.get("text") if isinstance(er, dict) else str(er)
+            if txt:
+                lines.append(f"  - {str(txt)[:300]}")
+    return "\n".join(lines)
+
+
+def _normalize_element_descriptor(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep only lightweight JSON-safe fields when storing a picked element on a message."""
+    img_raw = raw.get("image") if isinstance(raw.get("image"), dict) else None
+    image_meta = None
+    if img_raw and img_raw.get("url"):
+        image_meta = {
+            "name": str(img_raw.get("name") or "element.png"),
+            "url": str(img_raw.get("url") or ""),
+            "path": str(img_raw.get("path") or ""),
+            "mime": str(img_raw.get("mime") or "image/png"),
+            "size": int(img_raw.get("size") or 0),
+        }
+    selector = str(raw.get("selector") or raw.get("tag") or "element")[:240]
+    tag = str(raw.get("tag") or "element")[:40]
+    desc: Dict[str, Any] = {
+        "type": "element",
+        "id": str(raw.get("id") or f"el_{uuid.uuid4().hex[:8]}"),
+        "tag": tag,
+        "role": str(raw.get("role") or "")[:40],
+        "selector": selector,
+        "name": f"<{tag}> {selector}"[:120],
+        "url": str(raw.get("url") or "")[:400],
+        "title": str(raw.get("title") or "")[:160],
+        "text": str(raw.get("text") or "")[:300],
+        "outerHTML": str(raw.get("outerHTML") or "")[:1200],
+        "rect": raw.get("rect") if isinstance(raw.get("rect"), dict) else {},
+        "styles": raw.get("styles") if isinstance(raw.get("styles"), dict) else {},
+        "recent_errors": [
+            {"level": str(e.get("level") or "error"), "text": str(e.get("text") or "")[:300]}
+            if isinstance(e, dict) else {"level": "error", "text": str(e)[:300]}
+            for e in (raw.get("recent_errors") or [])[:5]
+        ],
+    }
+    if image_meta:
+        desc["image"] = image_meta
+    return desc
+
+
 def _hydrate_thread_attachments(
     atts: List[Dict[str, Any]],
     max_chars_per_thread: int = 40000,
 ) -> List[Dict[str, Any]]:
-    """Expand compact saved thread reference descriptors into text attachments for the model."""
+    """Expand compact saved thread and element reference descriptors for the model."""
     out: List[Dict[str, Any]] = []
     for att in atts:
         if not isinstance(att, dict):
             continue
-        if att.get("type") != "thread":
+        atype = att.get("type")
+        if atype == "element":
+            out.append({
+                "type": "text",
+                "name": str(att.get("name") or "Picked element"),
+                "content": _format_element_context(att),
+            })
+            img = att.get("image") if isinstance(att.get("image"), dict) else None
+            img_path = str(img.get("path") or "") if img else ""
+            if img and img_path and os.path.isfile(img_path):
+                try:
+                    raw_b = Path(img_path).read_bytes()
+                    out.append({
+                        "type": "image",
+                        "name": str(img.get("name") or "element.png"),
+                        "path": img_path,
+                        "mime": str(img.get("mime") or "image/png"),
+                        "size": len(raw_b),
+                        "data": base64.b64encode(raw_b).decode("ascii"),
+                    })
+                except OSError:
+                    pass
+            continue
+        if atype != "thread":
             out.append(att)
             continue
         ref_proj_name = str(att.get("project") or "").strip()
@@ -3716,6 +3811,7 @@ def api_chat_stream():
     referenced_files = data.get("referenced_files") or []
     referenced_skills = data.get("referenced_skills") or []
     referenced_threads_in = data.get("referenced_threads") if isinstance(data.get("referenced_threads"), list) else []
+    referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
 
@@ -3748,7 +3844,7 @@ def api_chat_stream():
             chat["kiro_session_id"] = ""
             rewrote_history = True
 
-    if not user_text and not attachments_in and not referenced_files and not referenced_threads_in and not preserved_attachments:
+    if not user_text and not attachments_in and not referenced_files and not referenced_threads_in and not referenced_elements_in and not preserved_attachments:
         return jsonify({"error": "Message is empty"}), 400
 
     cfg = _load_chat_config()
@@ -3831,11 +3927,14 @@ def api_chat_stream():
     # Keep compact descriptors in saved chat JSON, while passing hydrated transcripts
     # to the active AI turn so all four providers can read the referenced thread.
     thread_candidates: List[Dict[str, Any]] = []
+    element_candidates: List[Dict[str, Any]] = []
     base_saved_attachments: List[Dict[str, Any]] = []
     prompt_attachments: List[Dict[str, Any]] = []
     for a in attachments:
         if isinstance(a, dict) and a.get("type") == "thread":
             thread_candidates.append(a)
+        elif isinstance(a, dict) and a.get("type") == "element":
+            element_candidates.append(a)
         else:
             prompt_attachments.append(a)
             base_saved_attachments.append(
@@ -3844,6 +3943,9 @@ def api_chat_stream():
     for t_ref in referenced_threads_in[:5]:
         if isinstance(t_ref, dict):
             thread_candidates.append(t_ref)
+    for el_ref in referenced_elements_in[:6]:
+        if isinstance(el_ref, dict):
+            element_candidates.append(el_ref)
 
     seen_threads = set()
     thread_descriptors: List[Dict[str, Any]] = []
@@ -3885,12 +3987,42 @@ def api_chat_stream():
         if len(thread_descriptors) >= 5:
             break
 
+    element_descriptors: List[Dict[str, Any]] = []
+    seen_elements = set()
+    for el_raw in element_candidates[:6]:
+        desc = _normalize_element_descriptor(el_raw)
+        ek = desc["id"]
+        if ek in seen_elements:
+            continue
+        seen_elements.add(ek)
+        element_descriptors.append(desc)
+        prompt_attachments.append({
+            "type": "text",
+            "name": desc["name"],
+            "content": _format_element_context(desc),
+        })
+        img = desc.get("image") if isinstance(desc.get("image"), dict) else None
+        img_path = str(img.get("path") or "") if img else ""
+        if img and img_path and os.path.isfile(img_path):
+            try:
+                raw_b = Path(img_path).read_bytes()
+                prompt_attachments.append({
+                    "type": "image",
+                    "name": str(img.get("name") or "element.png"),
+                    "path": img_path,
+                    "mime": str(img.get("mime") or "image/png"),
+                    "size": len(raw_b),
+                    "data": base64.b64encode(raw_b).decode("ascii"),
+                })
+            except OSError:
+                pass
+
     attachments = prompt_attachments
     user_msg = {
         "id": f"m_{uuid.uuid4().hex[:8]}",
         "role": "user",
         "content": user_text,
-        "attachments": base_saved_attachments + thread_descriptors,
+        "attachments": base_saved_attachments + thread_descriptors + element_descriptors,
         "skills": [s["name"] for s in skill_blocks],
         "created_at": _now_iso(),
     }
@@ -4092,7 +4224,7 @@ def api_chat_stream():
                 history_copy = []
                 for prev_msg in chat["messages"][:-1]:
                     if prev_msg.get("role") == "user" and any(
-                        isinstance(a, dict) and a.get("type") == "thread"
+                        isinstance(a, dict) and a.get("type") in ("thread", "element")
                         for a in (prev_msg.get("attachments") or [])
                     ):
                         prev_copy = dict(prev_msg)
