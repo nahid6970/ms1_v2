@@ -2443,16 +2443,15 @@
             if (!msgContainer) return;
             msgContainer.scrollTop = msgContainer.scrollHeight;
         };
-        let rafScheduled = false;
+        let renderTimer = null;
         const scheduleRender = () => {
-            if (rafScheduled) return;
-            rafScheduled = true;
-            requestAnimationFrame(() => {
-                rafScheduled = false;
+            if (renderTimer !== null) return;
+            renderTimer = setTimeout(() => {
+                renderTimer = null;
                 if (!isRunChatVisible()) return;
                 renderActiveChat(true);
                 stickBottom();
-            });
+            }, 120);
         };
 
         (async () => {
@@ -2674,16 +2673,15 @@
             msgContainer.scrollTop = msgContainer.scrollHeight;
         };
 
-        let rafScheduled = false;
+        let renderTimer = null;
         const scheduleRender = () => {
-            if (rafScheduled) return;
-            rafScheduled = true;
-            requestAnimationFrame(() => {
-                rafScheduled = false;
+            if (renderTimer !== null) return;
+            renderTimer = setTimeout(() => {
+                renderTimer = null;
                 if (!isRunChatVisible()) return;
                 renderActiveChat(true);
                 stickBottom();
-            });
+            }, 120);
         };
 
         let reader = null;
