@@ -2172,3 +2172,8 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 - Clicking the icon copies that profile's Codex home path.
 
 **Files Modified:** `templates/index.html`, `md/RECENT.md`
+## [2026-12-26] - Keep Chat File Paste Out of the Terminal
+- Prevented the global terminal image-paste handler from processing paste events inside the chat panel.
+- Pasted files and images in chat now stay with the chat attachment flow instead of sending a `screenshot_temp` path to the active terminal.
+- Documented the root cause and fix in `md/PROBLEMS_AND_FIXES.md`.
+

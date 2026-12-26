@@ -401,3 +401,9 @@ Unexpected token 'True' in expression or statement.
 **Files Modified:** `app.py` — added prompt config endpoints; `templates/index.html` — updated system prompt storage helpers, dropdown population, and submission logic.
 
 
+## [2026-12-26] - Pasting Chat Attachments Also Sent an Image Path to the Terminal
+**Problem:** Pasting a copied file or image into the chat composer attached it to the chat, but also caused the active terminal to receive a path under `screenshot_temp`. This happened in every workspace.
+**Root Cause:** The chat composer handled the pasted file, then the page-wide image paste listener also processed the same bubbling event and sent its saved image path to the active terminal. That listener did not check whether the paste originated inside the chat panel.
+**Solution:** Ignore paste events originating inside `#tui-chat-panel` in the global terminal image-paste listener. The chat composer remains responsible for attaching those files.
+**Files Modified:** `templates/index.html`
+
