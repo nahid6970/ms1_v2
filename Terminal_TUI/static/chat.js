@@ -1605,23 +1605,21 @@
             const hasInlineImgs = segs.some(s => s && s.type === 'image');
             const imgParts = [];
             const chipParts = [];
-            if (!hasInlineImgs) {
-                atts.forEach(a => {
-                    const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
-                    if (src) {
-                        imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
-                    } else {
-                        chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
-                    }
-                });
-            } else {
-                atts.forEach(a => {
-                    if (a.type !== 'image') {
-                        chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
-                    }
-                });
-            }
+            atts.forEach(a => {
+                const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
+                if (src) {
+                    imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                } else {
+                    chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                }
+            });
             (m.skills || []).forEach(s => chipParts.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
+            const inlineLinkHtml = (att) => {
+                const src = imageSrcFromAtt(att);
+                if (!src) return '';
+                const sizeLbl = formatBytesShort(att.size);
+                return `<button type="button" class="tchat-msg-inline-img-link" data-preview-src="${escHtml(src)}" title="Preview ${escHtml(att.name || 'image')}"><img src="${escHtml(src)}" alt="${escHtml(att.name || 'image')}" /><span class="tchat-inline-img-name">${escHtml(att.name || 'image')}</span>${sizeLbl ? `<span class="tchat-inline-img-size">${escHtml(sizeLbl)}</span>` : ''}</button>`;
+            };
             let bubbleHtml = '';
             if (hasInlineImgs) {
                 const usedIdxs = new Set();
@@ -1632,20 +1630,14 @@
                         const att = atts[s.index];
                         if (att) {
                             usedIdxs.add(s.index);
-                            const src = imageSrcFromAtt(att);
-                            if (src) {
-                                return `<img class="tchat-msg-inline-img" src="${escHtml(src)}" alt="${escHtml(att.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(att.name || 'Preview image')}" />`;
-                            }
+                            return inlineLinkHtml(att);
                         }
                     }
                     return '';
                 });
                 atts.forEach((a, idx) => {
                     if (usedIdxs.has(idx) || a.type !== 'image') return;
-                    const src = imageSrcFromAtt(a);
-                    if (src) {
-                        parts.push(`<img class="tchat-msg-inline-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
-                    }
+                    parts.push(inlineLinkHtml(a));
                 });
                 bubbleHtml = `<div class="tchat-msg-bubble has-inline-imgs">${parts.join('')}</div>`;
             } else if (m.content) {
@@ -1804,6 +1796,14 @@
     const inlineAttMap = new Map();
     let inlineAttSeq = 0;
 
+    function formatBytesShort(bytes) {
+        const n = Number(bytes);
+        if (!Number.isFinite(n) || n <= 0) return '';
+        if (n < 1024) return `${n} B`;
+        if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+        return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
     function createInlineImgChip(att) {
         const uid = 'iatt_' + (++inlineAttSeq);
         inlineAttMap.set(uid, { ...att });
@@ -1811,29 +1811,60 @@
         chip.className = 'tchat-inline-img';
         chip.setAttribute('contenteditable', 'false');
         chip.dataset.attUid = uid;
+        chip.title = `Preview ${att.name || 'image'}`;
         const src = imageSrcFromAtt(att);
         const img = document.createElement('img');
         img.src = src;
         img.alt = att.name || 'image';
-        img.title = att.name || 'image';
-        const rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'tchat-inline-img-rm';
-        rm.title = 'Remove image';
-        rm.setAttribute('aria-label', 'Remove image');
-        rm.textContent = '×';
-        rm.addEventListener('mousedown', (ev) => {
+        const nameEl = document.createElement('span');
+        nameEl.className = 'tchat-inline-img-name';
+        nameEl.textContent = att.name || 'image';
+        chip.appendChild(img);
+        chip.appendChild(nameEl);
+        const sizeLbl = formatBytesShort(att.size);
+        if (sizeLbl) {
+            const sizeEl = document.createElement('span');
+            sizeEl.className = 'tchat-inline-img-size';
+            sizeEl.textContent = sizeLbl;
+            chip.appendChild(sizeEl);
+        }
+        chip.addEventListener('click', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            inlineAttMap.delete(uid);
-            chip.remove();
-            cleanupEditorIfEmpty();
-            persistComposerDraft();
-            autoResizeInput();
+            if (src) openLightbox(src, att.name || 'image');
         });
-        chip.appendChild(img);
-        chip.appendChild(rm);
         return chip;
+    }
+
+    function syncInlineAttMapWithDom() {
+        const input = $('tchat-input');
+        const liveUids = new Set();
+        if (input) {
+            input.querySelectorAll('.tchat-inline-img').forEach(el => {
+                if (el.dataset.attUid) liveUids.add(el.dataset.attUid);
+            });
+        }
+        let changed = false;
+        for (const uid of [...inlineAttMap.keys()]) {
+            if (!liveUids.has(uid)) {
+                inlineAttMap.delete(uid);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    function removeInlineImgByUid(uid) {
+        const input = $('tchat-input');
+        if (input) {
+            const el = input.querySelector(`.tchat-inline-img[data-att-uid="${CSS.escape(uid)}"]`);
+            if (el) el.remove();
+        }
+        inlineAttMap.delete(uid);
+        cleanupEditorIfEmpty();
+        persistComposerDraft();
+        autoResizeInput();
+        renderAttachmentChips();
     }
 
     function cleanupEditorIfEmpty() {
@@ -1852,6 +1883,7 @@
         const input = $('tchat-input');
         if (input) input.innerHTML = '';
         inlineAttMap.clear();
+        renderAttachmentChips();
     }
 
     function insertNodesAtRange(nodes, savedRange) {
@@ -1885,6 +1917,7 @@
         }
         autoResizeInput();
         persistComposerDraft();
+        renderAttachmentChips();
     }
 
     function getComposerPayload() {
@@ -2114,6 +2147,7 @@
         if (!state.project || !input) return;
         setComposerDraftContext(state.project, chatId);
         applyComposerDraftRaw(readComposerDraft(state.project, chatId) || '');
+        renderAttachmentChips();
         autoResizeInput();
         updateAC();
     }
@@ -2210,6 +2244,25 @@
         state.referencedSkills.forEach((s, i) => {
             parts.push(`<span class="tchat-chip skill">$${escHtml(s)} <button type="button" data-rm-skill="${i}">×</button></span>`);
         });
+        const inputEl = $('tchat-input');
+        const inlineEntries = [];
+        if (inputEl) {
+            inputEl.querySelectorAll('.tchat-inline-img').forEach(node => {
+                const uid = node.dataset.attUid;
+                const att = uid ? inlineAttMap.get(uid) : null;
+                if (att) inlineEntries.push({ uid, att });
+            });
+        }
+        inlineEntries.forEach(({ uid, att }) => {
+            const imgSrc = imageSrcFromAtt(att);
+            if (!imgSrc) return;
+            parts.push(`
+                <div class="tchat-img-tile" title="${escHtml(att.name || 'image')}">
+                    <img src="${escHtml(imgSrc)}" alt="${escHtml(att.name || 'image')}" data-preview-src="${escHtml(imgSrc)}" />
+                    <span class="tchat-img-tile-name">${escHtml(att.name || 'image')}</span>
+                    <button type="button" class="tchat-img-tile-rm" data-rm-inline-uid="${escHtml(uid)}" aria-label="Remove image">×</button>
+                </div>`);
+        });
         state.attachments.forEach((a, i) => {
             const imgSrc = a.type === 'image' ? imageSrcFromAtt(a) : '';
             if (imgSrc) {
@@ -2226,6 +2279,7 @@
         el.innerHTML = parts.join('');
         el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-inline-uid]').forEach(b => b.onclick = () => removeInlineImgByUid(b.dataset.rmInlineUid));
         el.querySelectorAll('[data-rm-att]').forEach(b => b.onclick = () => { state.attachments.splice(Number(b.dataset.rmAtt), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-preview-src]').forEach(img => img.onclick = () => openLightbox(img.dataset.previewSrc, img.alt));
     }
@@ -3362,7 +3416,13 @@
 
         const input = $('tchat-input');
         if (input) {
-            input.addEventListener('input', () => { cleanupEditorIfEmpty(); autoResizeInput(); persistComposerDraft(); updateAC(); });
+            input.addEventListener('input', () => {
+                if (syncInlineAttMapWithDom()) renderAttachmentChips();
+                cleanupEditorIfEmpty();
+                autoResizeInput();
+                persistComposerDraft();
+                updateAC();
+            });
             input.addEventListener('keydown', (e) => {
                 if (state.acMode && state.acItems.length) {
                     if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; renderAC(); return; }
