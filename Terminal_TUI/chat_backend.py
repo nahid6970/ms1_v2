@@ -262,11 +262,57 @@ def _now_iso() -> str:
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
+def _terminate_process_tree(proc: Optional[subprocess.Popen]) -> None:
+    """Terminate a subprocess and any grandchild processes it spawned."""
+    if proc is None:
+        return
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=_CREATE_NO_WINDOW,
+                timeout=5,
+            )
+        except Exception:
+            pass
+        if proc.poll() is not None:
+            return
+    try:
+        proc.terminate()
+        proc.wait(timeout=1.5)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:6]}.tmp")
+    payload = json.dumps(data, indent=2, ensure_ascii=False)
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        last_err: Optional[Exception] = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.03 * (attempt + 1))
+        if last_err:
+            raise last_err
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def _read_json(path: Path, default: Any = None) -> Any:
@@ -616,13 +662,21 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
     return chat
 
 
-def _save_chat(chat: Dict[str, Any]) -> None:
+def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
     chat["updated_at"] = _now_iso()
     chat["context_tokens"] = _estimate_chat_tokens(chat)
     path = _safe_chat_path(chat["project"], chat["id"])
     if not path:
         raise ValueError("Invalid chat id")
     with _CHAT_LOCK:
+        if merge_external_meta and path.is_file():
+            existing = _read_json(path)
+            if isinstance(existing, dict):
+                for key in ("order_locked", "needs_debug"):
+                    if key in existing:
+                        chat[key] = existing[key]
+                if existing.get("title") and existing.get("title") != "New chat":
+                    chat["title"] = existing["title"]
         _atomic_write_json(path, chat)
 
 
@@ -1579,14 +1633,7 @@ def _run_codex_app_server_turn(
                     raise RuntimeError(err_text)
                 break
     finally:
-        try:
-            proc.terminate()
-            proc.wait(timeout=2)
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        _terminate_process_tree(proc)
 
 
 def _run_pi_rpc_turn(
@@ -1926,19 +1973,15 @@ def _run_pi_rpc_turn(
             raise RuntimeError(prompt_error)
     finally:
         if proc is not None:
-            try:
-                if proc.stdin:
-                    proc.stdin.close()
-                proc.wait(timeout=2)
-            except Exception:
+            if cancel_event.is_set():
+                _terminate_process_tree(proc)
+            else:
                 try:
-                    proc.terminate()
-                    proc.wait(timeout=2)
+                    if proc.stdin:
+                        proc.stdin.close()
+                    proc.wait(timeout=1.5)
                 except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
+                    _terminate_process_tree(proc)
         if temp_prompt_path:
             try:
                 os.unlink(temp_prompt_path)
@@ -2407,19 +2450,15 @@ def _run_kiro_acp_turn(
                     checkpoint(force=True)
                     yield _sse("tool_start", rec)
     finally:
-        try:
-            if proc.stdin:
-                proc.stdin.close()
-            proc.wait(timeout=2)
-        except Exception:
+        if cancel_event.is_set():
+            _terminate_process_tree(proc)
+        else:
             try:
-                proc.terminate()
-                proc.wait(timeout=2)
+                if proc.stdin:
+                    proc.stdin.close()
+                proc.wait(timeout=1.5)
             except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
+                _terminate_process_tree(proc)
 
 
 # ---------------------------------------------------------------------------
@@ -3462,7 +3501,7 @@ def api_chat_stream():
             now = time.monotonic()
             if force or now - last_checkpoint[0] >= 1.0:
                 assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
-                _save_chat(chat)
+                _save_chat(chat, merge_external_meta=True)
                 last_checkpoint[0] = now
 
         def status_event(text: str) -> str:

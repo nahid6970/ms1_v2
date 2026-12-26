@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-26] - Harden Integrated Chat Concurrency, Stop Cleanup, and Live Rendering
+- Added `_terminate_process_tree()` (`taskkill /T /F /PID` on Windows with terminate/kill fallback) and used it in Codex, Pi, and Kiro turn cleanup so stopping a thread immediately kills spawned grandchild shell commands.
+- Made `_atomic_write_json()` use unique temp filenames with brief `PermissionError` retries on Windows, and preserved external `title`, `order_locked`, and `needs_debug` edits when background checkpoints save a running chat.
+- Removed redundant 750ms/1000ms full-DOM polling intervals during healthy SSE streams in `static/chat.js`, preserved expanded tool-card `<details>` state across re-renders, and stopped silently dropping queued messages when switching threads before a run finishes.
+
 ## [2026-12-26] - Decouple Chat Runs From Browser SSE Connections
 - Ran `/api/chat/stream` generation in a background daemon thread with an in-memory event log and subscriber stream, so refreshing the browser no longer kills or interrupts an active chat run.
 - Added `GET /api/chat/runs/<run_id>/events` plus `active_run` metadata on thread detail and `is_running` on thread list responses; opening a running thread after refresh automatically reattaches to its live event stream and Stop button.

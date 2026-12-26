@@ -678,6 +678,16 @@
         }
         renderThreadList();
         renderActiveChat();
+        if (!getActiveRun(targetProject, chatId)) {
+            const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+            const nextIdx = allQueue.findIndex(item => item.project === targetProject && item.chatId === chatId);
+            if (nextIdx >= 0) {
+                const queuedSend = allQueue.splice(nextIdx, 1)[0];
+                state.queuedSend = allQueue;
+                syncQueuedSendIndicator();
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+            }
+        }
     }
 
     async function forkChatThread(chatId, messageId, ev) {
@@ -1669,7 +1679,16 @@
                     <p>Type <b>@</b> to attach project files, <b>$</b> for Gemini CLI skills, or <b>/</b> for quick commands.</p>
                 </div>`;
         } else {
+            const openToolIds = new Set();
+            msgEl.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+                if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
+            });
             msgEl.innerHTML = msgs.map(renderMessageHtml).join('') + summaryHtml;
+            if (openToolIds.size) {
+                msgEl.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                    if (openToolIds.has(d.dataset.tcId)) d.open = true;
+                });
+            }
         }
         if (scrollBottom) {
             msgEl.scrollTop = msgEl.scrollHeight;
@@ -1972,7 +1991,6 @@
             })();
             return refreshInFlight;
         };
-        const chatRefreshTimer = setInterval(() => refreshRunningChat(true), 1000);
         const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
         const msgContainer = $('tchat-messages');
         const stickBottom = () => {
@@ -2040,7 +2058,6 @@
                     liveAssistant.error = err.message || String(err);
                 }
             } finally {
-                clearInterval(chatRefreshTimer);
                 liveAssistant.in_progress = false;
                 if (state.activeRuns.get(runKey) === runState) {
                     state.activeRuns.delete(runKey);
@@ -2194,7 +2211,6 @@
             })();
             return refreshInFlight;
         };
-        const chatRefreshTimer = setInterval(() => refreshRunningChat(true), 750);
         const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
         const msgContainer = $('tchat-messages');
         const stickBottom = () => {
@@ -2264,7 +2280,6 @@
             liveAssistant.in_progress = false;
             if (isRunChatVisible()) renderActiveChat(true);
         } finally {
-            clearInterval(chatRefreshTimer);
             liveAssistant.in_progress = false;
             if (runKey && state.activeRuns.get(runKey) === runState) {
                 state.activeRuns.delete(runKey);
@@ -2276,11 +2291,14 @@
             loadUsage();
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
             const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId);
-            const queuedSend = nextIdx >= 0 ? allQueue.splice(nextIdx, 1)[0] : null;
-            state.queuedSend = allQueue;
-            syncQueuedSendIndicator();
-            if (queuedSend && queuedSend.project === state.project && queuedSend.chatId === state.activeChat?.id) {
+            if (nextIdx >= 0 && runProject === state.project && runChatId === state.activeChat?.id) {
+                const queuedSend = allQueue.splice(nextIdx, 1)[0];
+                state.queuedSend = allQueue;
+                syncQueuedSendIndicator();
                 queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+            } else {
+                state.queuedSend = allQueue;
+                syncQueuedSendIndicator();
             }
         }
     }
