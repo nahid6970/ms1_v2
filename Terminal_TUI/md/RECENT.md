@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-26] - Inspect and Remove Individual Queued Messages
+- Added a hover/focus queue panel listing every queued message.
+- Added per-message removal controls so mistaken messages can be removed without clearing the rest of the queue.
+
 ## [2026-12-26] - Show Queued Message Beside Queue Status
 - Added a compact preview of queued composer text beside the **Queued to send** status.
 - Captured the queued text when Enter queues it, and show the full text on hover when the preview is clipped.

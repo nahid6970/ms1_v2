@@ -1722,6 +1722,8 @@
             preview.textContent = isQueued ? `${queue.length > 1 ? `${queue.length} queued · ` : ''}${(queue[0].text || '').replace(/\s+/g, ' ').trim()}` : '';
             preview.title = isQueued ? queue.map((item, i) => `${i + 1}. ${item.text || '(attachment)'}`).join('\n') : 'Queued message';
         }
+        const list = $('tchat-queue-list');
+        if (list) list.innerHTML = isQueued ? queue.map((item, i) => `<div class="tchat-queue-item"><span>${i + 1}. ${escHtml((item.text || '(attachment)').replace(/\s+/g, ' ').trim())}</span><button type="button" data-queue-remove="${i}" aria-label="Remove queued message ${i + 1}" title="Remove this queued message">×</button></div>`).join('') : '';
     }
 
     function renderAttachmentChips() {
@@ -2341,6 +2343,14 @@
         $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);
         $('tchat-cancel-queued-send')?.addEventListener('click', () => {
             state.queuedSend = null;
+            syncQueuedSendIndicator();
+        });
+        $('tchat-queue-list')?.addEventListener('click', (e) => {
+            const button = e.target.closest('[data-queue-remove]');
+            if (!button) return;
+            const index = Number(button.dataset.queueRemove);
+            if (!Array.isArray(state.queuedSend)) return;
+            state.queuedSend.splice(index, 1);
             syncQueuedSendIndicator();
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
