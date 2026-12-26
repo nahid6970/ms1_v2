@@ -3,6 +3,7 @@
 - Ran `/api/chat/stream` generation in a background daemon thread with an in-memory event log and subscriber stream, so refreshing the browser no longer kills or interrupts an active chat run.
 - Added `GET /api/chat/runs/<run_id>/events` plus `active_run` metadata on thread detail and `is_running` on thread list responses; opening a running thread after refresh automatically reattaches to its live event stream and Stop button.
 - Cleared stale `in_progress`, `status_text`, and running tool markers when no backend run is active, and gated the "thinking…" line in the UI on an active stream so stopped messages never appear stuck thinking.
+- Finalized open `running`/`waiting_approval` tool calls to `interrupted` ("Stopped") whenever a turn finishes, stops, or errors (and immediately in the UI on Stop), and tracked per-tool `started_at`/`elapsed_ms` so completed tool pills show runtime (e.g. `1.4s`, `12s`, `1m 5s`) instead of `Completed`.
 - Also noted that the Gemini CLI proxy `ConnectionResetError [WinError 10054]` is a normal client disconnect during keep-alive/refresh (while the `429` / `503` lines are upstream quota/demand failover).
 
 ## [2026-12-26] - Scope Chat Stop Button and Running State Per Thread

@@ -155,6 +155,30 @@ def _active_run_info(project_name: str, chat_id: str) -> Optional[Dict[str, Any]
     }
 
 
+def _mark_tool_start(tc: Dict[str, Any]) -> None:
+    if isinstance(tc, dict) and not tc.get("started_at"):
+        tc["started_at"] = time.time()
+
+
+def _mark_tool_end(tc: Dict[str, Any]) -> None:
+    if not isinstance(tc, dict):
+        return
+    if tc.get("elapsed_ms") is not None:
+        return
+    started = tc.get("started_at")
+    if isinstance(started, (int, float)) and started > 0:
+        tc["elapsed_ms"] = max(0, int((time.time() - started) * 1000))
+
+
+def _finalize_open_tools(assistant_msg: Dict[str, Any]) -> None:
+    for tc in assistant_msg.get("tool_calls") or []:
+        if not isinstance(tc, dict):
+            continue
+        if tc.get("status") in ("running", "waiting_approval"):
+            tc["status"] = "interrupted"
+            _mark_tool_end(tc)
+
+
 def _normalize_stale_in_progress(project_name: str, chat: Dict[str, Any]) -> bool:
     """Clear orphaned in_progress/status markers when no background run is active."""
     if _get_active_run_state(project_name, str(chat.get("id") or "")):
@@ -1490,6 +1514,7 @@ def _run_codex_app_server_turn(
                 itype = str(item.get("type") or "")
                 if itype in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
                     rec = _ensure_tool_record(item)
+                    _mark_tool_start(rec)
                     checkpoint(force=True)
                     yield _sse("tool_start", rec)
                 continue
@@ -1510,6 +1535,7 @@ def _run_codex_app_server_turn(
                     rec = _ensure_tool_record(item)
                     status = str(item.get("status") or "completed").lower()
                     rec["status"] = "error" if status in ("failed", "declined", "error") else "done"
+                    _mark_tool_end(rec)
                     if itype == "commandExecution":
                         out = str(item.get("aggregatedOutput") or rec.get("result") or "")
                         exit_code = item.get("exitCode")
@@ -1827,6 +1853,7 @@ def _run_pi_rpc_turn(
                 tool_id = str(rec.get("toolCallId") or f"pi_{uuid.uuid4().hex[:8]}")
                 tc = ensure_tool(tool_id, str(rec.get("toolName") or "Pi tool"), rec.get("args"))
                 checkpoint(force=True)
+                _mark_tool_start(tc)
                 yield _sse("tool_start", tc)
                 continue
             if event_type == "tool_execution_update":
@@ -1849,6 +1876,7 @@ def _run_pi_rpc_turn(
                     tc["result"] = str(result)[:24000]
                 if tc.get("status") != "denied":
                     tc["status"] = "error" if rec.get("isError") else "done"
+                    _mark_tool_end(tc)
                 if rec.get("isError") and tc["result"] and tc.get("status") != "denied":
                     prompt_error = tc["result"][:1200]
                 checkpoint(force=True)
@@ -2363,16 +2391,19 @@ def _run_kiro_acp_turn(
                 if status in ("completed", "done"):
                     if rec.get("status") != "denied":
                         rec["status"] = "done"
+                        _mark_tool_end(rec)
                     checkpoint(force=True)
                     yield _sse("tool_result", rec)
                 elif status in ("failed", "error"):
                     if rec.get("status") != "denied":
                         rec["status"] = "error"
+                        _mark_tool_end(rec)
                     checkpoint(force=True)
                     yield _sse("tool_result", rec)
                 else:
                     if rec.get("status") != "waiting_approval":
                         rec["status"] = "running"
+                        _mark_tool_start(rec)
                     checkpoint(force=True)
                     yield _sse("tool_start", rec)
     finally:
@@ -3662,6 +3693,7 @@ def api_chat_stream():
                                 continue
                             tc_record["status"] = "running"
 
+                        _mark_tool_start(tc_record)
                         yield _sse("tool_start", tc_record)
                         checkpoint(force=True)
 
@@ -3675,6 +3707,7 @@ def api_chat_stream():
                             result_str = f"Error executing {t_name}: {exc}"
                             tc_record["status"] = "error"
                             tc_record["result"] = result_str
+                        _mark_tool_end(tc_record)
 
                         checkpoint(force=True)
                         yield _sse("tool_result", tc_record)
@@ -3689,6 +3722,7 @@ def api_chat_stream():
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
             if cancel_event.is_set():
                 assistant_msg["stopped"] = True
+            _finalize_open_tools(assistant_msg)
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
@@ -3711,6 +3745,7 @@ def api_chat_stream():
         except Exception as exc:
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
             assistant_msg["error"] = str(exc)
+            _finalize_open_tools(assistant_msg)
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
@@ -3725,9 +3760,7 @@ def api_chat_stream():
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
                 assistant_msg["interrupted"] = True
-                for tc in assistant_msg.get("tool_calls", []):
-                    if tc.get("status") in ("running", "waiting_approval"):
-                        tc["status"] = "interrupted"
+                _finalize_open_tools(assistant_msg)
                 checkpoint(force=True)
             with _ACTIVE_RUNS_LOCK:
                 if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:

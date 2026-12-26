@@ -1437,9 +1437,22 @@
         return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="9" y1="12" x2="15" y2="12"/></svg>`;
     }
 
-    function toolStatusLabel(status) {
+    function formatToolDuration(ms) {
+        if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
+        if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
+        const sec = ms / 1000;
+        if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
+        const m = Math.floor(sec / 60);
+        const s = Math.round(sec % 60);
+        return `${m}m ${s}s`;
+    }
+
+    function toolStatusLabel(status, tc) {
         if (status === 'running') return 'Running…';
-        if (status === 'done') return 'Completed';
+        if (status === 'done') {
+            const dur = formatToolDuration(tc?.elapsed_ms);
+            return dur || 'Done';
+        }
         if (status === 'error') return 'Failed';
         if (status === 'denied') return 'Denied';
         if (status === 'waiting_approval') return 'Approval';
@@ -1500,7 +1513,7 @@
                     <span class="tchat-tool-status-icon ${escHtml(status)}">${toolStatusIconSvg(status)}</span>
                     <span class="tchat-tool-name">${escHtml(tc.name || 'tool')}</span>
                     <span class="tchat-tool-preview" title="${escHtml(shortPreview)}">${escHtml(shortPreview)}</span>
-                    <span class="tchat-tool-state ${escHtml(status)}">${escHtml(toolStatusLabel(status))}</span>
+                    <span class="tchat-tool-state ${escHtml(status)}">${escHtml(toolStatusLabel(status, tc))}</span>
                     ${chevron}
                 </summary>
                 ${approvalHtml}
@@ -1868,6 +1881,20 @@
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {
         const run = getActiveRun(project, chatId);
         if (!run) return;
+        for (const tc of (run.liveAssistant?.tool_calls || [])) {
+            if (tc && (tc.status === 'running' || tc.status === 'waiting_approval')) {
+                tc.status = 'interrupted';
+                if (typeof tc.started_at === 'number' && tc.elapsed_ms == null) {
+                    tc.elapsed_ms = Math.max(0, Math.round(Date.now() - tc.started_at * 1000));
+                }
+            }
+        }
+        if (run.liveAssistant) {
+            run.liveAssistant.status_text = '';
+        }
+        if (state.project === project && state.activeChat?.id === chatId) {
+            renderActiveChat(false);
+        }
         fetch('/api/chat/stop', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
