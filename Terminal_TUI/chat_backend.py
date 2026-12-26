@@ -902,10 +902,31 @@ def _load_skills() -> List[Dict[str, Any]]:
 
 def _load_usage_summary() -> Dict[str, Any]:
     raw = _read_json(GEMINI_ACCOUNT_USAGE, {})
-    today = dt.date.today().isoformat()
+
+    # Gemini_CLI's account_usage.json uses the Google AI Studio quota day,
+    # which rolls over at midnight America/Los_Angeles (including DST).
+    try:
+        from zoneinfo import ZoneInfo
+
+        today = dt.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:
+        # Windows normally ships tzdata. This fallback keeps the reader usable
+        # on minimal Python installs while following current US DST boundaries.
+        now_utc = dt.datetime.now(dt.timezone.utc)
+        year = now_utc.year
+        march_first = dt.date(year, 3, 1)
+        march_first_sunday = 1 + ((6 - march_first.weekday()) % 7)
+        dst_start = dt.datetime(year, 3, march_first_sunday + 7, 10, tzinfo=dt.timezone.utc)
+        november_first = dt.date(year, 11, 1)
+        november_first_sunday = 1 + ((6 - november_first.weekday()) % 7)
+        dst_end = dt.datetime(year, 11, november_first_sunday, 9, tzinfo=dt.timezone.utc)
+        pacific_offset = dt.timedelta(hours=-7 if dst_start <= now_utc < dst_end else -8)
+        today = now_utc.astimezone(dt.timezone(pacific_offset)).date().isoformat()
+    
     accounts: List[Dict[str, Any]] = []
     today_total = 0
     all_total = 0
+    
     if isinstance(raw, dict):
         # Supports both {accounts: {...}} and flat {<account>: {...}} shapes
         source = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else raw
@@ -914,12 +935,26 @@ def _load_usage_summary() -> Dict[str, Any]:
                 continue
             day_data = entry.get("today") if isinstance(entry.get("today"), dict) else {}
             entry_date = str(entry.get("today_date") or day_data.get("date") or entry.get("date") or "")
+            
+            # Normalize entry_date to ISO date format (YYYY-MM-DD) if it contains time/timezone
+            if entry_date:
+                try:
+                    # Handle ISO 8601 timestamps with 'Z' or fractional seconds
+                    if 'T' in entry_date:
+                        entry_date = entry_date.split('T')[0]
+                    # Handle datetime strings with time components
+                    elif ' ' in entry_date:
+                        entry_date = entry_date.split(' ')[0]
+                except Exception:
+                    pass
+            
             if isinstance(day_data.get("models"), dict):
                 models_today = day_data["models"]
             elif isinstance(day_data.get("counts"), dict):
                 models_today = day_data["counts"]
             else:
                 models_today = {k: v for k, v in day_data.items() if isinstance(v, (int, float))}
+            
             if entry_date and entry_date != today:
                 acc_today = 0
                 models_today = {}
