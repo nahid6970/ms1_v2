@@ -29395,6 +29395,16 @@ Always wrap your **entire response** in a single markdown code block.`;
         </div>
     </div>
 
+    <div class="modal-overlay" id="tchat-context-modal" role="dialog" aria-modal="true" aria-label="Context Window Details">
+        <div class="modal-content" style="max-width:520px;width:92vw;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <h3 style="margin:0;font-size:1rem;">Context Window Details</h3>
+                <button type="button" class="action-btn" onclick="document.getElementById('tchat-context-modal').classList.remove('show')" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;">✕</button>
+            </div>
+            <div id="tchat-context-body"></div>
+        </div>
+    </div>
+
     <div class="tchat-lightbox" id="tchat-lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
         <img id="tchat-lightbox-img" alt="Preview" />
     </div>

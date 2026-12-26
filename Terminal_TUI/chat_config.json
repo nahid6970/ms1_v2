@@ -10,7 +10,7 @@
   "inherit_model_from_active_chat": false,
   "pi_auto_continue_truncated": true,
   "pi_auto_continue_overload": true,
-  "title_model": "gemini-3.1-flash-lite",
+  "title_model": "codex:gpt-6-luna",
   "summary_model": "codex:gpt-6-luna",
   "chat_notify_enabled": true,
   "chat_notify_inapp": false,

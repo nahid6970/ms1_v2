@@ -1505,7 +1505,8 @@
             const tokens = Number(chat?.context_tokens || 0);
             const pct = Math.min(100, Math.round((tokens / Math.max(1, state.contextBudget)) * 100));
             ctxPill.textContent = `${pct}% ctx`;
-            ctxPill.title = `~${tokens.toLocaleString()} / ${state.contextBudget.toLocaleString()} tokens`;
+            ctxPill.title = `~${tokens.toLocaleString()} / ${state.contextBudget.toLocaleString()} tokens (click for details)`;
+            ctxPill.style.cursor = 'pointer';
         }
         if (usagePill && state.usage) {
             usagePill.textContent = `${state.usage.today_total || 0}/${state.usage.daily_soft_cap || 200}`;
@@ -3244,6 +3245,66 @@
         modal.classList.add('show');
     }
 
+    function openContextDetailsModal() {
+        const modal = $('tchat-context-modal');
+        const body = $('tchat-context-body');
+        if (!modal || !body) return;
+
+        const chat = state.activeChat;
+        const tokens = Number(chat?.context_tokens || 0);
+        const budget = state.contextBudget || 128000;
+        const pct = Math.min(100, Math.round((tokens / Math.max(1, budget)) * 100));
+        const remaining = Math.max(0, budget - tokens);
+
+        const getStatusColor = () => {
+            if (pct < 50) return '#10b981'; // green
+            if (pct < 75) return '#f59e0b'; // yellow
+            if (pct < 90) return '#f97316'; // orange
+            return '#ef4444'; // red
+        };
+
+        const statusColor = getStatusColor();
+
+        body.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:rgba(0,0,0,0.3);border-radius:8px;border-left:3px solid ${statusColor};">
+                    <div>
+                        <div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:4px;">Context Usage</div>
+                        <div style="font-size:1.5rem;font-weight:600;color:${statusColor};">${pct}%</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:4px;">Tokens Used</div>
+                        <div style="font-size:1.1rem;font-weight:500;">${tokens.toLocaleString()}</div>
+                    </div>
+                </div>
+                
+                <div style="background:rgba(0,0,0,0.2);border-radius:8px;padding:12px;">
+                    <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.8rem;">
+                        <span style="color:var(--text-secondary);">Context Budget</span>
+                        <span style="color:var(--text-primary);font-weight:500;">${budget.toLocaleString()} tokens</span>
+                    </div>
+                    <div style="width:100%;height:8px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden;">
+                        <div style="height:100%;background:linear-gradient(90deg, ${statusColor}, ${statusColor}99);width:${pct}%;transition:width 0.3s ease;"></div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:0.8rem;">
+                        <span style="color:var(--text-secondary);">Remaining</span>
+                        <span style="color:var(--text-primary);font-weight:500;">${remaining.toLocaleString()} tokens</span>
+                    </div>
+                </div>
+
+                <div style="background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);border-radius:8px;padding:10px;font-size:0.75rem;color:var(--text-secondary);">
+                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                        <span style="font-weight:600;color:#3b82f6;">About Context Window</span>
+                    </div>
+                    <p style="margin:0;line-height:1.5;">The context window is the amount of text (measured in tokens) that the AI model can process at once. When context usage is high, consider summarizing older messages to free up space.</p>
+                </div>
+            </div>
+        `;
+
+        modal.classList.add('show');
+    }
+
     // ------------------------------------------------------------------
     // Wire DOM events on load
     // ------------------------------------------------------------------
@@ -3317,6 +3378,7 @@
         $('tchat-refresh-models-btn')?.addEventListener('click', () => loadModels(true));
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);
         $('tchat-usage-pill')?.addEventListener('click', openUsageModal);
+        $('tchat-ctx-pill')?.addEventListener('click', openContextDetailsModal);
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
         $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);
         $('tchat-cancel-queued-send')?.addEventListener('click', () => {
