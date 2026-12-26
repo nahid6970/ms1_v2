@@ -55,11 +55,14 @@ body.tui-chat-open #terminal-wrapper {
 }
 
 .tchat-threads-header {
+    box-sizing: border-box;
+    height: 40px;
+    min-height: 40px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 10px 10px 8px;
+    padding: 0 10px;
     border-bottom: 1px solid var(--border-color);
     flex-shrink: 0;
 }
@@ -351,7 +354,9 @@ body.tui-chat-open #terminal-wrapper {
 }
 
 .tchat-topbar {
+    box-sizing: border-box;
     height: 40px;
+    min-height: 40px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
