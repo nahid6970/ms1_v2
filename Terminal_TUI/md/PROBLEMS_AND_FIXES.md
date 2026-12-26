@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-26] - Composer Stop Button Persisted Across Threads and Stuck After Stream End
+**Problem:** While a chat thread was running, switching to another thread or starting a new/draft chat still showed the red Stop button in the composer (and blocked sending/forking/message actions). Sometimes the Stop button also stayed visible after generation finished.
+**Root Cause:** `static/chat.js` tracked generation with a single global `state.streaming` / `state.runId` / `state.abortController` instead of keying runs per `(project, chatId)`. In `sendMessage()`, `state.streaming = false` was delayed until after `await refreshRunningChat()` completed, and the SSE loop did not break cleanly on `done`/`error`. Additionally, `openChatThread()` had no sequence guard against stale fetches, and queued sends were shifted globally rather than per thread.
+**Solution:** Replaced the global run state with a per-thread `state.activeRuns` map keyed by `${project}::${chatId}`. Scoped the composer Stop button, message actions, fork guard, approvals, Stop action, and queued-send handling to the active thread. Cleared the thread's active run immediately in `finally` before the final checkpoint refresh, exited the SSE reader on `done`/`error`, and added an `openChatSeq` guard plus live-run merging when switching back to a running thread.
+**Files Modified:** `static/chat.js`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`
+
 ## [2026-12-26] - Integrated Chat Stream Stalled Visually After Switching Threads
 **Problem:** While an AI response was streaming, opening another chat stopped the visible updates. Returning to the generating chat showed a stale checkpoint until generation finished.
 **Root Cause:** The stream handler updated the original in-memory active chat. Opening another thread replaced `state.activeChat`, and the UI had no refresh path for the chat still generating. The backend already checkpointed messages during generation.

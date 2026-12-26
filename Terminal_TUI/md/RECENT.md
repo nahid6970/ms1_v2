@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-26] - Scope Chat Stop Button and Running State Per Thread
+- Tracked active chat runs per `(project, chatId)` instead of globally, so switching to another thread or opening a new/draft chat shows the normal Send button instead of the red Stop button.
+- Cleared a thread's running state immediately when its stream emits `done`/`error` or finishes (before the final checkpoint fetch), preventing a stuck Stop button.
+- Scoped queued sends, approvals, and Stop actions per thread, merged live progress when switching back to a running thread, and guarded async thread switches against stale responses.
+
 ## [2026-12-26] - Flag Chat Threads for Bug Fixing
 - Added a per-conversation bug-fix flag action in the thread rail. Flagged threads show a red bug icon beside the title and a subtle red card edge.
 - Persisted the flag in each chat JSON and exposed it in the thread list, so it remains visible after refresh and when switching workspaces.
