@@ -3759,6 +3759,7 @@ def api_chat_stream():
                             yield _sse("token", {"text": "\n\n"})
 
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            assistant_msg["finished_at"] = _now_iso()
             if cancel_event.is_set():
                 assistant_msg["stopped"] = True
             _finalize_open_tools(assistant_msg)
@@ -3783,6 +3784,7 @@ def api_chat_stream():
             })
         except Exception as exc:
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            assistant_msg["finished_at"] = _now_iso()
             assistant_msg["error"] = str(exc)
             _finalize_open_tools(assistant_msg)
             if assistant_msg["content"] or assistant_msg["tool_calls"]:
@@ -3798,6 +3800,7 @@ def api_chat_stream():
             if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
+                assistant_msg["finished_at"] = _now_iso()
                 assistant_msg["interrupted"] = True
                 _finalize_open_tools(assistant_msg)
                 checkpoint(force=True)

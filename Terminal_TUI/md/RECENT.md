@@ -3,6 +3,7 @@
 - Added `_terminate_process_tree()` (`taskkill /T /F /PID` on Windows with terminate/kill fallback) and used it in Codex, Pi, and Kiro turn cleanup so stopping a thread immediately kills spawned grandchild shell commands.
 - Made `_atomic_write_json()` use unique temp filenames with brief `PermissionError` retries on Windows, and preserved external `title`, `order_locked`, and `needs_debug` edits when background checkpoints save a running chat.
 - Removed redundant 750ms/1000ms full-DOM polling intervals during healthy SSE streams in `static/chat.js`, preserved expanded tool-card `<details>` state across re-renders, and stopped silently dropping queued messages when switching threads before a run finishes.
+- Styled the live response status line as a spinning pill matching tool cards, updated elapsed seconds beside the model in real time every 100ms via a lightweight DOM ticker (no full re-render), and displayed the completion timestamp (`finished_at`) after a response finishes.
 
 ## [2026-12-26] - Decouple Chat Runs From Browser SSE Connections
 - Ran `/api/chat/stream` generation in a background daemon thread with an in-memory event log and subscriber stream, so refreshing the browser no longer kills or interrupts an active chat run.

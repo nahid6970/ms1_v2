@@ -1457,6 +1457,44 @@
         return `${m}m ${s}s`;
     }
 
+    function formatClockTime(isoStr) {
+        if (!isoStr) return '';
+        try {
+            const d = new Date(isoStr);
+            if (Number.isNaN(d.getTime())) return '';
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function formatLiveElapsed(ms) {
+        if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
+        return `${(ms / 1000).toFixed(1)}s`;
+    }
+
+    let _liveTimerId = null;
+    function ensureLiveElapsedTimer() {
+        if (_liveTimerId) return;
+        _liveTimerId = setInterval(() => {
+            const run = getActiveRun(state.project, state.activeChat?.id);
+            if (!run) {
+                clearInterval(_liveTimerId);
+                _liveTimerId = null;
+                return;
+            }
+            const startedMs = run.startedAtMs || 0;
+            if (!startedMs) return;
+            const elapsedMs = Math.max(0, Date.now() - startedMs);
+            const msgId = run.liveAssistant?.id;
+            if (!msgId) return;
+            const el = document.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(msgId)}"] .tchat-elapsed`);
+            if (el) {
+                el.textContent = ` · ${formatLiveElapsed(elapsedMs)}`;
+            }
+        }, 100);
+    }
+
     function toolStatusLabel(status, tc) {
         if (status === 'running') return 'Running…';
         if (status === 'done') {
@@ -1613,12 +1651,19 @@
             innerHtml = toolsHtml + bodyHtml;
         }
         const chatIsRunning = isChatStreaming(state.project, state.activeChat?.id);
-        const statusHtml = chatIsRunning && m.in_progress && m.status_text
-            ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
+        const activeRun = chatIsRunning ? getActiveRun(state.project, state.activeChat?.id) : null;
+        const isLiveMsg = Boolean(activeRun && activeRun.liveAssistant?.id && activeRun.liveAssistant.id === m.id);
+        const statusText = m.status_text || (isLiveMsg ? 'Running…' : '');
+        const statusHtml = (chatIsRunning && (m.in_progress || isLiveMsg) && statusText)
+            ? `<div class="tchat-status-line"><span class="tchat-status-spin">${toolStatusIconSvg('running')}</span><span>${escHtml(statusText)}</span></div>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
         const msgProvider = m.provider || providerForModelId(m.model);
-        const sec = m.elapsed_ms ? ` · ${(m.elapsed_ms / 1000).toFixed(1)}s` : '';
+        const liveElapsedMs = isLiveMsg && activeRun?.startedAtMs ? Math.max(0, Date.now() - activeRun.startedAtMs) : null;
+        const elapsedMsToShow = liveElapsedMs != null ? liveElapsedMs : (typeof m.elapsed_ms === 'number' && m.elapsed_ms > 0 ? m.elapsed_ms : null);
+        const sec = elapsedMsToShow != null ? ` · ${formatLiveElapsed(elapsedMsToShow)}` : '';
+        const finishedClock = (!m.in_progress && !isLiveMsg && m.finished_at) ? formatClockTime(m.finished_at) : '';
+        const finishedHtml = finishedClock ? ` · ${escHtml(finishedClock)}` : '';
         const actionsHtml = !chatIsRunning && !m.in_progress && m.id ? `
             <div class="tchat-msg-actions">
                 <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
@@ -1636,7 +1681,7 @@
                 </div>
                 <div class="tchat-msg-meta">
                     <span class="tchat-badge ${escHtml(msgProvider)}">${escHtml(providerBadgeText(msgProvider))}</span>
-                    <span>${escHtml(m.model || '')}${sec}${m.edited_at ? ' · edited' : ''}</span>
+                    <span>${escHtml(m.model || '')}<span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
                     ${actionsHtml}
                 </div>
             </div>`;
@@ -1672,6 +1717,7 @@
             forkOrigin.dataset.chatId = source?.chat_id || '';
         }
         const msgs = state.activeChat.messages || [];
+        if (isActiveChatStreaming()) ensureLiveElapsedTimer();
         if (!msgs.length) {
             msgEl.innerHTML = `
                 <div class="tchat-empty">
@@ -1964,11 +2010,13 @@
             project: runProject,
             chatId: runChatId,
             runId,
+            startedAtMs: activeRunInfo.started_at ? Math.round(activeRunInfo.started_at * 1000) : Date.now(),
             abortController: new AbortController(),
             liveUser: null,
             liveAssistant,
         };
         state.activeRuns.set(runKey, runState);
+        ensureLiveElapsedTimer();
 
         let refreshInFlight = null;
         const refreshRunningChat = (mergeLive = true) => {
@@ -2182,11 +2230,13 @@
             project: runProject,
             chatId: runChatId,
             runId: null,
+            startedAtMs: Date.now(),
             abortController: new AbortController(),
             liveUser,
             liveAssistant,
         };
         if (runKey) state.activeRuns.set(runKey, runState);
+        ensureLiveElapsedTimer();
         renderActiveChat(true);
 
         let refreshInFlight = null;
