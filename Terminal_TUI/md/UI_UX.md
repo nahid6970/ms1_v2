@@ -76,6 +76,8 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ### Integrated Chat View
 - Header toggle button (`#tui-chat-toggle-btn`, next to `#agent-session-picker-btn`) swaps between `#terminal-wrapper` and `#tui-chat-panel` for the active workspace.
 - Layout: collapsible per-project thread rail (`.tchat-threads`), top bar with model refresh / Summarize / back-to-terminal controls, scrollable message stream with Markdown and collapsible tool-call cards (`.tchat-tool-card`), and a compact bottom composer supporting `@` files, `$` skills, `/` commands, attachments, access-mode coloring (red Full access, amber Ask approval, blue Read-only), model/effort selectors, context `%` pill, daily usage pill, and inline approval bars.
+- Thread cards show provider icons (Gemini, Codex, Pi, Kiro) instead of text badges, with no background or border styling—just the clean icon.
+- Message footers display the same provider icons next to the model name and elapsed time.
 - Thread cards have a lock-position action and a bug-fix flag action. Flagged conversations show a red bug icon beside the title; the flag is saved with that conversation.
 - The composer footer places `#tchat-live-mic-btn` immediately before `#tchat-send-btn`. It toggles Gemini Live dictation, appending recognized speech to the composer and showing a pulsing recording state while active. It connects to Terminal TUI's local Gemini Live bridge on port `18766`. The bridge process starts with the app and waits idle between recordings.
 - Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).

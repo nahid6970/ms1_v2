@@ -298,9 +298,15 @@ body.tui-chat-open #terminal-wrapper {
     gap: 2px;
 }
 
+.tchat-badge:has(img) {
+    padding: 0;
+    background: transparent !important;
+    border: none !important;
+}
+
 .tchat-badge img {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     display: block;
     flex-shrink: 0;
 }

@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-26] - Use Provider Icons Instead of Text in Chat UI
+- Replaced provider text badges with icons in both the conversation list (sidebar thread cards) and chat message footers.
+- Added CSS rules to properly size and display provider icons (14px) without background or border styling when icons are present.
+- Provider icons now show cleanly alongside message metadata (model name, elapsed time).
+
 ## [2026-12-26] - Suppress Chat Renders During User Interactions
 - Briefly suppress scheduled streaming message renders while switching workspaces or threads and while opening model, reasoning effort, or access mode dropdowns.
 - Check suppression both before scheduling and immediately before rendering to avoid replacing interactive UI during those transitions.
