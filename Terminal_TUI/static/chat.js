@@ -300,6 +300,7 @@
         if (next) {
             await ensureBootstrapLoaded();
             await syncChatProject(proj);
+            animateChatWorkspaceContent();
             setTimeout(() => $('tchat-input')?.focus(), 60);
         }
     };
@@ -320,6 +321,7 @@
             applyViewVisibility();
             await ensureBootstrapLoaded();
             await syncChatProject(projName);
+            animateChatWorkspaceContent();
         } else {
             state.project = projName;
         }
@@ -452,6 +454,15 @@
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
         await loadProjectThreads(projName);
+    }
+
+    function animateChatWorkspaceContent() {
+        const panel = $('tui-chat-panel');
+        if (!panel || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        panel.classList.remove('workspace-content-enter');
+        void panel.offsetWidth;
+        panel.classList.add('workspace-content-enter');
+        window.setTimeout(() => panel.classList.remove('workspace-content-enter'), 260);
     }
 
     function threadListUrl(projName, query = state.threadSearch) {

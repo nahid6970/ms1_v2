@@ -22,6 +22,15 @@
     display: flex;
 }
 
+#tui-chat-panel.workspace-content-enter {
+    animation: workspace-content-enter 220ms cubic-bezier(.2,.75,.25,1) both;
+}
+
+@keyframes workspace-content-enter {
+    from { opacity: .68; transform: translateY(5px) scale(.997); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 /* Workspace restore sets the terminal wrapper's inline display. Keep chat mode
    authoritative so the terminal cannot flash underneath the chat view. */
 body.tui-chat-open #terminal-wrapper {
