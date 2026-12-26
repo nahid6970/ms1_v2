@@ -20,6 +20,7 @@
 - **File links:** Clicking a `file://` link in a chat response opens `.html` and `.htm` files in a new tab in installed Google Chrome. Other files open with their Windows default app. The backend verifies that each target is inside the active project.
 - **Composer submission:** Pressing Enter with a draft while a response is still streaming queues the draft for the active conversation, shows a floating **Queued to send** indicator, and sends it when that response finishes. The indicator's **Cancel** action clears the queued send while keeping the draft. Shift+Enter continues to insert a newline.
 - **Per-chat drafts:** Composer text is autosaved in browser local storage under the active project and conversation, restored when switching chats or refreshing, and cleared when sent or when its chat is deleted.
+- **Image drag-and-drop:** Drop one or more images anywhere in the chat panel to upload them as composer attachments. The panel shows a drop target overlay while images are dragged over it; existing attachment chips and upload handling are reused.
 **Files Involved:** `chat_backend.py`, `app.py`, `static/chat.css`, `static/chat.js`, `static/icon-codex.svg`, `static/icon-gemini.svg`, `static/icon-pi.svg`, `static/icon-kiro.svg`, `static/pi_chat_approval.ts`, `templates/index.html`.
 
 ## Settings Interface Search

@@ -1,4 +1,9 @@
 # Recent Development Log
+
+## [2026-12-26] - Add Image Drag-and-Drop to Chat
+- Chat accepts image drops anywhere in its panel and shows a highlighted drop target while files are dragged over it.
+- Dropped images reuse the existing upload and composer attachment flow.
+
 ## [2026-12-26] - Configure Local Gemini Live Dictation Bridge
 - Added a gitignored `gemini_live_config.json` for the Live API key and a checked-in example config template.
 - Documented that the Node bridge starts with Terminal TUI and waits idle on localhost until the mic connects.
