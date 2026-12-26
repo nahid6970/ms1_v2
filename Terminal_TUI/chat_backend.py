@@ -2745,8 +2745,7 @@ def api_chat_threads_reorder(project: str):
         if cid and cid not in seen:
             seen.add(cid)
             proposed.append(cid)
-    final_ids = _keep_locked_chat_slots(proposed, current_items)
-    _save_chat_order(proj["name"], final_ids)
+    _save_chat_order(proj["name"], proposed)
     return jsonify({"chats": _list_chats(proj["name"])})
 
 

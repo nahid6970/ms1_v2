@@ -582,7 +582,6 @@
         const visibleSet = new Set(visibleIds);
         const queue = [...visibleIds];
         let newIds = state.chats.map(c => (visibleSet.has(c.id) ? queue.shift() : c.id));
-        newIds = keepLockedThreadSlots(newIds, state.chats);
         const byId = new Map(state.chats.map(c => [c.id, c]));
         state.chats = newIds.map(id => byId.get(id)).filter(Boolean);
         renderThreadList();
