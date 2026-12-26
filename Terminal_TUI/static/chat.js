@@ -2512,6 +2512,7 @@
                     updateComposerMeta();
                     renderActiveChat(true);
                 }
+                notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
                 await refreshRunningChat(false);
                 if (isRunChatVisible()) renderActiveChat(true);
                 refreshThreadListOnly();
@@ -2743,6 +2744,7 @@
                 updateComposerMeta();
                 renderActiveChat(true);
             }
+            notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
             await refreshRunningChat(false);
             if (isRunChatVisible()) renderActiveChat(true);
             refreshThreadListOnly();
@@ -3168,6 +3170,10 @@
         ['truncated', 'overload'].forEach(kind => {
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
+        ['enabled', 'inapp', 'browser'].forEach(kind => {
+            $(`chat-notify-${kind}`)?.addEventListener('change', () => saveChatNotifySettings(kind));
+        });
+        $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -3580,6 +3586,14 @@
             });
             if ($('chat-pi-auto-continue-truncated')) $('chat-pi-auto-continue-truncated').checked = data.config?.pi_auto_continue_truncated === true;
             if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
+            state.chatNotify = {
+                enabled: data.config?.chat_notify_enabled === true,
+                inapp: data.config?.chat_notify_inapp !== false,
+                browser: data.config?.chat_notify_browser === true,
+            };
+            if ($('chat-notify-enabled')) $('chat-notify-enabled').checked = state.chatNotify.enabled;
+            if ($('chat-notify-inapp')) $('chat-notify-inapp').checked = state.chatNotify.inapp;
+            if ($('chat-notify-browser')) $('chat-notify-browser').checked = state.chatNotify.browser;
             state.titleModel = String(data.config?.title_model || '');
             state.summaryModel = String(data.config?.summary_model || '');
             const modelRes = await fetch('/api/chat/models', { cache: 'no-store' });
@@ -3663,6 +3677,107 @@
             if (status) status.textContent = 'Title generation model saved.';
         } catch (err) {
             if (status) status.textContent = err.message || 'Could not save title generation model.';
+        }
+    }
+
+    function notifyChatResponseFinished(chatObj, projectName, chatId, assistantMsg, startedAtMs) {
+        const cfg = state.chatNotify || { enabled: false, inapp: true, browser: false };
+        if (!cfg.enabled) return;
+        if (!cfg.inapp && !cfg.browser) return;
+        if (assistantMsg?.stopped) return;
+        const durationMs = startedAtMs ? Math.max(0, Date.now() - startedAtMs) : 0;
+        const secs = (durationMs / 1000).toFixed(1);
+        const chatTitle = chatObj?.title || 'AI Chat';
+        const title = `${projectName || 'Chat'} · ${chatTitle}`;
+        const model = assistantMsg?.model || chatObj?.model || '';
+        const modelShort = model ? String(model).replace(/^(codex|pi|kiro):/i, '') : '';
+        const statusText = assistantMsg?.error ? 'Response ended with an error' : 'Response finished';
+        const parts = [statusText];
+        if (modelShort) parts.push(modelShort);
+        if (durationMs > 0) parts.push(`${secs}s`);
+        const message = parts.join(' · ');
+
+        const focusChat = () => {
+            window.focus();
+            if (typeof switchMainView === 'function') switchMainView('chat');
+            if (projectName && projectName !== state.project) {
+                if (typeof selectProject === 'function') selectProject(projectName);
+            } else if (chatId && chatId !== state.activeChat?.id) {
+                openChatThread(chatId);
+            }
+        };
+
+        if (cfg.inapp) {
+            if (typeof playTerminalNotificationSound === 'function') {
+                try { playTerminalNotificationSound(); } catch (_) {}
+            }
+            if (typeof showTerminalCommandToast === 'function') {
+                showTerminalCommandToast(title, message, null, focusChat);
+            }
+        }
+        if (cfg.browser && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                const n = new Notification(title, {
+                    body: message,
+                    tag: `chat-response-${projectName}-${chatId}`,
+                    renotify: true,
+                });
+                n.onclick = () => { focusChat(); n.close(); };
+            } catch (err) {
+                console.warn('Could not show chat desktop notification:', err);
+            }
+        }
+    }
+
+    async function saveChatNotifySettings(changedKind) {
+        const enabled = Boolean($('chat-notify-enabled')?.checked);
+        const inapp = Boolean($('chat-notify-inapp')?.checked);
+        let browser = Boolean($('chat-notify-browser')?.checked);
+        if (changedKind === 'browser' && browser && 'Notification' in window && Notification.permission === 'default') {
+            try {
+                const perm = await Notification.requestPermission();
+                if (perm !== 'granted') {
+                    browser = false;
+                    if ($('chat-notify-browser')) $('chat-notify-browser').checked = false;
+                }
+            } catch (_) {
+                browser = false;
+                if ($('chat-notify-browser')) $('chat-notify-browser').checked = false;
+            }
+        }
+        state.chatNotify = { enabled, inapp, browser };
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    chat_notify_enabled: enabled,
+                    chat_notify_inapp: inapp,
+                    chat_notify_browser: browser,
+                }),
+            });
+            if (!res.ok) throw new Error('Could not save notification settings.');
+            if (status) status.textContent = 'Response notification settings saved.';
+        } catch (err) {
+            await loadProviderSettings();
+            if (status) status.textContent = err.message || 'Could not save notification settings.';
+        }
+    }
+
+    function testChatNotification() {
+        const cfg = state.chatNotify || { enabled: false, inapp: true, browser: false };
+        if (cfg.inapp) {
+            if (typeof playTerminalNotificationSound === 'function') {
+                try { playTerminalNotificationSound(); } catch (_) {}
+            }
+            if (typeof showTerminalCommandToast === 'function') {
+                showTerminalCommandToast('AI Chat notification test', 'In-app response notifications are ready.');
+            }
+        }
+        if (cfg.browser && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                new Notification('AI Chat notification test', { body: 'Desktop response notifications are ready.' });
+            } catch (_) {}
         }
     }
 
