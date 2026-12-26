@@ -60,6 +60,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "chat_notify_enabled": False,
     "chat_notify_inapp": True,
     "chat_notify_browser": False,
+    "chat_notify_approval": True,
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
@@ -366,7 +367,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi", "kiro")}
                 if any(providers.values()):
                     raw[k] = providers
-            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser"):
+            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval"):
                 raw[k] = bool(v)
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()

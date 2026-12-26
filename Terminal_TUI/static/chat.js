@@ -2816,6 +2816,7 @@
                 else liveAssistant.tool_calls.push(tc);
                 ensureSegTool(liveAssistant, tc.id);
             }
+            notifyChatApprovalRequired(runChat, runState?.project || state.project, runState?.chatId || runChat?.id, tc);
             scheduleRender();
         } else if (evt === 'error') {
             liveAssistant.error = data.message || 'Unknown error';
@@ -3170,7 +3171,7 @@
         ['truncated', 'overload'].forEach(kind => {
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
-        ['enabled', 'inapp', 'browser'].forEach(kind => {
+        ['enabled', 'approval', 'inapp', 'browser'].forEach(kind => {
             $(`chat-notify-${kind}`)?.addEventListener('change', () => saveChatNotifySettings(kind));
         });
         $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
@@ -3588,10 +3589,12 @@
             if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
             state.chatNotify = {
                 enabled: data.config?.chat_notify_enabled === true,
+                approval: data.config?.chat_notify_approval !== false,
                 inapp: data.config?.chat_notify_inapp !== false,
                 browser: data.config?.chat_notify_browser === true,
             };
             if ($('chat-notify-enabled')) $('chat-notify-enabled').checked = state.chatNotify.enabled;
+            if ($('chat-notify-approval')) $('chat-notify-approval').checked = state.chatNotify.approval;
             if ($('chat-notify-inapp')) $('chat-notify-inapp').checked = state.chatNotify.inapp;
             if ($('chat-notify-browser')) $('chat-notify-browser').checked = state.chatNotify.browser;
             state.titleModel = String(data.config?.title_model || '');
@@ -3729,8 +3732,53 @@
         }
     }
 
+    function notifyChatApprovalRequired(chatObj, projectName, chatId, toolCall) {
+        const cfg = state.chatNotify || { enabled: false, approval: true, inapp: true, browser: false };
+        if (!cfg.approval) return;
+        if (!cfg.inapp && !cfg.browser) return;
+        const chatTitle = chatObj?.title || 'AI Chat';
+        const title = `Approval required · ${projectName || 'Chat'}`;
+        const toolName = toolCall?.name || 'Tool';
+        const cmdPreview = toolCall?.args?.command || toolCall?.args?.cmd || toolCall?.args?.path || '';
+        const detail = cmdPreview ? `${toolName}: ${String(cmdPreview).slice(0, 80)}` : toolName;
+        const message = `${chatTitle} — ${detail}`;
+
+        const focusChat = () => {
+            window.focus();
+            if (typeof switchMainView === 'function') switchMainView('chat');
+            if (projectName && projectName !== state.project) {
+                if (typeof selectProject === 'function') selectProject(projectName);
+            } else if (chatId && chatId !== state.activeChat?.id) {
+                openChatThread(chatId);
+            }
+        };
+
+        if (cfg.inapp) {
+            if (typeof playTerminalNotificationSound === 'function') {
+                try { playTerminalNotificationSound(); } catch (_) {}
+            }
+            if (typeof showTerminalCommandToast === 'function') {
+                showTerminalCommandToast(title, message, null, focusChat);
+            }
+        }
+        if (cfg.browser && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                const n = new Notification(title, {
+                    body: message,
+                    tag: `chat-approval-${projectName}-${chatId}-${toolCall?.approval_id || toolCall?.id || ''}`,
+                    renotify: true,
+                    requireInteraction: true,
+                });
+                n.onclick = () => { focusChat(); n.close(); };
+            } catch (err) {
+                console.warn('Could not show approval desktop notification:', err);
+            }
+        }
+    }
+
     async function saveChatNotifySettings(changedKind) {
         const enabled = Boolean($('chat-notify-enabled')?.checked);
+        const approval = Boolean($('chat-notify-approval')?.checked);
         const inapp = Boolean($('chat-notify-inapp')?.checked);
         let browser = Boolean($('chat-notify-browser')?.checked);
         if (changedKind === 'browser' && browser && 'Notification' in window && Notification.permission === 'default') {
@@ -3745,19 +3793,20 @@
                 if ($('chat-notify-browser')) $('chat-notify-browser').checked = false;
             }
         }
-        state.chatNotify = { enabled, inapp, browser };
+        state.chatNotify = { enabled, approval, inapp, browser };
         const status = $('chat-provider-settings-status');
         try {
             const res = await fetch('/api/chat/config', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     chat_notify_enabled: enabled,
+                    chat_notify_approval: approval,
                     chat_notify_inapp: inapp,
                     chat_notify_browser: browser,
                 }),
             });
             if (!res.ok) throw new Error('Could not save notification settings.');
-            if (status) status.textContent = 'Response notification settings saved.';
+            if (status) status.textContent = 'Notification settings saved.';
         } catch (err) {
             await loadProviderSettings();
             if (status) status.textContent = err.message || 'Could not save notification settings.';
