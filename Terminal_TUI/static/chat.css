@@ -1154,6 +1154,140 @@ body.tui-chat-open #terminal-wrapper {
 
 .tchat-chip.skill { border-color: rgba(167,139,250,.45); color: #ddd6fe; }
 .tchat-chip.file { border-color: rgba(56,189,248,.4); color: #bae6fd; }
+.tchat-chip.thread {
+    border-color: rgba(45, 212, 191, 0.45);
+    background: rgba(20, 184, 166, 0.12);
+    color: #99f6e4;
+    max-width: 260px;
+}
+.tchat-chip.thread svg {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    color: #5eead4;
+}
+.tchat-chip.thread > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-chip.thread.clickable {
+    cursor: pointer;
+    font-family: inherit;
+    padding: 3px 9px;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.tchat-chip.thread.clickable:hover {
+    background: rgba(20, 184, 166, 0.24);
+    border-color: rgba(94, 234, 212, 0.72);
+    color: #ccfbf1;
+}
+
+/* Thread right-click context menu */
+.tchat-ctx-menu {
+    position: fixed;
+    min-width: 222px;
+    max-width: 290px;
+    padding: 5px;
+    border-radius: 10px;
+    background: #141821;
+    border: 1px solid #2b3446;
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.75);
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+    z-index: 1250;
+}
+.tchat-ctx-menu.show {
+    display: flex;
+}
+.tchat-ctx-head {
+    padding: 5px 9px 6px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    margin-bottom: 3px;
+}
+.tchat-ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.77rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+.tchat-ctx-item svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    opacity: 0.85;
+}
+.tchat-ctx-item:hover {
+    background: rgba(148, 163, 184, 0.14);
+    color: #fff;
+}
+.tchat-ctx-item.accent {
+    color: #99f6e4;
+}
+.tchat-ctx-item.accent:hover {
+    background: rgba(20, 184, 166, 0.2);
+    color: #ccfbf1;
+}
+.tchat-ctx-item.danger {
+    color: #fca5a5;
+}
+.tchat-ctx-item.danger:hover {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fecaca;
+}
+.tchat-ctx-sep {
+    height: 1px;
+    background: rgba(148, 163, 184, 0.14);
+    margin: 4px 6px;
+}
+.tchat-ctx-hint {
+    margin-left: auto;
+    font-size: 0.64rem;
+    color: var(--text-muted);
+    font-family: 'Fira Code', monospace;
+}
+
+/* Lightweight toast for copy/paste feedback */
+.tchat-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(8px);
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: #141c29;
+    border: 1px solid rgba(45, 212, 191, 0.45);
+    color: #ccfbf1;
+    font-size: 0.76rem;
+    font-weight: 500;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1400;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.tchat-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
 
 .tchat-chip button {
     border: none;

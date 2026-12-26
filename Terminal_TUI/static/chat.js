@@ -39,6 +39,7 @@
         attachments: [],        // uploaded {type,name,url,path,mime,size,data/content}
         referencedFiles: [],    // @relative/path
         referencedSkills: [],   // $SkillName
+        referencedThreads: [],  // {project, chat_id, title, message_count}
         acItems: [],
         acIndex: 0,
         acMode: null,           // '@' | '$' | '/'
@@ -86,6 +87,10 @@
     const LOCK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`;
     const DEBUG_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8 7 5M15 8l2-3M8 13H4m16 0h-4M9 17l-2 3m8-3 2 3M12 8v12"/><rect x="8" y="7" width="8" height="11" rx="4"/><path d="M10 4h4"/></svg>`;
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
+    const THREAD_REF_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
+    const PASTE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>`;
+    const THREAD_COPY_STORAGE_KEY = 'tui-chat-copied-thread';
+    const THREAD_REF_PATTERN = /tui-thread:\/\/([^/\s\]]+)\/([A-Za-z0-9_-]{4,80})/g;
 
     const SLASH_COMMANDS = [
         { cmd: '/new', desc: 'Start a new chat in this project' },
@@ -606,6 +611,7 @@
         state.attachments = [];
         state.referencedFiles = [];
         state.referencedSkills = [];
+        state.referencedThreads = [];
         try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
         await refreshThreadListOnly();
         renderActiveChat();
@@ -759,7 +765,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads }));
             }
         }
     }
@@ -796,6 +802,7 @@
             state.attachments = [];
             state.referencedFiles = [];
             state.referencedSkills = [];
+            state.referencedThreads = [];
             try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
             await refreshThreadListOnly();
             renderActiveChat();
@@ -959,6 +966,252 @@
         return lines.join('\n').trim() + '\n';
     }
 
+    let _chatToastTimer = null;
+    function showChatToast(message) {
+        let el = $('tchat-toast');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'tchat-toast';
+            el.className = 'tchat-toast';
+            el.setAttribute('role', 'status');
+            el.setAttribute('aria-live', 'polite');
+            document.body.appendChild(el);
+        }
+        el.textContent = message;
+        el.classList.add('show');
+        clearTimeout(_chatToastTimer);
+        _chatToastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    async function writeTextToClipboard(text) {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                return true;
+            }
+        } catch (_) {}
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            return ok;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function getCopiedThreadMeta() {
+        try {
+            const raw = localStorage.getItem(THREAD_COPY_STORAGE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.project && parsed.chat_id) return parsed;
+        } catch (_) {}
+        return null;
+    }
+
+    async function copyThreadReference(thread) {
+        if (!thread || !thread.id || !state.project) return;
+        const meta = {
+            project: state.project,
+            chat_id: thread.id,
+            title: String(thread.title || 'Untitled chat'),
+            message_count: Number(thread.message_count) || 0,
+            provider: thread.provider || providerForModelId(thread.model),
+            copied_at: Date.now(),
+        };
+        try { localStorage.setItem(THREAD_COPY_STORAGE_KEY, JSON.stringify(meta)); } catch (_) {}
+        const token = `tui-thread://${encodeURIComponent(meta.project)}/${meta.chat_id}`;
+        await writeTextToClipboard(token);
+        showChatToast(`Copied "${meta.title.slice(0, 38)}" — press Ctrl+V in any chat`);
+    }
+
+    async function copyThreadAsMarkdown(thread) {
+        if (!thread || !thread.id || !state.project) return;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(thread.id)}`, { cache: 'no-store' });
+            if (!res.ok) throw new Error('Could not load thread');
+            const data = await res.json();
+            const chat = data.chat;
+            if (!chat) return;
+            const lines = [
+                `# ${chat.title || 'Conversation'}`,
+                `Project: ${state.project}  |  Model: ${chat.model || ''}  |  Updated: ${chat.updated_at || ''}`,
+                '',
+            ];
+            if (chat.summary) lines.push('## Summary', '', chat.summary, '');
+            for (const m of (chat.messages || [])) {
+                lines.push(m.role === 'user' ? '## User' : `## Assistant (${m.model || 'assistant'})`, '');
+                if (m.content) lines.push(m.content, '');
+            }
+            const ok = await writeTextToClipboard(lines.join('\n').trim() + '\n');
+            if (ok) showChatToast(`Copied Markdown for "${(chat.title || 'chat').slice(0, 36)}"`);
+        } catch (_) {
+            showChatToast('Could not copy thread Markdown');
+        }
+    }
+
+    function attachThreadReference(ref) {
+        const refProj = String(ref?.project || state.project || '').trim();
+        const refId = String(ref?.chat_id || '').trim();
+        if (!refProj || !refId) return false;
+        if (state.activeChat && refProj.toLowerCase() === String(state.project || '').toLowerCase() && refId === state.activeChat.id) {
+            showChatToast('Cannot reference the active thread itself');
+            return false;
+        }
+        if (state.referencedThreads.some(t => t.project.toLowerCase() === refProj.toLowerCase() && t.chat_id === refId)) {
+            showChatToast('Thread is already attached');
+            return false;
+        }
+        const saved = getCopiedThreadMeta();
+        const localMatch = (refProj.toLowerCase() === String(state.project || '').toLowerCase())
+            ? state.chats.find(c => c.id === refId)
+            : null;
+        const metaMatch = (saved && saved.project.toLowerCase() === refProj.toLowerCase() && saved.chat_id === refId)
+            ? saved
+            : null;
+        const entry = {
+            project: refProj,
+            chat_id: refId,
+            title: String(ref.title || localMatch?.title || metaMatch?.title || refId),
+            message_count: Number(ref.message_count ?? localMatch?.message_count ?? metaMatch?.message_count) || 0,
+        };
+        state.referencedThreads.push(entry);
+        renderAttachmentChips();
+
+        if (!localMatch && !metaMatch && !ref.title) {
+            fetch(`/api/chat/projects/${encodeURIComponent(refProj)}/threads/${encodeURIComponent(refId)}`, { cache: 'no-store' })
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    if (!data?.chat) return;
+                    entry.title = String(data.chat.title || entry.title);
+                    entry.message_count = Array.isArray(data.chat.messages) ? data.chat.messages.length : entry.message_count;
+                    renderAttachmentChips();
+                })
+                .catch(() => {});
+        }
+        return true;
+    }
+
+    async function pasteCopiedThreadInto(targetThread) {
+        const copied = getCopiedThreadMeta();
+        if (!copied) return;
+        if (targetThread?.id && (!state.activeChat || state.activeChat.id !== targetThread.id)) {
+            await openChatThread(targetThread.id);
+        }
+        if (attachThreadReference(copied)) {
+            showChatToast(`Attached "${copied.title.slice(0, 34)}"`);
+            $('tchat-input')?.focus();
+        }
+    }
+
+    async function openReferencedThread(refProject, refChatId) {
+        if (!refChatId) return;
+        const targetProj = String(refProject || state.project || '').trim();
+        if (!targetProj) return;
+        if (targetProj.toLowerCase() === String(state.project || '').toLowerCase()) {
+            await openChatThread(refChatId);
+            return;
+        }
+        try { localStorage.setItem('tui-chat-last-' + targetProj, refChatId); } catch (_) {}
+        if (typeof selectProject === 'function') {
+            selectProject(targetProj);
+        } else {
+            await syncChatProject(targetProj);
+        }
+    }
+
+    function closeThreadContextMenu() {
+        const menu = $('tchat-thread-ctx-menu');
+        if (menu) menu.classList.remove('show');
+    }
+
+    function openThreadContextMenu(thread, ev) {
+        if (!thread) return;
+        closeDropdown();
+        let menu = $('tchat-thread-ctx-menu');
+        if (!menu) {
+            menu = document.createElement('div');
+            menu.id = 'tchat-thread-ctx-menu';
+            menu.className = 'tchat-ctx-menu';
+            menu.setAttribute('role', 'menu');
+            document.body.appendChild(menu);
+        }
+        const locked = Boolean(thread.order_locked);
+        const needsDebug = Boolean(thread.needs_debug);
+        const copied = getCopiedThreadMeta();
+        const canPasteCopied = Boolean(
+            copied && !(copied.project.toLowerCase() === String(state.project || '').toLowerCase() && copied.chat_id === thread.id)
+        );
+        const pasteLabel = canPasteCopied
+            ? `Paste "${escHtml(String(copied.title || 'thread').slice(0, 22))}"`
+            : '';
+
+        menu.innerHTML = `
+            <div class="tchat-ctx-head" title="${escHtml(thread.title || '')}">${escHtml(thread.title || 'Untitled chat')}</div>
+            <button type="button" class="tchat-ctx-item accent" data-ctx-act="copy-ref">
+                ${THREAD_REF_ICON_SVG}<span>Copy thread ref</span><span class="tchat-ctx-hint">AI</span>
+            </button>
+            ${canPasteCopied ? `
+            <button type="button" class="tchat-ctx-item accent" data-ctx-act="paste-ref">
+                ${PASTE_ICON_SVG}<span>${pasteLabel}</span>
+            </button>` : ''}
+            <button type="button" class="tchat-ctx-item" data-ctx-act="copy-md">
+                ${COPY_ICON_SVG}<span>Copy as Markdown</span>
+            </button>
+            <div class="tchat-ctx-sep"></div>
+            <button type="button" class="tchat-ctx-item" data-ctx-act="lock">
+                ${LOCK_ICON_SVG}<span>${locked ? 'Unlock position' : 'Lock position'}</span>
+            </button>
+            <button type="button" class="tchat-ctx-item" data-ctx-act="debug">
+                ${DEBUG_ICON_SVG}<span>${needsDebug ? 'Clear bug fix flag' : 'Mark for bug fixing'}</span>
+            </button>
+            <button type="button" class="tchat-ctx-item" data-ctx-act="fork">
+                ${FORK_ICON_SVG}<span>Fork chat</span>
+            </button>
+            <button type="button" class="tchat-ctx-item" data-ctx-act="rename">
+                ${EDIT_ICON_SVG}<span>Rename</span>
+            </button>
+            <button type="button" class="tchat-ctx-item" data-ctx-act="regen-title">
+                ${RETRY_ICON_SVG}<span>Regenerate title</span>
+            </button>
+            <div class="tchat-ctx-sep"></div>
+            <button type="button" class="tchat-ctx-item danger" data-ctx-act="delete">
+                ${TRASH_ICON_SVG}<span>Delete chat</span>
+            </button>`;
+
+        menu.querySelectorAll('[data-ctx-act]').forEach(btn => {
+            btn.onclick = async (clickEv) => {
+                clickEv.stopPropagation();
+                const act = btn.dataset.ctxAct;
+                closeThreadContextMenu();
+                if (act === 'copy-ref') await copyThreadReference(thread);
+                else if (act === 'paste-ref') await pasteCopiedThreadInto(thread);
+                else if (act === 'copy-md') await copyThreadAsMarkdown(thread);
+                else if (act === 'lock') await toggleThreadOrderLock(thread.id);
+                else if (act === 'debug') await toggleThreadDebugFlag(thread.id);
+                else if (act === 'fork') await forkChatThread(thread.id, null);
+                else if (act === 'rename') await renameChatThread(thread.id);
+                else if (act === 'regen-title') await regenerateChatTitle(thread.id);
+                else if (act === 'delete') await deleteChatThread(thread.id);
+            };
+        });
+
+        menu.classList.add('show');
+        const mw = menu.offsetWidth || 226;
+        const mh = menu.offsetHeight || 280;
+        const left = Math.min(window.innerWidth - mw - 10, Math.max(8, ev.clientX));
+        const top = Math.min(window.innerHeight - mh - 10, Math.max(8, ev.clientY));
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+    }
+
     async function copyConversation() {
         const md = formatConversationMarkdown();
         if (!md) return;
@@ -981,6 +1234,7 @@
         if (!el) return;
         if (!el.dataset.dragBound) {
             el.dataset.dragBound = 'true';
+            el.addEventListener('scroll', closeThreadContextMenu, { passive: true });
             el.addEventListener('dragover', (e) => {
                 const dragging = el.querySelector('.tchat-thread-item.dragging');
                 if (!dragging) return;
@@ -1038,6 +1292,13 @@
             node.onclick = () => {
                 if (Date.now() < state.threadDragSuppressClickUntil) return;
                 openChatThread(node.dataset.chatId);
+            };
+            node.oncontextmenu = (e) => {
+                const threadObj = state.chats.find(c => c.id === node.dataset.chatId);
+                if (!threadObj) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openThreadContextMenu(threadObj, e);
             };
             if (canReorder) {
                 node.ondragstart = (e) => {
@@ -1697,6 +1958,11 @@
                 const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
                 if (src) {
                     imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
+                } else if (a.type === 'thread' && a.chat_id) {
+                    const label = a.title || a.name || a.chat_id;
+                    const refProj = a.project || state.project || '';
+                    const countTxt = Number(a.message_count) > 0 ? ` · ${Number(a.message_count)} msgs` : '';
+                    chipParts.push(`<button type="button" class="tchat-chip thread clickable" data-open-thread-project="${escHtml(refProj)}" data-open-thread-id="${escHtml(a.chat_id)}" title="Open referenced thread: ${escHtml(label)} (${escHtml(refProj)})">${THREAD_REF_ICON_SVG}<span>${escHtml(label)}${escHtml(countTxt)}</span></button>`);
                 } else {
                     chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
                 }
@@ -2329,6 +2595,10 @@
         state.referencedFiles.forEach((f, i) => {
             parts.push(`<span class="tchat-chip file">@${escHtml(f)} <button type="button" data-rm-file="${i}">×</button></span>`);
         });
+        state.referencedThreads.forEach((t, i) => {
+            const countTxt = Number(t.message_count) > 0 ? ` · ${Number(t.message_count)}` : '';
+            parts.push(`<span class="tchat-chip thread" title="${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
+        });
         state.referencedSkills.forEach((s, i) => {
             parts.push(`<span class="tchat-chip skill">$${escHtml(s)} <button type="button" data-rm-skill="${i}">×</button></span>`);
         });
@@ -2365,6 +2635,7 @@
             }
         });
         el.innerHTML = parts.join('');
+        el.querySelectorAll('[data-rm-thread]').forEach(b => b.onclick = () => { state.referencedThreads.splice(Number(b.dataset.rmThread), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-inline-uid]').forEach(b => b.onclick = () => removeInlineImgByUid(b.dataset.rmInlineUid));
@@ -2624,7 +2895,8 @@
         const segsToSend = isOverride ? (overrideOpts.segments || []) : (isQueuedSend ? (overrideOpts.segments || []) : composed.segments);
         const filesToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
         const skillsToSend = isOverride ? (overrideOpts.skills || []) : (isQueuedSend ? (overrideOpts.skills || []) : state.referencedSkills);
-        if (!text && !attsToSend.length && !filesToSend.length) return;
+        const threadsToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
+        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length) return;
 
         // Slash commands (normal composer sends only)
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
@@ -2673,6 +2945,7 @@
             segments: segsToSend.length ? segsToSend : undefined,
             referenced_files: filesToSend,
             referenced_skills: skillsToSend,
+            referenced_threads: threadsToSend,
             codexAccountId: getSelectedCodexAccount(),
         };
         if (isOverride) {
@@ -2690,7 +2963,19 @@
             id: 'tmp_u_' + Date.now(),
             role: 'user',
             content: text,
-            attachments: attsToSend.map(a => ({ name: a.name, type: a.type, url: a.url, mime: a.mime })),
+            attachments: [
+                ...attsToSend.map(a => (a.type === 'thread'
+                    ? { ...a }
+                    : { name: a.name, type: a.type, url: a.url, mime: a.mime })),
+                ...threadsToSend.map(t => ({
+                    type: 'thread',
+                    project: t.project,
+                    chat_id: t.chat_id,
+                    title: t.title,
+                    name: `Thread: ${t.title}`,
+                    message_count: t.message_count || 0,
+                })),
+            ],
             segments: segsToSend.length ? segsToSend : undefined,
             skills: skillsToSend,
         };
@@ -2715,6 +3000,7 @@
             state.attachments = [];
             state.referencedFiles = [];
             state.referencedSkills = [];
+            state.referencedThreads = [];
             renderAttachmentChips();
         }
         state.editingMsgId = null;
@@ -2845,7 +3131,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads }));
             } else {
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
@@ -3671,6 +3957,12 @@
                 }
                 return;
             }
+            const threadRefBtn = e.target.closest('[data-open-thread-id]');
+            if (threadRefBtn) {
+                e.preventDefault();
+                openReferencedThread(threadRefBtn.dataset.openThreadProject, threadRefBtn.dataset.openThreadId);
+                return;
+            }
             const img = e.target.closest('[data-preview-src]');
             if (img) {
                 openLightbox(img.dataset.previewSrc, img.alt);
@@ -3790,8 +4082,12 @@
             }
         });
 
-        // Close ChatBOX-style dropdowns on outside click / Escape
+        // Close ChatBOX-style dropdowns & thread context menu on outside click / Escape
         document.addEventListener('click', (e) => {
+            const ctxMenu = $('tchat-thread-ctx-menu');
+            if (ctxMenu?.classList.contains('show') && !ctxMenu.contains(e.target)) {
+                closeThreadContextMenu();
+            }
             if (!state.openDropdown) return;
             const dm = $('tchat-dropdown-menu');
             const mp = $('tchat-model-picker-menu');
@@ -3799,7 +4095,13 @@
             if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn')) return;
             closeDropdown();
         });
+        window.addEventListener('resize', closeThreadContextMenu);
+        window.addEventListener('blur', closeThreadContextMenu);
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && $('tchat-thread-ctx-menu')?.classList.contains('show')) {
+                closeThreadContextMenu();
+                return;
+            }
             if (e.key === 'Escape' && $('tchat-lightbox')?.classList.contains('show')) {
                 $('tchat-lightbox').classList.remove('show');
                 return;
@@ -3837,7 +4139,7 @@
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     const composed = getComposerPayload();
-                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length)) {
+                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length || state.referencedThreads.length)) {
                         if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
                         state.queuedSend.push({
                             project: state.project,
@@ -3847,8 +4149,11 @@
                             attachments: [...composed.attachments],
                             referencedFiles: [...state.referencedFiles],
                             skills: [...state.referencedSkills],
+                            referencedThreads: [...state.referencedThreads],
                         });
                         clearComposerEditor();
+                        state.referencedThreads = [];
+                        renderAttachmentChips();
                         autoResizeInput();
                         persistComposerDraft();
                         syncQueuedSendIndicator();
@@ -3903,6 +4208,30 @@
                 if (handledFile) {
                     e.preventDefault();
                     return;
+                }
+                // Detect pasted thread reference links (from right-click -> Copy thread ref).
+                if (pastedText) {
+                    THREAD_REF_PATTERN.lastIndex = 0;
+                    if (THREAD_REF_PATTERN.test(pastedText)) {
+                        THREAD_REF_PATTERN.lastIndex = 0;
+                        e.preventDefault();
+                        let match;
+                        let attached = 0;
+                        while ((match = THREAD_REF_PATTERN.exec(pastedText)) !== null) {
+                            let refProj = match[1];
+                            try { refProj = decodeURIComponent(match[1]); } catch (_) {}
+                            if (attachThreadReference({ project: refProj, chat_id: match[2] })) {
+                                attached += 1;
+                            }
+                        }
+                        const leftover = pastedText.replace(THREAD_REF_PATTERN, '').trim();
+                        if (leftover) {
+                            insertNodesAtRange([document.createTextNode(leftover)], savedRange);
+                        }
+                        if (attached > 0) showChatToast(`Attached ${attached} thread${attached === 1 ? '' : 's'} for AI context`);
+                        updateAC();
+                        return;
+                    }
                 }
                 // Paste plain text only (avoid bringing in external HTML styles).
                 if (pastedText) {

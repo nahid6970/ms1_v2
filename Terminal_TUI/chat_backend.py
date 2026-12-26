@@ -2879,6 +2879,112 @@ def _extract_auto_title(text: str) -> str:
     return clean if len(clean) <= 46 else clean[:43].rstrip() + "..."
 
 
+def _format_thread_context(
+    project_name: str,
+    chat: Dict[str, Any],
+    path: Optional[Path] = None,
+    max_chars: int = 80000,
+) -> str:
+    """Serialize another chat thread into readable Markdown context for any AI provider."""
+    title = str(chat.get("title") or "Untitled chat")
+    model = str(chat.get("model") or "")
+    updated = str(chat.get("updated_at") or "")
+    header_lines = [
+        f"# Referenced Thread: {title}",
+        f"- Project: {project_name}",
+        f"- Thread ID: {chat.get('id') or ''}",
+    ]
+    if model:
+        header_lines.append(f"- Model: {model}")
+    if updated:
+        header_lines.append(f"- Updated: {updated}")
+    if path:
+        header_lines.append(f"- Source JSON: {path}")
+    header_lines.append(
+        "\nThe transcript below was copied from another conversation thread for reference. "
+        "If you have file tools and need full untruncated tool outputs, inspect the Source JSON path above."
+    )
+    parts = ["\n".join(header_lines)]
+    if chat.get("summary"):
+        parts.append(f"## Existing Summary\n{str(chat['summary']).strip()}")
+
+    msg_blocks: List[str] = []
+    for m in (chat.get("messages") or []):
+        if not isinstance(m, dict):
+            continue
+        role = "User" if m.get("role") == "user" else "Assistant"
+        body = str(m.get("content") or "").strip()
+        tc_lines: List[str] = []
+        for tc in (m.get("tool_calls") or []):
+            if not isinstance(tc, dict):
+                continue
+            tname = str(tc.get("name") or "tool")
+            tstatus = str(tc.get("status") or "done")
+            targs = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+            if len(targs) > 300:
+                targs = targs[:300] + "..."
+            tres = str(tc.get("result") or "").strip()
+            if len(tres) > 800:
+                tres = tres[:800] + "\n...[truncated]"
+            entry = f"- Tool `{tname}` ({tstatus}) args={targs}"
+            if tres:
+                entry += f"\n  result: {tres}"
+            tc_lines.append(entry)
+        block_parts = [f"### {role}"]
+        if tc_lines:
+            block_parts.append("\n".join(tc_lines))
+        if body:
+            block_parts.append(body)
+        if len(block_parts) > 1:
+            msg_blocks.append("\n".join(block_parts))
+
+    if msg_blocks:
+        transcript = "\n\n".join(msg_blocks)
+        if len(transcript) > max_chars:
+            head = max_chars // 4
+            tail = max_chars - head - 140
+            transcript = (
+                transcript[:head]
+                + "\n\n...[middle of transcript omitted for length — read Source JSON for full details]...\n\n"
+                + transcript[-tail:]
+            )
+        parts.append("## Transcript\n" + transcript)
+    else:
+        parts.append("(This referenced thread has no messages yet.)")
+    return "\n\n".join(parts)
+
+
+def _hydrate_thread_attachments(
+    atts: List[Dict[str, Any]],
+    max_chars_per_thread: int = 40000,
+) -> List[Dict[str, Any]]:
+    """Expand compact saved thread reference descriptors into text attachments for the model."""
+    out: List[Dict[str, Any]] = []
+    for att in atts:
+        if not isinstance(att, dict):
+            continue
+        if att.get("type") != "thread":
+            out.append(att)
+            continue
+        ref_proj_name = str(att.get("project") or "").strip()
+        ref_chat_id = str(att.get("chat_id") or "").strip()
+        proj = _find_project(ref_proj_name)
+        if not proj or not ref_chat_id:
+            continue
+        ref_chat = _load_chat(proj["name"], ref_chat_id)
+        if not ref_chat:
+            continue
+        ref_path = _safe_chat_path(proj["name"], ref_chat_id)
+        title = str(ref_chat.get("title") or att.get("title") or ref_chat_id)
+        out.append({
+            "type": "text",
+            "name": f"Referenced thread: {title}",
+            "path": str(ref_path) if ref_path else "",
+            "content": _format_thread_context(proj["name"], ref_chat, ref_path, max_chars=max_chars_per_thread),
+        })
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Routes (mounted under /api/chat/*)
 # ---------------------------------------------------------------------------
@@ -3592,6 +3698,7 @@ def api_chat_stream():
     segments_in = data.get("segments") if isinstance(data.get("segments"), list) else []
     referenced_files = data.get("referenced_files") or []
     referenced_skills = data.get("referenced_skills") or []
+    referenced_threads_in = data.get("referenced_threads") if isinstance(data.get("referenced_threads"), list) else []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
 
@@ -3624,7 +3731,7 @@ def api_chat_stream():
             chat["kiro_session_id"] = ""
             rewrote_history = True
 
-    if not user_text and not attachments_in and not referenced_files and not preserved_attachments:
+    if not user_text and not attachments_in and not referenced_files and not referenced_threads_in and not preserved_attachments:
         return jsonify({"error": "Message is empty"}), 400
 
     cfg = _load_chat_config()
@@ -3703,14 +3810,70 @@ def api_chat_stream():
                 if isinstance(s_idx, int) and 0 <= s_idx < len(attachments):
                     user_segments.append({"type": "image", "index": s_idx})
 
+    # Resolve referenced threads (explicitly attached or preserved across edit/retry).
+    # Keep compact descriptors in saved chat JSON, while passing hydrated transcripts
+    # to the active AI turn so all four providers can read the referenced thread.
+    thread_candidates: List[Dict[str, Any]] = []
+    base_saved_attachments: List[Dict[str, Any]] = []
+    prompt_attachments: List[Dict[str, Any]] = []
+    for a in attachments:
+        if isinstance(a, dict) and a.get("type") == "thread":
+            thread_candidates.append(a)
+        else:
+            prompt_attachments.append(a)
+            base_saved_attachments.append(
+                {k: v for k, v in a.items() if k != "data"} if a.get("type") == "image" else a
+            )
+    for t_ref in referenced_threads_in[:5]:
+        if isinstance(t_ref, dict):
+            thread_candidates.append(t_ref)
+
+    seen_threads = set()
+    thread_descriptors: List[Dict[str, Any]] = []
+    for t_ref in thread_candidates:
+        ref_proj_name = str(t_ref.get("project") or proj["name"]).strip()
+        ref_chat_id = str(t_ref.get("chat_id") or "").strip()
+        if not ref_chat_id:
+            continue
+        ref_proj = _find_project(ref_proj_name)
+        if not ref_proj:
+            continue
+        key = (ref_proj["name"].casefold(), ref_chat_id)
+        if key in seen_threads:
+            continue
+        if key == (proj["name"].casefold(), chat["id"]):
+            continue
+        ref_chat = _load_chat(ref_proj["name"], ref_chat_id)
+        if not ref_chat:
+            continue
+        seen_threads.add(key)
+        ref_path = _safe_chat_path(ref_proj["name"], ref_chat_id)
+        ref_title = str(ref_chat.get("title") or t_ref.get("title") or ref_chat_id)
+        ref_msg_count = len(ref_chat.get("messages") or [])
+        thread_descriptors.append({
+            "type": "thread",
+            "project": ref_proj["name"],
+            "chat_id": ref_chat_id,
+            "name": f"Thread: {ref_title}",
+            "title": ref_title,
+            "message_count": ref_msg_count,
+            "path": str(ref_path) if ref_path else "",
+        })
+        prompt_attachments.append({
+            "type": "text",
+            "name": f"Referenced thread: {ref_title}",
+            "path": str(ref_path) if ref_path else "",
+            "content": _format_thread_context(ref_proj["name"], ref_chat, ref_path),
+        })
+        if len(thread_descriptors) >= 5:
+            break
+
+    attachments = prompt_attachments
     user_msg = {
         "id": f"m_{uuid.uuid4().hex[:8]}",
         "role": "user",
         "content": user_text,
-        "attachments": [
-            {k: v for k, v in a.items() if k != "data"} if a.get("type") == "image" else a
-            for a in attachments
-        ],
+        "attachments": base_saved_attachments + thread_descriptors,
         "skills": [s["name"] for s in skill_blocks],
         "created_at": _now_iso(),
     }
@@ -3909,7 +4072,20 @@ def api_chat_stream():
                         raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
 
                 sys_inst = _build_system_instruction(proj, chat, skill_blocks)
-                history_copy = list(chat["messages"][:-1])
+                history_copy = []
+                for prev_msg in chat["messages"][:-1]:
+                    if prev_msg.get("role") == "user" and any(
+                        isinstance(a, dict) and a.get("type") == "thread"
+                        for a in (prev_msg.get("attachments") or [])
+                    ):
+                        prev_copy = dict(prev_msg)
+                        prev_copy["attachments"] = _hydrate_thread_attachments(
+                            prev_msg.get("attachments") or [],
+                            max_chars_per_thread=40000,
+                        )
+                        history_copy.append(prev_copy)
+                    else:
+                        history_copy.append(prev_msg)
                 current_user_copy = dict(user_msg)
                 current_user_copy["attachments"] = attachments
                 history_copy.append(current_user_copy)
