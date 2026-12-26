@@ -3112,7 +3112,8 @@
         "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "--proxy --proxy-port 8765 --proxy-key pi-local-secret --password 182358"
     },
     "script_runners": {
-        "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "python"
+        "C:\\Users\\nahid\\delta\\ms1\\Gemini_CLI\\gemini_cli.py": "python",
+        "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI\\app.py": "python"
     },
     "komorebi_auto_resize_enabled": true,
     "komorebi_resize_rules": [
