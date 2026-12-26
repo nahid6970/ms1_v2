@@ -3213,35 +3213,275 @@
         });
     }
 
+    const USAGE_PALETTE = [
+        '#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#f472b6',
+        '#22d3ee', '#fb923c', '#818cf8', '#4ade80', '#f87171',
+    ];
+    let usageMetricMode = null; // null = auto ('today' if >0, else 'total')
+
+    function renderUsageModalBody(u) {
+        const body = $('tchat-usage-body');
+        if (!body) return;
+        if (!u) {
+            body.innerHTML = '<div class="tusage-empty">No usage data available.</div>';
+            return;
+        }
+
+        const todayTotal = Number(u.today_total) || 0;
+        const allTotal = Number(u.all_total) || 0;
+        const softCap = Math.max(1, Number(u.daily_soft_cap) || 200);
+        const capPctRaw = Math.round((todayTotal / softCap) * 100);
+        const capPctClamped = Math.min(100, Math.max(0, capPctRaw));
+        const remaining = Math.max(0, softCap - todayTotal);
+        const ringR = 48;
+        const ringCirc = 2 * Math.PI * ringR;
+        const ringOffset = ringCirc * (1 - capPctClamped / 100);
+        const gradColors = capPctRaw >= 80
+            ? ['#f97316', '#ef4444']
+            : (capPctRaw >= 50 ? ['#f59e0b', '#fbbf24'] : ['#10b981', '#38bdf8']);
+
+        const accounts = Array.isArray(u.accounts) ? u.accounts : [];
+        const mode = usageMetricMode || (todayTotal > 0 ? 'today' : 'total');
+
+        const sortedAccounts = [...accounts].sort((a, b) => {
+            const va = Number(mode === 'today' ? a.today : a.total) || 0;
+            const vb = Number(mode === 'today' ? b.today : b.total) || 0;
+            if (vb !== va) return vb - va;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+
+        const modeTotal = sortedAccounts.reduce((s, a) => s + (Number(mode === 'today' ? a.today : a.total) || 0), 0);
+        const maxVal = sortedAccounts.reduce((m, a) => Math.max(m, Number(mode === 'today' ? a.today : a.total) || 0), 0);
+        const topAccount = sortedAccounts.find(a => (Number(mode === 'today' ? a.today : a.total) || 0) > 0) || null;
+        const activeTodayCount = accounts.filter(a => (Number(a.today) || 0) > 0).length;
+
+        const colorForAcc = new Map();
+        accounts.forEach((a, idx) => {
+            colorForAcc.set(String(a.name || ''), USAGE_PALETTE[idx % USAGE_PALETTE.length]);
+        });
+
+        // Aggregate models used today across all accounts
+        const modelTotals = new Map();
+        accounts.forEach(a => {
+            const mt = a.models_today && typeof a.models_today === 'object' ? a.models_today : {};
+            Object.entries(mt).forEach(([modelName, count]) => {
+                const n = Number(count) || 0;
+                if (n > 0) {
+                    modelTotals.set(modelName, (modelTotals.get(modelName) || 0) + n);
+                }
+            });
+        });
+        const sortedModels = [...modelTotals.entries()].sort((a, b) => b[1] - a[1]);
+        const modelsSum = sortedModels.reduce((s, [, n]) => s + n, 0);
+        const topModel = sortedModels[0] || null;
+
+        // Stacked proportion bar
+        const stackedHtml = modeTotal > 0
+            ? `<div class="tusage-stacked">${sortedAccounts.map((a, i) => {
+                const v = Number(mode === 'today' ? a.today : a.total) || 0;
+                if (v <= 0) return '';
+                const pct = (v / modeTotal) * 100;
+                const col = colorForAcc.get(String(a.name || '')) || USAGE_PALETTE[i % USAGE_PALETTE.length];
+                return `<div class="tusage-stacked-seg" style="width:${pct.toFixed(2)}%;background:${col};animation-delay:${i * 35}ms" title="${escHtml(a.name)}: ${v.toLocaleString()} (${Math.round(pct)}%)"></div>`;
+            }).join('')}</div>`
+            : '';
+
+        // Horizontal account bar rows
+        const barsHtml = sortedAccounts.length
+            ? `<div class="tusage-bars">${sortedAccounts.map((a, i) => {
+                const v = Number(mode === 'today' ? a.today : a.total) || 0;
+                const otherV = Number(mode === 'today' ? a.total : a.today) || 0;
+                const otherLbl = mode === 'today' ? `${otherV.toLocaleString()} all` : `${otherV.toLocaleString()} today`;
+                const barPct = maxVal > 0 ? Math.max(v > 0 ? 3 : 0, (v / maxVal) * 100) : 0;
+                const sharePct = modeTotal > 0 ? Math.round((v / modeTotal) * 100) : 0;
+                const col = colorForAcc.get(String(a.name || '')) || USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const modelChips = mode === 'today' && a.models_today && typeof a.models_today === 'object'
+                    ? Object.entries(a.models_today)
+                        .filter(([, c]) => Number(c) > 0)
+                        .sort((x, y) => Number(y[1]) - Number(x[1]))
+                        .slice(0, 5)
+                        .map(([mName, c]) => `<span class="tusage-model-chip">${escHtml(mName)}: ${Number(c)}</span>`)
+                        .join('')
+                    : '';
+                return `
+                    <div class="tusage-bar-row">
+                        <div class="tusage-bar-top">
+                            <span class="tusage-bar-name" title="${escHtml(a.name)}">
+                                <span class="tusage-bar-dot" style="background:${col};"></span>
+                                <span class="name">${escHtml(a.name)}</span>
+                            </span>
+                            <span class="tusage-bar-stats">
+                                <span class="tusage-bar-secondary">${otherLbl}</span>
+                                <span class="tusage-bar-pct">${sharePct}%</span>
+                                <span class="tusage-bar-count">${v.toLocaleString()}</span>
+                            </span>
+                        </div>
+                        <div class="tusage-bar-track">
+                            <div class="tusage-bar-fill" style="width:${barPct.toFixed(1)}%;background:linear-gradient(90deg, ${col}cc, ${col});animation-delay:${i * 40}ms;"></div>
+                        </div>
+                        ${modelChips ? `<div class="tusage-model-chips">${modelChips}</div>` : ''}
+                    </div>`;
+            }).join('')}</div>`
+            : '<div class="tusage-empty">No account usage logged yet.</div>';
+
+        // Models today donut chart
+        let modelsSectionHtml = '';
+        if (sortedModels.length && modelsSum > 0) {
+            const donutR = 42;
+            const donutCirc = 2 * Math.PI * donutR;
+            let offset = 0;
+            const slicesSvg = sortedModels.map(([mName, count], i) => {
+                const frac = count / modelsSum;
+                const segLen = frac * donutCirc;
+                const gap = sortedModels.length > 1 ? Math.min(2.6, segLen * 0.14) : 0;
+                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const dash = `${Math.max(0.5, segLen - gap).toFixed(2)} ${donutCirc.toFixed(2)}`;
+                const curOffset = (-offset).toFixed(2);
+                offset += segLen;
+                return `<circle cx="58" cy="58" r="${donutR}" fill="none" stroke="${col}" stroke-width="11" stroke-dasharray="${dash}" stroke-dashoffset="${curOffset}"><title>${escHtml(mName)}: ${count} (${Math.round(frac * 100)}%)</title></circle>`;
+            }).join('');
+            const legendRows = sortedModels.map(([mName, count], i) => {
+                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const pct = Math.round((count / modelsSum) * 100);
+                return `
+                    <div class="tusage-legend-row" title="${escHtml(mName)}">
+                        <span class="tusage-legend-dot" style="background:${col};"></span>
+                        <span class="tusage-legend-name">${escHtml(mName)}</span>
+                        <span class="tusage-legend-pct">${pct}%</span>
+                        <span class="tusage-legend-val">${count.toLocaleString()}</span>
+                    </div>`;
+            }).join('');
+            modelsSectionHtml = `
+                <div class="tusage-section">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">Models Today</span>
+                        <span class="tusage-bar-secondary">${sortedModels.length} model${sortedModels.length === 1 ? '' : 's'} active</span>
+                    </div>
+                    <div class="tusage-donut-grid">
+                        <div class="tusage-donut-wrap">
+                            <svg class="tusage-donut-svg" viewBox="0 0 116 116" aria-label="Models used today chart">
+                                <circle cx="58" cy="58" r="${donutR}" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="11"></circle>
+                                ${slicesSvg}
+                            </svg>
+                            <div class="tusage-donut-center">
+                                <div class="tusage-donut-num">${modelsSum.toLocaleString()}</div>
+                                <div class="tusage-donut-lbl">requests</div>
+                            </div>
+                        </div>
+                        <div class="tusage-legend">${legendRows}</div>
+                    </div>
+                </div>`;
+        } else {
+            modelsSectionHtml = `
+                <div class="tusage-section">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">Models Today</span>
+                        <span class="tusage-bar-secondary">Quota day ${escHtml(u.date || '—')}</span>
+                    </div>
+                    <div class="tusage-empty">No model requests logged yet today.</div>
+                </div>`;
+        }
+
+        body.innerHTML = `
+            <div class="tusage-wrap">
+                <div class="tusage-toolbar">
+                    <span class="tusage-date-badge">
+                        <span class="tusage-date-dot"></span>
+                        Quota day · ${escHtml(u.date || 'Today')} (PT)
+                    </span>
+                    <button type="button" class="tusage-refresh-btn" id="tusage-refresh-btn" title="Refresh usage stats">
+                        ${RETRY_ICON_SVG}
+                        <span>Refresh</span>
+                    </button>
+                </div>
+
+                <div class="tusage-hero">
+                    <div class="tusage-gauge-card">
+                        <div class="tusage-ring-wrap">
+                            <svg class="tusage-ring-svg" viewBox="0 0 120 120" aria-label="Daily quota progress">
+                                <defs>
+                                    <linearGradient id="tusage-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" stop-color="${gradColors[0]}"/>
+                                        <stop offset="100%" stop-color="${gradColors[1]}"/>
+                                    </linearGradient>
+                                </defs>
+                                <circle class="tusage-ring-track" cx="60" cy="60" r="${ringR}"></circle>
+                                <circle class="tusage-ring-fill" cx="60" cy="60" r="${ringR}"
+                                    stroke="url(#tusage-ring-grad)"
+                                    stroke-dasharray="${ringCirc.toFixed(2)}"
+                                    stroke-dashoffset="${ringOffset.toFixed(2)}"></circle>
+                            </svg>
+                            <div class="tusage-ring-center">
+                                <div class="tusage-ring-pct">${capPctRaw}%</div>
+                                <div class="tusage-ring-sub">of cap</div>
+                            </div>
+                        </div>
+                        <div class="tusage-gauge-caption">${todayTotal.toLocaleString()} / ${softCap.toLocaleString()} today</div>
+                    </div>
+
+                    <div class="tusage-kpis">
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#34d399;"></span>Remaining</div>
+                            <div class="tusage-kpi-value">${remaining.toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${todayTotal > softCap ? 'Over soft cap' : `of ${softCap.toLocaleString()} soft cap`}</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#a78bfa;"></span>All Time</div>
+                            <div class="tusage-kpi-value">${allTotal.toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${accounts.length} account${accounts.length === 1 ? '' : 's'} tracked</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#38bdf8;"></span>${mode === 'today' ? 'Top Today' : 'Top Account'}</div>
+                            <div class="tusage-kpi-value compact" title="${escHtml(topAccount?.name || '')}">${topAccount ? escHtml(topAccount.name) : '—'}</div>
+                            <div class="tusage-kpi-foot">${topAccount ? `${(Number(mode === 'today' ? topAccount.today : topAccount.total) || 0).toLocaleString()} reqs` : `${activeTodayCount} active today`}</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#fbbf24;"></span>Top Model</div>
+                            <div class="tusage-kpi-value compact" title="${escHtml(topModel ? topModel[0] : '')}">${topModel ? escHtml(topModel[0].replace(/^gemini-/i, '')) : '—'}</div>
+                            <div class="tusage-kpi-foot">${topModel ? `${topModel[1].toLocaleString()} reqs today` : 'Idle today'}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tusage-section">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">Account Breakdown</span>
+                        <div class="tusage-seg" role="tablist" aria-label="Usage metric">
+                            <button type="button" class="tusage-seg-btn ${mode === 'today' ? 'active' : ''}" data-usage-mode="today">Today</button>
+                            <button type="button" class="tusage-seg-btn ${mode === 'total' ? 'active' : ''}" data-usage-mode="total">All Time</button>
+                        </div>
+                    </div>
+                    ${stackedHtml}
+                    ${barsHtml}
+                </div>
+
+                ${modelsSectionHtml}
+            </div>`;
+
+        body.querySelectorAll('[data-usage-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                usageMetricMode = btn.dataset.usageMode;
+                renderUsageModalBody(state.usage);
+            });
+        });
+
+        const refreshBtn = $('tusage-refresh-btn');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', async () => {
+                refreshBtn.classList.add('spinning');
+                refreshBtn.disabled = true;
+                await loadUsage();
+                renderUsageModalBody(state.usage);
+            });
+        }
+    }
+
     async function openUsageModal() {
         await loadUsage();
         const modal = $('tchat-usage-modal');
-        const body = $('tchat-usage-body');
-        if (!modal || !body) return;
-        const u = state.usage;
-        if (!u) {
-            body.innerHTML = '<div style="color:var(--text-secondary);">No usage data available.</div>';
-        } else {
-            const rows = (u.accounts || []).map(a => `
-                <tr>
-                    <td style="padding:6px 8px;border-bottom:1px solid var(--border-color);">${escHtml(a.name)}</td>
-                    <td style="padding:6px 8px;border-bottom:1px solid var(--border-color);text-align:right;">${a.today}</td>
-                    <td style="padding:6px 8px;border-bottom:1px solid var(--border-color);text-align:right;">${a.total}</td>
-                </tr>`).join('');
-            body.innerHTML = `
-                <div style="display:flex;gap:12px;margin-bottom:12px;">
-                    <div class="tchat-pill ctx">Today: ${u.today_total} / ${u.daily_soft_cap}</div>
-                    <div class="tchat-pill">All time: ${u.all_total}</div>
-                </div>
-                <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
-                    <thead><tr style="color:var(--text-secondary);text-align:left;">
-                        <th style="padding:6px 8px;border-bottom:1px solid var(--border-color);">Account</th>
-                        <th style="padding:6px 8px;border-bottom:1px solid var(--border-color);text-align:right;">Today</th>
-                        <th style="padding:6px 8px;border-bottom:1px solid var(--border-color);text-align:right;">Total</th>
-                    </tr></thead>
-                    <tbody>${rows || '<tr><td colspan="3" style="padding:10px;color:var(--text-secondary);">No account usage logged yet.</td></tr>'}</tbody>
-                </table>`;
-        }
+        if (!modal) return;
+        usageMetricMode = null;
+        renderUsageModalBody(state.usage);
         modal.classList.add('show');
     }
 
