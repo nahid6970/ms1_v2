@@ -7504,7 +7504,7 @@ npm run build:app</pre>
                 const title = document.createElement('span');
                 title.className = 'project-title';
 
-                title.appendChild(createWorkspaceIconTrigger(proj, compactTheme, 'sidebar'));
+                title.appendChild(createWorkspaceIconTrigger(proj, compactTheme, 'manager'));
 
                 const titleTextSpan = document.createElement('span');
                 titleTextSpan.className = 'project-title-text';
@@ -19107,13 +19107,9 @@ npm run build:app</pre>
                 leftSide.style.minWidth = '0';
                 leftSide.style.flex = '0 1 auto';
                 
-                // Running active dot
-                if (proj.is_active) {
-                    const dot = document.createElement('span');
-                    dot.className = 'active-dot';
-                    dot.style.flexShrink = '0';
-                    leftSide.appendChild(dot);
-                }
+                // Use the same saved workspace icon and picker affordance as the sidebar.
+                const managerTheme = applyCompactProjectThemeVars(card, proj.cardTheme);
+                leftSide.appendChild(createWorkspaceIconTrigger(proj, managerTheme, 'manager'));
                 
                 const titleTextSpan = document.createElement('span');
                 titleTextSpan.className = 'project-title-text';
@@ -19127,11 +19123,15 @@ npm run build:app</pre>
                 }
                 leftSide.appendChild(titleTextSpan);
                 
-                if (proj.pinned) {
-                    const pin = document.createElement('span');
-                    pin.innerText = '📌';
-                    pin.style.fontSize = '0.75rem';
-                    leftSide.appendChild(pin);
+                if (proj.orderLocked) {
+                    const lock = document.createElement('span');
+                    lock.className = 'workspace-order-lock-icon';
+                    lock.dataset.testid = 'workspace-order-lock-icon';
+                    lock.title = 'Position locked';
+                    lock.setAttribute('aria-label', 'Position locked');
+                    lock.style.cssText = 'display:inline-flex;align-items:center;flex:none;color:var(--card-accent-color, var(--accent-color));opacity:.82;';
+                    lock.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>';
+                    leftSide.appendChild(lock);
                 }
                 
                 titleContainer.appendChild(leftSide);
