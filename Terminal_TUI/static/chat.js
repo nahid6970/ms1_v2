@@ -1826,6 +1826,9 @@
         }
 
         const model = state.activeChat.model || state.selectedModel;
+        const runProject = state.project;
+        const runChatId = state.activeChat.id;
+        const runChat = state.activeChat;
         const effort = state.activeChat.effort || state.selectedEffort;
         const access_mode = state.activeChat.access_mode || state.selectedAccessMode;
 
@@ -1888,6 +1891,30 @@
         state.abortController = new AbortController();
         renderActiveChat(true);
 
+        let refreshInFlight = null;
+        const refreshRunningChat = () => {
+            if (refreshInFlight) return refreshInFlight;
+            refreshInFlight = (async () => {
+                try {
+                    const res = await fetch(`/api/chat/projects/${encodeURIComponent(runProject)}/threads/${encodeURIComponent(runChatId)}`, { cache: 'no-store' });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (state.project !== runProject || state.activeChat?.id !== runChatId || !data.chat) return;
+                    data.chat.messages = (data.chat.messages || []).map(message =>
+                        message.id === liveAssistant.id ? { ...message, ...liveAssistant } : message
+                    );
+                    state.activeChat = data.chat;
+                    renderActiveChat(false);
+                } catch (_) {
+                    // The SSE stream remains the source of truth if a refresh briefly fails.
+                } finally {
+                    refreshInFlight = null;
+                }
+            })();
+            return refreshInFlight;
+        };
+        const chatRefreshTimer = setInterval(refreshRunningChat, 750);
+        const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
         const msgContainer = $('tchat-messages');
         const stickBottom = () => {
             if (!msgContainer) return;
@@ -1900,6 +1927,7 @@
             rafScheduled = true;
             requestAnimationFrame(() => {
                 rafScheduled = false;
+                if (!isRunChatVisible()) return;
                 renderActiveChat(true);
                 stickBottom();
             });
@@ -1937,7 +1965,7 @@
                     if (!dataStr) continue;
                     let data;
                     try { data = JSON.parse(dataStr); } catch (_) { continue; }
-                    handleStreamEvent(evt, data, liveAssistant, scheduleRender);
+                    handleStreamEvent(evt, data, liveAssistant, scheduleRender, runChat);
                 }
             }
         } catch (err) {
@@ -1945,13 +1973,15 @@
                 liveAssistant.error = err.message || String(err);
             }
             liveAssistant.in_progress = false;
-            renderActiveChat(true);
+            if (isRunChatVisible()) renderActiveChat(true);
         } finally {
+            clearInterval(chatRefreshTimer);
+            liveAssistant.in_progress = false;
+            await refreshRunningChat();
             state.streaming = false;
             state.runId = null;
             state.abortController = null;
-            liveAssistant.in_progress = false;
-            renderActiveChat(true);
+            if (isRunChatVisible()) renderActiveChat(true);
             refreshThreadListOnly();
             loadUsage();
             const queue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
@@ -1983,11 +2013,11 @@
         }
     }
 
-    function handleStreamEvent(evt, data, liveAssistant, scheduleRender) {
+    function handleStreamEvent(evt, data, liveAssistant, scheduleRender, runChat) {
         if (evt === 'meta') {
             state.runId = data.run_id || null;
             liveAssistant.id = data.assistant_id || liveAssistant.id;
-            if (data.title && state.activeChat) state.activeChat.title = data.title;
+            if (data.title && runChat) runChat.title = data.title;
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
@@ -2025,10 +2055,10 @@
         } else if (evt === 'done') {
             liveAssistant.in_progress = false;
             if (data.assistant) Object.assign(liveAssistant, data.assistant);
-            if (state.activeChat) {
-                state.activeChat.context_tokens = data.context_tokens || 0;
-                if (data.codex_thread_id) state.activeChat.codex_thread_id = data.codex_thread_id;
-                if (data.title) state.activeChat.title = data.title;
+            if (runChat) {
+                runChat.context_tokens = data.context_tokens || 0;
+                if (data.codex_thread_id) runChat.codex_thread_id = data.codex_thread_id;
+                if (data.title) runChat.title = data.title;
             }
             if (data.usage) state.usage = data.usage;
         }

@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-26] - Integrated Chat Stream Stalled Visually After Switching Threads
+**Problem:** While an AI response was streaming, opening another chat stopped the visible updates. Returning to the generating chat showed a stale checkpoint until generation finished.
+**Root Cause:** The stream handler updated the original in-memory active chat. Opening another thread replaced `state.activeChat`, and the UI had no refresh path for the chat still generating. The backend already checkpointed messages during generation.
+**Solution:** Keep polling the generating thread's saved state while its stream is active, merge the latest local stream event state into each refresh, and render only when that thread is selected. Fetch once more when the stream ends so returning to the thread shows the final response immediately.
+**Files Modified:** `static/chat.js`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`
+
 ## [2026-12-26] - Show and Navigate Chat Summaries and Forks
 **Problem:** Chat summaries were not visible in the conversation, summary generation always used the Gemini proxy, and forked chats lacked a compact way to return to their source.
 **Root Cause:** Summary rendering and provider routing were missing from the chat view; summary creation did not create a navigable thread; fork metadata was not displayed in the toolbar.

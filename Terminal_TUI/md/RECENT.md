@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-26] - Keep Chat Responses Updating Across Thread Switches
+- Refresh the saved state of the chat that is still generating, even while another thread is open.
+- When the generating thread is selected, merge server checkpoints with the latest local stream events and render updates without forcing a scroll jump.
+- Fetch the final saved chat state when the stream ends so switching back shows the completed response right away.
+
 ## [2026-12-26] - Inspect and Remove Individual Queued Messages
 - Added a hover/focus queue panel listing every queued message.
 - Added per-message removal controls so mistaken messages can be removed without clearing the rest of the queue.
