@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-26] - Notify When Chat Tool Approval Is Required
+- Added a separate Chat Providers setting to notify when an AI tool call is waiting for approval; it defaults to enabled and uses the configured in-app and/or desktop notification channels.
+- Approval alerts include the project, thread, tool name, and a short command or path preview when available, and remain on screen in the browser until dismissed.
+- Clicking an alert returns to the chat that needs approval. The preference is saved as `chat_notify_approval` in `chat_config.json`.
+
 ## [2026-12-26] - Add Configurable Chat Response Notifications
 - Added Chat Providers settings to enable alerts when an AI response finishes, with separate in-app and browser desktop notification options.
 - In-app alerts play the terminal notification sound and show a toast with the project, thread, provider/model, and response duration; clicking the toast returns to the related chat.
