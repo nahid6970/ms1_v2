@@ -759,6 +759,14 @@
     async function patchActiveChat(updates) {
         if (!state.project || !state.activeChat) return;
         Object.assign(state.activeChat, updates);
+        const listItem = state.chats.find(c => c.id === state.activeChat.id);
+        if (listItem) {
+            Object.assign(listItem, updates);
+            if (updates.model !== undefined) {
+                listItem.provider = providerForModelId(updates.model);
+            }
+            renderThreadList();
+        }
         updateComposerMeta();
         try {
             await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}`, {
