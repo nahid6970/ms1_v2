@@ -1714,12 +1714,13 @@
         const indicator = $('tchat-queued-send-indicator');
         if (!indicator) return;
         const queued = state.queuedSend;
-        const isQueued = !!(queued && queued.project === state.project && queued.chatId === state.activeChat?.id);
+        const queue = Array.isArray(queued) ? queued : (queued ? [queued] : []);
+        const isQueued = !!(queue.length && queue[0].project === state.project && queue[0].chatId === state.activeChat?.id);
         indicator.hidden = !isQueued;
         const preview = $('tchat-queued-send-preview');
         if (preview) {
-            preview.textContent = isQueued ? (queued.text || '').replace(/\s+/g, ' ').trim() : '';
-            preview.title = isQueued ? (queued.text || 'Queued message') : 'Queued message';
+            preview.textContent = isQueued ? `${queue.length > 1 ? `${queue.length} queued · ` : ''}${(queue[0].text || '').replace(/\s+/g, ' ').trim()}` : '';
+            preview.title = isQueued ? queue.map((item, i) => `${i + 1}. ${item.text || '(attachment)'}`).join('\n') : 'Queued message';
         }
     }
 
@@ -1951,8 +1952,9 @@
             renderActiveChat(true);
             refreshThreadListOnly();
             loadUsage();
-            const queuedSend = state.queuedSend;
-            state.queuedSend = null;
+            const queue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+            const queuedSend = queue.shift();
+            state.queuedSend = queue;
             syncQueuedSendIndicator();
             if (queuedSend && queuedSend.project === state.project && queuedSend.chatId === state.activeChat?.id) {
                 queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
@@ -2536,14 +2538,15 @@
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     if (state.streaming && (input.value.trim() || state.attachments.length || state.referencedFiles.length || state.referencedSkills.length)) {
-                        state.queuedSend = {
+                        if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
+                        state.queuedSend.push({
                             project: state.project,
                             chatId: state.activeChat?.id || null,
                             text: input.value,
                             attachments: [...state.attachments],
                             referencedFiles: [...state.referencedFiles],
                             skills: [...state.referencedSkills],
-                        };
+                        });
                         input.value = '';
                         autoResizeInput();
                         persistComposerDraft();
