@@ -1,7 +1,7 @@
 # Feature Specifications
 
 ## Gemini Live chat dictation
-**Status:** ✅ Implemented; requires the separate Gemini Live bridge at `127.0.0.1:18765` and browser microphone permission.
+**Status:** ✅ Implemented; requires the separate Gemini Live bridge at `127.0.0.1:18766` and browser microphone permission.
 **Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.
 **Implementation:** `templates/index.html` (`#tchat-live-mic-btn`), `static/chat.js` (WebSocket `/live` connection, 16 kHz PCM capture, transcript insertion and cleanup), and `static/chat.css` (recording indicator). Start the Gemini Live bridge before recording. Refresh the browser after frontend changes.
 
@@ -432,3 +432,6 @@ Right-click the same folder button to open the active project folder in Windows 
 **Notes:** Handoffs create a fresh target-agent session, not a conversion or copy of the source agent's private session format. The target is asked to read the original transcript as reference and follow any earlier handoff paths it finds there. Each newly created native session is linked back to the original conversation when it appears in the session store.
 **Open in Desktop App:** The dark split button in the session picker header (`#agent-session-open-app-group`) opens the active workspace in **T3 Code**, **Antigravity**, **Kiro**, or **Codex** via `POST /api/open-in-app`. Selecting an app from the dropdown only saves it as the default in `localStorage` (`agent-session-open-default-app`), updates the main button icon/label, and marks it with a checkmark — clicking the main button opens the workspace in that app.
 **Persistence:** Handoff conversation links and agent session title overrides are stored in the ignored local `tui_runtime_state.json`, separately from user configuration. The agent session metadata/token index cache is stored in the separate ignored local `agent_session_index_cache.json` to keep `tui_runtime_state.json` small and fast.
+
+**Self-contained bridge:** gemini_live_bridge.mjs is launched by pp.py, listens on 127.0.0.1:18766, and reads the API key from GEMINI_LIVE_CONFIG_PATH (defaulting to the existing local Gemini Live config). Install the declared Node dependencies from the project root with 
+pm install before using dictation.

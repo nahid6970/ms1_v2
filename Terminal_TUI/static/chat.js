@@ -1673,7 +1673,7 @@
             alert('Microphone capture is unavailable in this browser.'); return;
         }
         try {
-            const socket = new WebSocket('ws://127.0.0.1:18765/live');
+            const socket = new WebSocket('ws://127.0.0.1:18766/live');
             await new Promise((resolve, reject) => {
                 const timer = setTimeout(() => reject(new Error('Gemini Live bridge did not connect. Start Gemini Live first.')), 5000);
                 socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });

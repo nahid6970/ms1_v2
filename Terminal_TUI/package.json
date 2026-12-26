@@ -1,0 +1,9 @@
+{
+  "name": "terminal-tui-live-bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@google/genai": "^3.11.1",
+    "ws": "^8.18.3"
+  }
+}

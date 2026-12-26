@@ -13330,6 +13330,14 @@ if __name__ == '__main__':
 
     _start_ai_reset_warmup_monitor()
     _start_project_auto_check_scheduler()
+    live_bridge_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gemini_live_bridge.mjs')
+    if shutil.which('node') and os.path.isfile(live_bridge_path):
+        try:
+            subprocess.Popen(['node', live_bridge_path], cwd=os.path.dirname(live_bridge_path),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except Exception as exc:
+            print(f'Could not start Gemini Live dictation bridge: {exc}')
     threading.Thread(target=_ensure_gemini_proxy_running, name="gemini-proxy-autostart", daemon=True).start()
     debug_enabled = os.environ.get("TERMINAL_TUI_DEBUG") == "1"
     
