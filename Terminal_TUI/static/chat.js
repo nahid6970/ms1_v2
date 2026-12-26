@@ -1592,7 +1592,6 @@
         const source = state.activeChat.forked_from || state.activeChat.summarized_from;
         if (forkOrigin) {
             forkOrigin.hidden = !source?.chat_id;
-            forkOrigin.innerHTML = FORK_ICON_SVG;
             forkOrigin.setAttribute('aria-label', source?.title ? `Open original conversation: ${source.title}` : 'Open original conversation');
             forkOrigin.title = source?.title ? `Forked from ${source.title} · open original` : 'Open original conversation';
             forkOrigin.dataset.chatId = source?.chat_id || '';
