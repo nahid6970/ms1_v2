@@ -2074,43 +2074,6 @@
         renderAttachmentChips();
     }
 
-    function bindChatImageDrop() {
-        const panel = $('tui-chat-panel');
-        const overlay = $('tchat-drop-overlay');
-        if (!panel || !overlay) return;
-        let dragDepth = 0;
-        const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
-        const setDropActive = (active) => {
-            overlay.classList.toggle('show', active);
-            overlay.setAttribute('aria-hidden', active ? 'false' : 'true');
-        };
-        panel.addEventListener('dragenter', (event) => {
-            if (!hasFiles(event)) return;
-            event.preventDefault();
-            dragDepth += 1;
-            setDropActive(true);
-        });
-        panel.addEventListener('dragover', (event) => {
-            if (!hasFiles(event)) return;
-            event.preventDefault();
-            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
-        });
-        panel.addEventListener('dragleave', (event) => {
-            if (!hasFiles(event)) return;
-            event.preventDefault();
-            dragDepth = Math.max(0, dragDepth - 1);
-            if (!dragDepth) setDropActive(false);
-        });
-        panel.addEventListener('drop', (event) => {
-            if (!hasFiles(event)) return;
-            event.preventDefault();
-            dragDepth = 0;
-            setDropActive(false);
-            const images = Array.from(event.dataTransfer?.files || []).filter(file => file.type.startsWith('image/'));
-            images.forEach(file => uploadFileObj(file));
-        });
-    }
-
     // ------------------------------------------------------------------
     // Autocomplete (@files, $skills, /commands)
     // ------------------------------------------------------------------
@@ -2376,7 +2339,6 @@
             for (const f of e.target.files || []) uploadFileObj(f);
             e.target.value = '';
         });
-        bindChatImageDrop();
 
         $('tchat-model-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget); });
         $('tchat-effort-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });

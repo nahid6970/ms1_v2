@@ -2,12 +2,6 @@
 
 ---
 
-## [2026-12-26] - Chat Panel Did Not Accept Dragged Images
-**Problem:** Images dragged from the desktop or another app could not be attached to an integrated chat.
-**Root Cause:** The chat composer supported file-picker uploads and pasted images, but the chat panel had no drag-and-drop handlers.
-**Solution:** Added file drag handlers to the chat panel, a visible drop overlay, and image filtering before passing dropped files through the existing upload and attachment-chip flow.
-**Files Modified:** `static/chat.js`, `static/chat.css`, `templates/index.html`
-
 ## [2026-12-26] - Show and Navigate Chat Summaries and Forks
 **Problem:** Chat summaries were not visible in the conversation, summary generation always used the Gemini proxy, and forked chats lacked a compact way to return to their source.
 **Root Cause:** Summary rendering and provider routing were missing from the chat view; summary creation did not create a navigable thread; fork metadata was not displayed in the toolbar.
