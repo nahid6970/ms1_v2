@@ -93,12 +93,27 @@ import copy
 import shutil
 import queue
 import re
+import logging
+import traceback
 import threading
 import subprocess
 import time
 import uuid
 import platform
 from flask import Flask, render_template, request, jsonify, Response, stream_with_context, send_file
+
+_incident_logger = logging.getLogger('terminal_tui.incidents')
+_incident_logger.setLevel(logging.INFO)
+_incident_logger.propagate = False
+if not _incident_logger.handlers:
+    _incident_handler = logging.FileHandler(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'incident.log'), encoding='utf-8')
+    _incident_handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+    _incident_logger.addHandler(_incident_handler)
+
+def _log_uncaught_thread_exception(args):
+    _incident_logger.error('Uncaught exception in background thread %s', getattr(args.thread, 'name', '<unknown>'), exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+threading.excepthook = _log_uncaught_thread_exception
 from flask_socketio import SocketIO, emit, disconnect
 if os.name == "nt":
     from winpty import Backend, PTY
@@ -1074,6 +1089,7 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
         else:
             shell = shutil.which("bash") or shutil.which("sh") or "/system/bin/sh"
             self.pty.spawn(shell, cmdline="-i", cwd=path)
+        _incident_logger.info('terminal_shell_started workspace=%r pane=%r pid=%r', name, pane_id, getattr(self.pty, 'pid', None))
         
         self.connected_sids = set()
         self.sids_lock = threading.Lock()
@@ -1114,6 +1130,7 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
                     else:
                         time.sleep(0.05)  # slow polling to save CPU when idle
             except Exception:
+                _incident_logger.exception('terminal_reader_failed workspace=%r pane=%r pid=%r', self.name, self.pane_id, getattr(self.pty, 'pid', None))
                 break
         self.output_queue.put(None)
         with self.sids_lock:
@@ -1130,6 +1147,8 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
                 if self.command_prompt_seen and ('\r' in data or '\n' in data) and self.command_started_at is None:
                     self.command_started_at = time.time()
                     self.command_had_output = False
+                    if re.search(r'(?i)(?:^|[\s;&|])codex(?:\.exe)?(?:\s|$)', data):
+                        _incident_logger.info('codex_command_started workspace=%r pane=%r pid=%r', self.name, self.pane_id, getattr(self.pty, 'pid', None))
             self.pty.write(data)
 
     def _track_command_completion(self, data):
@@ -2573,7 +2592,6 @@ def api_sessions_reset():
     with sessions_lock:
         sessions_to_kill = list(active_sessions.values())
         active_sessions.clear()
-    kill_sessions(sessions_to_kill)
 
     # Reset layout configuration to default (single terminal pane) for all workspaces
     projects = load_projects_config()
@@ -2582,9 +2600,17 @@ def api_sessions_reset():
             del p["layout"]
     save_projects_config(projects)
 
-    restart_current_process()
+    # Do not hold the HTTP request open while terminating every PTY. A single
+    # Windows taskkill may wait up to five seconds, so stopping several panes
+    # in sequence can leave the browser at the initial restart progress for a
+    # long time. Return the response first, then stop sessions and restart.
+    def _stop_sessions_and_restart():
+        kill_sessions(sessions_to_kill)
+        restart_current_process()
+
+    threading.Thread(target=_stop_sessions_and_restart, daemon=True).start()
     return jsonify({
-        "projects": scan_projects(),
+        "projects": projects,
         "restarting": True,
     })
 
