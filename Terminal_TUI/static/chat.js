@@ -1787,10 +1787,11 @@
         }
         const input = $('tchat-input');
         const isOverride = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.replaceFromId);
-        const text = isOverride ? String(overrideOpts.text || '').trim() : (input?.value || '').trim();
-        const attsToSend = isOverride ? (overrideOpts.attachments || []) : state.attachments;
-        const filesToSend = isOverride ? [] : state.referencedFiles;
-        const skillsToSend = isOverride ? (overrideOpts.skills || []) : state.referencedSkills;
+        const isQueuedSend = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.queuedSend);
+        const text = (isOverride || isQueuedSend) ? String(overrideOpts.text || '').trim() : (input?.value || '').trim();
+        const attsToSend = isOverride ? (overrideOpts.attachments || []) : (isQueuedSend ? (overrideOpts.attachments || []) : state.attachments);
+        const filesToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
+        const skillsToSend = isOverride ? (overrideOpts.skills || []) : (isQueuedSend ? (overrideOpts.skills || []) : state.referencedSkills);
         if (!text && !attsToSend.length && !filesToSend.length) return;
 
         // Slash commands (normal composer sends only)
@@ -1954,7 +1955,7 @@
             state.queuedSend = null;
             syncQueuedSendIndicator();
             if (queuedSend && queuedSend.project === state.project && queuedSend.chatId === state.activeChat?.id) {
-                queueMicrotask(() => sendMessage());
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills }));
             }
         }
     }
@@ -2539,7 +2540,13 @@
                             project: state.project,
                             chatId: state.activeChat?.id || null,
                             text: input.value,
+                            attachments: [...state.attachments],
+                            referencedFiles: [...state.referencedFiles],
+                            skills: [...state.referencedSkills],
                         };
+                        input.value = '';
+                        autoResizeInput();
+                        persistComposerDraft();
                         syncQueuedSendIndicator();
                         return;
                     }
