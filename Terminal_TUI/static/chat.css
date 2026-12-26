@@ -422,6 +422,23 @@ body.tui-chat-open #terminal-wrapper {
     gap: 8px;
     min-width: 0;
 }
+.tchat-fork-origin {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    padding: 3px 7px;
+    border: 1px solid rgba(56,189,248,.22);
+    border-radius: 5px;
+    background: rgba(56,189,248,.06);
+    color: #7dd3fc;
+    font: inherit;
+    font-size: .66rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.tchat-fork-origin:hover { background: rgba(56,189,248,.13); }
+.tchat-fork-origin[hidden] { display: none; }
 
 .tchat-active-title {
     font-size: 0.86rem;

@@ -1588,6 +1588,14 @@
         }
 
         if (titleEl) titleEl.textContent = state.activeChat.title || 'New chat';
+        const forkOrigin = $('tchat-fork-origin');
+        const source = state.activeChat.forked_from || state.activeChat.summarized_from;
+        if (forkOrigin) {
+            forkOrigin.hidden = !source?.chat_id;
+            forkOrigin.textContent = source?.title ? `Forked from: ${source.title}` : 'Forked conversation';
+            forkOrigin.title = source?.title ? `Open original conversation: ${source.title}` : 'Open original conversation';
+            forkOrigin.dataset.chatId = source?.chat_id || '';
+        }
         const msgs = state.activeChat.messages || [];
         if (!msgs.length) {
             msgEl.innerHTML = `
@@ -2253,6 +2261,10 @@
         $('tchat-back-terminal-btn')?.addEventListener('click', () => window.toggleTUIChatView(false));
         $('tchat-active-title')?.addEventListener('click', () => {
             if (state.activeChat) renameChatThread(state.activeChat.id);
+        });
+        $('tchat-fork-origin')?.addEventListener('click', () => {
+            const sourceId = $('tchat-fork-origin')?.dataset.chatId;
+            if (sourceId) openChatThread(sourceId);
         });
         $('tchat-copy-chat-btn')?.addEventListener('click', copyConversation);
         $('tchat-summ-btn')?.addEventListener('click', summarizeActiveChat);
