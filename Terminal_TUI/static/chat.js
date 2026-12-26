@@ -59,6 +59,8 @@
         modelsLoadError: false,
         favModels: [],
         editingMsgId: null,
+        userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
+        renderSuppressedUntil: 0,
     };
 
     try {
@@ -96,6 +98,14 @@
     ];
 
     const $ = (id) => document.getElementById(id);
+
+    function suppressRendersBriefly(durationMs = 500) {
+        state.renderSuppressedUntil = Date.now() + durationMs;
+    }
+
+    function areRendersSuppressed() {
+        return state.renderSuppressedUntil > Date.now();
+    }
 
     function escHtml(str) {
         return String(str ?? '')
@@ -309,6 +319,7 @@
     };
 
     window.onTUIChatProjectChanged = async function (projName) {
+        suppressRendersBriefly(500); // pause renders during workspace switch
         if (!projName) {
             persistComposerDraft();
             state.project = null;
@@ -654,6 +665,7 @@
 
     async function openChatThread(chatId) {
         if (!state.project || !chatId) return;
+        suppressRendersBriefly(500); // pause renders during chat switch
         const targetProject = state.project;
         const seq = ++state.openChatSeq;
         persistComposerDraft();
@@ -1055,6 +1067,7 @@
 
     function openModelDropdown(anchor) {
         if (state.openDropdown === 'model') { closeDropdown(); return; }
+        suppressRendersBriefly(300); // pause renders during dropdown interaction
         closeDropdown();
         state.openDropdown = 'model';
         state.mpAnchor = anchor;
@@ -1293,6 +1306,7 @@
 
     function openEffortDropdown(anchor) {
         if (state.openDropdown === 'effort') { closeDropdown(); return; }
+        suppressRendersBriefly(300); // pause renders during dropdown interaction
         closeDropdown();
         state.openDropdown = 'effort';
         const menu = $('tchat-dropdown-menu');
@@ -1329,6 +1343,7 @@
 
     function openAccessDropdown(anchor) {
         if (state.openDropdown === 'access') { closeDropdown(); return; }
+        suppressRendersBriefly(300); // pause renders during dropdown interaction
         closeDropdown();
         state.openDropdown = 'access';
         const menu = $('tchat-dropdown-menu');
@@ -2446,9 +2461,11 @@
         let renderTimer = null;
         const scheduleRender = () => {
             if (renderTimer !== null) return;
+            if (areRendersSuppressed()) return; // skip renders during user interaction
             renderTimer = setTimeout(() => {
                 renderTimer = null;
                 if (!isRunChatVisible()) return;
+                if (areRendersSuppressed()) return; // double-check at render time
                 renderActiveChat(true);
                 stickBottom();
             }, 120);
@@ -2676,9 +2693,11 @@
         let renderTimer = null;
         const scheduleRender = () => {
             if (renderTimer !== null) return;
+            if (areRendersSuppressed()) return; // skip renders during user interaction
             renderTimer = setTimeout(() => {
                 renderTimer = null;
                 if (!isRunChatVisible()) return;
+                if (areRendersSuppressed()) return; // double-check at render time
                 renderActiveChat(true);
                 stickBottom();
             }, 120);
