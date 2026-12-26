@@ -1234,19 +1234,28 @@ def _run_codex_app_server_turn(
     target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
     approval_policy, sandbox_mode, sandbox_policy = _codex_access_params(access_mode, target_cwd)
 
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        cwd=target_cwd,
-        env=env,
-        creationflags=_CREATE_NO_WINDOW,
-    )
+    # Log Codex agent startup attempt
+    from app import _incident_logger
+    _incident_logger.info(f"Starting Codex app-server: model={model_id}, cwd={target_cwd}, account={codex_account_id or 'default'}")
+    
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            cwd=target_cwd,
+            env=env,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        _incident_logger.info(f"Codex app-server process spawned: pid={proc.pid}, run_id={run_id}")
+    except Exception as spawn_exc:
+        _incident_logger.error(f"Codex app-server spawn failed: {spawn_exc}")
+        raise
 
     msg_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
     stderr_buf: List[str] = []
@@ -1254,6 +1263,7 @@ def _run_codex_app_server_turn(
     def read_stdout() -> None:
         try:
             assert proc.stdout
+            _incident_logger.info(f"Codex stdout reader started for run_id={run_id}, pid={proc.pid}")
             for line in proc.stdout:
                 line = line.strip()
                 if not line:
@@ -1262,8 +1272,11 @@ def _run_codex_app_server_turn(
                     msg_queue.put(json.loads(line))
                 except json.JSONDecodeError:
                     continue
+        except Exception as reader_exc:
+            _incident_logger.error(f"Codex stdout reader exception for run_id={run_id}: {reader_exc}")
         finally:
             msg_queue.put(None)
+            _incident_logger.info(f"Codex stdout reader finished for run_id={run_id}")
 
     def read_stderr() -> None:
         try:
@@ -1271,7 +1284,8 @@ def _run_codex_app_server_turn(
             for line in proc.stderr:
                 if len(stderr_buf) < 40:
                     stderr_buf.append(line.rstrip())
-        except Exception:
+        except Exception as stderr_exc:
+            _incident_logger.error(f"Codex stderr reader exception for run_id={run_id}: {stderr_exc}")
             pass
 
     threading.Thread(target=read_stdout, daemon=True).start()
@@ -1753,11 +1767,21 @@ def _run_pi_rpc_turn(
             cmd.extend(["--tools", "read,grep,find,ls", "--no-mcp"])
         elif access_mode == "ask":
             cmd.extend(["--extension", str(BASE_DIR / "static" / "pi_chat_approval.ts")])
-        proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8", errors="replace", bufsize=1,
-            cwd=target_cwd, creationflags=_CREATE_NO_WINDOW,
-        )
+        
+        # Log Pi agent startup attempt
+        from app import _incident_logger
+        _incident_logger.info(f"Starting Pi RPC: model={model_id}, provider={provider_id}, cwd={target_cwd}, session={session_id}")
+        
+        try:
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                cwd=target_cwd, creationflags=_CREATE_NO_WINDOW,
+            )
+            _incident_logger.info(f"Pi RPC process spawned: pid={proc.pid}, session={session_id}, run_id={run_id}")
+        except Exception as spawn_exc:
+            _incident_logger.error(f"Pi RPC spawn failed: {spawn_exc}")
+            raise
         records: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
         stderr_lines: List[str] = []
 
@@ -2170,18 +2194,27 @@ def _run_kiro_acp_turn(
     target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
     cmd = [kiro_exe, *_KIRO_ACP_ARGS]
 
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-        cwd=target_cwd,
-        creationflags=_CREATE_NO_WINDOW,
-    )
+    # Log Kiro agent startup attempt
+    from app import _incident_logger
+    _incident_logger.info(f"Starting Kiro ACP: model={model_id}, cwd={target_cwd}")
+    
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            cwd=target_cwd,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        _incident_logger.info(f"Kiro ACP process spawned: pid={proc.pid}, run_id={run_id}")
+    except Exception as spawn_exc:
+        _incident_logger.error(f"Kiro ACP spawn failed: {spawn_exc}")
+        raise
 
     msg_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
     stderr_buf: List[str] = []

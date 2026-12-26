@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-26] - UI Freeze During Terminal Session and Agent Startup
+**Problem:** The UI would freeze when switching workspaces, opening chat, or starting agents (Codex, Pi, Kiro). Sometimes the entire window became unresponsive, unable to switch chats or workspaces. The restart overlay would get stuck at 8% during session cleanup.
+**Root Cause:** The `/api/session/<project>` endpoint held the global `sessions_lock` while creating new `TerminalSession` objects. On Windows, WinPTY initialization can take several seconds, blocking all workspace operations and other terminal requests. Additionally, there was no diagnostic logging when agent processes failed to spawn or their stdout readers encountered exceptions, making it impossible to diagnose hangs.
+**Solution:** Moved `TerminalSession` creation **outside** the lock. The endpoint now checks for existing sessions under lock, creates new sessions without holding the lock, then briefly acquires the lock only to register the new session. Added race-condition guard to handle concurrent creation attempts. Added comprehensive incident logging: terminal startup attempts with workspace/pane/path, success with PID, failures with full traceback, and agent process spawn/reader lifecycle events (Codex, Pi, Kiro) with run_id/PID/model details.
+**Files Modified:** `app.py`, `chat_backend.py`, `md/ISSUE_WORKSPACE_FREEZE_CODEX_LOGGING.md`, `md/PROBLEMS_AND_FIXES.md`
+
 ## [2026-12-26] - Composer Stop Button Persisted Across Threads and Stuck After Stream End
 **Problem:** While a chat thread was running, switching to another thread or starting a new/draft chat still showed the red Stop button in the composer (and blocked sending/forking/message actions). Sometimes the Stop button also stayed visible after generation finished.
 **Root Cause:** `static/chat.js` tracked generation with a single global `state.streaming` / `state.runId` / `state.abortController` instead of keying runs per `(project, chatId)`. In `sendMessage()`, `state.streaming = false` was delayed until after `await refreshRunningChat()` completed, and the SSE loop did not break cleanly on `done`/`error`. Additionally, `openChatThread()` had no sequence guard against stale fetches, and queued sends were shifted globally rather than per thread.

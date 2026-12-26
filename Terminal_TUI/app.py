@@ -6241,14 +6241,47 @@ def api_session(project):
         return jsonify({"error": "Project not found"}), 404
 
     session_key = get_session_key(project, pane_id)
+    
+    # Check if session already exists before attempting creation
     with sessions_lock:
+        existing = active_sessions.get(session_key)
+        if existing and existing.pty.isalive():
+            return jsonify({
+                "status": "connected",
+                "name": project,
+                "paneId": pane_id,
+                "path": proj_details["path"]
+            })
+    
+    # Create session OUTSIDE the lock to prevent blocking other operations
+    try:
+        _incident_logger.info(f"Starting terminal session: project={project}, pane={pane_id}, path={proj_details['path']}")
+        new_session = TerminalSession(
+            project, 
+            proj_details["path"], 
+            use_real_dir_name=use_real_dir_name, 
+            codex_home=codex_home, 
+            kiro_home=kiro_home, 
+            pane_id=pane_id
+        )
+        _incident_logger.info(f"Terminal session started successfully: project={project}, pane={pane_id}, pid={new_session.pty.pid if hasattr(new_session.pty, 'pid') else 'unknown'}")
+    except Exception as exc:
+        import traceback
+        _incident_logger.error(f"Terminal session startup failed: project={project}, pane={pane_id}, error={exc}\n{traceback.format_exc()}")
+        traceback.print_exc()
+        return jsonify({"error": f"Could not start terminal for {project}: {exc}"}), 500
+    
+    # Only hold lock briefly to register the new session
+    with sessions_lock:
+        # Double-check in case another request created it while we were blocked
         if session_key not in active_sessions or not active_sessions[session_key].pty.isalive():
+            active_sessions[session_key] = new_session
+        else:
+            # Another thread beat us; close the duplicate
             try:
-                active_sessions[session_key] = TerminalSession(project, proj_details["path"], use_real_dir_name=use_real_dir_name, codex_home=codex_home, kiro_home=kiro_home, pane_id=pane_id)
-            except Exception as exc:
-                import traceback
-                traceback.print_exc()
-                return jsonify({"error": f"Could not start terminal for {project}: {exc}"}), 500
+                new_session.pty.terminate(force=True)
+            except Exception:
+                pass
             
     return jsonify({
         "status": "connected",
