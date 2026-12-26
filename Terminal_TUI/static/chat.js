@@ -2478,6 +2478,63 @@
         }
     }
 
+    let _copiedMsgCache = null;
+
+    async function copyMessageWithAttachments(msg, btn) {
+        if (!msg) return;
+        const text = String(msg.content || '');
+        const atts = (msg.attachments || []).filter(a => a && a.type === 'image' && (a.url || a.path || a.data));
+        _copiedMsgCache = {
+            text,
+            attachments: atts.map(a => ({
+                name: a.name,
+                type: a.type,
+                url: a.url,
+                path: a.path,
+                mime: a.mime,
+                size: a.size,
+            })),
+            copiedAt: Date.now(),
+        };
+        let ok = false;
+        try {
+            if (atts.length === 1 && window.ClipboardItem && navigator.clipboard?.write) {
+                const src = imageSrcFromAtt(atts[0]);
+                const blob = src ? await fetch(src).then(r => r.blob()) : null;
+                if (blob && blob.type.startsWith('image/')) {
+                    const mime = blob.type === 'image/png' ? 'image/png' : 'image/png';
+                    let pngBlob = blob;
+                    if (blob.type !== 'image/png') {
+                        const img = await createImageBitmap(blob);
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        canvas.getContext('2d').drawImage(img, 0, 0);
+                        pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+                    }
+                    await navigator.clipboard.write([
+                        new ClipboardItem({
+                            'text/plain': new Blob([text], { type: 'text/plain' }),
+                            [mime]: pngBlob,
+                        }),
+                    ]);
+                    ok = true;
+                }
+            }
+        } catch (_) {}
+        if (!ok) {
+            try {
+                await navigator.clipboard?.writeText(text);
+                ok = true;
+            } catch (_) {}
+        }
+        if (ok && btn) {
+            btn.innerHTML = CHECK_ICON_SVG;
+            btn.style.color = '#34d399';
+            setTimeout(() => { btn.innerHTML = COPY_ICON_SVG; btn.style.color = ''; }, 1300);
+        }
+    }
+
     // ------------------------------------------------------------------
     // File upload & image paste
     // ------------------------------------------------------------------
@@ -2822,13 +2879,7 @@
             const copyMsgBtn = e.target.closest('[data-msg-copy]');
             if (copyMsgBtn && state.activeChat) {
                 const msg = (state.activeChat.messages || []).find(m => m.id === copyMsgBtn.dataset.msgCopy);
-                if (msg) {
-                    navigator.clipboard?.writeText(msg.content || '').then(() => {
-                        copyMsgBtn.innerHTML = CHECK_ICON_SVG;
-                        copyMsgBtn.style.color = '#34d399';
-                        setTimeout(() => { copyMsgBtn.innerHTML = COPY_ICON_SVG; copyMsgBtn.style.color = ''; }, 1300);
-                    }).catch(() => {});
-                }
+                if (msg) copyMessageWithAttachments(msg, copyMsgBtn);
                 return;
             }
             const editBtn = e.target.closest('[data-msg-edit]');
@@ -2986,6 +3037,24 @@
                 }
             });
             input.addEventListener('paste', (e) => {
+                const pastedText = e.clipboardData?.getData('text/plain') || '';
+                if (
+                    _copiedMsgCache &&
+                    _copiedMsgCache.attachments?.length &&
+                    pastedText === _copiedMsgCache.text &&
+                    (Date.now() - _copiedMsgCache.copiedAt) < 30 * 60 * 1000
+                ) {
+                    // Re-attach all copied images directly without re-uploading duplicates.
+                    let added = false;
+                    for (const a of _copiedMsgCache.attachments) {
+                        if (!state.attachments.some(cur => (cur.path && cur.path === a.path) || (cur.url && cur.url === a.url))) {
+                            state.attachments.push({ ...a });
+                            added = true;
+                        }
+                    }
+                    if (added) renderAttachmentChips();
+                    return;
+                }
                 const items = e.clipboardData?.items || [];
                 for (const it of items) {
                     if (it.kind === 'file') {
