@@ -1653,9 +1653,12 @@
         const chatIsRunning = isChatStreaming(state.project, state.activeChat?.id);
         const activeRun = chatIsRunning ? getActiveRun(state.project, state.activeChat?.id) : null;
         const isLiveMsg = Boolean(activeRun && activeRun.liveAssistant?.id && activeRun.liveAssistant.id === m.id);
-        const statusText = m.status_text || (isLiveMsg ? 'Running…' : '');
-        const statusHtml = (chatIsRunning && (m.in_progress || isLiveMsg) && statusText)
-            ? `<div class="tchat-status-line"><span class="tchat-status-spin">${toolStatusIconSvg('running')}</span><span>${escHtml(statusText)}</span></div>`
+        const isMsgRunning = Boolean(chatIsRunning && (m.in_progress || isLiveMsg));
+        const statusHtml = isMsgRunning && m.status_text
+            ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
+            : '';
+        const metaSpinHtml = isMsgRunning
+            ? `<span class="tchat-meta-spin" title="${escHtml(m.status_text || 'Running…')}" aria-label="Running">${toolStatusIconSvg('running')}</span>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
         const msgProvider = m.provider || providerForModelId(m.model);
@@ -1680,6 +1683,7 @@
                     ${errHtml}
                 </div>
                 <div class="tchat-msg-meta">
+                    ${metaSpinHtml}
                     <span class="tchat-badge ${escHtml(msgProvider)}">${escHtml(providerBadgeText(msgProvider))}</span>
                     <span>${escHtml(m.model || '')}<span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
                     ${actionsHtml}
