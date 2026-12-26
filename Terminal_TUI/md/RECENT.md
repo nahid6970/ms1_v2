@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-26] - Suppress Chat Renders During User Interactions
+- Briefly suppress scheduled streaming message renders while switching workspaces or threads and while opening model, reasoning effort, or access mode dropdowns.
+- Check suppression both before scheduling and immediately before rendering to avoid replacing interactive UI during those transitions.
+
 ## [2026-12-26] - Notify When Chat Tool Approval Is Required
 - Added a separate Chat Providers setting to notify when an AI tool call is waiting for approval; it defaults to enabled and uses the configured in-app and/or desktop notification channels.
 - Approval alerts include the project, thread, tool name, and a short command or path preview when available, and remain on screen in the browser until dismissed.
