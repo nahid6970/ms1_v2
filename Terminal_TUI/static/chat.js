@@ -330,6 +330,7 @@
         const termWrap = $('terminal-wrapper');
         const btn = $('tui-chat-toggle-btn');
         if (!panel) return;
+        document.body.classList.toggle('tui-chat-open', state.open);
         panel.classList.toggle('open', state.open);
         if (btn) btn.classList.toggle('active', state.open);
         if (termWrap) {
@@ -2460,6 +2461,10 @@
         const origRestore = window.restoreTerminalLayout;
         if (typeof origRestore === 'function') {
             window.restoreTerminalLayout = async function (projectName, ...args) {
+                // restoreTerminalLayout reveals the terminal synchronously before its
+                // first await. Keep chat mode selected before entering that function.
+                const chatWasOpen = state.open;
+                if (chatWasOpen) applyViewVisibility();
                 const res = await origRestore.call(this, projectName, ...args);
                 try {
                     if (state.open) {
