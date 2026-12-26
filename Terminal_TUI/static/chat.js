@@ -936,7 +936,7 @@
             const locked = Boolean(c.order_locked);
             const needsDebug = Boolean(c.needs_debug);
             const badgeCls = c.provider || 'gemini';
-            const badgeTxt = providerBadgeText(c.provider);
+            const badgeIcon = providerIconHtml(c.provider);
             const lockBadge = locked
                 ? `<span class="tchat-thread-lock-icon" title="Position locked" aria-label="Position locked">${LOCK_ICON_SVG}</span>`
                 : '';
@@ -947,7 +947,7 @@
                 <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
                     <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}</div>
                     <div class="tchat-thread-meta">
-                        <span class="tchat-badge ${badgeCls}">${badgeTxt}</span>
+                        <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
                         <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
                         <span class="tchat-thread-meta-time">${escHtml(formatTime(c.updated_at))}</span>
                         <div class="tchat-thread-actions">
@@ -1737,7 +1737,7 @@
                 </div>
                 <div class="tchat-msg-meta">
                     ${metaSpinHtml}
-                    <span class="tchat-badge ${escHtml(msgProvider)}">${escHtml(providerBadgeText(msgProvider))}</span>
+                    <span class="tchat-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
                     <span>${escHtml(m.model || '')}<span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
                     ${actionsHtml}
                 </div>

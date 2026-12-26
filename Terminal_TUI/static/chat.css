@@ -293,6 +293,16 @@ body.tui-chat-open #terminal-wrapper {
     border-radius: 4px;
     text-transform: uppercase;
     letter-spacing: 0.03em;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.tchat-badge img {
+    width: 12px;
+    height: 12px;
+    display: block;
+    flex-shrink: 0;
 }
 
 .tchat-badge.gemini {
