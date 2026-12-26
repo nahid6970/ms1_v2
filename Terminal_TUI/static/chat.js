@@ -3857,6 +3857,7 @@
             $(`chat-notify-${kind}`)?.addEventListener('change', () => saveChatNotifySettings(kind));
         });
         $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
+        initBrowserPanel();
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -4685,6 +4686,688 @@
             await loadProviderSettings();
             if (status) status.textContent = err.message || 'Could not save provider settings.';
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Integrated Live Browser Split Pane (T3 Code-style, shared CDP)
+    // ------------------------------------------------------------------
+
+    const br = {
+        open: false,
+        running: false,
+        headless: true,
+        mobile: false,
+        inspectMode: false,
+        errorsOpen: false,
+        preferIframe: false, // auto-true for localhost if user switches to it
+        tabs: [],
+        activeTab: null,
+        viewport: { width: 1280, height: 820, mobile: false },
+        streamAbort: null,
+        frameImg: new Image(),
+        width: (() => {
+            try { return Math.max(320, Math.min(960, Number(localStorage.getItem('tui-browser-width')) || 480)); }
+            catch (_) { return 480; }
+        })(),
+        devPorts: [],
+    };
+
+    const BR_ICONS = {
+        globe: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18"/><path d="M12 3a15 15 0 0 0 0 18"/></svg>`,
+        back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+        fwd: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+        reload: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+        plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+        inspect: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>`,
+        shot: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
+        mobile: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+        ext: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+        close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+    };
+
+    function isLocalUrl(url) {
+        return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(String(url || ''));
+    }
+
+    function initBrowserPanel() {
+        const panel = $('tui-chat-panel');
+        const topActions = document.querySelector('.tchat-topbar-actions');
+        if (!panel || !topActions || $('tchat-browser-pane')) return;
+
+        // Add Globe toggle button to the Chat topbar
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.id = 'tchat-browser-toggle-btn';
+        toggleBtn.className = 'tchat-icon-btn icon-only';
+        toggleBtn.title = 'Toggle live browser panel';
+        toggleBtn.setAttribute('aria-label', 'Toggle live browser panel');
+        toggleBtn.innerHTML = BR_ICONS.globe;
+        toggleBtn.addEventListener('click', () => toggleBrowserPane());
+        topActions.insertBefore(toggleBtn, topActions.lastElementChild || null);
+
+        // Build resizer + browser pane
+        const resizer = document.createElement('div');
+        resizer.id = 'tchat-browser-resizer';
+        resizer.className = 'tchat-browser-resizer';
+
+        const pane = document.createElement('aside');
+        pane.id = 'tchat-browser-pane';
+        pane.style.flexBasis = br.width + 'px';
+        pane.innerHTML = `
+            <div class="tbr-tabs-bar">
+                <div class="tbr-tabs-scroll" id="tbr-tabs"></div>
+                <button type="button" class="tbr-icon-btn" id="tbr-new-tab-btn" title="New tab">${BR_ICONS.plus}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-mobile-btn" title="Toggle mobile viewport (390×844)">${BR_ICONS.mobile}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-popout-btn" title="Open profile in visible Chrome window">${BR_ICONS.ext}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-close-btn" title="Close browser panel">${BR_ICONS.close}</button>
+            </div>
+            <div class="tbr-nav-bar">
+                <button type="button" class="tbr-icon-btn" id="tbr-back-btn" title="Back">${BR_ICONS.back}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-fwd-btn" title="Forward">${BR_ICONS.fwd}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-reload-btn" title="Reload">${BR_ICONS.reload}</button>
+                <div class="tbr-url-wrap">
+                    <input type="text" class="tbr-url-input" id="tbr-url-input" placeholder="Enter URL or localhost:port…" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="tbr-mode-pill" id="tbr-mode-pill" title="Switch between Live CDP stream and local iframe" hidden>LIVE</button>
+                </div>
+                <button type="button" class="tbr-icon-btn" id="tbr-inspect-btn" title="Pick element &amp; send to chat">${BR_ICONS.inspect}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-shot-btn" title="Capture screenshot &amp; attach to chat">${BR_ICONS.shot}</button>
+                <button type="button" class="tbr-err-badge" id="tbr-err-badge" title="Console &amp; network errors" hidden>0</button>
+            </div>
+            <div class="tbr-viewport" id="tbr-viewport">
+                <div class="tbr-inspect-banner" id="tbr-inspect-banner" hidden>Click any element to send to chat · Esc to cancel</div>
+                <div class="tbr-start" id="tbr-start">
+                    <h4>Shared Live Browser</h4>
+                    <p>Same Chromium session for you and Gemini, Codex, Pi &amp; Kiro. Full CDP control with zero iframe restrictions.</p>
+                    <div class="tbr-start-actions">
+                        <button type="button" class="tbr-btn" id="tbr-launch-btn">Start Live Browser</button>
+                        <button type="button" class="tbr-btn secondary" id="tbr-launch-visible-btn">Visible Window</button>
+                    </div>
+                    <div class="tbr-ports-wrap" id="tbr-ports-wrap" hidden>
+                        <div class="tbr-ports-label">Running local servers</div>
+                        <div class="tbr-ports" id="tbr-ports"></div>
+                    </div>
+                </div>
+                <canvas class="tbr-canvas" id="tbr-canvas" tabindex="0" hidden></canvas>
+                <iframe class="tbr-iframe" id="tbr-iframe" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" hidden></iframe>
+            </div>
+            <div class="tbr-errors-drawer" id="tbr-errors-drawer">
+                <div class="tbr-errors-head">
+                    <span>Console &amp; Network Errors</span>
+                    <div class="tbr-errors-actions">
+                        <button type="button" id="tbr-send-errs-btn">Send to chat</button>
+                        <button type="button" id="tbr-clear-errs-btn">Clear</button>
+                    </div>
+                </div>
+                <div class="tbr-errors-list" id="tbr-errors-list"></div>
+            </div>
+        `;
+
+        panel.appendChild(resizer);
+        panel.appendChild(pane);
+
+        // Resizer drag logic
+        resizer.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            resizer.classList.add('dragging');
+            const startX = e.clientX;
+            const startW = pane.getBoundingClientRect().width || br.width;
+            const onMove = (mv) => {
+                const maxW = Math.max(360, panel.getBoundingClientRect().width * 0.72);
+                const nextW = Math.max(300, Math.min(maxW, startW + (startX - mv.clientX)));
+                br.width = Math.round(nextW);
+                pane.style.flexBasis = br.width + 'px';
+            };
+            const onUp = () => {
+                resizer.classList.remove('dragging');
+                try { localStorage.setItem('tui-browser-width', String(br.width)); } catch (_) {}
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+        });
+
+        // Wire controls
+        $('tbr-close-btn').onclick = () => toggleBrowserPane(false);
+        $('tbr-launch-btn').onclick = () => brLaunch(true);
+        $('tbr-launch-visible-btn').onclick = () => brLaunch(false);
+        $('tbr-popout-btn').onclick = () => brLaunch(false, br.activeTab?.url || 'about:blank');
+        $('tbr-new-tab-btn').onclick = () => brNewTab('about:blank');
+        $('tbr-back-btn').onclick = () => brHistory('back');
+        $('tbr-fwd-btn').onclick = () => brHistory('forward');
+        $('tbr-reload-btn').onclick = () => brHistory('reload');
+        $('tbr-mobile-btn').onclick = () => brToggleMobile();
+        $('tbr-inspect-btn').onclick = () => brSetInspectMode(!br.inspectMode);
+        $('tbr-shot-btn').onclick = () => brAttachScreenshot();
+        $('tbr-err-badge').onclick = () => brToggleErrors();
+        $('tbr-clear-errs-btn').onclick = () => brClearErrors();
+        $('tbr-send-errs-btn').onclick = () => brSendErrorsToChat();
+        $('tbr-mode-pill').onclick = () => {
+            br.preferIframe = !br.preferIframe;
+            brRenderView();
+        };
+
+        const urlInput = $('tbr-url-input');
+        urlInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                brNavigate(urlInput.value);
+                urlInput.blur();
+            }
+        });
+        urlInput.addEventListener('focus', () => urlInput.select());
+
+        brBindCanvasInput();
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && br.inspectMode) brSetInspectMode(false);
+        });
+
+        try {
+            if (localStorage.getItem('tui-browser-open') === '1') {
+                toggleBrowserPane(true);
+            }
+        } catch (_) {}
+    }
+
+    async function toggleBrowserPane(force) {
+        const next = typeof force === 'boolean' ? force : !br.open;
+        br.open = next;
+        try { localStorage.setItem('tui-browser-open', next ? '1' : '0'); } catch (_) {}
+        $('tchat-browser-pane')?.classList.toggle('open', next);
+        $('tchat-browser-resizer')?.classList.toggle('open', next);
+        $('tchat-browser-toggle-btn')?.classList.toggle('active', next);
+        if (next) {
+            await brLoadDevPorts();
+            await brRefreshStatus();
+            if (br.running) brConnectStream();
+            brRenderView();
+        } else {
+            brDisconnectStream();
+            brSetInspectMode(false);
+        }
+    }
+
+    async function brLoadDevPorts() {
+        try {
+            const res = await fetch('/api/browser/dev-ports', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            br.devPorts = data.ports || [];
+            const wrap = $('tbr-ports-wrap');
+            const list = $('tbr-ports');
+            if (!wrap || !list) return;
+            if (!br.devPorts.length) { wrap.hidden = true; return; }
+            wrap.hidden = false;
+            list.innerHTML = br.devPorts.map(p =>
+                `<button type="button" class="tbr-port-chip" data-port-url="${escHtml(p.url)}" title="${escHtml(p.label)}">:${p.port} ${escHtml(p.label)}</button>`
+            ).join('');
+            list.querySelectorAll('[data-port-url]').forEach(btn => {
+                btn.onclick = () => brNavigate(btn.dataset.portUrl);
+            });
+        } catch (_) {}
+    }
+
+    async function brRefreshStatus() {
+        try {
+            const res = await fetch('/api/browser/status', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            brApplyState(data.status, data.tabs);
+        } catch (_) {}
+    }
+
+    function brApplyState(status, tabs) {
+        if (status) {
+            br.running = Boolean(status.running);
+            br.headless = Boolean(status.headless);
+            if (status.viewport) br.viewport = status.viewport;
+            br.mobile = Boolean(br.viewport.mobile);
+            br.activeTab = status.active_tab || null;
+            $('tbr-mobile-btn')?.classList.toggle('active', br.mobile);
+            const badge = $('tbr-err-badge');
+            const errCount = Number(status.error_count || 0);
+            if (badge) {
+                badge.hidden = errCount <= 0;
+                badge.textContent = String(errCount);
+            }
+        }
+        if (Array.isArray(tabs)) {
+            br.tabs = tabs;
+            brRenderTabs();
+        }
+        const urlInput = $('tbr-url-input');
+        if (urlInput && document.activeElement !== urlInput && br.activeTab) {
+            urlInput.value = br.activeTab.url === 'about:blank' ? '' : (br.activeTab.url || '');
+        }
+        brRenderView();
+    }
+
+    function brRenderTabs() {
+        const el = $('tbr-tabs');
+        if (!el) return;
+        el.innerHTML = br.tabs.map(t => `
+            <div class="tbr-tab ${t.active ? 'active' : ''}" data-tid="${escHtml(t.id)}" title="${escHtml(t.url || '')}">
+                <span class="tbr-tab-dot" style="background:${t.error_count > 0 ? '#f87171' : '#38bdf8'};"></span>
+                <span class="tbr-tab-title">${escHtml((t.title || 'New Tab').slice(0, 28))}</span>
+                <button type="button" class="tbr-tab-close" data-close-tid="${escHtml(t.id)}" aria-label="Close tab">×</button>
+            </div>`).join('');
+        el.querySelectorAll('.tbr-tab').forEach(node => {
+            node.onclick = (e) => {
+                if (e.target.closest('.tbr-tab-close')) return;
+                brActivateTab(node.dataset.tid);
+            };
+        });
+        el.querySelectorAll('[data-close-tid]').forEach(btn => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                brCloseTab(btn.dataset.closeTid);
+            };
+        });
+    }
+
+    function brRenderView() {
+        const startEl = $('tbr-start');
+        const canvas = $('tbr-canvas');
+        const iframe = $('tbr-iframe');
+        const modePill = $('tbr-mode-pill');
+        if (!startEl || !canvas || !iframe) return;
+
+        const curUrl = br.activeTab?.url || '';
+        const isBlank = !curUrl || curUrl === 'about:blank';
+        const local = isLocalUrl(curUrl);
+        if (modePill) {
+            modePill.hidden = !local || !br.running;
+            modePill.textContent = br.preferIframe ? 'IFRAME' : 'LIVE';
+            modePill.classList.toggle('iframe', br.preferIframe);
+        }
+
+        if (!br.running || isBlank) {
+            startEl.hidden = false;
+            canvas.hidden = true;
+            iframe.hidden = true;
+            return;
+        }
+        startEl.hidden = true;
+        if (local && br.preferIframe) {
+            canvas.hidden = true;
+            iframe.hidden = false;
+            if (iframe.src !== curUrl) iframe.src = curUrl;
+        } else {
+            iframe.hidden = true;
+            canvas.hidden = false;
+        }
+    }
+
+    async function brLaunch(headless, url) {
+        const btn = headless ? $('tbr-launch-btn') : $('tbr-launch-visible-btn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/browser/launch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ headless, url: url || 'about:blank' }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not start browser');
+            brApplyState(data.status, data.tabs);
+            brConnectStream();
+            if (!headless) showChatToast('Opened persistent Chrome window');
+        } catch (err) {
+            alert(err.message || 'Could not start browser');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function brNavigate(rawUrl) {
+        const target = String(rawUrl || '').trim();
+        if (!target) return;
+        try {
+            if (!br.running) {
+                await brLaunch(true, target);
+                return;
+            }
+            const res = await fetch('/api/browser/navigate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: target }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Navigation failed');
+            brApplyState(data.status, data.tabs);
+            if (!br.streamAbort) brConnectStream();
+            if (br.preferIframe && isLocalUrl(data.url)) {
+                const iframe = $('tbr-iframe');
+                if (iframe) iframe.src = data.url;
+            }
+        } catch (err) {
+            showChatToast(err.message || 'Navigation failed');
+        }
+    }
+
+    async function brNewTab(url) {
+        try {
+            const res = await fetch('/api/browser/tabs/new', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: url || 'about:blank' }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not open tab');
+            brApplyState(data.status, data.tabs);
+            brLoadDevPorts();
+            if (!br.streamAbort) brConnectStream();
+        } catch (err) {
+            showChatToast(err.message || 'Could not open tab');
+        }
+    }
+
+    async function brActivateTab(tid) {
+        if (!tid) return;
+        try {
+            const res = await fetch(`/api/browser/tabs/${encodeURIComponent(tid)}/activate`, { method: 'POST' });
+            const data = await res.json();
+            if (res.ok) {
+                brApplyState(data.status, data.tabs);
+                if (br.errorsOpen) brLoadErrors();
+            }
+        } catch (_) {}
+    }
+
+    async function brCloseTab(tid) {
+        if (!tid) return;
+        try {
+            const res = await fetch(`/api/browser/tabs/${encodeURIComponent(tid)}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (res.ok) brApplyState(data.status, data.tabs);
+        } catch (_) {}
+    }
+
+    async function brHistory(action) {
+        if (br.preferIframe && isLocalUrl(br.activeTab?.url)) {
+            const iframe = $('tbr-iframe');
+            if (action === 'reload' && iframe) { iframe.src = iframe.src; return; }
+        }
+        try {
+            await fetch('/api/browser/history', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action }),
+            });
+        } catch (_) {}
+    }
+
+    async function brToggleMobile() {
+        const nextMobile = !br.mobile;
+        try {
+            const res = await fetch('/api/browser/viewport', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(nextMobile
+                    ? { width: 390, height: 844, mobile: true }
+                    : { width: 1280, height: 820, mobile: false }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                br.mobile = nextMobile;
+                br.viewport = { width: data.width, height: data.height, mobile: data.mobile };
+                $('tbr-mobile-btn')?.classList.toggle('active', nextMobile);
+                showChatToast(nextMobile ? 'Mobile viewport (390×844)' : 'Desktop viewport (1280×820)');
+            }
+        } catch (_) {}
+    }
+
+    function brSetInspectMode(on) {
+        br.inspectMode = Boolean(on);
+        $('tbr-inspect-btn')?.classList.toggle('active', br.inspectMode);
+        $('tbr-canvas')?.classList.toggle('inspect-mode', br.inspectMode);
+        const banner = $('tbr-inspect-banner');
+        if (banner) banner.hidden = !br.inspectMode;
+    }
+
+    async function brAttachScreenshot() {
+        if (!br.running) { showChatToast('Start the live browser first'); return; }
+        try {
+            const res = await fetch('/api/browser/screenshot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ save: true, label: 'browser_shot' }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.attachment) throw new Error(data.error || 'Screenshot failed');
+            const chip = createInlineImgChip(data.attachment);
+            insertNodesAtRange([chip, document.createTextNode(' ')]);
+            $('tchat-input')?.focus();
+            showChatToast('Screenshot attached to chat');
+        } catch (err) {
+            showChatToast(err.message || 'Screenshot failed');
+        }
+    }
+
+    async function brToggleErrors() {
+        br.errorsOpen = !br.errorsOpen;
+        $('tbr-errors-drawer')?.classList.toggle('open', br.errorsOpen);
+        if (br.errorsOpen) await brLoadErrors();
+    }
+
+    async function brLoadErrors() {
+        const list = $('tbr-errors-list');
+        if (!list) return;
+        try {
+            const [cRes, nRes] = await Promise.all([
+                fetch('/api/browser/console', { cache: 'no-store' }),
+                fetch('/api/browser/network', { cache: 'no-store' }),
+            ]);
+            const logs = cRes.ok ? ((await cRes.json()).logs || []).filter(l => l.level === 'error' || l.level === 'warning') : [];
+            const net = nRes.ok ? ((await nRes.json()).errors || []) : [];
+            const rows = [
+                ...logs.map(l => `<div class="tbr-error-item">[${escHtml(l.level)}] ${escHtml(l.text)}</div>`),
+                ...net.map(n => `<div class="tbr-error-item net">[HTTP ${n.status || 'ERR'}] ${escHtml(n.statusText || '')} ${escHtml(n.url || '')}</div>`),
+            ];
+            list.innerHTML = rows.join('') || '<div style="color:var(--text-muted);padding:6px;">No console or network errors captured.</div>';
+        } catch (_) {}
+    }
+
+    async function brClearErrors() {
+        await Promise.all([
+            fetch('/api/browser/console?clear=1').catch(() => {}),
+            fetch('/api/browser/network?clear=1').catch(() => {}),
+        ]);
+        await brLoadErrors();
+        brRefreshStatus();
+    }
+
+    async function brSendErrorsToChat() {
+        try {
+            const [cRes, nRes] = await Promise.all([
+                fetch('/api/browser/console', { cache: 'no-store' }),
+                fetch('/api/browser/network', { cache: 'no-store' }),
+            ]);
+            const logs = cRes.ok ? ((await cRes.json()).logs || []).filter(l => l.level === 'error' || l.level === 'warning') : [];
+            const net = nRes.ok ? ((await nRes.json()).errors || []) : [];
+            if (!logs.length && !net.length) { showChatToast('No errors to send'); return; }
+            const lines = [`Browser errors on ${br.activeTab?.url || 'active tab'}:`];
+            logs.slice(-12).forEach(l => lines.push(`- [${l.level}] ${l.text}`));
+            net.slice(-10).forEach(n => lines.push(`- [HTTP ${n.status || 'ERR'}] ${n.statusText || ''} ${n.url || ''}`.trim()));
+            insertNodesAtRange([document.createTextNode(lines.join('\n') + '\n')]);
+            $('tchat-input')?.focus();
+            showChatToast('Sent errors to chat composer');
+        } catch (_) {}
+    }
+
+    function brDisconnectStream() {
+        if (br.streamAbort) {
+            try { br.streamAbort.abort(); } catch (_) {}
+            br.streamAbort = null;
+        }
+    }
+
+    function brConnectStream() {
+        brDisconnectStream();
+        if (!br.open) return;
+        const ac = new AbortController();
+        br.streamAbort = ac;
+        const canvas = $('tbr-canvas');
+        const ctx = canvas ? canvas.getContext('2d') : null;
+
+        br.frameImg.onload = () => {
+            if (!canvas || !ctx) return;
+            const w = br.frameImg.naturalWidth || br.viewport.width;
+            const h = br.frameImg.naturalHeight || br.viewport.height;
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            ctx.drawImage(br.frameImg, 0, 0);
+        };
+
+        (async () => {
+            try {
+                const resp = await fetch('/api/browser/stream', { signal: ac.signal, cache: 'no-store' });
+                if (!resp.ok || !resp.body) return;
+                const reader = resp.body.getReader();
+                const decoder = new TextDecoder();
+                let buf = '';
+                while (!ac.signal.aborted) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buf += decoder.decode(value, { stream: true });
+                    const blocks = buf.split('\n\n');
+                    buf = blocks.pop() || '';
+                    for (const block of blocks) {
+                        let evt = 'message';
+                        let dataStr = '';
+                        for (const ln of block.split('\n')) {
+                            if (ln.startsWith('event:')) evt = ln.slice(6).trim();
+                            else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                        }
+                        if (!dataStr) continue;
+                        let payload;
+                        try { payload = JSON.parse(dataStr); } catch (_) { continue; }
+                        if (evt === 'frame' && payload.data) {
+                            if (payload.width && payload.height) {
+                                br.viewport.width = payload.width;
+                                br.viewport.height = payload.height;
+                            }
+                            br.frameImg.src = 'data:image/jpeg;base64,' + payload.data;
+                        } else if (evt === 'state') {
+                            brApplyState(payload.status, payload.tabs);
+                        }
+                    }
+                }
+            } catch (_) {
+            } finally {
+                if (br.streamAbort === ac) br.streamAbort = null;
+            }
+        })();
+    }
+
+    function brCanvasCoords(canvas, ev) {
+        const rect = canvas.getBoundingClientRect();
+        const vw = canvas.width || br.viewport.width || 1280;
+        const vh = canvas.height || br.viewport.height || 820;
+        // Account for object-fit: contain letterboxing
+        const scale = Math.min(rect.width / vw, rect.height / vh);
+        const drawW = vw * scale;
+        const drawH = vh * scale;
+        const offX = (rect.width - drawW) / 2;
+        const offY = (rect.height - drawH) / 2;
+        const x = ((ev.clientX - rect.left - offX) / drawW) * vw;
+        const y = ((ev.clientY - rect.top - offY) / drawH) * vh;
+        return {
+            x: Math.max(0, Math.min(vw, Math.round(x))),
+            y: Math.max(0, Math.min(vh, Math.round(y))),
+        };
+    }
+
+    function brBindCanvasInput() {
+        const canvas = $('tbr-canvas');
+        if (!canvas) return;
+        const sendMouse = (payload) => {
+            fetch('/api/browser/input/mouse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            }).catch(() => {});
+        };
+        const sendKey = (payload) => {
+            fetch('/api/browser/input/key', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            }).catch(() => {});
+        };
+
+        canvas.addEventListener('mousedown', async (e) => {
+            canvas.focus();
+            const pt = brCanvasCoords(canvas, e);
+            if (br.inspectMode) {
+                e.preventDefault();
+                brSetInspectMode(false);
+                try {
+                    const res = await fetch('/api/browser/inspect-point', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(pt),
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.element) throw new Error(data.error || 'Could not inspect element');
+                    const el = data.element;
+                    const nodes = [];
+                    if (data.attachment) {
+                        nodes.push(createInlineImgChip(data.attachment), document.createTextNode(' '));
+                    }
+                    const note = [
+                        `Picked element on ${el.url}:`,
+                        `- Selector: \`${el.selector}\` (<${el.tag}>${el.role ? ` role="${el.role}"` : ''})`,
+                        el.text ? `- Text: "${el.text}"` : '',
+                        el.outerHTML ? `- HTML:\n\`\`\`html\n${el.outerHTML}\n\`\`\`` : '',
+                        (data.recent_errors || []).length
+                            ? `- Recent console errors:\n${data.recent_errors.map(er => `  - ${er.text}`).join('\n')}`
+                            : '',
+                    ].filter(Boolean).join('\n');
+                    nodes.push(document.createTextNode(note + '\n'));
+                    insertNodesAtRange(nodes);
+                    $('tchat-input')?.focus();
+                    showChatToast(`Picked <${el.tag}> — sent to chat`);
+                } catch (err) {
+                    showChatToast(err.message || 'Inspect failed');
+                }
+                return;
+            }
+            sendMouse({ type: 'mousePressed', x: pt.x, y: pt.y, button: e.button === 2 ? 'right' : 'left', clickCount: e.detail || 1 });
+        });
+        canvas.addEventListener('mouseup', (e) => {
+            if (br.inspectMode) return;
+            const pt = brCanvasCoords(canvas, e);
+            sendMouse({ type: 'mouseReleased', x: pt.x, y: pt.y, button: e.button === 2 ? 'right' : 'left', clickCount: 1 });
+        });
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const pt = brCanvasCoords(canvas, e);
+            sendMouse({ type: 'mouseWheel', x: pt.x, y: pt.y, deltaX: e.deltaX, deltaY: e.deltaY });
+        }, { passive: false });
+        canvas.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && br.inspectMode) { brSetInspectMode(false); return; }
+            if (e.ctrlKey && e.key.toLowerCase() === 'v') return; // let paste event send text
+            e.preventDefault();
+            const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+            if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                sendKey({ insertText: e.key });
+                return;
+            }
+            sendKey({ type: 'keyDown', key: e.key, code: e.code, keyCode: e.keyCode, modifiers: mods });
+            sendKey({ type: 'keyUp', key: e.key, code: e.code, keyCode: e.keyCode, modifiers: mods });
+        });
+        canvas.addEventListener('paste', (e) => {
+            const text = e.clipboardData?.getData('text/plain');
+            if (text) {
+                e.preventDefault();
+                sendKey({ insertText: text });
+            }
+        });
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
     if (document.readyState === 'loading') {

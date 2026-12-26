@@ -4070,7 +4070,8 @@ def api_antigravity_acp_accounts():
     if not account:
         return jsonify({'error': 'Antigravity ACP profile was not found. The default profile cannot be removed.'}), 404
     with _ANTIGRAVITY_ACP_AUTH_LOCK:
-        if (_ANTIGRAVITY_ACP_AUTH_THREAD and _ANTIGRAVITY_ACP_AUTH_THREAD.is_alive()                and _ANTIGRAVITY_ACP_AUTH_STATE.get('accountId') == account_id):
+        if (_ANTIGRAVITY_ACP_AUTH_THREAD and _ANTIGRAVITY_ACP_AUTH_THREAD.is_alive()
+                and _ANTIGRAVITY_ACP_AUTH_STATE.get('accountId') == account_id):
             return jsonify({'error': 'Wait for sign-in to finish before removing this profile.'}), 409
     profile_home = os.path.realpath(_antigravity_acp_profile_home(account_id))
     accounts_root = os.path.realpath(_antigravity_acp_accounts_root())
@@ -13123,6 +13124,13 @@ try:
     app.register_blueprint(_tui_chat_bp)
 except Exception as _chat_exc:
     print(f"Warning: Integrated chat backend could not be loaded: {_chat_exc}")
+
+# Integrated Live Browser blueprint (shared CDP Chromium for Chat UI + all AI agents)
+try:
+    from browser_backend import browser_bp as _tui_browser_bp
+    app.register_blueprint(_tui_browser_bp)
+except Exception as _browser_exc:
+    print(f"Warning: Integrated browser backend could not be loaded: {_browser_exc}")
 
 
 if __name__ == '__main__':

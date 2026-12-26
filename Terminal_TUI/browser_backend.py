@@ -1,0 +1,1410 @@
+"""Shared live Chromium (CDP) browser backend for Terminal TUI.
+
+Provides a single persistent Chrome/Edge/Chromium instance controlled over
+Chrome DevTools Protocol (using a tiny pure-stdlib RFC 6455 WebSocket client
+so no extra pip packages like playwright or websocket-client are required).
+
+Both the integrated Chat right-side browser pane AND all AI agents (Gemini,
+Codex, Pi, Kiro, or terminal shells via `tui_browser.py`) share the exact
+same live browser tabs, cookies, console logs, and network error buffer.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Generator, List, Optional, Tuple
+from urllib.parse import quote, urlparse
+
+import requests
+from flask import Blueprint, Response, jsonify, request, stream_with_context
+
+browser_bp = Blueprint("tui_browser", __name__)
+
+BASE_DIR = Path(__file__).resolve().parent
+BROWSER_PROFILE_DIR = BASE_DIR / "Project_data" / "_browser_profile"
+CHAT_UPLOADS_DIR = BASE_DIR / "chat_uploads"
+
+CDP_HOST = "127.0.0.1"
+CDP_PORT = int(os.environ.get("TUI_BROWSER_CDP_PORT", "9222"))
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Pure-stdlib loopback RFC 6455 WebSocket client for CDP
+# ---------------------------------------------------------------------------
+
+class _CDPWebSocket:
+    """Minimal thread-safe WebSocket client for local Chrome DevTools Protocol."""
+
+    def __init__(self, ws_url: str, on_event: Any = None, timeout: float = 10.0) -> None:
+        parsed = urlparse(ws_url)
+        host = parsed.hostname or CDP_HOST
+        port = parsed.port or CDP_PORT
+        path = parsed.path or "/"
+        if parsed.query:
+            path += f"?{parsed.query}"
+
+        self._sock = socket.create_connection((host, port), timeout=timeout)
+        self._sock.settimeout(timeout)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        handshake = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self._sock.sendall(handshake.encode("ascii"))
+
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self._sock.recv(4096)
+            if not chunk:
+                self._sock.close()
+                raise RuntimeError("CDP WebSocket closed during handshake.")
+            buf += chunk
+        header_bytes, leftover = buf.split(b"\r\n\r\n", 1)
+        status_line = header_bytes.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
+        if " 101 " not in status_line and not status_line.endswith(" 101"):
+            self._sock.close()
+            raise RuntimeError(f"CDP WebSocket handshake failed: {status_line}")
+
+        expected_accept = base64.b64encode(
+            hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()
+        ).decode("ascii")
+        header_text = header_bytes.decode("latin-1", errors="replace").lower()
+        if expected_accept.lower() not in header_text:
+            self._sock.close()
+            raise RuntimeError("CDP WebSocket accept key mismatch.")
+
+        self._sock.settimeout(0.5)
+        self._buf = bytearray(leftover)
+        self._send_lock = threading.Lock()
+        self._pending_lock = threading.Lock()
+        self._pending: Dict[int, "queue.Queue[Dict[str, Any]]"] = {}
+        self._next_id = 1
+        self._closed = False
+        self._on_event = on_event
+        self._reader = threading.Thread(target=self._read_loop, daemon=True, name="cdp-ws-reader")
+        self._reader.start()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def _recv_exact(self, n: int) -> Optional[bytes]:
+        while len(self._buf) < n:
+            if self._closed:
+                return None
+            try:
+                chunk = self._sock.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return None
+            if not chunk:
+                return None
+            self._buf.extend(chunk)
+        out = bytes(self._buf[:n])
+        del self._buf[:n]
+        return out
+
+    def _send_frame(self, opcode: int, payload: bytes) -> None:
+        if self._closed:
+            raise RuntimeError("CDP WebSocket is closed.")
+        mask = os.urandom(4)
+        length = len(payload)
+        header = bytearray([0x80 | (opcode & 0x0F)])
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", length))
+        header.extend(mask)
+        masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+        with self._send_lock:
+            self._sock.sendall(bytes(header) + masked)
+
+    def _read_loop(self) -> None:
+        fragments: List[bytes] = []
+        try:
+            while not self._closed:
+                hdr = self._recv_exact(2)
+                if hdr is None:
+                    break
+                b0, b1 = hdr[0], hdr[1]
+                fin = bool(b0 & 0x80)
+                opcode = b0 & 0x0F
+                masked = bool(b1 & 0x80)
+                length = b1 & 0x7F
+                if length == 126:
+                    ext = self._recv_exact(2)
+                    if ext is None:
+                        break
+                    length = struct.unpack("!H", ext)[0]
+                elif length == 127:
+                    ext = self._recv_exact(8)
+                    if ext is None:
+                        break
+                    length = struct.unpack("!Q", ext)[0]
+                mask_key = self._recv_exact(4) if masked else b""
+                if masked and mask_key is None:
+                    break
+                payload = self._recv_exact(length) if length else b""
+                if payload is None:
+                    break
+                if masked:
+                    payload = bytes(b ^ mask_key[i & 3] for i, b in enumerate(payload))
+
+                if opcode == 0x8:  # close
+                    break
+                if opcode == 0x9:  # ping
+                    try:
+                        self._send_frame(0xA, payload)
+                    except Exception:
+                        break
+                    continue
+                if opcode == 0xA:  # pong
+                    continue
+
+                if opcode in (0x1, 0x0):
+                    if opcode == 0x1:
+                        fragments = [payload]
+                    else:
+                        fragments.append(payload)
+                    if fin:
+                        raw = b"".join(fragments)
+                        fragments = []
+                        try:
+                            msg = json.loads(raw.decode("utf-8", errors="replace"))
+                        except json.JSONDecodeError:
+                            continue
+                        if "id" in msg and "method" not in msg:
+                            with self._pending_lock:
+                                q = self._pending.pop(int(msg["id"]), None)
+                            if q is not None:
+                                q.put(msg)
+                        elif "method" in msg and self._on_event:
+                            try:
+                                self._on_event(msg["method"], msg.get("params") or {})
+                            except Exception:
+                                pass
+        finally:
+            self.close()
+
+    def call(self, method: str, params: Optional[Dict[str, Any]] = None, timeout: float = 15.0) -> Dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("CDP WebSocket is closed.")
+        with self._pending_lock:
+            msg_id = self._next_id
+            self._next_id += 1
+            resp_q: "queue.Queue[Dict[str, Any]]" = queue.Queue(maxsize=1)
+            self._pending[msg_id] = resp_q
+        payload = json.dumps({"id": msg_id, "method": method, "params": params or {}}, separators=(",", ":")).encode("utf-8")
+        try:
+            self._send_frame(0x1, payload)
+        except Exception:
+            with self._pending_lock:
+                self._pending.pop(msg_id, None)
+            raise
+        try:
+            msg = resp_q.get(timeout=timeout)
+        except queue.Empty as exc:
+            with self._pending_lock:
+                self._pending.pop(msg_id, None)
+            raise TimeoutError(f"CDP call timed out: {method}") from exc
+        if msg.get("_closed"):
+            raise RuntimeError(f"CDP connection closed during {method}")
+        if msg.get("error"):
+            err = msg["error"]
+            raise RuntimeError(str((err or {}).get("message") or err))
+        return msg.get("result") or {}
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+        with self._pending_lock:
+            pending = list(self._pending.values())
+            self._pending.clear()
+        for q in pending:
+            try:
+                q.put_nowait({"_closed": True})
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Browser discovery & URL normalization
+# ---------------------------------------------------------------------------
+
+def _find_chromium_binary() -> Optional[str]:
+    env_bin = str(os.environ.get("TUI_BROWSER_BIN") or "").strip()
+    if env_bin and os.path.isfile(env_bin):
+        return env_bin
+    for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge", "brave"):
+        found = shutil.which(name)
+        if found:
+            return found
+    if os.name == "nt":
+        candidates = [
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        ]
+        for path in candidates:
+            if path and os.path.isfile(path):
+                return path
+    return None
+
+
+def _normalize_url(raw: str) -> str:
+    url = str(raw or "").strip()
+    if not url:
+        return "about:blank"
+    if url == "about:blank":
+        return url
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+        return url
+    if re.match(r"^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$", url, re.IGNORECASE):
+        return "http://" + url
+    if re.match(r"^:\d+(?:[/?#].*)?$", url):
+        return "http://127.0.0.1" + url
+    if " " in url or ("." not in url and not url.startswith("http")):
+        return f"https://www.google.com/search?q={quote(url)}"
+    return "https://" + url
+
+
+def _detect_local_dev_ports() -> List[Dict[str, Any]]:
+    """Find listening localhost ports so the empty browser tab offers quick dev-server links."""
+    ports: Dict[int, str] = {}
+    try:
+        import psutil
+        for conn in psutil.net_connections(kind="tcp"):
+            if conn.status != psutil.CONN_LISTEN or not conn.laddr:
+                continue
+            port = int(conn.laddr.port)
+            if port < 80 or port in {135, 139, 445, 5040, CDP_PORT}:
+                continue
+            name = ""
+            if conn.pid:
+                try:
+                    name = psutil.Process(conn.pid).name()
+                except Exception:
+                    name = ""
+            # Skip obvious Windows system services
+            if name.lower() in {"svchost.exe", "services.exe", "lsass.exe", "wininit.exe", "spoolsv.exe", "system"}:
+                continue
+            ports.setdefault(port, name)
+    except Exception:
+        if os.name == "nt":
+            try:
+                res = subprocess.run(
+                    ["netstat", "-ano", "-p", "TCP"],
+                    capture_output=True, text=True, timeout=4, creationflags=_CREATE_NO_WINDOW,
+                )
+                for line in (res.stdout or "").splitlines():
+                    m = re.match(r"\s*TCP\s+[\d.\[\]:*]+:(\d+)\s+\S+\s+LISTENING\s+(\d+)", line)
+                    if m:
+                        port = int(m.group(1))
+                        if 1000 <= port <= 65535 and port != CDP_PORT:
+                            ports.setdefault(port, "")
+            except Exception:
+                pass
+    preferred = {5577: "Terminal TUI", 5173: "Vite", 5174: "Vite", 3000: "Dev Server", 3001: "Dev Server", 4321: "Astro", 8080: "HTTP"}
+    out = []
+    for port in sorted(ports):
+        out.append({
+            "port": port,
+            "url": f"http://127.0.0.1:{port}",
+            "label": preferred.get(port) or ports[port] or f"Port {port}",
+        })
+    return out[:24]
+
+
+# ---------------------------------------------------------------------------
+# Snapshot & Element Inspection JS payloads
+# ---------------------------------------------------------------------------
+
+_SNAPSHOT_JS = r"""(() => {
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false;
+    return true;
+  };
+  const labelFor = (el) => {
+    const aria = (el.getAttribute('aria-label') || '').trim();
+    if (aria) return aria;
+    if (el.id) {
+      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (lbl && lbl.innerText.trim()) return lbl.innerText.trim();
+    }
+    const ph = (el.getAttribute('placeholder') || '').trim();
+    const title = (el.getAttribute('title') || '').trim();
+    const txt = (el.innerText || el.value || '').replace(/\s+/g, ' ').trim();
+    return (txt || ph || title || el.getAttribute('name') || '').slice(0, 110);
+  };
+  const selector = 'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="combobox"], [contenteditable="true"]';
+  const nodes = [...document.querySelectorAll(selector)];
+  const elements = [];
+  let idx = 1;
+  for (const el of nodes) {
+    if (elements.length >= 140) break;
+    if (!isVisible(el)) continue;
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'input' && type === 'hidden') continue;
+    const ref = 'e' + idx++;
+    el.setAttribute('data-tui-ref', ref);
+    const r = el.getBoundingClientRect();
+    const role = (el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'textarea' ? 'textbox' : tag === 'select' ? 'combobox' : tag === 'input' ? (type || 'textbox') : tag)).toLowerCase();
+    const rec = {
+      ref,
+      tag,
+      role,
+      name: labelFor(el),
+      disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+      rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+    };
+    if (tag === 'a' && el.getAttribute('href')) rec.href = el.href.slice(0, 180);
+    if ((tag === 'input' || tag === 'textarea' || tag === 'select') && el.value) rec.value = String(el.value).slice(0, 120);
+    if (el.getAttribute('placeholder')) rec.placeholder = el.getAttribute('placeholder').slice(0, 80);
+    elements.push(rec);
+  }
+  const text = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000);
+  return {
+    url: location.href,
+    title: document.title || '',
+    scrollX: Math.round(window.scrollX),
+    scrollY: Math.round(window.scrollY),
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    elements,
+    text,
+  };
+})()"""
+
+_INSPECT_POINT_JS_TMPL = r"""(() => {
+  const x = __X__, y = __Y__;
+  const el = document.elementFromPoint(x, y);
+  if (!el) return null;
+  const cssPath = (node) => {
+    if (!node || node.nodeType !== 1) return '';
+    if (node.id) return '#' + CSS.escape(node.id);
+    const parts = [];
+    let cur = node;
+    while (cur && cur.nodeType === 1 && parts.length < 5) {
+      let part = cur.tagName.toLowerCase();
+      if (cur.id) { parts.unshift('#' + CSS.escape(cur.id)); break; }
+      const cls = [...cur.classList].filter(c => c && !/^\d/.test(c) && c.length < 40).slice(0, 2);
+      if (cls.length) part += '.' + cls.map(c => CSS.escape(c)).join('.');
+      const parent = cur.parentElement;
+      if (parent) {
+        const sibs = [...parent.children].filter(c => c.tagName === cur.tagName);
+        if (sibs.length > 1) part += `:nth-of-type(${sibs.indexOf(cur) + 1})`;
+      }
+      parts.unshift(part);
+      cur = parent;
+    }
+    return parts.join(' > ');
+  };
+  const r = el.getBoundingClientRect();
+  const st = getComputedStyle(el);
+  return {
+    url: location.href,
+    title: document.title || '',
+    tag: el.tagName.toLowerCase(),
+    role: el.getAttribute('role') || '',
+    selector: cssPath(el),
+    text: (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 260),
+    outerHTML: String(el.outerHTML || '').slice(0, 900),
+    rect: { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.round(r.width), height: Math.round(r.height) },
+    styles: {
+      display: st.display,
+      color: st.color,
+      background: st.backgroundColor,
+      fontSize: st.fontSize,
+    },
+  };
+})()"""
+
+
+# ---------------------------------------------------------------------------
+# BrowserManager
+# ---------------------------------------------------------------------------
+
+class BrowserManager:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._proc: Optional[subprocess.Popen] = None
+        self._headless: bool = True
+        self._active_target_id: str = ""
+        self._cdp: Optional[_CDPWebSocket] = None
+        self._cdp_target_id: str = ""
+        self._viewport: Tuple[int, int, bool] = (1280, 820, False)
+        self._console_logs: Dict[str, List[Dict[str, Any]]] = {}
+        self._network_logs: Dict[str, List[Dict[str, Any]]] = {}
+        self._screencast_cond = threading.Condition()
+        self._screencast_subscribers = 0
+        self._screencast_active = False
+        self._latest_frame: Optional[Dict[str, Any]] = None
+        self._frame_seq = 0
+        self._last_error = ""
+
+    def _cdp_http(self, path: str, method: str = "GET", timeout: float = 3.0) -> Any:
+        url = f"http://{CDP_HOST}:{CDP_PORT}{path}"
+        if method == "PUT":
+            res = requests.put(url, timeout=timeout)
+            if res.status_code == 405:
+                res = requests.get(url, timeout=timeout)
+        elif method == "DELETE":
+            res = requests.delete(url, timeout=timeout)
+        else:
+            res = requests.get(url, timeout=timeout)
+        res.raise_for_status()
+        if res.headers.get("content-type", "").startswith("application/json"):
+            return res.json()
+        return res.text
+
+    def is_reachable(self) -> bool:
+        try:
+            self._cdp_http("/json/version", timeout=0.9)
+            return True
+        except Exception:
+            return False
+
+    def _list_raw_targets(self) -> List[Dict[str, Any]]:
+        try:
+            raw = self._cdp_http("/json/list", timeout=2.5)
+        except Exception:
+            return []
+        if not isinstance(raw, list):
+            return []
+        out = []
+        for t in raw:
+            if not isinstance(t, dict) or t.get("type") != "page":
+                continue
+            url = str(t.get("url") or "")
+            if url.startswith(("devtools://", "chrome-extension://", "chrome://omnibox")):
+                continue
+            out.append(t)
+        return out
+
+    def launch(self, headless: bool = True, url: str = "about:blank") -> Dict[str, Any]:
+        with self._lock:
+            norm_url = _normalize_url(url)
+            if self.is_reachable():
+                # If caller explicitly switches headless <-> visible window for our managed process, restart it
+                if self._proc is not None and self._proc.poll() is None and self._headless != bool(headless):
+                    self.stop()
+                    time.sleep(0.35)
+                else:
+                    if norm_url and norm_url != "about:blank":
+                        self.navigate(norm_url)
+                    return self.status()
+
+            binary = _find_chromium_binary()
+            if not binary:
+                raise RuntimeError("No Chrome, Edge, or Brave executable found. Set TUI_BROWSER_BIN to your browser path.")
+
+            BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            args = [
+                binary,
+                f"--remote-debugging-port={CDP_PORT}",
+                f"--remote-debugging-address={CDP_HOST}",
+                f"--user-data-dir={BROWSER_PROFILE_DIR}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-session-crashed-bubble",
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                f"--window-size={self._viewport[0]},{self._viewport[1]}",
+            ]
+            if headless:
+                args.append("--headless=new")
+            args.append(norm_url)
+
+            kwargs: Dict[str, Any] = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+            }
+            if headless and os.name == "nt":
+                kwargs["creationflags"] = _CREATE_NO_WINDOW
+            elif os.name != "nt":
+                kwargs["start_new_session"] = True
+
+            self._proc = subprocess.Popen(args, **kwargs)
+            self._headless = bool(headless)
+            self._last_error = ""
+
+            deadline = time.monotonic() + 12.0
+            while time.monotonic() < deadline:
+                if self._proc.poll() is not None:
+                    raise RuntimeError(f"Browser exited prematurely with code {self._proc.returncode}.")
+                if self.is_reachable():
+                    break
+                time.sleep(0.2)
+            else:
+                raise TimeoutError("Timed out waiting for Chrome DevTools Protocol port.")
+
+            targets = self._list_raw_targets()
+            if targets:
+                self._active_target_id = str(targets[0]["id"])
+                self._ensure_cdp(self._active_target_id)
+            return self.status()
+
+    def stop(self) -> None:
+        with self._lock:
+            self._detach_cdp()
+            if self._proc is not None:
+                if self._proc.poll() is None:
+                    if os.name == "nt":
+                        try:
+                            subprocess.run(
+                                ["taskkill", "/T", "/F", "/PID", str(self._proc.pid)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=_CREATE_NO_WINDOW, timeout=5,
+                            )
+                        except Exception:
+                            pass
+                    if self._proc.poll() is None:
+                        try:
+                            self._proc.terminate()
+                            self._proc.wait(timeout=2)
+                        except Exception:
+                            try:
+                                self._proc.kill()
+                            except Exception:
+                                pass
+                self._proc = None
+            self._active_target_id = ""
+            self._screencast_active = False
+
+    def _detach_cdp(self) -> None:
+        if self._cdp is not None:
+            try:
+                self._cdp.close()
+            except Exception:
+                pass
+        self._cdp = None
+        self._cdp_target_id = ""
+        self._screencast_active = False
+
+    def _on_cdp_event(self, target_id: str, method: str, params: Dict[str, Any]) -> None:
+        if method == "Runtime.consoleAPICalled":
+            level = str(params.get("type") or "log")
+            args = params.get("args") or []
+            parts = []
+            for a in args[:6]:
+                if not isinstance(a, dict):
+                    continue
+                if "value" in a:
+                    parts.append(str(a["value"]))
+                elif a.get("description"):
+                    parts.append(str(a["description"]))
+                elif a.get("type"):
+                    parts.append(f"[{a['type']}]")
+            text = " ".join(parts).strip()[:600]
+            if text:
+                logs = self._console_logs.setdefault(target_id, [])
+                logs.append({"ts": time.time(), "level": level, "text": text})
+                if len(logs) > 200:
+                    del logs[:-200]
+        elif method == "Runtime.exceptionThrown":
+            details = params.get("exceptionDetails") or {}
+            exc = details.get("exception") or {}
+            text = str(exc.get("description") or details.get("text") or "Uncaught exception")[:600]
+            logs = self._console_logs.setdefault(target_id, [])
+            logs.append({"ts": time.time(), "level": "error", "text": text})
+            if len(logs) > 200:
+                del logs[:-200]
+        elif method == "Network.responseReceived":
+            resp = params.get("response") or {}
+            status = int(resp.get("status") or 0)
+            if status >= 400:
+                logs = self._network_logs.setdefault(target_id, [])
+                logs.append({
+                    "ts": time.time(),
+                    "status": status,
+                    "url": str(resp.get("url") or "")[:300],
+                    "statusText": str(resp.get("statusText") or ""),
+                    "resourceType": str(params.get("type") or ""),
+                })
+                if len(logs) > 150:
+                    del logs[:-150]
+        elif method == "Network.loadingFailed":
+            err_text = str(params.get("errorText") or "Failed")
+            if params.get("canceled"):
+                return
+            logs = self._network_logs.setdefault(target_id, [])
+            logs.append({
+                "ts": time.time(),
+                "status": 0,
+                "url": "",
+                "statusText": err_text[:200],
+                "resourceType": str(params.get("type") or ""),
+            })
+            if len(logs) > 150:
+                del logs[:-150]
+        elif method == "Page.screencastFrame":
+            session_id = params.get("sessionId")
+            data = str(params.get("data") or "")
+            meta = params.get("metadata") or {}
+            if data and target_id == self._cdp_target_id:
+                with self._screencast_cond:
+                    self._frame_seq += 1
+                    self._latest_frame = {
+                        "seq": self._frame_seq,
+                        "data": data,
+                        "width": int(meta.get("deviceWidth") or self._viewport[0]),
+                        "height": int(meta.get("deviceHeight") or self._viewport[1]),
+                        "target_id": target_id,
+                    }
+                    self._screencast_cond.notify_all()
+            if session_id is not None and self._cdp is not None and not self._cdp.closed:
+                # Ack in a lightweight helper so the WS reader loop never blocks on its own response
+                cdp_ref = self._cdp
+                def _ack() -> None:
+                    try:
+                        cdp_ref.call("Page.screencastFrameAck", {"sessionId": session_id}, timeout=2.0)
+                    except Exception:
+                        pass
+                threading.Thread(target=_ack, daemon=True).start()
+
+    def _ensure_cdp(self, target_id: Optional[str] = None) -> Tuple[_CDPWebSocket, str]:
+        with self._lock:
+            if not self.is_reachable():
+                self.launch(headless=self._headless)
+            targets = self._list_raw_targets()
+            if not targets:
+                new_t = self._cdp_http("/json/new?about:blank", method="PUT")
+                targets = [new_t] if isinstance(new_t, dict) else []
+            if not targets:
+                raise RuntimeError("No browser page targets available.")
+
+            wanted = str(target_id or self._active_target_id or "")
+            target = next((t for t in targets if str(t.get("id")) == wanted), None) or targets[0]
+            tid = str(target["id"])
+            self._active_target_id = tid
+
+            if self._cdp is not None and not self._cdp.closed and self._cdp_target_id == tid:
+                return self._cdp, tid
+
+            self._detach_cdp()
+            ws_url = str(target.get("webSocketDebuggerUrl") or "")
+            if not ws_url:
+                raise RuntimeError("Target does not expose a WebSocket debugger URL.")
+            conn = _CDPWebSocket(ws_url, on_event=lambda m, p: self._on_cdp_event(tid, m, p))
+            self._cdp = conn
+            self._cdp_target_id = tid
+            for domain in ("Page", "Runtime", "Network"):
+                try:
+                    conn.call(f"{domain}.enable", timeout=5.0)
+                except Exception:
+                    pass
+            try:
+                w, h, mob = self._viewport
+                conn.call("Emulation.setDeviceMetricsOverride", {
+                    "width": w, "height": h, "deviceScaleFactor": 1, "mobile": mob,
+                }, timeout=4.0)
+            except Exception:
+                pass
+            if self._screencast_subscribers > 0:
+                self._start_screencast_locked()
+            return conn, tid
+
+    def _start_screencast_locked(self) -> None:
+        if self._cdp is None or self._cdp.closed or self._screencast_active:
+            return
+        try:
+            self._cdp.call("Page.startScreencast", {
+                "format": "jpeg",
+                "quality": 72,
+                "maxWidth": self._viewport[0],
+                "maxHeight": self._viewport[1],
+                "everyNthFrame": 1,
+            }, timeout=4.0)
+            self._screencast_active = True
+        except Exception:
+            self._screencast_active = False
+
+    def _stop_screencast_locked(self) -> None:
+        if self._cdp is None or self._cdp.closed or not self._screencast_active:
+            self._screencast_active = False
+            return
+        try:
+            self._cdp.call("Page.stopScreencast", timeout=2.0)
+        except Exception:
+            pass
+        self._screencast_active = False
+
+    def _error_count(self, target_id: str) -> int:
+        c_errs = sum(1 for item in self._console_logs.get(target_id, []) if item.get("level") == "error")
+        n_errs = len(self._network_logs.get(target_id, []))
+        return c_errs + n_errs
+
+    def tabs(self) -> List[Dict[str, Any]]:
+        if not self.is_reachable():
+            return []
+        raw = self._list_raw_targets()
+        if raw and not any(str(t.get("id")) == self._active_target_id for t in raw):
+            self._active_target_id = str(raw[0]["id"])
+        return [
+            {
+                "id": str(t.get("id") or ""),
+                "title": str(t.get("title") or t.get("url") or "New Tab"),
+                "url": str(t.get("url") or "about:blank"),
+                "active": str(t.get("id") or "") == self._active_target_id,
+                "error_count": self._error_count(str(t.get("id") or "")),
+            }
+            for t in raw
+        ]
+
+    def status(self) -> Dict[str, Any]:
+        reachable = self.is_reachable()
+        tab_list = self.tabs() if reachable else []
+        active = next((t for t in tab_list if t["active"]), tab_list[0] if tab_list else None)
+        return {
+            "running": reachable,
+            "managed": bool(self._proc is not None and self._proc.poll() is None),
+            "headless": self._headless,
+            "cdp_port": CDP_PORT,
+            "binary": _find_chromium_binary() or "",
+            "viewport": {"width": self._viewport[0], "height": self._viewport[1], "mobile": self._viewport[2]},
+            "active_tab": active,
+            "tab_count": len(tab_list),
+            "error_count": active["error_count"] if active else 0,
+            "last_error": self._last_error,
+        }
+
+    def new_tab(self, url: str = "about:blank") -> Dict[str, Any]:
+        with self._lock:
+            if not self.is_reachable():
+                self.launch(headless=self._headless, url=url)
+                return self.status()
+            norm = _normalize_url(url)
+            created = self._cdp_http(f"/json/new?{quote(norm, safe=':/?&=+#%')}", method="PUT")
+            tid = str((created or {}).get("id") or "")
+            if tid:
+                self._active_target_id = tid
+                self._ensure_cdp(tid)
+            return self.status()
+
+    def activate_tab(self, target_id: str) -> Dict[str, Any]:
+        with self._lock:
+            try:
+                self._cdp_http(f"/json/activate/{quote(target_id, safe='')}", method="GET", timeout=2.0)
+            except Exception:
+                pass
+            self._ensure_cdp(target_id)
+            return self.status()
+
+    def close_tab(self, target_id: str) -> Dict[str, Any]:
+        with self._lock:
+            if target_id == self._cdp_target_id:
+                self._detach_cdp()
+            self._console_logs.pop(target_id, None)
+            self._network_logs.pop(target_id, None)
+            try:
+                self._cdp_http(f"/json/close/{quote(target_id, safe='')}", method="GET", timeout=2.0)
+            except Exception:
+                pass
+            remaining = self._list_raw_targets()
+            if remaining:
+                self._active_target_id = str(remaining[0]["id"])
+                if self._screencast_subscribers > 0:
+                    self._ensure_cdp(self._active_target_id)
+            else:
+                self._active_target_id = ""
+            return self.status()
+
+    def navigate(self, url: str, target_id: Optional[str] = None) -> Dict[str, Any]:
+        norm = _normalize_url(url)
+        conn, tid = self._ensure_cdp(target_id)
+        conn.call("Page.navigate", {"url": norm}, timeout=15.0)
+        return {"ok": True, "url": norm, "target_id": tid}
+
+    def history(self, action: str, target_id: Optional[str] = None) -> Dict[str, Any]:
+        conn, tid = self._ensure_cdp(target_id)
+        if action == "reload":
+            conn.call("Page.reload", {"ignoreCache": False}, timeout=10.0)
+            return {"ok": True, "action": action, "target_id": tid}
+        hist = conn.call("Page.getNavigationHistory", timeout=5.0)
+        idx = int(hist.get("currentIndex") or 0)
+        entries = hist.get("entries") or []
+        next_idx = idx - 1 if action == "back" else idx + 1
+        if 0 <= next_idx < len(entries):
+            conn.call("Page.navigateToHistoryEntry", {"entryId": entries[next_idx]["id"]}, timeout=10.0)
+        return {"ok": True, "action": action, "target_id": tid}
+
+    def set_viewport(self, width: int, height: int, mobile: bool = False, target_id: Optional[str] = None) -> Dict[str, Any]:
+        w = max(320, min(2560, int(width)))
+        h = max(320, min(1600, int(height)))
+        with self._lock:
+            self._viewport = (w, h, bool(mobile))
+            conn, tid = self._ensure_cdp(target_id)
+            conn.call("Emulation.setDeviceMetricsOverride", {
+                "width": w, "height": h, "deviceScaleFactor": 1, "mobile": bool(mobile),
+            }, timeout=5.0)
+            if self._screencast_active:
+                self._stop_screencast_locked()
+                self._start_screencast_locked()
+        return {"ok": True, "width": w, "height": h, "mobile": bool(mobile), "target_id": tid}
+
+    def eval_js(self, expression: str, target_id: Optional[str] = None) -> Any:
+        conn, _tid = self._ensure_cdp(target_id)
+        res = conn.call("Runtime.evaluate", {
+            "expression": expression,
+            "returnByValue": True,
+            "awaitPromise": True,
+        }, timeout=15.0)
+        if res.get("exceptionDetails"):
+            detail = (res["exceptionDetails"].get("exception") or {}).get("description") or res["exceptionDetails"].get("text")
+            raise RuntimeError(str(detail or "JavaScript evaluation error"))
+        return (res.get("result") or {}).get("value")
+
+    def snapshot(self, target_id: Optional[str] = None) -> Dict[str, Any]:
+        data = self.eval_js(_SNAPSHOT_JS, target_id) or {}
+        elems = data.get("elements") or []
+        lines = [f"Page: {data.get('title') or '(untitled)'} — {data.get('url') or ''}"]
+        if elems:
+            lines.append("Interactive elements:")
+            for el in elems:
+                label = el.get("name") or ""
+                extra = f' value="{el["value"]}"' if el.get("value") else ""
+                href = f' -> {el["href"]}' if el.get("href") else ""
+                dis = " [disabled]" if el.get("disabled") else ""
+                lines.append(f'[@{el["ref"]}] {el["role"]} "{label}"{extra}{href}{dis}')
+        else:
+            lines.append("(No visible interactive elements found.)")
+        text = str(data.get("text") or "").strip()
+        if text:
+            lines.append("\nVisible text:\n" + text[:2500])
+        data["formatted"] = "\n".join(lines)
+        return data
+
+    def _resolve_element_center(self, ref: str = "", selector: str = "", target_id: Optional[str] = None) -> Tuple[float, float, Dict[str, Any]]:
+        clean_ref = str(ref or "").strip().lstrip("@")
+        if clean_ref:
+            js_sel = f'[data-tui-ref="{clean_ref}"]'
+        elif selector:
+            js_sel = str(selector)
+        else:
+            raise ValueError("Provide a ref (e.g. @e1) or CSS selector.")
+        expr = f"""(() => {{
+          const el = document.querySelector({json.dumps(js_sel)});
+          if (!el) return null;
+          el.scrollIntoView({{ block: 'center', inline: 'center' }});
+          const r = el.getBoundingClientRect();
+          return {{ x: r.x + r.width / 2, y: r.y + r.height / 2, tag: el.tagName.toLowerCase(), selector: {json.dumps(js_sel)} }};
+        }})()"""
+        info = self.eval_js(expr, target_id)
+        if not info:
+            raise LookupError(f"Element not found: {ref or selector}")
+        return float(info["x"]), float(info["y"]), info
+
+    def click(self, ref: str = "", selector: str = "", x: Optional[float] = None, y: Optional[float] = None, target_id: Optional[str] = None) -> Dict[str, Any]:
+        conn, tid = self._ensure_cdp(target_id)
+        if x is not None and y is not None and not ref and not selector:
+            cx, cy, info = float(x), float(y), {"x": float(x), "y": float(y)}
+        else:
+            cx, cy, info = self._resolve_element_center(ref=ref, selector=selector, target_id=tid)
+        for ev_type in ("mousePressed", "mouseReleased"):
+            conn.call("Input.dispatchMouseEvent", {
+                "type": ev_type, "x": cx, "y": cy, "button": "left", "clickCount": 1,
+            }, timeout=5.0)
+        return {"ok": True, "clicked": info, "target_id": tid}
+
+    def type_text(self, text: str, ref: str = "", selector: str = "", clear: bool = False, submit: bool = False, target_id: Optional[str] = None) -> Dict[str, Any]:
+        conn, tid = self._ensure_cdp(target_id)
+        if ref or selector:
+            clean_ref = str(ref or "").strip().lstrip("@")
+            js_sel = f'[data-tui-ref="{clean_ref}"]' if clean_ref else str(selector)
+            ok = self.eval_js(f"""(() => {{
+              const el = document.querySelector({json.dumps(js_sel)});
+              if (!el) return false;
+              el.scrollIntoView({{ block: 'center' }});
+              el.focus();
+              if ({'true' if clear else 'false'} && 'value' in el) {{
+                el.value = '';
+                el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+              }}
+              return true;
+            }})()""", tid)
+            if not ok:
+                raise LookupError(f"Element not found: {ref or selector}")
+        if text:
+            conn.call("Input.insertText", {"text": str(text)}, timeout=8.0)
+        if submit:
+            for ev_type in ("keyDown", "keyUp"):
+                conn.call("Input.dispatchKeyEvent", {
+                    "type": ev_type, "key": "Enter", "code": "Enter",
+                    "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13,
+                    **({"text": "\r"} if ev_type == "keyDown" else {}),
+                }, timeout=5.0)
+        return {"ok": True, "target_id": tid}
+
+    def select_option(self, value: str, ref: str = "", selector: str = "", target_id: Optional[str] = None) -> Dict[str, Any]:
+        clean_ref = str(ref or "").strip().lstrip("@")
+        js_sel = f'[data-tui-ref="{clean_ref}"]' if clean_ref else str(selector)
+        if not js_sel:
+            raise ValueError("Provide a ref or CSS selector.")
+        ok = self.eval_js(f"""(() => {{
+          const el = document.querySelector({json.dumps(js_sel)});
+          if (!el || el.tagName.toLowerCase() !== 'select') return false;
+          const wanted = {json.dumps(str(value))};
+          const opt = [...el.options].find(o => o.value === wanted || o.text.trim().toLowerCase() === wanted.toLowerCase());
+          el.value = opt ? opt.value : wanted;
+          el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+          el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+          return true;
+        }})()""", target_id)
+        if not ok:
+            raise LookupError(f"Select element not found: {ref or selector}")
+        return {"ok": True}
+
+    def dispatch_mouse(self, payload: Dict[str, Any], target_id: Optional[str] = None) -> None:
+        conn, _tid = self._ensure_cdp(target_id)
+        ev_type = str(payload.get("type") or "mousePressed")
+        params: Dict[str, Any] = {
+            "type": ev_type,
+            "x": float(payload.get("x") or 0),
+            "y": float(payload.get("y") or 0),
+        }
+        if ev_type == "mouseWheel":
+            params["deltaX"] = float(payload.get("deltaX") or 0)
+            params["deltaY"] = float(payload.get("deltaY") or 0)
+        else:
+            params["button"] = str(payload.get("button") or "left")
+            params["clickCount"] = int(payload.get("clickCount") or 1)
+            params["modifiers"] = int(payload.get("modifiers") or 0)
+        conn.call("Input.dispatchMouseEvent", params, timeout=4.0)
+
+    def dispatch_key(self, payload: Dict[str, Any], target_id: Optional[str] = None) -> None:
+        conn, _tid = self._ensure_cdp(target_id)
+        if payload.get("insertText"):
+            conn.call("Input.insertText", {"text": str(payload["insertText"])}, timeout=4.0)
+            return
+        ev_type = str(payload.get("type") or "keyDown")
+        params: Dict[str, Any] = {"type": ev_type}
+        for k in ("key", "code", "text"):
+            if payload.get(k) is not None:
+                params[k] = str(payload[k])
+        if payload.get("keyCode"):
+            kc = int(payload["keyCode"])
+            params["windowsVirtualKeyCode"] = kc
+            params["nativeVirtualKeyCode"] = kc
+        if payload.get("modifiers"):
+            params["modifiers"] = int(payload["modifiers"])
+        conn.call("Input.dispatchKeyEvent", params, timeout=4.0)
+
+    def screenshot(
+        self,
+        target_id: Optional[str] = None,
+        fmt: str = "png",
+        clip: Optional[Dict[str, Any]] = None,
+        save: bool = False,
+        label: str = "browser",
+    ) -> Dict[str, Any]:
+        conn, tid = self._ensure_cdp(target_id)
+        clean_fmt = "jpeg" if fmt == "jpeg" else "png"
+        params: Dict[str, Any] = {"format": clean_fmt}
+        if clean_fmt == "jpeg":
+            params["quality"] = 85
+        if isinstance(clip, dict) and clip.get("width", 0) > 2 and clip.get("height", 0) > 2:
+            params["clip"] = {
+                "x": max(0, float(clip.get("x") or 0)),
+                "y": max(0, float(clip.get("y") or 0)),
+                "width": float(clip["width"]),
+                "height": float(clip["height"]),
+                "scale": 1,
+            }
+        res = conn.call("Page.captureScreenshot", params, timeout=12.0)
+        b64 = str(res.get("data") or "")
+        if save and b64:
+            CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+            safe_lbl = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("_") or "browser"
+            fname = f"{int(time.time())}_{uuid.uuid4().hex[:6]}_{safe_lbl}.{clean_fmt}"
+            dest = CHAT_UPLOADS_DIR / fname
+            raw = base64.b64decode(b64)
+            dest.write_bytes(raw)
+            return {
+                "target_id": tid,
+                "attachment": {
+                    "type": "image",
+                    "name": f"{safe_lbl}.{clean_fmt}",
+                    "url": f"/api/chat/uploads/{fname}",
+                    "path": str(dest),
+                    "mime": f"image/{clean_fmt}",
+                    "size": len(raw),
+                },
+            }
+        return {"target_id": tid, "format": clean_fmt, "mime": f"image/{clean_fmt}", "data": b64}
+
+    def inspect_point(self, x: float, y: float, target_id: Optional[str] = None) -> Dict[str, Any]:
+        expr = _INSPECT_POINT_JS_TMPL.replace("__X__", repr(float(x))).replace("__Y__", repr(float(y)))
+        info = self.eval_js(expr, target_id)
+        if not info:
+            raise LookupError("No element found at that position.")
+        att = None
+        rect = info.get("rect") or {}
+        if rect.get("width", 0) >= 8 and rect.get("height", 0) >= 8:
+            try:
+                clip = {
+                    "x": max(0, rect["x"] - 8),
+                    "y": max(0, rect["y"] - 8),
+                    "width": min(self._viewport[0], rect["width"] + 16),
+                    "height": min(self._viewport[1], rect["height"] + 16),
+                }
+                shot = self.screenshot(target_id=target_id, fmt="png", clip=clip, save=True, label="element")
+                att = shot.get("attachment")
+            except Exception:
+                att = None
+        tid = target_id or self._active_target_id
+        recent_errors = [l for l in self._console_logs.get(tid, []) if l.get("level") == "error"][-5:]
+        return {"element": info, "attachment": att, "recent_errors": recent_errors}
+
+    def get_console(self, target_id: Optional[str] = None, clear: bool = False) -> List[Dict[str, Any]]:
+        tid = target_id or self._active_target_id
+        items = list(self._console_logs.get(tid, []))
+        if clear and tid in self._console_logs:
+            self._console_logs[tid] = []
+        return items
+
+    def get_network(self, target_id: Optional[str] = None, clear: bool = False) -> List[Dict[str, Any]]:
+        tid = target_id or self._active_target_id
+        items = list(self._network_logs.get(tid, []))
+        if clear and tid in self._network_logs:
+            self._network_logs[tid] = []
+        return items
+
+    def stream_screencast(self, target_id: Optional[str] = None) -> Generator[str, None, None]:
+        with self._lock:
+            self._screencast_subscribers += 1
+            try:
+                self._ensure_cdp(target_id)
+                self._start_screencast_locked()
+            except Exception as exc:
+                self._screencast_subscribers = max(0, self._screencast_subscribers - 1)
+                yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+                return
+
+        last_seq = 0
+        last_meta_at = 0.0
+        try:
+            # Push one initial frame immediately so the canvas isn't blank while waiting for DOM repaint
+            try:
+                shot = self.screenshot(target_id=target_id, fmt="jpeg")
+                init_payload = {
+                    "data": shot["data"],
+                    "width": self._viewport[0],
+                    "height": self._viewport[1],
+                    "target_id": shot["target_id"],
+                }
+                yield f"event: frame\ndata: {json.dumps(init_payload)}\n\n"
+            except Exception:
+                pass
+
+            while True:
+                now = time.monotonic()
+                if now - last_meta_at >= 1.2:
+                    st = self.status()
+                    yield f"event: state\ndata: {json.dumps({'status': st, 'tabs': self.tabs()})}\n\n"
+                    last_meta_at = now
+                with self._screencast_cond:
+                    if self._latest_frame and self._latest_frame["seq"] > last_seq:
+                        frame = self._latest_frame
+                        last_seq = frame["seq"]
+                    else:
+                        self._screencast_cond.wait(timeout=0.8)
+                        frame = self._latest_frame if (self._latest_frame and self._latest_frame["seq"] > last_seq) else None
+                        if frame:
+                            last_seq = frame["seq"]
+                if frame:
+                    yield f"event: frame\ndata: {json.dumps(frame)}\n\n"
+        finally:
+            with self._lock:
+                self._screencast_subscribers = max(0, self._screencast_subscribers - 1)
+                if self._screencast_subscribers == 0:
+                    self._stop_screencast_locked()
+
+
+_MANAGER = BrowserManager()
+
+
+# ---------------------------------------------------------------------------
+# Flask routes (/api/browser/*)
+# ---------------------------------------------------------------------------
+
+def _err(exc: Exception, code: int = 500):
+    return jsonify({"error": str(exc)}), code
+
+
+@browser_bp.route("/api/browser/status", methods=["GET"])
+def api_browser_status():
+    return jsonify({"status": _MANAGER.status(), "tabs": _MANAGER.tabs()})
+
+
+@browser_bp.route("/api/browser/launch", methods=["POST"])
+def api_browser_launch():
+    data = request.get_json(silent=True) or {}
+    try:
+        st = _MANAGER.launch(headless=bool(data.get("headless", True)), url=str(data.get("url") or "about:blank"))
+        return jsonify({"status": st, "tabs": _MANAGER.tabs()})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/stop", methods=["POST"])
+def api_browser_stop():
+    _MANAGER.stop()
+    return jsonify({"ok": True, "status": _MANAGER.status()})
+
+
+@browser_bp.route("/api/browser/tabs", methods=["GET"])
+def api_browser_tabs():
+    return jsonify({"tabs": _MANAGER.tabs(), "status": _MANAGER.status()})
+
+
+@browser_bp.route("/api/browser/tabs/new", methods=["POST"])
+def api_browser_tab_new():
+    data = request.get_json(silent=True) or {}
+    try:
+        st = _MANAGER.new_tab(str(data.get("url") or "about:blank"))
+        return jsonify({"status": st, "tabs": _MANAGER.tabs()})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/tabs/<target_id>/activate", methods=["POST"])
+def api_browser_tab_activate(target_id: str):
+    try:
+        st = _MANAGER.activate_tab(target_id)
+        return jsonify({"status": st, "tabs": _MANAGER.tabs()})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/tabs/<target_id>", methods=["DELETE"])
+def api_browser_tab_close(target_id: str):
+    try:
+        st = _MANAGER.close_tab(target_id)
+        return jsonify({"status": st, "tabs": _MANAGER.tabs()})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/navigate", methods=["POST"])
+def api_browser_navigate():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = _MANAGER.navigate(str(data.get("url") or "about:blank"), data.get("target_id"))
+        return jsonify({**res, "tabs": _MANAGER.tabs(), "status": _MANAGER.status()})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/history", methods=["POST"])
+def api_browser_history():
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "reload")
+    if action not in {"back", "forward", "reload"}:
+        return jsonify({"error": "Invalid action"}), 400
+    try:
+        return jsonify(_MANAGER.history(action, data.get("target_id")))
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/viewport", methods=["POST"])
+def api_browser_viewport():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_MANAGER.set_viewport(
+            width=int(data.get("width") or 1280),
+            height=int(data.get("height") or 820),
+            mobile=bool(data.get("mobile", False)),
+            target_id=data.get("target_id"),
+        ))
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/snapshot", methods=["GET"])
+def api_browser_snapshot():
+    try:
+        return jsonify(_MANAGER.snapshot(request.args.get("target_id") or None))
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/click", methods=["POST"])
+def api_browser_click():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_MANAGER.click(
+            ref=str(data.get("ref") or ""),
+            selector=str(data.get("selector") or ""),
+            x=data.get("x"),
+            y=data.get("y"),
+            target_id=data.get("target_id"),
+        ))
+    except LookupError as exc:
+        return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/type", methods=["POST"])
+def api_browser_type():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_MANAGER.type_text(
+            text=str(data.get("text") or ""),
+            ref=str(data.get("ref") or ""),
+            selector=str(data.get("selector") or ""),
+            clear=bool(data.get("clear", False)),
+            submit=bool(data.get("submit", False)),
+            target_id=data.get("target_id"),
+        ))
+    except LookupError as exc:
+        return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/select", methods=["POST"])
+def api_browser_select():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_MANAGER.select_option(
+            value=str(data.get("value") or ""),
+            ref=str(data.get("ref") or ""),
+            selector=str(data.get("selector") or ""),
+            target_id=data.get("target_id"),
+        ))
+    except LookupError as exc:
+        return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/eval", methods=["POST"])
+def api_browser_eval():
+    data = request.get_json(silent=True) or {}
+    expr = str(data.get("expression") or "").strip()
+    if not expr:
+        return jsonify({"error": "expression is required"}), 400
+    try:
+        return jsonify({"ok": True, "result": _MANAGER.eval_js(expr, data.get("target_id"))})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/screenshot", methods=["GET", "POST"])
+def api_browser_screenshot():
+    data = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    target_id = data.get("target_id") or request.args.get("target_id") or None
+    fmt = str(data.get("format") or request.args.get("format") or "png")
+    save = bool(data.get("save")) or request.args.get("save") in {"1", "true"}
+    label = str(data.get("label") or request.args.get("label") or "browser")
+    try:
+        return jsonify(_MANAGER.screenshot(target_id=target_id, fmt=fmt, clip=data.get("clip"), save=save, label=label))
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/inspect-point", methods=["POST"])
+def api_browser_inspect_point():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(_MANAGER.inspect_point(
+            x=float(data.get("x") or 0),
+            y=float(data.get("y") or 0),
+            target_id=data.get("target_id"),
+        ))
+    except LookupError as exc:
+        return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/console", methods=["GET"])
+def api_browser_console():
+    clear = request.args.get("clear") in {"1", "true"}
+    return jsonify({"logs": _MANAGER.get_console(request.args.get("target_id") or None, clear=clear)})
+
+
+@browser_bp.route("/api/browser/network", methods=["GET"])
+def api_browser_network():
+    clear = request.args.get("clear") in {"1", "true"}
+    return jsonify({"errors": _MANAGER.get_network(request.args.get("target_id") or None, clear=clear)})
+
+
+@browser_bp.route("/api/browser/input/mouse", methods=["POST"])
+def api_browser_input_mouse():
+    data = request.get_json(silent=True) or {}
+    try:
+        _MANAGER.dispatch_mouse(data, data.get("target_id"))
+        return jsonify({"ok": True})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/input/key", methods=["POST"])
+def api_browser_input_key():
+    data = request.get_json(silent=True) or {}
+    try:
+        _MANAGER.dispatch_key(data, data.get("target_id"))
+        return jsonify({"ok": True})
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/dev-ports", methods=["GET"])
+def api_browser_dev_ports():
+    return jsonify({"ports": _detect_local_dev_ports()})
+
+
+@browser_bp.route("/api/browser/stream", methods=["GET"])
+def api_browser_stream():
+    target_id = request.args.get("target_id") or None
+    return Response(
+        stream_with_context(_MANAGER.stream_screencast(target_id=target_id)),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )

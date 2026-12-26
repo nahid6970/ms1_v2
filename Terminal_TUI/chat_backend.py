@@ -1379,8 +1379,14 @@ def _run_codex_app_server_turn(
         wait_for_id(init_id, timeout=20.0)
         send({"method": "initialized", "params": {}})
 
-        # Build developer instructions with active skills
+        # Build developer instructions with active skills + shared browser bridge hint
         dev_parts: List[str] = []
+        if access_mode != "read":
+            dev_parts.append(
+                f"Shared live browser CLI: `python \"{BASE_DIR / 'tui_browser.py'}\" "
+                "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`. "
+                "It shares the exact live Chromium tab shown in Terminal TUI's Browser panel."
+            )
         if skill_blocks:
             for sk in skill_blocks:
                 dev_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
@@ -2454,6 +2460,11 @@ def _run_kiro_acp_turn(
 
         # Build ACP prompt content blocks.
         prompt_parts: List[str] = []
+        if not loaded_existing and access_mode != "read":
+            prompt_parts.append(
+                f"[Shared live browser CLI: `python \"{BASE_DIR / 'tui_browser.py'}\" "
+                "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`]"
+            )
         if not loaded_existing and len(chat.get("messages") or []) > 2:
             prior_lines: List[str] = []
             if chat.get("summary"):
@@ -2712,6 +2723,12 @@ def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], ski
     ]
     if chat.get("access_mode") == "read":
         parts.append("Access mode: READ-ONLY. Do not modify files or execute destructive commands.")
+    if chat.get("access_mode") != "read":
+        parts.append(
+            f"Shared live browser CLI: `python \"{BASE_DIR / 'tui_browser.py'}\" "
+            "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`. "
+            "It controls the exact same browser tab shown in Terminal TUI's right-side Browser panel."
+        )
     if chat.get("summary"):
         parts.append(f"Conversation summary so far:\n{chat['summary']}")
     for sk in skill_blocks:

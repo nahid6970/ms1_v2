@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Attach Conversation Threads as Chat Context
+- Added thread references to the composer, including attaching a thread from its context menu and pasting copied thread-reference links; references can target chats in other projects.
+- Preserve references in queued, edited, and retried messages. Save compact references with user messages and provide hydrated transcripts to the model across providers.
+- Show attached thread chips and message references with controls to open the source conversation.
+
 ## [2026-12-26] - Custom Delete Confirmation Dialog
 - Replaced native browser `confirm()` dialog with a custom styled modal for conversation deletion.
 - Added smooth fade-in and slide-up animations, glassmorphism backdrop blur effect, warning icon, and clear visual hierarchy.

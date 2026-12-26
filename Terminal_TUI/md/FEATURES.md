@@ -438,3 +438,5 @@ Right-click the same folder button to open the active project folder in Windows 
 
 **Self-contained bridge:** gemini_live_bridge.mjs is launched by pp.py, listens on 127.0.0.1:18766, and reads the API key from GEMINI_LIVE_CONFIG_PATH (defaulting to the existing local Gemini Live config). Install the declared Node dependencies from the project root with 
 pm install before using dictation.
+
+- **Conversation thread references:** Attach other conversation threads from the thread context menu or by pasting copied thread-reference links, including threads in other projects. Their transcripts are hydrated as model context across providers, while compact references are saved with messages and preserved through queued sends, edits, and retries. Thread chips and message references open the source conversation.
