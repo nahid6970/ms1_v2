@@ -1,4 +1,13 @@
 # Recent Development Log
+## [2026-12-26] - Chat Summary Threads and Fork Navigation
+
+- Added a configurable provider/model for chat summarization, routed Gemini, Codex, Pi, and Kiro summaries through their matching providers, and added an inline progress indicator.
+- Summarizing now creates a new chat containing the generated summary and opens it, preserving the source conversation.
+- Added a compact fork-origin button in the chat toolbar that opens the source conversation; summary threads link back to the source too.
+- Rendered summaries in the conversation timeline and refined the summary card and toolbar icon sizing.
+
+**Files Modified:** `templates/index.html`, `static/chat.js`, `static/chat.css`, `chat_backend.py`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`.
+
 ## [2026-12-26] - Smooth Workspace Restore and Switching Motion
 
 - Replaced the heavy dim-and-blur workspace switch effect with a lighter, faster transition.

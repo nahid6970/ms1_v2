@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-26] - Show and Navigate Chat Summaries and Forks
+**Problem:** Chat summaries were not visible in the conversation, summary generation always used the Gemini proxy, and forked chats lacked a compact way to return to their source.
+**Root Cause:** Summary rendering and provider routing were missing from the chat view; summary creation did not create a navigable thread; fork metadata was not displayed in the toolbar.
+**Solution:** Added a summary provider/model setting with provider-aware generation and progress feedback. Summarizing creates a new thread with the summary as its first assistant message and source metadata. Added a compact fork icon that opens the original thread, and rendered the same origin link for regular forks.
+**Files Modified:** `templates/index.html`, `static/chat.js`, `static/chat.css`, `chat_backend.py`
+
 ## [2026-12-26] - Smooth Workspace Restore and Switching Motion
 **Problem:** Refreshing the page or switching workspaces left the terminal UI feeling abrupt and visually muddy.
 **Root Cause:** Workspace switching dimmed and blurred the whole terminal content, then removed the effect abruptly after asynchronous session restoration.
