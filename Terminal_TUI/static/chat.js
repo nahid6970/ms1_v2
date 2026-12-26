@@ -1479,6 +1479,7 @@
         _liveTimerId = setInterval(() => {
             const run = getActiveRun(state.project, state.activeChat?.id);
             if (!run) {
+                document.querySelectorAll('.tchat-meta-spin').forEach(node => node.remove());
                 clearInterval(_liveTimerId);
                 _liveTimerId = null;
                 return;
@@ -1653,7 +1654,7 @@
         const chatIsRunning = isChatStreaming(state.project, state.activeChat?.id);
         const activeRun = chatIsRunning ? getActiveRun(state.project, state.activeChat?.id) : null;
         const isLiveMsg = Boolean(activeRun && activeRun.liveAssistant?.id && activeRun.liveAssistant.id === m.id);
-        const isMsgRunning = Boolean(chatIsRunning && (m.in_progress || isLiveMsg));
+        const isMsgRunning = Boolean(chatIsRunning && !m.finished_at && !m.stopped && !m.interrupted && !m.error && (m.in_progress || isLiveMsg));
         const statusHtml = isMsgRunning && m.status_text
             ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
             : '';
@@ -2114,7 +2115,10 @@
                 if (state.activeRuns.get(runKey) === runState) {
                     state.activeRuns.delete(runKey);
                 }
-                if (isRunChatVisible()) updateComposerMeta();
+                if (isRunChatVisible()) {
+                    updateComposerMeta();
+                    renderActiveChat(true);
+                }
                 await refreshRunningChat(false);
                 if (isRunChatVisible()) renderActiveChat(true);
                 refreshThreadListOnly();
@@ -2338,7 +2342,10 @@
             if (runKey && state.activeRuns.get(runKey) === runState) {
                 state.activeRuns.delete(runKey);
             }
-            if (isRunChatVisible()) updateComposerMeta();
+            if (isRunChatVisible()) {
+                updateComposerMeta();
+                renderActiveChat(true);
+            }
             await refreshRunningChat(false);
             if (isRunChatVisible()) renderActiveChat(true);
             refreshThreadListOnly();
