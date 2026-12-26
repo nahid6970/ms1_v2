@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-26] - Configure Local Gemini Live Dictation Bridge
+- Added a gitignored `gemini_live_config.json` for the Live API key and a checked-in example config template.
+- Documented that the Node bridge starts with Terminal TUI and waits idle on localhost until the mic connects.
+
 ## [2026-12-26] - Add Gemini Live Dictation to Integrated Chat
 - Added a mic toggle before the chat send button. It streams microphone audio to the existing local Gemini Live bridge, appends input transcription to the composer, and persists dictated text through chat draft autosave.
 - Added a pulsing recording state and cleanup for microphone tracks, audio nodes, and the Live WebSocket when recording stops.

@@ -1,9 +1,9 @@
 # Feature Specifications
 
 ## Gemini Live chat dictation
-**Status:** ✅ Implemented; requires the separate Gemini Live bridge at `127.0.0.1:18766` and browser microphone permission.
+**Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.
 **Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.
-**Implementation:** `templates/index.html` (`#tchat-live-mic-btn`), `static/chat.js` (WebSocket `/live` connection, 16 kHz PCM capture, transcript insertion and cleanup), and `static/chat.css` (recording indicator). Start the Gemini Live bridge before recording. Refresh the browser after frontend changes.
+**Implementation:** `templates/index.html` (`#tchat-live-mic-btn`), `static/chat.js` (WebSocket `/live` connection, 16 kHz PCM capture, transcript insertion and cleanup), `gemini_live_bridge.mjs`, and `static/chat.css` (recording indicator). The app starts the lightweight Node bridge at startup; it listens locally on `127.0.0.1:18766` and waits idle until a mic connection. Copy `gemini_live_config.example.json` to the gitignored `gemini_live_config.json` and set `api_key`; `GEMINI_LIVE_CONFIG_PATH` can override the config path. Run `npm install` from the project root to install bridge dependencies. Refresh the browser after frontend changes.
 
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete
