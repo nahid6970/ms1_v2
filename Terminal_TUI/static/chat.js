@@ -1961,10 +1961,15 @@
     async function summarizeActiveChat() {
         if (!state.project || !state.activeChat) return;
         const btn = $('tchat-summ-btn');
-        const status = $('tchat-active-title');
+        const msgEl = $('tchat-messages');
         if (btn?.disabled) return;
         if (btn) { btn.disabled = true; btn.classList.add('busy'); btn.title = 'Summarizing…'; }
-        if (status) status.textContent = 'Summarizing with ' + (state.titleModel || state.selectedModel || 'selected model') + '…';
+        const statusId = 'tchat-summary-status';
+        if (msgEl) {
+            $(statusId)?.remove();
+            msgEl.insertAdjacentHTML('beforeend', `<div class="tchat-summary-progress" id="${statusId}" role="status"><span class="tchat-summary-progress-spinner" aria-hidden="true"></span>Summarizing with ${escHtml(state.summaryModel || state.titleModel || state.selectedModel || 'selected model')}…</div>`);
+            msgEl.scrollTop = msgEl.scrollHeight;
+        }
         try {
             const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/summarize`, {
                 method: 'POST',
@@ -1975,11 +1980,13 @@
             if (!res.ok) throw new Error(data.error || 'Summarize failed');
             state.activeChat = data.chat;
             renderActiveChat();
+            const updatedMessages = $('tchat-messages');
+            if (updatedMessages) updatedMessages.scrollTop = updatedMessages.scrollHeight;
         } catch (err) {
             alert(err.message || 'Could not summarize chat');
         } finally {
             if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.title = 'Summarize older messages'; }
-            if (status) status.textContent = state.activeChat?.title || 'Chat';
+            $(statusId)?.remove();
         }
     }
 

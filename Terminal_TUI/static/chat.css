@@ -371,8 +371,7 @@ body.tui-chat-open #terminal-wrapper {
     flex: 0 0 auto;
     margin: 12px 0 18px;
     padding: 10px 12px;
-    max-height: 30vh;
-    overflow: auto;
+    overflow: visible;
     border: 1px solid rgba(59,130,246,.24);
     border-left: 2px solid rgba(59,130,246,.65);
     border-radius: 8px;
@@ -394,6 +393,28 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-summary-content > :first-child { margin-top: 0; }
 .tchat-summary-content > :last-child { margin-bottom: 0; }
+.tchat-summary-progress {
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px auto;
+    padding: 8px 12px;
+    border: 1px solid rgba(16,185,129,.3);
+    border-radius: 999px;
+    background: rgba(16,185,129,.08);
+    color: var(--text-primary);
+    font-size: .74rem;
+}
+.tchat-summary-progress-spinner {
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(52,211,153,.25);
+    border-top-color: #34d399;
+    border-radius: 50%;
+    animation: tchat-summary-spin .8s linear infinite;
+}
+@keyframes tchat-summary-spin { to { transform: rotate(360deg); } }
 
 .tchat-topbar-left {
     display: flex;
