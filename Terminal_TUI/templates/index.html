@@ -5399,6 +5399,18 @@
                         </div>
                     </div>
                     <div class="settings-card" style="margin-top:14px;">
+                        <div style="font-weight:650;margin-bottom:8px;">Chat summarization</div>
+                        <p style="color:var(--text-secondary);font-size:.78rem;margin:0 0 10px;">Choose the provider and model used to summarize older messages.</p>
+                        <div class="settings-grid-2">
+                            <label data-setting-item style="display:flex;flex-direction:column;gap:5px;color:var(--text-secondary);font-size:.76rem;">Provider
+                                <select id="chat-summary-provider" class="form-input" aria-label="Summary provider"></select>
+                            </label>
+                            <label data-setting-item style="display:flex;flex-direction:column;gap:5px;color:var(--text-secondary);font-size:.76rem;">Model
+                                <select id="chat-summary-model" class="form-input" aria-label="Summary model"></select>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="settings-card" style="margin-top:14px;">
                         <div style="font-weight:650;margin-bottom:8px;">Pi recovery</div>
                         <label class="settings-check" data-setting-item><input type="checkbox" id="chat-pi-auto-continue-truncated"><span>Auto-continue after truncated or malformed responses</span></label>
                         <label class="settings-check" data-setting-item><input type="checkbox" id="chat-pi-auto-continue-overload"><span>Auto-continue after temporary overload (503)</span></label>

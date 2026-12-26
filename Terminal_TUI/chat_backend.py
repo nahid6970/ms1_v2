@@ -54,6 +54,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
     "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True},
     "title_model": "",
+    "summary_model": "",
     "pi_auto_continue_truncated": False,
     "pi_auto_continue_overload": False,
     "max_tool_loops": 15,
@@ -228,6 +229,8 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
             elif k in ("default_model", "system_prompt"):
                 raw[k] = str(v)
             elif k == "title_model":
+                raw[k] = str(v).strip()[:240]
+            elif k == "summary_model":
                 raw[k] = str(v).strip()[:240]
         _atomic_write_json(CHAT_CONFIG_FILE, raw)
     return _load_chat_config()
@@ -3032,19 +3035,11 @@ def api_chat_summarize(project: str, chat_id: str):
         return jsonify({"error": "Nothing to summarize yet"}), 400
 
     cfg = _load_chat_config()
-    get_proxy = _DEPS.get("get_gemini_proxy_config")
-    ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
-    if not get_proxy:
-        return jsonify({"error": "Gemini proxy helper not configured"}), 500
-    proxy_url, proxy_key, proxy_enabled = get_proxy()
-    if not proxy_enabled:
-        return jsonify({"error": "Gemini proxy is disabled"}), 503
-    if ensure_proxy:
-        ensure_proxy()
-
-    model = str((request.get_json(silent=True) or {}).get("model") or chat.get("model") or cfg["default_model"])
-    if model.lower().startswith("codex:"):
-        model = cfg["default_model"]
+    data = request.get_json(silent=True) or {}
+    model = str(data.get("model") or cfg.get("summary_model") or cfg["default_model"]).strip()
+    provider = _provider_for_model(model)
+    if not cfg["enabled_providers"].get(provider, True):
+        return jsonify({"error": f"{provider.title()} is disabled in Chat Providers settings."}), 400
 
     transcript_parts = []
     if chat.get("summary"):
@@ -3060,11 +3055,39 @@ def api_chat_summarize(project: str, chat_id: str):
         + "\n\n".join(transcript_parts)
     )
     try:
-        url = f"{proxy_url}/v1beta/models/{quote(model, safe='')}:generateContent"
-        resp = requests.post(url, params={"key": proxy_key}, json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]}, timeout=90)
-        resp.raise_for_status()
-        parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-        summary_text = "".join(str(p.get("text") or "") for p in parts).strip()
+        if provider == "gemini":
+            get_proxy = _DEPS.get("get_gemini_proxy_config")
+            ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
+            if not get_proxy:
+                raise RuntimeError("Gemini proxy helper not configured")
+            proxy_url, proxy_key, proxy_enabled = get_proxy()
+            if not proxy_enabled:
+                raise RuntimeError("Gemini proxy is disabled")
+            if ensure_proxy:
+                running, proxy_status = ensure_proxy()
+                if not running:
+                    raise RuntimeError(f"Gemini proxy unavailable: {proxy_status}")
+            url = f"{proxy_url}/v1beta/models/{quote(model, safe='')}:generateContent"
+            resp = requests.post(url, params={"key": proxy_key}, json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]}, timeout=35)
+            resp.raise_for_status()
+            parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            summary_text = "".join(str(p.get("text") or "") for p in parts).strip()
+        else:
+            dummy_chat = {"id": f"summary_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model, "messages": [], "summary": "", "codex_thread_id": "", "pi_session_id": "", "kiro_session_id": "", "effort": "low", "access_mode": "read", "enabled_tools": []}
+            assistant_msg = {"content": "", "tool_calls": [], "segments": []}
+            cancel_event = threading.Event()
+            run_state = {"cancel": cancel_event, "approvals": {}, "allow_all": False}
+            checkpoint = lambda force=False: None
+            status_event = lambda text: ""
+            if provider == "codex":
+                generator = _run_codex_app_server_turn(chat=dummy_chat, assistant_msg=assistant_msg, model_id=model.split(":", 1)[1], effort="low", access_mode="read", cwd=proj["path"], user_text=prompt, attachments=[], skill_blocks=[], codex_account_id=str(data.get("codexAccountId") or ""), run_id=dummy_chat["id"], run_state=run_state, cancel_event=cancel_event, checkpoint=checkpoint, status_event=status_event, save_chat_fn=lambda _chat: None)
+            elif provider == "kiro":
+                generator = _run_kiro_acp_turn(chat=dummy_chat, assistant_msg=assistant_msg, model_id=model.split(":", 1)[1], effort="low", access_mode="read", cwd=proj["path"], user_text=prompt, attachments=[], skill_blocks=[], run_id=dummy_chat["id"], run_state=run_state, cancel_event=cancel_event, checkpoint=checkpoint, status_event=status_event, save_chat_fn=lambda _chat: None)
+            else:
+                generator = _run_pi_rpc_turn(chat=dummy_chat, assistant_msg=assistant_msg, model_ref=model.split(":", 1)[1], effort="low", access_mode="read", cwd=proj["path"], user_text=prompt, attachments=[], system_instruction="Return a concise technical summary only.", auto_continue_truncated=False, auto_continue_overload=False, run_id=dummy_chat["id"], run_state=run_state, cancel_event=cancel_event, checkpoint=checkpoint, status_event=status_event)
+            for _event in generator:
+                pass
+            summary_text = str(assistant_msg.get("content") or "").strip()
         if not summary_text:
             return jsonify({"error": "Model returned empty summary"}), 502
         chat["summary"] = summary_text

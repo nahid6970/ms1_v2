@@ -367,6 +367,34 @@ body.tui-chat-open #terminal-wrapper {
     background: rgba(15,19,26,.7);
 }
 
+.tchat-summary-card {
+    flex: 0 0 auto;
+    margin: 12px 0 18px;
+    padding: 10px 12px;
+    max-height: 30vh;
+    overflow: auto;
+    border: 1px solid rgba(59,130,246,.24);
+    border-left: 2px solid rgba(59,130,246,.65);
+    border-radius: 8px;
+    background: rgba(37,99,235,.055);
+}
+.tchat-summary-heading {
+    margin-bottom: 4px;
+    color: #93c5fd;
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .045em;
+    text-transform: uppercase;
+}
+.tchat-summary-content {
+    color: var(--text-secondary);
+    font-size: .76rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.tchat-summary-content > :first-child { margin-top: 0; }
+.tchat-summary-content > :last-child { margin-bottom: 0; }
+
 .tchat-topbar-left {
     display: flex;
     align-items: center;

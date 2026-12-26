@@ -23,6 +23,7 @@
         kiroModels: [],
         enabledProviders: { gemini: true, codex: true, pi: true, kiro: true },
         titleModel: '',
+        summaryModel: '',
         titleModels: [],
         toolsCatalog: [],
         skills: [],
@@ -1572,6 +1573,9 @@
         syncQueuedSendIndicator();
         if (!msgEl) return;
 
+        const summary = String(state.activeChat?.summary || '').trim();
+        const summaryHtml = summary ? `<section class="tchat-summary-card" id="tchat-summary-card" aria-label="Conversation summary"><div class="tchat-summary-heading">Conversation summary</div><div class="tchat-summary-content">${renderMarkdown(summary)}</div></section>` : '';
+
         if (!state.activeChat) {
             if (titleEl) titleEl.textContent = state.project ? `${state.project} — Chat` : 'Chat';
             msgEl.innerHTML = `
@@ -1592,7 +1596,7 @@
                     <p>Type <b>@</b> to attach project files, <b>$</b> for Gemini CLI skills, or <b>/</b> for quick commands.</p>
                 </div>`;
         } else {
-            msgEl.innerHTML = msgs.map(renderMessageHtml).join('');
+            msgEl.innerHTML = msgs.map(renderMessageHtml).join('') + summaryHtml;
         }
         if (scrollBottom) {
             msgEl.scrollTop = msgEl.scrollHeight;
@@ -1956,13 +1960,16 @@
 
     async function summarizeActiveChat() {
         if (!state.project || !state.activeChat) return;
-        const lbl = $('tchat-summ-label');
-        if (lbl) lbl.textContent = 'Summarizing…';
+        const btn = $('tchat-summ-btn');
+        const status = $('tchat-active-title');
+        if (btn?.disabled) return;
+        if (btn) { btn.disabled = true; btn.classList.add('busy'); btn.title = 'Summarizing…'; }
+        if (status) status.textContent = 'Summarizing with ' + (state.titleModel || state.selectedModel || 'selected model') + '…';
         try {
             const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/summarize`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: state.activeChat.model || state.selectedModel }),
+                body: JSON.stringify({ model: state.summaryModel || state.titleModel || state.selectedModel }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Summarize failed');
@@ -1971,7 +1978,8 @@
         } catch (err) {
             alert(err.message || 'Could not summarize chat');
         } finally {
-            if (lbl) lbl.textContent = 'Summarize';
+            if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.title = 'Summarize older messages'; }
+            if (status) status.textContent = state.activeChat?.title || 'Chat';
         }
     }
 
@@ -2194,6 +2202,8 @@
         });
         $('chat-title-provider')?.addEventListener('change', () => renderTitleModelOptions());
         $('chat-title-model')?.addEventListener('change', () => saveTitleModelSetting());
+        $('chat-summary-provider')?.addEventListener('change', () => renderSummaryModelOptions());
+        $('chat-summary-model')?.addEventListener('change', () => saveSummaryModelSetting());
         ['truncated', 'overload'].forEach(kind => {
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
@@ -2533,11 +2543,13 @@
             if ($('chat-pi-auto-continue-truncated')) $('chat-pi-auto-continue-truncated').checked = data.config?.pi_auto_continue_truncated === true;
             if ($('chat-pi-auto-continue-overload')) $('chat-pi-auto-continue-overload').checked = data.config?.pi_auto_continue_overload === true;
             state.titleModel = String(data.config?.title_model || '');
+            state.summaryModel = String(data.config?.summary_model || '');
             const modelRes = await fetch('/api/chat/models', { cache: 'no-store' });
             if (modelRes.ok) {
                 const modelData = await modelRes.json();
                 state.titleModels = modelData.models || [];
                 renderTitleModelOptions(state.titleModel);
+                renderSummaryModelOptions(state.summaryModel);
             }
         } catch (_) {}
     }
@@ -2560,6 +2572,43 @@
         else if (options.length) modelSelect.value = options[0].val;
         modelSelect.disabled = !options.length;
         if (modelSelect.value && modelSelect.value !== state.titleModel) saveTitleModelSetting();
+    }
+
+    function renderSummaryModelOptions(preferredModel = '') {
+        const providerSelect = $('chat-summary-provider');
+        const modelSelect = $('chat-summary-model');
+        if (!providerSelect || !modelSelect) return;
+        const models = state.titleModels || [];
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
+        const selectedModel = preferredModel || state.summaryModel || state.titleModel || models[0]?.val || '';
+        let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
+        if (!providers.includes(selectedProvider)) selectedProvider = providers[0] || 'gemini';
+        providerSelect.innerHTML = providers.map(provider => `<option value="${escHtml(provider)}">${escHtml(providerNames[provider] || cap(provider))}</option>`).join('');
+        providerSelect.value = selectedProvider;
+        const options = models.filter(model => String(model.provider || providerForModelId(model.val)) === selectedProvider);
+        modelSelect.innerHTML = options.map(model => `<option value="${escHtml(model.val)}">${escHtml(cleanModelDisplayName(model))}</option>`).join('');
+        if (options.some(model => model.val === selectedModel)) modelSelect.value = selectedModel;
+        else if (options.length) modelSelect.value = options[0].val;
+        modelSelect.disabled = !options.length;
+        if (modelSelect.value && modelSelect.value !== state.summaryModel) saveSummaryModelSetting();
+    }
+
+    async function saveSummaryModelSetting() {
+        const selected = $('chat-summary-model')?.value || '';
+        if (!selected || selected === state.summaryModel) return;
+        state.summaryModel = selected;
+        const status = $('chat-provider-settings-status');
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ summary_model: selected }),
+            });
+            if (!res.ok) throw new Error('Could not save summary model.');
+            if (status) status.textContent = 'Summary model saved.';
+        } catch (err) {
+            if (status) status.textContent = err.message || 'Could not save summary model.';
+        }
     }
 
     async function saveTitleModelSetting() {
