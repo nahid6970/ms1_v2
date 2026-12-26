@@ -2,6 +2,12 @@
 
 ---
 
+## [2026-12-26] - Smooth Workspace Restore and Switching Motion
+**Problem:** Refreshing the page or switching workspaces left the terminal UI feeling abrupt and visually muddy.
+**Root Cause:** Workspace switching dimmed and blurred the whole terminal content, then removed the effect abruptly after asynchronous session restoration.
+**Solution:** Removed the blur, softened the outgoing state, and added a short terminal content entrance animation after workspace restoration. The same entrance runs when restoring a workspace after refresh and respects reduced-motion preferences.
+**Files Modified:** `templates/index.html`
+
 ## [2026-12-25] - Codex Daemon Refused a Shared Account Profile
 **Problem:** Running `codex` after selecting a saved account profile failed because the profile's `app-server-daemon` directory was not private to the current Windows user.
 **Root Cause:** The Codex profile folder inherits access for `CodexSandboxUsers` and another SID. Codex's daemon mode rejects a state directory that is shared with other principals.

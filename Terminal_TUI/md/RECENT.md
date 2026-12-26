@@ -1,4 +1,12 @@
 # Recent Development Log
+## [2026-12-26] - Smooth Workspace Restore and Switching Motion
+
+- Replaced the heavy dim-and-blur workspace switch effect with a lighter, faster transition.
+- Added a brief terminal content entrance animation after switching or restoring a workspace on page refresh.
+- Respects the operating system's reduced-motion preference.
+
+**Files Modified:** `templates/index.html`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`.
+
 ## [2026-12-26] - Repair Invalid Git Origin Refs
 
 - Added a confirmed Rescue action that backs up malformed `origin` tracking refs, removes the invalid entries, fetches `origin`, and refreshes `origin/HEAD`.

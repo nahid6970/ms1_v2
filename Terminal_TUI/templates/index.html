@@ -1415,8 +1415,25 @@
             box-shadow: none;
             transform: none;
         }
-        #terminal-parent { transition: opacity .18s ease, transform .18s ease, filter .18s ease; }
-        .terminal-container-wrapper.workspace-switching #terminal-parent { opacity: .55; transform: translateY(2px); filter: blur(.4px); }
+        #terminal-parent {
+            transition: opacity 140ms cubic-bezier(.2,.7,.2,1), transform 180ms cubic-bezier(.2,.7,.2,1);
+            will-change: opacity, transform;
+        }
+        .terminal-container-wrapper.workspace-switching #terminal-parent {
+            opacity: .76;
+            transform: translateY(2px) scale(.998);
+        }
+        #terminal-parent.workspace-content-enter {
+            animation: workspace-content-enter 220ms cubic-bezier(.2,.75,.25,1) both;
+        }
+        @keyframes workspace-content-enter {
+            from { opacity: .68; transform: translateY(5px) scale(.997); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #terminal-parent { transition: none; }
+            #terminal-parent.workspace-content-enter { animation: none; }
+        }
         .ws-bar-chip .ws-bar-dot {
             width: 5px;
             height: 5px;
@@ -18399,11 +18416,22 @@ npm run build:app</pre>
                 
                 if (restoreGeneration !== workspaceRestoreGeneration) return;
                 fetchProjects();
+                animateWorkspaceTerminalContent();
             } catch (err) {
                 if (restoreGeneration !== workspaceRestoreGeneration) return;
                 console.error("Error restoring terminal layout:", err);
                 throw err;
             }
+        }
+
+        function animateWorkspaceTerminalContent() {
+            const terminalParent = document.getElementById('terminal-parent');
+            if (!terminalParent || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            terminalParent.classList.remove('workspace-content-enter');
+            // Restart the short entrance animation after the restored panes are in place.
+            void terminalParent.offsetWidth;
+            terminalParent.classList.add('workspace-content-enter');
+            window.setTimeout(() => terminalParent.classList.remove('workspace-content-enter'), 260);
         }
 
         function toggleScratchpad(event) {
