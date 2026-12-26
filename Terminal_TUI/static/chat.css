@@ -251,7 +251,14 @@ body.tui-chat-open #terminal-wrapper {
 }
 
 .tchat-thread-item.needs-debug {
-    border-color: rgba(239, 68, 68, .24);
+    border-color: rgba(248, 75, 75, .62);
+    background: rgba(127, 29, 29, .15);
+    box-shadow: inset 2px 0 0 rgba(248, 75, 75, .72);
+}
+
+.tchat-thread-item.needs-debug:hover {
+    border-color: rgba(252, 95, 95, .78);
+    background: rgba(127, 29, 29, .23);
 }
 
 .tchat-thread-meta {
