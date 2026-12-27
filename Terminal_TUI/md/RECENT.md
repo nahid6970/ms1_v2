@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Add Plan Feedback and Per-Chat Orchestration
+- Plan approval now offers a Comment action; submitted feedback is passed to the Codex implementer along with the Scout Brief, while Allow proceeds unchanged and Deny skips implementation.
+- Orchestration enablement is now stored per chat and restored when reopening that chat, instead of using a browser-wide local-storage toggle.
+
 ## [2026-12-28] - Require Approval Before Orchestrated Implementation
 - Added a “Review plan before implementing” setting to the Orchestrate popover. When enabled, the pipeline pauses after the Gemini Scout Brief and shows Allow / Deny controls before starting Codex.
 - Denying or timing out the approval skips implementation and automatic review; cancellation marks the plan gate cancelled. The setting is saved in chat config and is enabled in the current local config.
