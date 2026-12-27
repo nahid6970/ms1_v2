@@ -9532,17 +9532,19 @@ npm run build:app</pre>
                     studioBtn.type = 'button';
                     studioBtn.id = `codex-comparison-studio-${account.id || 'default'}`;
                     studioBtn.dataset.testid = 'codex-comparison-studio';
-                    studioBtn.title = email ? `Open AI Studio with ${email}` : 'Open AI Studio';
-                    studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio with ${email}` : 'Open Google AI Studio');
+                    studioBtn.title = email ? `Open AI Studio login with ${email}` : 'Open AI Studio';
+                    studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio');
                     studioBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>';
                     studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;';
                     studioBtn.onmouseenter = () => { studioBtn.style.borderColor = '#a855f7'; studioBtn.style.color = '#a855f7'; };
                     studioBtn.onmouseleave = () => { studioBtn.style.borderColor = 'var(--border-color)'; studioBtn.style.color = 'var(--text-secondary)'; };
                     studioBtn.onclick = async () => {
-                        const aiStudioUrl = 'https://aistudio.google.com/';
-                        const incognitoCmd = email
-                            ? `start chrome --incognito "${aiStudioUrl}" --profile-directory="Default" --user-data-dir="%TEMP%\\chrome_temp_${Date.now()}"`
-                            : `start chrome --incognito "${aiStudioUrl}"`;
+                        // Build URL to Google account selection with email pre-filled, then continue to AI Studio
+                        const continueUrl = encodeURIComponent('https://aistudio.google.com/');
+                        const loginUrl = email
+                            ? `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(email)}&continue=${continueUrl}`
+                            : `https://accounts.google.com/AccountChooser?continue=${continueUrl}`;
+                        const incognitoCmd = `start chrome --incognito "${loginUrl}"`;
                         
                         try {
                             const response = await fetch('/api/open-external-command', {

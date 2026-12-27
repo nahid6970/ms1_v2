@@ -2,8 +2,9 @@
 
 ## [2026-12-27] - Add AI Studio Button to Codex Usage Comparison Modal
 - Added a globe icon button beside each "Use" button in the Codex usage comparison modal.
-- The button opens Google AI Studio (https://aistudio.google.com/) in a new Chrome incognito window.
-- When an account has an associated email, the button attempts to open Chrome with that user profile context.
+- The button opens Google's account selection page in a new Chrome incognito window, then redirects to Google AI Studio.
+- When an account has an associated email, the Google login page pre-fills the email address field.
+- The user can select the account and continue directly to AI Studio after authentication.
 - Added backend route `/api/open-external-command` to safely execute shell commands for opening external URLs.
 
 ## [2026-12-27] - Allow Reordering Locked Workspaces
