@@ -87,6 +87,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Thin strip above the terminal area showing a chip per running workspace.
 - Auto-hides when only one workspace is running; reappears when a second one starts.
 - Clicking a chip switches to that workspace. Double-clicking kills its session.
+- Dragging chips manually reorders every workspace, including workspaces whose order is locked against automatic changes.
 - Can also be toggled off globally via the "Show Workspace Bar" setting.
 
 ---

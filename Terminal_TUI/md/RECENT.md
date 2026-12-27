@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Allow Reordering Locked Workspaces
+- Workspace bar drag-and-drop now applies manual order changes to locked workspaces as well as unlocked ones.
+- Kept the lock behavior for automatic ordering changes; it no longer blocks the user's explicit drag reorder.
+
 ## [2026-12-27] - Enforce and Cancel Codex Ask-Mode Approvals
 - Enforced inline Codex tool approval prompts when chat access mode is Ask, keeping tools blocked until the user allows or denies the request.
 - Made pending approval waits respond to run cancellation, removed stale approval IDs, and emitted the final tool state so stopped runs do not leave approval UI behind.
