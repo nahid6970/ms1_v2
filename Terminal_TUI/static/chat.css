@@ -1646,6 +1646,10 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-icon-ctrl:hover { background: #1e222a; color: #f3f4f6; }
 .tchat-icon-ctrl svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+#tchat-open-chats-folder-btn:hover {
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.12);
+}
 .tchat-icon-badge {
     min-width: 16px;
     height: 16px;

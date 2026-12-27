@@ -4362,6 +4362,41 @@
     // Wire DOM events on load
     // ------------------------------------------------------------------
 
+    function initChatFolderButton() {
+        const footerLeft = document.querySelector('.tchat-footer-left');
+        if (!footerLeft || $('tchat-open-chats-folder-btn')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'tchat-open-chats-folder-btn';
+        btn.className = 'tchat-icon-ctrl';
+        btn.title = 'Open chat conversation folder';
+        btn.setAttribute('aria-label', 'Open chat conversation folder');
+        btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+        btn.addEventListener('click', async () => {
+            if (!state.project) {
+                showChatToast('Select a workspace first');
+                return;
+            }
+            try {
+                const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/open-chats-folder`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: state.activeChat?.id || '' }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not open conversation folder');
+            } catch (err) {
+                showChatToast(err.message || 'Could not open conversation folder');
+            }
+        });
+        const attachBtn = $('tchat-attach-btn');
+        if (attachBtn && attachBtn.parentNode === footerLeft) {
+            footerLeft.insertBefore(btn, attachBtn.nextSibling);
+        } else {
+            footerLeft.appendChild(btn);
+        }
+    }
+
     function bindEvents() {
         loadProviderSettings();
         ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
@@ -4457,6 +4492,7 @@
             syncQueuedSendIndicator();
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
+        initChatFolderButton();
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
             e.target.value = '';

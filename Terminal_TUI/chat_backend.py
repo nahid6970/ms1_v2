@@ -4085,6 +4085,49 @@ def api_chat_project_files(project: str):
     return jsonify({"files": _list_project_files(proj["path"], query=query, limit=120)})
 
 
+@chat_bp.route("/api/chat/projects/<project>/open-chats-folder", methods=["POST"])
+def api_chat_open_chats_folder(project: str):
+    """Open the project's chat conversations folder, selecting the active chat JSON if available."""
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    chat_id = str(data.get("chat_id") or "").strip()
+
+    chats_dir = _project_chat_dir(proj["name"]).resolve()
+    target_file: Optional[Path] = None
+    if chat_id:
+        located, _is_settled = _locate_chat_path(proj["name"], chat_id)
+        if located and located.is_file():
+            try:
+                located.resolve().relative_to(chats_dir)
+                target_file = located.resolve()
+            except ValueError:
+                target_file = None
+
+    try:
+        if os.name == "nt":
+            # Windows explorer.exe breaks when Python quotes the entire "/select,<path>"
+            # argument for paths containing spaces (e.g. "Terminal TUI"), causing it to
+            # fall back to the Documents folder. Quote ONLY the path after /select,.
+            if target_file and target_file.is_file():
+                win_target = os.path.normpath(str(target_file)).replace('"', "")
+                subprocess.Popen(f'explorer.exe /select,"{win_target}"', close_fds=True)
+            else:
+                chats_dir.mkdir(parents=True, exist_ok=True)
+                os.startfile(os.path.normpath(str(chats_dir)))
+        elif shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(target_file.parent if target_file else chats_dir)], close_fds=True)
+        elif shutil.which("open"):
+            subprocess.Popen(["open", str(target_file.parent if target_file else chats_dir)], close_fds=True)
+        else:
+            return jsonify({"error": "No file manager command available on this OS."}), 501
+    except OSError as exc:
+        return jsonify({"error": f"Could not open conversation folder: {exc}"}), 500
+
+    return jsonify({"ok": True, "path": str(target_file or chats_dir)})
+
+
 @chat_bp.route("/api/chat/projects/<project>/file", methods=["GET", "POST"])
 def api_chat_open_project_file(project: str):
     proj = _find_project(project)
