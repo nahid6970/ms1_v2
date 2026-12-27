@@ -67,6 +67,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Anchored to bottom
 - Left: Git info badge (clickable → git modal)
 - Right: Screenshot, mobile keyboard, schedule, quick tools, snippets, project name, auto-scroll toggle
+- The Codex usage comparison modal includes a globe button beside each profile's Use control; it launches Google AI Studio in Chrome incognito and pre-fills the profile email in Google's account chooser when available.
 
 ### Terminal Tabs
 - Default terminal view shows a tab strip even for one terminal.
