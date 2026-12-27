@@ -284,15 +284,23 @@
         tmp.innerHTML = html;
         tmp.querySelectorAll('script').forEach(s => s.remove());
         tmp.querySelectorAll('a[href]').forEach(link => {
+            const rawHref = link.getAttribute('href') || '';
             let url;
-            try { url = new URL(link.getAttribute('href'), window.location.href); } catch (_) { return; }
-            if (url.protocol !== 'file:' || !state.project) return;
-            let localPath = decodeURIComponent(url.pathname || '').replace(/^\/([A-Za-z]:)/, '$1');
-            if (url.host) localPath = `\\\\${url.host}${localPath}`;
-            localPath = localPath.replace(/\//g, '\\\\');
-            link.href = `/api/chat/projects/${encodeURIComponent(state.project)}/file?path=${encodeURIComponent(localPath)}`;
-            link.title = 'Open in Chrome';
-            link.dataset.openInChrome = 'true';
+            try { url = new URL(rawHref, window.location.href); } catch (_) { return; }
+            if (url.protocol === 'file:' && state.project) {
+                let localPath = decodeURIComponent(url.pathname || '').replace(/^\/([A-Za-z]:)/, '$1');
+                if (url.host) localPath = `\\\\${url.host}${localPath}`;
+                localPath = localPath.replace(/\//g, '\\\\');
+                link.href = `/api/chat/projects/${encodeURIComponent(state.project)}/file?path=${encodeURIComponent(localPath)}`;
+                link.title = 'Open in Chrome';
+                link.dataset.openInChrome = 'true';
+                return;
+            }
+            if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== window.location.origin) {
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.dataset.openExternal = 'true';
+            }
         });
         tmp.querySelectorAll('pre').forEach(pre => {
             const code = pre.querySelector('code');
@@ -6105,6 +6113,25 @@
                     }
                 } catch (error) {
                     alert(error.message || 'Could not open this file in Chrome.');
+                }
+                return;
+            }
+            const externalLink = e.target.closest('a[data-open-external="true"]');
+            if (externalLink) {
+                e.preventDefault();
+                const targetUrl = externalLink.href;
+                try {
+                    const response = await fetch('/api/chat/open-url', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: targetUrl }),
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok || result.openClient) {
+                        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    }
+                } catch (_) {
+                    window.open(targetUrl, '_blank', 'noopener,noreferrer');
                 }
                 return;
             }

@@ -5886,6 +5886,39 @@ def api_chat_open_project_file(project: str):
     return send_file(fp, as_attachment=False, download_name=fp.name)
 
 
+@chat_bp.route("/api/chat/open-url", methods=["POST"])
+def api_chat_open_external_url():
+    """Open an http/https link from chat in the host's default browser."""
+    from urllib.parse import urlsplit
+    import webbrowser
+
+    data = request.get_json(silent=True) or {}
+    raw_url = str(data.get("url") or "").strip()
+    if not raw_url:
+        return jsonify({"error": "Missing URL."}), 400
+    parsed = urlsplit(raw_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return jsonify({"error": "Only http and https URLs can be opened externally."}), 400
+
+    # If accessed from another device on the LAN, let the browser handle opening it.
+    remote = str(request.remote_addr or "")
+    if remote not in {"127.0.0.1", "::1", "localhost"} and not remote.startswith("::ffff:127."):
+        return jsonify({"ok": False, "openClient": True})
+
+    opened = False
+    try:
+        opened = bool(webbrowser.open(raw_url, new=2, autoraise=True))
+    except (OSError, webbrowser.Error):
+        opened = False
+    if not opened:
+        try:
+            os.startfile(raw_url)
+            opened = True
+        except (AttributeError, OSError) as exc:
+            return jsonify({"error": f"Could not open URL in default browser: {exc}"}), 500
+    return jsonify({"ok": True})
+
+
 @chat_bp.route("/api/chat/uploads", methods=["POST"])
 def api_chat_upload():
     f = request.files.get("file")
