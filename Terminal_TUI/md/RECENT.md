@@ -1,12 +1,10 @@
 # Recent Development Log
 
 ## [2026-12-27] - Add AI Studio and Codex Login Buttons to Usage Comparison Modal
-- Added a Google AI Studio logo button beside each "Use" button in the Codex usage comparison modal.
-- The button opens Google's account selection page in a new Chrome incognito window, then redirects to Google AI Studio.
-- When an account has an associated email, the Google login page pre-fills the email address field.
-- Added a Codex login button (green arrow icon) that triggers `kiro-cli login` command for the selected profile, useful for re-authenticating after session expiry.
-- The user can select the account and continue directly to AI Studio after authentication.
-- Added backend route `/api/open-external-command` to safely execute shell commands for opening external URLs.
+- Added a Google AI Studio logo button beside each "Use" control. It opens Google's account chooser in Chrome incognito and pre-fills the profile email when available.
+- Added a green arrow button to start Codex ChatGPT OAuth for the selected default or named profile. The app starts a Codex app-server with that profile's `CODEX_HOME`, opens the returned authorization URL in Chrome incognito, and reports startup failures in the modal.
+- The login process listens for completion, then clears that profile's cached usage identity; it is stopped after completion or a five-minute timeout.
+- The AI Studio button now uses Google's multicolor AI Studio mark.
 
 ## [2026-12-27] - Allow Reordering Locked Workspaces
 - Workspace bar drag-and-drop now applies manual order changes to locked workspaces as well as unlocked ones.

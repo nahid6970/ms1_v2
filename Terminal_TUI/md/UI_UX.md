@@ -67,7 +67,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Anchored to bottom
 - Left: Git info badge (clickable → git modal)
 - Right: Screenshot, mobile keyboard, schedule, quick tools, snippets, project name, auto-scroll toggle
-- The Codex usage comparison modal includes two login buttons beside each profile's Use control: a Google AI Studio logo button that launches AI Studio, and a green arrow button that runs `kiro-cli login` for the profile (useful for re-authenticating after sessions expire). The AI Studio button pre-fills the profile email in Google's account chooser when available.
+- The Codex usage comparison modal places a Google AI Studio logo button and a green arrow Codex login button beside each profile's Use control. The AI Studio button opens its account chooser in Chrome incognito and pre-fills the profile email when available. The Codex login button starts OAuth for the selected profile and opens its authorization URL in Chrome incognito; status text reports startup and sign-in errors.
 
 ### Terminal Tabs
 - Default terminal view shows a tab strip even for one terminal.
