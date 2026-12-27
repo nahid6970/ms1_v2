@@ -14988,7 +14988,7 @@ npm run build:app</pre>
             let newNames = projects.map(project =>
                 visibleNameSet.has(project.name) ? visibleOrder.shift() : project.name
             );
-            newNames = keepLockedWorkspaceSlots(newNames, projects.map(project => project.name));
+            // Manual reordering applies to every workspace, including locked ones.
             
             // Sync local projects array sorting
             const reordered = [];
@@ -15032,8 +15032,7 @@ npm run build:app</pre>
             const next = [...currentNames];
             next.splice(from, 1);
             next.splice(target, 0, projectName);
-            const finalNames = keepLockedWorkspaceSlots(next, currentNames);
-            await persistWorkspaceOrder(finalNames);
+            await persistWorkspaceOrder(next);
         }
 
         async function persistWorkspaceOrder(names) {
