@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Refresh Gemini Live Model Catalog
+- Added Gemini 3.8 Live and Gemini 3.1 Flash Live to the built-in model choices.
+- Removed Gemini Live 1 from the catalog and prevented the configured custom model from duplicating a built-in choice.
+
 ## [2026-12-27] - Add Gemini Live Chat Provider
 - Added Gemini Live to the enabled-provider settings and model catalog, including configured custom models and the `live:` model ID namespace.
 - Routed Live coding turns through the local Node bridge with streamed text, shared project tool calls and access-mode handling, plus model effort configuration.

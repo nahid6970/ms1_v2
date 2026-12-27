@@ -12,7 +12,7 @@
 
 ## Gemini Live chat provider
 **Status:** ✅ Implemented; requires Node.js, the Gemini Live API key/config, bridge dependencies, and an available Gemini Live model.
-**Description:** Integrated Chat can run coding turns through Gemini Live models, with streamed text responses, shared project tools and access-mode handling, and optional voice playback. Gemini Live appears as an independently enabled provider in Chat Providers settings; its models include the built-in catalog plus a custom model from the Live config when configured.
+**Description:** Integrated Chat can run coding turns through Gemini Live models, with streamed text responses, shared project tools and access-mode handling, and optional voice playback. Gemini Live appears as an independently enabled provider in Chat Providers settings. The built-in catalog includes Gemini 3.8 and Gemini 3.1 Flash Live; an additional configured custom model is included unless it duplicates a built-in entry.
 **Implementation:** `chat_backend.py` discovers `live:` model IDs and routes turns through `gemini_live_bridge.mjs` at the local bridge URL (default `http://127.0.0.1:18766`, configurable with `TUI_LIVE_BRIDGE_URL`). The bridge exposes health and turn endpoints, forwards model output and audio, and coordinates function calls with the Python chat backend. Chat controls in `static/chat.js` handle Live voice playback; `static/chat.css` styles the provider and Live UI. The `GEMINI_LIVE_CONFIG_PATH` environment variable selects the Live config file.
 
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
