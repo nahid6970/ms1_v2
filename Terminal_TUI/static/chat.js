@@ -12,6 +12,10 @@
         threadsVisible: true,
         project: null,
         chats: [],
+        chatsTotal: 0,
+        chatsHasMore: false,
+        chatsLoadingMore: false,
+        chatsPageSize: 40,
         activeChat: null,
         threadSearch: '',
         threadSearchTimer: null,
@@ -605,31 +609,55 @@
         window.setTimeout(() => panel.classList.remove('workspace-content-enter'), 260);
     }
 
-    function threadListUrl(projName, query = state.threadSearch) {
+    function threadListUrl(projName, query = state.threadSearch, limit = state.chatsPageSize, offset = 0) {
+        const params = new URLSearchParams();
         const q = String(query || '').trim();
+        if (q) params.set('q', q);
+        if (limit > 0) params.set('limit', String(limit));
+        if (offset > 0) params.set('offset', String(offset));
+        const qs = params.toString();
         const base = `/api/chat/projects/${encodeURIComponent(projName)}/threads`;
-        return q ? `${base}?q=${encodeURIComponent(q)}` : base;
+        return qs ? `${base}?${qs}` : base;
     }
 
     async function loadProjectThreads(projName) {
         try {
-            const res = await fetch(threadListUrl(projName), { cache: 'no-store' });
+            const res = await fetch(threadListUrl(projName, state.threadSearch, state.chatsPageSize, 0), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
             state.chats = data.chats || [];
+            state.chatsTotal = Number(data.total ?? state.chats.length) || 0;
+            state.chatsHasMore = Boolean(data.has_more);
+            state.chatsLoadingMore = false;
             state.settledCount = Number(data.settled_count) || 0;
             state.trashCount = Number(data.trash_count) || 0;
             renderThreadList();
             renderSettledDock();
 
             const savedId = localStorage.getItem('tui-chat-last-' + projName);
-            const pick = state.chats.find(c => c.id === savedId) || state.chats[0];
-            if (pick) {
-                if (pick.model) {
-                    state.selectedModel = pick.model;
+            const inPage = savedId ? state.chats.find(c => c.id === savedId) : null;
+            if (inPage) {
+                if (inPage.model) {
+                    state.selectedModel = inPage.model;
                     updateComposerMeta();
                 }
-                await openChatThread(pick.id);
+                await openChatThread(inPage.id);
+            } else if (savedId) {
+                // Saved thread may be beyond the first lazy-loaded page — fetch it directly first.
+                await openChatThread(savedId);
+                if (!state.activeChat && state.chats[0]) {
+                    if (state.chats[0].model) {
+                        state.selectedModel = state.chats[0].model;
+                        updateComposerMeta();
+                    }
+                    await openChatThread(state.chats[0].id);
+                }
+            } else if (state.chats[0]) {
+                if (state.chats[0].model) {
+                    state.selectedModel = state.chats[0].model;
+                    updateComposerMeta();
+                }
+                await openChatThread(state.chats[0].id);
             } else {
                 state.openChatSeq += 1;
                 state.activeChat = null;
@@ -637,6 +665,35 @@
                 renderActiveChat();
             }
         } catch (_) {}
+    }
+
+    async function loadMoreThreads() {
+        if (!state.project || !state.chatsHasMore || state.chatsLoadingMore) return;
+        const requestedProject = state.project;
+        const requestedQuery = state.threadSearch;
+        const offset = state.chats.length;
+        state.chatsLoadingMore = true;
+        renderThreadList();
+        try {
+            const res = await fetch(threadListUrl(requestedProject, requestedQuery, state.chatsPageSize, offset), { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (state.project !== requestedProject || state.threadSearch !== requestedQuery) return;
+            const incoming = data.chats || [];
+            const seen = new Set(state.chats.map(c => c.id));
+            for (const item of incoming) {
+                if (item && item.id && !seen.has(item.id)) {
+                    seen.add(item.id);
+                    state.chats.push(item);
+                }
+            }
+            state.chatsTotal = Number(data.total ?? state.chats.length) || state.chats.length;
+            state.chatsHasMore = Boolean(data.has_more);
+        } catch (_) {
+        } finally {
+            state.chatsLoadingMore = false;
+            renderThreadList();
+        }
     }
 
     async function createNewChat() {
@@ -690,12 +747,15 @@
         if (!state.project) return;
         const requestedQuery = state.threadSearch;
         const requestedProject = state.project;
+        const keepCount = Math.max(state.chatsPageSize, state.chats.length);
         try {
-            const res = await fetch(threadListUrl(requestedProject, requestedQuery), { cache: 'no-store' });
+            const res = await fetch(threadListUrl(requestedProject, requestedQuery, keepCount, 0), { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
             if (state.project !== requestedProject || state.threadSearch !== requestedQuery) return;
             state.chats = data.chats || [];
+            state.chatsTotal = Number(data.total ?? state.chats.length) || 0;
+            state.chatsHasMore = Boolean(data.has_more);
             if (typeof data.settled_count === 'number') state.settledCount = data.settled_count;
             if (typeof data.trash_count === 'number') state.trashCount = data.trash_count;
             renderThreadList();
@@ -1722,7 +1782,65 @@
         if (!el) return;
         if (!el.dataset.dragBound) {
             el.dataset.dragBound = 'true';
-            el.addEventListener('scroll', closeThreadContextMenu, { passive: true });
+            el.addEventListener('scroll', () => {
+                closeThreadContextMenu();
+                if (state.chatsHasMore && !state.chatsLoadingMore) {
+                    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) {
+                        loadMoreThreads();
+                    }
+                }
+            }, { passive: true });
+            el.addEventListener('click', (e) => {
+                if (e.target.closest('.tchat-load-more-btn')) { loadMoreThreads(); return; }
+                const settleBtn = e.target.closest('[data-settle-id]');
+                if (settleBtn) { settleChatThread(settleBtn.dataset.settleId, true, e); return; }
+                const lockBtn = e.target.closest('[data-lock-id]');
+                if (lockBtn) { toggleThreadOrderLock(lockBtn.dataset.lockId, e); return; }
+                const debugBtn = e.target.closest('[data-debug-id]');
+                if (debugBtn) { toggleThreadDebugFlag(debugBtn.dataset.debugId, e); return; }
+                const forkBtn = e.target.closest('[data-fork-id]');
+                if (forkBtn) { forkChatThread(forkBtn.dataset.forkId, null, e); return; }
+                const renBtn = e.target.closest('[data-ren-id]');
+                if (renBtn) { renameChatThread(renBtn.dataset.renId, e); return; }
+                const titleBtn = e.target.closest('[data-title-id]');
+                if (titleBtn) { regenerateChatTitle(titleBtn.dataset.titleId, e); return; }
+                const delBtn = e.target.closest('[data-del-id]');
+                if (delBtn) { deleteChatThread(delBtn.dataset.delId, e); return; }
+                const ackBtn = e.target.closest('[data-ack-run-id]');
+                if (ackBtn) { dismissRecentRun(ackBtn.dataset.ackRunId, e); return; }
+                const node = e.target.closest('.tchat-thread-item');
+                if (node) {
+                    if (Date.now() < state.threadDragSuppressClickUntil) return;
+                    openChatThread(node.dataset.chatId);
+                }
+            });
+            el.addEventListener('contextmenu', (e) => {
+                const node = e.target.closest('.tchat-thread-item');
+                if (!node) return;
+                const threadObj = state.chats.find(c => c.id === node.dataset.chatId);
+                if (!threadObj) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openThreadContextMenu(threadObj, e);
+            });
+            el.addEventListener('dragstart', (e) => {
+                const node = e.target.closest('.tchat-thread-item');
+                if (!node || state.threadSearch.trim() || e.target.closest('.tchat-thread-actions')) {
+                    e.preventDefault();
+                    return;
+                }
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', node.dataset.chatId);
+                setTimeout(() => node.classList.add('dragging'), 0);
+            });
+            el.addEventListener('dragend', async (e) => {
+                const node = e.target.closest('.tchat-thread-item');
+                if (!node) return;
+                node.classList.remove('dragging');
+                state.threadDragSuppressClickUntil = Date.now() + 400;
+                await saveThreadOrder(el);
+            });
             el.addEventListener('dragover', (e) => {
                 const dragging = el.querySelector('.tchat-thread-item.dragging');
                 if (!dragging) return;
@@ -1805,58 +1923,18 @@
                 </div>`;
         }).join('');
 
-        el.querySelectorAll('.tchat-thread-item').forEach(node => {
-            node.onclick = () => {
-                if (Date.now() < state.threadDragSuppressClickUntil) return;
-                openChatThread(node.dataset.chatId);
-            };
-            node.oncontextmenu = (e) => {
-                const threadObj = state.chats.find(c => c.id === node.dataset.chatId);
-                if (!threadObj) return;
-                e.preventDefault();
-                e.stopPropagation();
-                openThreadContextMenu(threadObj, e);
-            };
-            if (canReorder) {
-                node.ondragstart = (e) => {
-                    if (e.target.closest('.tchat-thread-actions')) { e.preventDefault(); return; }
-                    e.stopPropagation();
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', node.dataset.chatId);
-                    setTimeout(() => node.classList.add('dragging'), 0);
-                };
-                node.ondragend = async () => {
-                    node.classList.remove('dragging');
-                    state.threadDragSuppressClickUntil = Date.now() + 400;
-                    await saveThreadOrder(el);
-                };
-            }
-        });
-        el.querySelectorAll('[data-settle-id]').forEach(btn => {
-            btn.onclick = (e) => settleChatThread(btn.dataset.settleId, true, e);
-        });
-        el.querySelectorAll('[data-lock-id]').forEach(btn => {
-            btn.onclick = (e) => toggleThreadOrderLock(btn.dataset.lockId, e);
-        });
+        if (state.chatsHasMore || state.chatsLoadingMore) {
+            const remaining = Math.max(0, (state.chatsTotal || 0) - state.chats.length);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tchat-load-more-btn';
+            btn.disabled = Boolean(state.chatsLoadingMore);
+            btn.textContent = state.chatsLoadingMore
+                ? 'Loading more…'
+                : (remaining > 0 ? `Load more (${remaining} remaining)` : 'Load more');
+            el.appendChild(btn);
+        }
         renderSettledDock();
-        el.querySelectorAll('[data-debug-id]').forEach(btn => {
-            btn.onclick = (e) => toggleThreadDebugFlag(btn.dataset.debugId, e);
-        });
-        el.querySelectorAll('[data-fork-id]').forEach(btn => {
-            btn.onclick = (e) => forkChatThread(btn.dataset.forkId, null, e);
-        });
-        el.querySelectorAll('[data-ren-id]').forEach(btn => {
-            btn.onclick = (e) => renameChatThread(btn.dataset.renId, e);
-        });
-        el.querySelectorAll('[data-title-id]').forEach(btn => {
-            btn.onclick = (e) => regenerateChatTitle(btn.dataset.titleId, e);
-        });
-        el.querySelectorAll('[data-del-id]').forEach(btn => {
-            btn.onclick = (e) => deleteChatThread(btn.dataset.delId, e);
-        });
-        el.querySelectorAll('[data-ack-run-id]').forEach(btn => {
-            btn.onclick = (e) => dismissRecentRun(btn.dataset.ackRunId, e);
-        });
     }
 
     function renderModelSelect() {

@@ -5128,9 +5128,33 @@ def api_chat_threads(project: str):
             title=str(data.get("title") or "New chat"),
         )
         return jsonify({"chat": chat})
+    all_chats = _list_chats(proj["name"], query=request.args.get("q", ""))
+    total = len(all_chats)
+    raw_limit = request.args.get("limit", "").strip()
+    raw_offset = request.args.get("offset", "0").strip()
+    if raw_limit:
+        try:
+            limit = max(1, min(500, int(raw_limit)))
+        except ValueError:
+            limit = 40
+        try:
+            offset = max(0, int(raw_offset))
+        except ValueError:
+            offset = 0
+        page_chats = all_chats[offset:offset + limit]
+        has_more = (offset + len(page_chats)) < total
+    else:
+        offset = 0
+        limit = total
+        page_chats = all_chats
+        has_more = False
     return jsonify({
         "project": proj,
-        "chats": _list_chats(proj["name"], query=request.args.get("q", "")),
+        "chats": page_chats,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": has_more,
         "settled_count": _settled_count(proj["name"]),
         "trash_count": _trash_count(proj["name"]),
     })

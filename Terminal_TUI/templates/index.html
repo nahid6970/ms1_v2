@@ -2722,7 +2722,7 @@
             color: #94a3b8; background: rgba(148,163,184,0.09);
             border: 1px solid rgba(148,163,184,0.18);
             padding: 1px 7px; border-radius: 999px;
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 138px;
         }
         .cm-segmented {
             display: inline-flex; align-items: center; gap: 2px;
@@ -2730,10 +2730,10 @@
             background: rgba(2,6,23,0.65); border: 1px solid rgba(255,255,255,0.08);
         }
         .cm-seg-btn {
-            padding: 4px 10px; border: none; border-radius: 5px;
+            padding: 4px 8px; border: none; border-radius: 5px;
             background: transparent; color: var(--text-muted);
             font-size: 0.71rem; font-weight: 600; cursor: pointer;
-            display: inline-flex; align-items: center; gap: 5px;
+            display: inline-flex; align-items: center; gap: 4px;
             transition: all 0.15s;
         }
         .cm-seg-btn:hover { color: var(--text-primary); }
@@ -2828,6 +2828,138 @@
             transition: all 0.15s; white-space: nowrap;
         }
         .cm-ghost-btn:hover { border-color: rgba(34,211,238,0.5); color: var(--text-primary); background: rgba(34,211,238,0.08); }
+        .cm-ai-custom-panel {
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 2px;
+            padding: 7px 8px 6px;
+            border-top: 1px solid rgba(168,85,247,0.28);
+            background: rgba(2,6,23,0.55);
+            border-radius: 0 0 6px 6px;
+        }
+        .cm-ai-custom-panel.open { display: flex; }
+        .cm-ai-custom-input {
+            width: 100%;
+            box-sizing: border-box;
+            min-height: 56px;
+            max-height: 120px;
+            resize: vertical;
+            background: rgba(15,23,42,0.9);
+            border: 1px solid rgba(168,85,247,0.38);
+            border-radius: 6px;
+            color: var(--text-primary);
+            padding: 6px 8px;
+            font-size: 0.72rem;
+            font-family: 'Fira Code', monospace;
+            line-height: 1.4;
+            outline: none;
+        }
+        .cm-ai-custom-input:focus { border-color: rgba(192,132,252,0.85); }
+        .cm-ai-custom-opts {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 0.65rem;
+            color: var(--text-muted);
+        }
+        .cm-ai-custom-opts label {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            user-select: none;
+        }
+        .cm-ai-custom-go {
+            height: 25px;
+            padding: 0 11px;
+            border-radius: 6px;
+            border: 1px solid rgba(168,85,247,0.55);
+            background: rgba(147,51,234,0.28);
+            color: #f3e8ff;
+            font-size: 0.7rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.14s;
+        }
+        .cm-ai-custom-go:hover { background: rgba(147,51,234,0.44); }
+        .cm-ai-custom-go:disabled { opacity: 0.55; cursor: wait; }
+        .cm-ai-custom-status {
+            font-size: 0.65rem;
+            color: #d8b4fe;
+            min-height: 12px;
+            line-height: 1.35;
+            word-break: break-word;
+        }
+        .cm-run-meta {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.67rem;
+            color: var(--text-muted);
+            padding: 0 12px 6px;
+            flex-wrap: wrap;
+        }
+        .cm-run-badge {
+            padding: 1px 7px;
+            border-radius: 999px;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.64rem;
+            font-weight: 600;
+            border: 1px solid rgba(148,163,184,0.28);
+            background: rgba(148,163,184,0.1);
+            color: #cbd5e1;
+        }
+        .cm-run-badge.ok { border-color: rgba(52,211,153,0.45); background: rgba(16,185,129,0.14); color: #6ee7b7; }
+        .cm-run-badge.err { border-color: rgba(248,113,113,0.48); background: rgba(239,68,68,0.15); color: #fca5a5; }
+        .cm-run-badge.warn { border-color: rgba(251,191,36,0.48); background: rgba(245,158,11,0.14); color: #fde68a; }
+        .cm-run-output-box {
+            margin: 0 12px 10px;
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 8px;
+            background: rgba(2,6,23,0.72);
+            max-height: 220px;
+            overflow: auto;
+            display: none;
+            flex-direction: column;
+            scrollbar-width: thin;
+            scrollbar-color: #334155 transparent;
+        }
+        .cm-run-output-box.show { display: flex; }
+        .cm-run-stream-label {
+            font-size: 0.61rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            padding: 5px 10px 2px;
+            color: #67e8f9;
+        }
+        .cm-run-stream-label.stderr { color: #fca5a5; border-top: 1px solid rgba(255,255,255,0.06); }
+        .cm-run-pre {
+            margin: 0;
+            padding: 2px 10px 8px;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.71rem;
+            line-height: 1.45;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: #e2e8f0;
+        }
+        .cm-run-pre.stderr { color: #fecaca; }
+        .cm-run-select {
+            height: 25px;
+            background: rgba(2,6,23,0.75);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 6px;
+            color: var(--text-secondary);
+            font-size: 0.68rem;
+            padding: 0 6px;
+            outline: none;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .cm-run-select:focus { border-color: rgba(34,211,238,0.55); color: var(--text-primary); }
 
         /* ── Rclone Popover ──────────────────────────────────────────────────── */
         .rclone-flag-chk {
@@ -3705,6 +3837,10 @@
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
                         Merge
                     </button>
+                    <button id="cm-tab-run" class="cm-seg-btn" type="button" onclick="switchCMTab('run')" role="tab" aria-selected="false">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                        Run
+                    </button>
                 </div>
                 <button class="sbpop-close" type="button" onclick="closeCodeMergerPopover()" title="Close">✕</button>
             </div>
@@ -3769,7 +3905,7 @@
                     <button id="cm-ai-suggest-btn" type="button" onclick="cmToggleAiSuggestMenu(event)" title="AI scan project files and auto-check important ones" style="background:rgba(168,85,247,0.12); border:1px solid rgba(168,85,247,0.38); border-radius:7px; color:#c084fc; font-size:0.88rem; padding:0; cursor:pointer; transition:all 0.15s; display:flex; align-items:center; justify-content:center; height:31px; width:34px;" onmouseenter="this.style.background='rgba(168,85,247,0.24)'" onmouseleave="this.style.background='rgba(168,85,247,0.12)'">
                         <span id="cm-ai-suggest-icon">✨</span>
                     </button>
-                    <div id="cm-ai-suggest-menu" style="display:none; position:absolute; bottom:calc(100% + 6px); right:0; width:215px; background:#0f172a; border:1px solid rgba(168,85,247,0.45); border-radius:9px; box-shadow:0 10px 28px rgba(0,0,0,0.8); padding:5px; z-index:1200; flex-direction:column; gap:2px;">
+                    <div id="cm-ai-suggest-menu" onclick="event.stopPropagation()" style="display:none; position:absolute; bottom:calc(100% + 6px); right:0; width:276px; background:#0f172a; border:1px solid rgba(168,85,247,0.45); border-radius:9px; box-shadow:0 10px 28px rgba(0,0,0,0.8); padding:5px; z-index:1200; flex-direction:column; gap:2px;">
                         <button type="button" onclick="cmAiSuggestFiles(false)" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(168,85,247,0.16)'" onmouseleave="this.style.background='none'">
                             <span style="font-size:0.75rem; font-weight:600; color:var(--text-primary);">⚡ Paths &amp; extensions</span>
                             <span style="font-size:0.65rem; color:var(--text-muted);">Fast scan (paths, types, task)</span>
@@ -3778,6 +3914,22 @@
                             <span style="font-size:0.75rem; font-weight:600; color:#d8b4fe;">📄 Read .md + scan</span>
                             <span style="font-size:0.65rem; color:var(--text-muted);">Reads project .md docs first</span>
                         </button>
+                        <div style="height:1px; background:rgba(168,85,247,0.22); margin:2px 4px;"></div>
+                        <button type="button" onclick="cmToggleAiCustomPanel(event)" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(168,85,247,0.16)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:#c084fc;">🎯 Selector / specific files</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Ask AI using CSS selector, class, or feature</span>
+                        </button>
+                        <div id="cm-ai-custom-panel" class="cm-ai-custom-panel">
+                            <textarea id="cm-ai-custom-input" class="cm-ai-custom-input" placeholder="e.g. #code-merger-popover, .cm-seg-btn, or files for auth login…" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); cmAiSuggestCustomFiles();}"></textarea>
+                            <div class="cm-ai-custom-opts">
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <label title="Also read project .md documentation"><input id="cm-ai-custom-md" type="checkbox"> .md</label>
+                                    <label title="Keep currently checked files and add new matches"><input id="cm-ai-custom-append" type="checkbox"> Add to checked</label>
+                                </div>
+                                <button id="cm-ai-custom-go" type="button" class="cm-ai-custom-go" onclick="cmAiSuggestCustomFiles()">Find</button>
+                            </div>
+                            <div id="cm-ai-custom-status" class="cm-ai-custom-status"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -3813,6 +3965,45 @@
             </div>
             <!-- Results -->
             <div id="cm-results" style="flex:1; overflow-y:auto; max-height:200px; padding:0 12px 10px; display:flex; flex-direction:column; gap:5px;"></div>
+        </div>
+
+        <!-- ── RUN panel ── -->
+        <div id="cm-panel-run" style="display:none; flex-direction:column; overflow:hidden; min-height:0;">
+            <div class="cm-section-card" style="margin-top:10px;">
+                <div class="cm-section-label">
+                    <span>Command (Single-line or Multiline)</span>
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <select id="cm-run-shell" class="cm-run-select" title="Shell to execute command">
+                            <option value="auto">Auto (PS / Bash)</option>
+                            <option value="powershell">PowerShell</option>
+                            <option value="cmd">CMD</option>
+                            <option value="python">Python</option>
+                            <option value="bash">Bash / SH</option>
+                        </select>
+                        <select id="cm-run-timeout" class="cm-run-select" title="Execution timeout">
+                            <option value="30">30s</option>
+                            <option value="60" selected>60s</option>
+                            <option value="120">120s</option>
+                            <option value="300">300s</option>
+                        </select>
+                    </div>
+                </div>
+                <textarea id="cm-run-input" placeholder="Paste single-line or multiline command from AI here… (Ctrl+Enter to run)" style="width:100%; box-sizing:border-box; height:122px; background:transparent; border:none; color:var(--text-primary); padding:2px 0 0; font-size:0.74rem; line-height:1.45; resize:vertical; outline:none; font-family:'Fira Code',monospace;" onkeydown="if((event.ctrlKey||event.metaKey) && event.key==='Enter'){event.preventDefault(); cmRunCommand();}"></textarea>
+            </div>
+            <div class="cm-footer-bar">
+                <button id="cm-run-exec-btn" type="button" class="cm-primary-btn" onclick="cmRunCommand()">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    Run
+                </button>
+                <button id="cm-run-copy-btn" type="button" class="cm-ghost-btn" onclick="cmCopyRunOutput()" disabled title="Copy formatted output to paste back to website AI">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    Copy Output
+                </button>
+                <button type="button" class="cm-ghost-btn" onclick="cmPasteRunInput()" title="Paste command from clipboard">Paste</button>
+                <button type="button" class="cm-ghost-btn" onclick="cmClearRunPanel()" title="Clear input and output">Clear</button>
+            </div>
+            <div id="cm-run-meta" class="cm-run-meta" style="display:none;"></div>
+            <div id="cm-run-output" class="cm-run-output-box"></div>
         </div>
     </div>
 
@@ -21106,7 +21297,7 @@ npm run build:app</pre>
         }
 
         function switchCMTab(tab) {
-            const tabs = ['prep', 'merge'];
+            const tabs = ['prep', 'merge', 'run'];
             tabs.forEach(t => {
                 const btn   = document.getElementById(`cm-tab-${t}`);
                 const panel = document.getElementById(`cm-panel-${t}`);
@@ -21117,6 +21308,276 @@ npm run build:app</pre>
                 }
                 if (panel) panel.style.display = active ? 'flex' : 'none';
             });
+            if (tab === 'run') {
+                setTimeout(() => document.getElementById('cm-run-input')?.focus(), 40);
+            }
+        }
+
+        function cmToggleAiCustomPanel(e) {
+            if (e) e.stopPropagation();
+            const panel = document.getElementById('cm-ai-custom-panel');
+            const input = document.getElementById('cm-ai-custom-input');
+            const status = document.getElementById('cm-ai-custom-status');
+            if (!panel) return;
+            const willOpen = !panel.classList.contains('open');
+            panel.classList.toggle('open', willOpen);
+            if (status) status.textContent = '';
+            if (willOpen && input) {
+                const taskVal = (document.getElementById('cm-task-input')?.value || '').trim();
+                if (!input.value.trim() && taskVal) input.value = taskVal;
+                setTimeout(() => { input.focus(); input.select(); }, 20);
+            }
+        }
+
+        async function cmAiSuggestCustomFiles() {
+            if (!activeProject) { alert('No active workspace selected.'); return; }
+            const input = document.getElementById('cm-ai-custom-input');
+            const goBtn = document.getElementById('cm-ai-custom-go');
+            const statusEl = document.getElementById('cm-ai-custom-status');
+            const suggestBtn = document.getElementById('cm-ai-suggest-btn');
+            const iconEl = document.getElementById('cm-ai-suggest-icon');
+            const includeMd = Boolean(document.getElementById('cm-ai-custom-md')?.checked);
+            const appendMode = Boolean(document.getElementById('cm-ai-custom-append')?.checked);
+            const model = document.getElementById('cm-ai-model-select')?.value || 'gemini-2.5-flash';
+            const query = (input?.value || '').trim();
+
+            if (!query) {
+                if (statusEl) statusEl.textContent = 'Enter a CSS selector, class, ID, or feature.';
+                input?.focus();
+                return;
+            }
+            if (!_cmVisibleFiles || !_cmVisibleFiles.length) {
+                if (statusEl) statusEl.textContent = 'No files loaded in this workspace.';
+                return;
+            }
+
+            const apiKey = (
+                localStorage.getItem('ai-gemini-api-key') ||
+                localStorage.getItem('gemini-api-key') ||
+                localStorage.getItem('ai_api_key') ||
+                localStorage.getItem('ai-api-key') ||
+                ''
+            ).trim();
+
+            const prevIcon = iconEl ? iconEl.textContent : '✨';
+            if (goBtn) goBtn.disabled = true;
+            if (suggestBtn) suggestBtn.disabled = true;
+            if (iconEl) iconEl.textContent = '⏳';
+            if (statusEl) {
+                statusEl.style.color = '#d8b4fe';
+                statusEl.textContent = includeMd ? 'Searching contents & .md docs…' : 'Searching file contents…';
+            }
+
+            try {
+                const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/code-merger/suggest-files`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        files: _cmVisibleFiles,
+                        task: query,
+                        selector: query,
+                        include_md: includeMd,
+                        model,
+                        api_key: apiKey,
+                    }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+                const selected = Array.isArray(data.selected) ? data.selected : [];
+                const matched = Array.isArray(data.matched_files) ? data.matched_files : [];
+                const finalPick = selected.length ? selected : matched.map(m => m.path).filter(Boolean);
+
+                if (!appendMode) _cmCheckedFiles.clear();
+                finalPick.forEach(p => _cmCheckedFiles.add(p));
+                cmSaveSelection();
+                cmRenderFileList(_cmVisibleFiles, _cmExcludedCount);
+
+                const taskInput = document.getElementById('cm-task-input');
+                if (taskInput && !taskInput.value.trim()) taskInput.value = query;
+
+                if (statusEl) {
+                    statusEl.style.color = '#6ee7b7';
+                    statusEl.textContent = finalPick.length
+                        ? `✓ Checked ${finalPick.length} file${finalPick.length === 1 ? '' : 's'}${matched.length ? ` (${matched.length} content match${matched.length === 1 ? '' : 'es'})` : ''}`
+                        : 'No matching files found.';
+                }
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.style.color = '#fca5a5';
+                    statusEl.textContent = 'Error: ' + (err.message || err);
+                }
+            } finally {
+                if (goBtn) goBtn.disabled = false;
+                if (suggestBtn) suggestBtn.disabled = false;
+                if (iconEl) iconEl.textContent = prevIcon;
+            }
+        }
+
+        let _cmLastRunFormatted = '';
+
+        async function cmPasteRunInput() {
+            const ta = document.getElementById('cm-run-input');
+            if (!ta) return;
+            try {
+                const txt = await navigator.clipboard.readText();
+                if (txt) {
+                    ta.value = txt;
+                    ta.focus();
+                }
+            } catch (_) {
+                ta.focus();
+            }
+        }
+
+        function cmClearRunPanel() {
+            const ta = document.getElementById('cm-run-input');
+            const meta = document.getElementById('cm-run-meta');
+            const box = document.getElementById('cm-run-output');
+            const copyBtn = document.getElementById('cm-run-copy-btn');
+            _cmLastRunFormatted = '';
+            if (ta) { ta.value = ''; ta.focus(); }
+            if (meta) { meta.style.display = 'none'; meta.innerHTML = ''; }
+            if (box) { box.classList.remove('show'); box.innerHTML = ''; }
+            if (copyBtn) copyBtn.disabled = true;
+        }
+
+        async function cmRunCommand() {
+            if (!activeProject) { alert('No active workspace selected.'); return; }
+            const ta = document.getElementById('cm-run-input');
+            const execBtn = document.getElementById('cm-run-exec-btn');
+            const copyBtn = document.getElementById('cm-run-copy-btn');
+            const meta = document.getElementById('cm-run-meta');
+            const box = document.getElementById('cm-run-output');
+            const shell = document.getElementById('cm-run-shell')?.value || 'auto';
+            const timeout = parseInt(document.getElementById('cm-run-timeout')?.value || '60', 10) || 60;
+            const command = (ta?.value || '').trim();
+
+            if (!command) { ta?.focus(); return; }
+
+            if (execBtn) execBtn.disabled = true;
+            if (copyBtn) copyBtn.disabled = true;
+            _cmLastRunFormatted = '';
+            if (meta) {
+                meta.style.display = 'flex';
+                meta.innerHTML = `<span class="cm-run-badge warn">Running…</span><span>in ${activeProject}</span>`;
+            }
+            if (box) { box.classList.remove('show'); box.innerHTML = ''; }
+
+            try {
+                const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/code-merger/run-command`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command, shell, timeout }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+                _cmLastRunFormatted = data.formatted_output || '';
+                if (copyBtn) copyBtn.disabled = !_cmLastRunFormatted;
+
+                if (meta) {
+                    const cls = data.timed_out ? 'warn' : (data.exit_code === 0 ? 'ok' : 'err');
+                    const label = data.timed_out ? 'TIMED OUT' : `exit ${data.exit_code}`;
+                    meta.style.display = 'flex';
+                    meta.innerHTML = '';
+                    const badge = document.createElement('span');
+                    badge.className = `cm-run-badge ${cls}`;
+                    badge.textContent = label;
+                    const info = document.createElement('span');
+                    info.textContent = `${data.shell || shell} · ${data.duration_ms ?? 0}ms${data.truncated ? ' · truncated' : ''}`;
+                    meta.appendChild(badge);
+                    meta.appendChild(info);
+                }
+
+                if (box) {
+                    box.innerHTML = '';
+                    const hasOut = Boolean(data.stdout);
+                    const hasErr = Boolean(data.stderr);
+                    if (hasOut) {
+                        const lbl = document.createElement('div');
+                        lbl.className = 'cm-run-stream-label';
+                        lbl.textContent = 'STDOUT';
+                        const pre = document.createElement('pre');
+                        pre.className = 'cm-run-pre';
+                        pre.textContent = data.stdout;
+                        box.appendChild(lbl);
+                        box.appendChild(pre);
+                    }
+                    if (hasErr) {
+                        const lbl = document.createElement('div');
+                        lbl.className = 'cm-run-stream-label stderr';
+                        lbl.textContent = 'STDERR';
+                        const pre = document.createElement('pre');
+                        pre.className = 'cm-run-pre stderr';
+                        pre.textContent = data.stderr;
+                        box.appendChild(lbl);
+                        box.appendChild(pre);
+                    }
+                    if (!hasOut && !hasErr) {
+                        const pre = document.createElement('pre');
+                        pre.className = 'cm-run-pre';
+                        pre.style.color = 'var(--text-muted)';
+                        pre.style.padding = '8px 10px';
+                        pre.textContent = '(no output)';
+                        box.appendChild(pre);
+                    }
+                    box.classList.add('show');
+                }
+            } catch (err) {
+                _cmLastRunFormatted = `ERROR:\n${err.message || err}`;
+                if (copyBtn) copyBtn.disabled = false;
+                if (meta) {
+                    meta.style.display = 'flex';
+                    meta.innerHTML = '<span class="cm-run-badge err">ERROR</span>';
+                }
+                if (box) {
+                    box.innerHTML = '';
+                    const pre = document.createElement('pre');
+                    pre.className = 'cm-run-pre stderr';
+                    pre.style.padding = '8px 10px';
+                    pre.textContent = err.message || String(err);
+                    box.appendChild(pre);
+                    box.classList.add('show');
+                }
+            } finally {
+                if (execBtn) execBtn.disabled = false;
+            }
+        }
+
+        async function cmCopyRunOutput() {
+            if (!_cmLastRunFormatted) return;
+            const btn = document.getElementById('cm-run-copy-btn');
+            let copied = false;
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(_cmLastRunFormatted);
+                    copied = true;
+                }
+            } catch (_) {}
+            if (!copied) {
+                try {
+                    const tmp = document.createElement('textarea');
+                    tmp.value = _cmLastRunFormatted;
+                    tmp.style.position = 'fixed';
+                    tmp.style.opacity = '0';
+                    document.body.appendChild(tmp);
+                    tmp.select();
+                    copied = document.execCommand('copy');
+                    tmp.remove();
+                } catch (_) {}
+            }
+            if (copied && btn) {
+                const orig = btn.innerHTML;
+                btn.textContent = '✓ Copied!';
+                btn.style.color = '#6ee7b7';
+                btn.style.borderColor = 'rgba(52,211,153,0.5)';
+                setTimeout(() => {
+                    btn.innerHTML = orig;
+                    btn.style.color = '';
+                    btn.style.borderColor = '';
+                }, 1400);
+            }
         }
 
         function _cmSelectionStorageKey() {

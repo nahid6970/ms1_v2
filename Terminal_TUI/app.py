@@ -9332,65 +9332,215 @@ def api_project_code_merger_suggest_files(project):
         ext_counts[ext if ext else (base if base else '(no ext)')] += 1
     ext_summary = ', '.join(f'{k} ({v})' for k, v in ext_counts.most_common(40))
 
+    explicit_selector = str(data.get('selector', '')).strip()
+    raw_terms = data.get('search_terms')
+    proj_details = get_project_by_name(project)
+    base_path = os.path.abspath(proj_details["path"]) if proj_details and proj_details.get("path") else ""
+
     md_section = ""
     md_files_read = []
-    if include_md:
-        projects = scan_projects()
-        proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
-        if proj_details:
-            base_path = os.path.abspath(proj_details["path"])
-            md_priority = {
-                'ai_context.md': 0,
-                'architecture.md': 1,
-                'readme.md': 2,
-                'features.md': 3,
-                'ui_ux.md': 4,
-                'dev.md': 5,
-                'recent.md': 6,
-            }
-            md_candidates = [f for f in files if f.lower().endswith('.md')]
-            md_candidates.sort(key=lambda p: (
-                md_priority.get(os.path.basename(p).lower(), 10),
-                p.count('/') + p.count('\\'),
-                p.lower(),
-            ))
-            per_file_cap = 6000
-            total_cap = 30000
-            total_chars = 0
-            chunks = []
-            for rel in md_candidates:
-                if total_chars >= total_cap:
+    if include_md and base_path:
+        md_priority = {
+            'ai_context.md': 0,
+            'architecture.md': 1,
+            'readme.md': 2,
+            'features.md': 3,
+            'ui_ux.md': 4,
+            'dev.md': 5,
+            'recent.md': 6,
+        }
+        md_candidates = [f for f in files if f.lower().endswith('.md')]
+        md_candidates.sort(key=lambda p: (
+            md_priority.get(os.path.basename(p).lower(), 10),
+            p.count('/') + p.count('\\'),
+            p.lower(),
+        ))
+        per_file_cap = 6000
+        total_cap = 30000
+        total_chars = 0
+        chunks = []
+        for rel in md_candidates:
+            if total_chars >= total_cap:
+                break
+            target = os.path.normpath(os.path.join(base_path, rel))
+            try:
+                if os.path.commonpath([base_path, os.path.abspath(target)]) != base_path or not os.path.isfile(target):
+                    continue
+            except ValueError:
+                continue
+            try:
+                with open(target, 'r', encoding='utf-8', errors='replace') as mf:
+                    content = mf.read(per_file_cap + 1)
+                if not content.strip():
+                    continue
+                remaining = total_cap - total_chars
+                limit = min(per_file_cap, remaining)
+                truncated = len(content) > limit
+                snippet = content[:limit]
+                if truncated:
+                    snippet += "\n... (truncated)"
+                chunks.append(f"--- {rel} ---\n{snippet}")
+                md_files_read.append(rel)
+                total_chars += len(snippet)
+            except OSError:
+                continue
+        if chunks:
+            md_section = (
+                "Project markdown documentation (use this context to understand the architecture, "
+                "entry points, and which files matter):\n\n"
+                + "\n\n".join(chunks)
+                + "\n\n"
+            )
+
+    # Extract CSS selectors, IDs, classes, routes, quoted strings, and code identifiers
+    # from the user's request so we can find exact content matches on disk before calling AI.
+    search_source = "\n".join(p for p in (explicit_selector, task) if p)
+    stop_words = {
+        'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'about', 'what', 'when',
+        'where', 'which', 'want', 'need', 'give', 'find', 'show', 'make', 'edit', 'update',
+        'change', 'code', 'file', 'files', 'related', 'feature', 'selector', 'css', 'html',
+        'javascript', 'python', 'button', 'only', 'also', 'some', 'more', 'all', 'hand',
+        'over', 'those', 'these', 'here', 'there', 'them', 'they', 'have', 'like', 'just',
+        'please', 'help', 'using', 'used', 'does', 'work', 'working', 'issue', 'issues',
+        'bug', 'fix', 'add', 'remove', 'open', 'close', 'show', 'hide', 'active', 'main',
+    }
+    term_priority = {}
+
+    def _add_term(raw_term, prio):
+        t = str(raw_term or '').strip()
+        if not t or len(t) < 3 or len(t) > 100:
+            return
+        low = t.lower()
+        if low in stop_words:
+            return
+        existing = term_priority.get(low)
+        if existing is None or prio > existing[0]:
+            term_priority[low] = (prio, t)
+
+    if isinstance(raw_terms, list):
+        for rt in raw_terms[:12]:
+            _add_term(rt, 5)
+    if explicit_selector:
+        _add_term(explicit_selector, 5)
+
+    if search_source:
+        # CSS IDs & classes: e.g. #cm-ai-suggest-btn, .tchat-composer (search bare name too
+        # so it matches HTML id="...", CSS #..., and JS getElementById('...')).
+        for m in _re.finditer(r'(?<![A-Za-z0-9_-])([#.])([A-Za-z_][A-Za-z0-9_-]{2,80})', search_source):
+            bare = m.group(2)
+            _add_term(bare, 5 if m.group(1) == '#' else 4)
+        # Attribute selectors: [data-foo="bar"] or [data-foo]
+        for m in _re.finditer(r'\[([A-Za-z_][A-Za-z0-9_-]{2,60})(?:\s*[~|^$*]?=\s*["\']?([^"\'\]]+)["\']?)?\]', search_source):
+            _add_term(m.group(1), 4)
+            if m.group(2):
+                _add_term(m.group(2), 5)
+        # Quoted / backticked literals
+        for m in _re.finditer(r'["\'`]([^"\'`\n]{3,80})["\'`]', search_source):
+            _add_term(m.group(1), 4)
+        # API routes / paths
+        for m in _re.finditer(r'/[A-Za-z0-9_./<>-]{3,80}', search_source):
+            _add_term(m.group(0), 4)
+        # Code-like identifiers: kebab-case, snake_case, camelCase
+        for m in _re.finditer(r'\b([A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+)\b', search_source):
+            _add_term(m.group(1), 3)
+        for m in _re.finditer(r'\b([a-z]+[A-Z][A-Za-z0-9]*)\b', search_source):
+            _add_term(m.group(1), 3)
+        # If no strong selector/identifier terms were found, fall back to meaningful words
+        if len(term_priority) < 2:
+            for m in _re.finditer(r'\b[A-Za-z][A-Za-z0-9]{3,40}\b', search_source):
+                _add_term(m.group(0), 1)
+
+    ordered_terms = [
+        item[1] for item in sorted(
+            term_priority.values(),
+            key=lambda kv: (-kv[0], -len(kv[1]), kv[1].lower()),
+        )
+    ][:10]
+
+    match_section = ""
+    matched_files = []
+    if ordered_terms and base_path and os.path.isdir(base_path):
+        skip_exts = {
+            '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.webp', '.woff', '.woff2',
+            '.ttf', '.otf', '.eot', '.zip', '.tar', '.gz', '.7z', '.pdf', '.exe', '.dll',
+            '.so', '.pyd', '.pyc', '.pyo', '.mp3', '.wav', '.mp4', '.avi', '.mov', '.db',
+            '.sqlite', '.sqlite3', '.bin', '.lock', '.bak',
+        }
+        lower_terms = [(t, t.lower(), term_priority[t.lower()][0]) for t in ordered_terms]
+        scan_deadline = time.monotonic() + 2.5
+        scored = []
+        for rel in files:
+            if time.monotonic() > scan_deadline:
+                break
+            _, ext = os.path.splitext(rel.lower())
+            if ext in skip_exts:
+                continue
+            target = os.path.normpath(os.path.join(base_path, rel))
+            try:
+                abs_target = os.path.abspath(target)
+                if os.path.commonpath([base_path, abs_target]) != base_path or not os.path.isfile(abs_target):
+                    continue
+                if os.path.getsize(abs_target) > 1_500_000:
+                    continue
+            except (OSError, ValueError):
+                continue
+            try:
+                with open(abs_target, 'rb') as bf:
+                    head = bf.read(4096)
+                if b'\x00' in head:
+                    continue
+                with open(abs_target, 'r', encoding='utf-8', errors='replace') as tf:
+                    text_body = tf.read()
+            except OSError:
+                continue
+            body_low = text_body.lower()
+            hit_terms = []
+            score = 0
+            total_hits = 0
+            for orig_t, low_t, prio in lower_terms:
+                if low_t in body_low:
+                    cnt = body_low.count(low_t)
+                    hit_terms.append(orig_t)
+                    total_hits += cnt
+                    score += prio * 10 + min(cnt, 10)
+            if not hit_terms:
+                continue
+            snippets = []
+            for ln_no, line in enumerate(text_body.splitlines(), 1):
+                if len(snippets) >= 3:
                     break
-                target = os.path.normpath(os.path.join(base_path, rel))
-                if not os.path.abspath(target).startswith(base_path) or not os.path.isfile(target):
-                    continue
-                try:
-                    with open(target, 'r', encoding='utf-8', errors='replace') as mf:
-                        content = mf.read(per_file_cap + 1)
-                    if not content.strip():
-                        continue
-                    remaining = total_cap - total_chars
-                    limit = min(per_file_cap, remaining)
-                    truncated = len(content) > limit
-                    snippet = content[:limit]
-                    if truncated:
-                        snippet += "\n... (truncated)"
-                    chunks.append(f"--- {rel} ---\n{snippet}")
-                    md_files_read.append(rel)
-                    total_chars += len(snippet)
-                except OSError:
-                    continue
-            if chunks:
-                md_section = (
-                    "Project markdown documentation (use this context to understand the architecture, "
-                    "entry points, and which files matter):\n\n"
-                    + "\n\n".join(chunks)
-                    + "\n\n"
+                ln_low = line.lower()
+                if any(low_t in ln_low for _, low_t, _ in lower_terms):
+                    clean_ln = line.strip()
+                    if len(clean_ln) > 140:
+                        clean_ln = clean_ln[:137] + '...'
+                    snippets.append(f"L{ln_no}: {clean_ln}")
+            scored.append({
+                'path': rel,
+                'score': score,
+                'hits': total_hits,
+                'terms': hit_terms,
+                'snippets': snippets,
+            })
+
+        scored.sort(key=lambda item: (-item['score'], -len(item['terms']), item['path'].lower()))
+        matched_files = scored[:40]
+        if matched_files:
+            lines = [
+                f"Content search matches (terms searched: {', '.join(ordered_terms)}):",
+            ]
+            for mf in matched_files:
+                snip_text = ' | '.join(mf['snippets'])
+                lines.append(
+                    f"- {mf['path']} ({mf['hits']} hit(s); matched: {', '.join(mf['terms'])})"
+                    + (f" — {snip_text}" if snip_text else "")
                 )
+            match_section = "\n".join(lines) + "\n\n"
 
     task_section = (
-        f"User task / instructions (prioritize files relevant to this task):\n{task}\n\n"
-        if task else
+        f"User task / selector / feature request (prioritize files relevant to this):\n"
+        f"{(f'Selector: {explicit_selector}' + chr(10)) if explicit_selector else ''}{task}\n\n"
+        if (task or explicit_selector) else
         "No specific task provided — select the core, important source/code/config/template files needed to understand and edit this project.\n\n"
     )
 
@@ -9400,13 +9550,16 @@ def api_project_code_merger_suggest_files(project):
         f"Total candidate files: {len(files)}\n"
         f"File extensions/types present: {ext_summary}\n\n"
         + md_section
+        + match_section
         + task_section
         + "Candidate relative file paths:\n"
         + "\n".join(files)
         + "\n\n"
-        "Select ONLY the important files that should be checked (core source code, entry points, routes, "
-        "components, templates, essential configs/manifests like package.json/pyproject.toml/requirements.txt). "
-        "Skip generated files, binaries, images/icons/fonts, backups, logs, lockfiles, caches, redundant copies, "
+        "Selection rules:\n"
+        "- If 'Content search matches' are listed above, include ALL files that directly define, style, wire up, "
+        "or handle the requested CSS selector/ID/class/feature (e.g. HTML template + CSS + JS + backend route if relevant).\n"
+        "- Otherwise select the core source/config/template files needed to understand and edit this project.\n"
+        "- Skip generated files, binaries, images/icons/fonts, backups, logs, lockfiles, caches, redundant copies, "
         "and unrelated documentation unless directly relevant to the task.\n"
         "Output ONLY a valid JSON array of exact relative file path strings copied verbatim from the candidate list above. "
         "Do NOT include markdown fences, explanations, or any other text."
@@ -9417,7 +9570,11 @@ def api_project_code_merger_suggest_files(project):
 
         url, _use_proxy = _build_gemini_generate_url(model, api_key)
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        res = requests.post(url, json=payload, timeout=120 if model.lower().startswith('codex:') else (45 if include_md else 30))
+        res = requests.post(
+            url,
+            json=payload,
+            timeout=120 if model.lower().startswith('codex:') else (45 if (include_md or matched_files) else 30),
+        )
         if res.status_code != 200:
             try:
                 err = res.json().get('error', {}).get('message', res.text)
@@ -9455,9 +9612,288 @@ def api_project_code_merger_suggest_files(project):
                 selected_seen.add(path)
                 selected.append(path)
 
-        return jsonify({'selected': selected, 'count': len(selected), 'md_files_read': len(md_files_read)})
+        return jsonify({
+            'selected': selected,
+            'count': len(selected),
+            'md_files_read': len(md_files_read),
+            'matched_files': [
+                {'path': m['path'], 'hits': m['hits'], 'terms': m['terms']}
+                for m in matched_files
+            ],
+        })
     except Exception as exc:
         return jsonify({'error': str(exc)}), 500
+
+
+@app.route('/api/project/<project>/code-merger/run-command', methods=['POST'])
+def api_project_code_merger_run_command(project):
+    """Execute a single-line or multiline diagnostic command in the active project directory."""
+    import tempfile
+
+    proj_details = get_project_by_name(project)
+    if not proj_details:
+        return jsonify({'error': 'Project not found'}), 404
+    base_path = os.path.abspath(proj_details['path'])
+    if not os.path.isdir(base_path):
+        return jsonify({'error': 'Project directory does not exist'}), 404
+
+    data = request.get_json(silent=True) or {}
+    command = str(data.get('command') or '').strip()
+    if not command:
+        return jsonify({'error': 'Command is empty'}), 400
+    if len(command) > 200_000:
+        return jsonify({'error': 'Command exceeds 200 KB limit'}), 413
+
+    requested_shell = str(data.get('shell') or '').strip().lower()
+    if not requested_shell or requested_shell == 'auto':
+        requested_shell = 'powershell' if os.name == 'nt' else 'bash'
+    if requested_shell not in {'powershell', 'pwsh', 'cmd', 'python', 'bash', 'sh'}:
+        return jsonify({'error': f'Unsupported shell: {requested_shell}'}), 400
+
+    try:
+        timeout_sec = max(1, min(300, int(data.get('timeout', 60))))
+    except (TypeError, ValueError):
+        timeout_sec = 60
+
+    cf = 0x08000000 if sys.platform == 'win32' else 0
+    env = os.environ.copy()
+    env['PYTHONIOENCODING'] = 'utf-8'
+    env['PYTHONUTF8'] = '1'
+
+    tmp_path = None
+    started_at = time.monotonic()
+    timed_out = False
+    max_output_chars = 200_000
+
+    try:
+        if requested_shell in {'powershell', 'pwsh'}:
+            ps_exe = shutil.which('pwsh') or shutil.which('powershell') or 'powershell.exe'
+            suffix = '.ps1'
+            script_body = (
+                "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()\n"
+                "$OutputEncoding = [System.Text.UTF8Encoding]::new()\n"
+                + command + "\n"
+            )
+            fd, tmp_path = tempfile.mkstemp(prefix='tui_cm_', suffix=suffix)
+            with os.fdopen(fd, 'w', encoding='utf-8-sig', newline='\n') as fh:
+                fh.write(script_body)
+            cmd = [ps_exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmp_path]
+            shell_used = os.path.basename(ps_exe)
+        elif requested_shell == 'cmd':
+            fd, tmp_path = tempfile.mkstemp(prefix='tui_cm_', suffix='.cmd')
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\r\n') as fh:
+                fh.write('@echo off\nchcp 65001 >nul\n' + command + '\n')
+            cmd = [os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/c', tmp_path]
+            shell_used = 'cmd.exe'
+        elif requested_shell == 'python':
+            fd, tmp_path = tempfile.mkstemp(prefix='tui_cm_', suffix='.py')
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(command + '\n')
+            cmd = [sys.executable, tmp_path]
+            shell_used = 'python'
+        else:
+            sh_exe = shutil.which(requested_shell) or shutil.which('bash') or shutil.which('sh') or '/bin/sh'
+            fd, tmp_path = tempfile.mkstemp(prefix='tui_cm_', suffix='.sh')
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(command + '\n')
+            cmd = [sh_exe, tmp_path]
+            shell_used = os.path.basename(sh_exe)
+
+        proc = subprocess.Popen(
+            cmd,
+            cwd=base_path,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            env=env,
+            creationflags=cf,
+        )
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_sec)
+            exit_code = proc.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            if os.name == 'nt':
+                subprocess.run(
+                    ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=cf,
+                    timeout=5,
+                    check=False,
+                )
+            else:
+                proc.kill()
+            stdout, stderr = proc.communicate()
+            exit_code = -1
+
+        duration_ms = int((time.monotonic() - started_at) * 1000)
+        stdout = stdout or ''
+        stderr = stderr or ''
+        truncated = False
+        if len(stdout) > max_output_chars:
+            stdout = stdout[:max_output_chars] + '\n... (stdout truncated)'
+            truncated = True
+        if len(stderr) > max_output_chars:
+            stderr = stderr[:max_output_chars] + '\n... (stderr truncated)'
+            truncated = True
+
+        stdout_clean = stdout.rstrip('\r\n')
+        stderr_clean = stderr.rstrip('\r\n')
+        parts = [
+            f"Command ({shell_used}) in `{base_path}` | exit={exit_code} | {duration_ms}ms"
+            + (" | TIMED OUT" if timed_out else "")
+        ]
+        if stdout_clean:
+            parts.append(f"STDOUT:\n```\n{stdout_clean}\n```")
+        if stderr_clean:
+            parts.append(f"STDERR:\n```\n{stderr_clean}\n```")
+        if not stdout_clean and not stderr_clean:
+            parts.append("(no output)")
+
+        return jsonify({
+            'ok': (not timed_out and exit_code == 0),
+            'shell': shell_used,
+            'cwd': base_path,
+            'exit_code': exit_code,
+            'duration_ms': duration_ms,
+            'timed_out': timed_out,
+            'truncated': truncated,
+            'stdout': stdout_clean,
+            'stderr': stderr_clean,
+            'formatted_output': '\n\n'.join(parts),
+        })
+    except OSError as exc:
+        return jsonify({'error': f'Could not run command: {exc}'}), 500
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+@app.route('/api/project/<project>/code-merger/files', methods=['POST'])
+def api_project_code_merger_files(project):
+    """Fast single-pass file list for Code Merger that prunes excluded folders before recursing."""
+    import fnmatch
+
+    proj_details = get_project_by_name(project)
+    if not proj_details:
+        return jsonify({'error': 'Project not found'}), 404
+    base_path = os.path.abspath(proj_details['path'])
+    if not os.path.isdir(base_path):
+        return jsonify({'error': 'Directory does not exist'}), 404
+
+    data = request.get_json(silent=True) or {}
+    raw_excludes = data.get('exclude_patterns') or []
+    raw_exts = data.get('text_exts')
+    try:
+        max_files = max(100, min(10000, int(data.get('max_files', 3000))))
+    except (TypeError, ValueError):
+        max_files = 3000
+
+    skip_dirs = {
+        'node_modules', '.git', '__pycache__', '.venv', 'venv', 'env',
+        'dist', 'build', 'out', '.next', '.nuxt', 'coverage', '.cache',
+        '.pytest_cache', '.mypy_cache', 'target', 'vendor', 'eggs',
+        '.eggs', '.tox', 'Project_data', 'chat_uploads',
+    }
+    default_exts = {
+        '.py', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.scss', '.sass',
+        '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.env',
+        '.md', '.txt', '.sh', '.bat', '.ps1', '.psm1', '.psd1',
+        '.c', '.cpp', '.h', '.hpp', '.cs', '.java', '.go', '.rs', '.rb', '.php',
+        '.sql', '.graphql', '.proto', '.tf', '.hcl', '.xml', '.csv',
+        '.vue', '.svelte', '.astro', '.mjs', '.cjs', '.gitignore', '.dockerignore', 'dockerfile',
+    }
+    if isinstance(raw_exts, list) and raw_exts:
+        text_exts = {str(x).lower() for x in raw_exts if str(x).strip()}
+    else:
+        text_exts = default_exts
+
+    dir_patterns = []
+    file_patterns = []
+    for raw_pat in raw_excludes:
+        pat = str(raw_pat or '').strip().replace('\\', '/').lstrip('/')
+        if not pat or pat.startswith('#'):
+            continue
+        if pat.endswith('/'):
+            clean = pat.rstrip('/')
+            dir_patterns.append(clean.lower())
+            file_patterns.append((clean + '/*').lower())
+        else:
+            pat_low = pat.lower()
+            dir_patterns.append(pat_low)
+            file_patterns.append(pat_low)
+
+    def _matches_any(rel_low, name_low, patterns):
+        for pat in patterns:
+            if fnmatch.fnmatch(name_low, pat) or fnmatch.fnmatch(rel_low, pat):
+                return True
+            if '/' not in pat and f'/{pat}/' in f'/{rel_low}/':
+                return True
+            if pat in rel_low and ('*' not in pat and '?' not in pat):
+                if rel_low == pat or rel_low.startswith(pat + '/'):
+                    return True
+        return False
+
+    started_at = time.monotonic()
+    deadline = started_at + 4.0
+    files = []
+    excluded_count = 0
+    truncated = False
+    stack = [(base_path, '')]
+
+    while stack:
+        if time.monotonic() > deadline or len(files) >= max_files:
+            truncated = True
+            break
+        cur_dir, rel_dir = stack.pop()
+        try:
+            with os.scandir(cur_dir) as entries:
+                for entry in entries:
+                    name = entry.name
+                    name_low = name.lower()
+                    rel_path = f'{rel_dir}/{name}' if rel_dir else name
+                    rel_low = rel_path.lower()
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if is_dir:
+                        if name in skip_dirs or name.endswith('.egg-info'):
+                            excluded_count += 1
+                            continue
+                        if dir_patterns and _matches_any(rel_low, name_low, dir_patterns):
+                            excluded_count += 1
+                            continue
+                        stack.append((entry.path, rel_path))
+                    else:
+                        if file_patterns and _matches_any(rel_low, name_low, file_patterns):
+                            excluded_count += 1
+                            continue
+                        _, ext = os.path.splitext(name_low)
+                        if ext in text_exts or name_low in text_exts:
+                            files.append(rel_path)
+                            if len(files) >= max_files:
+                                truncated = True
+                                break
+        except OSError:
+            continue
+
+    files.sort(key=str.lower)
+    return jsonify({
+        'files': files,
+        'excluded_count': excluded_count,
+        'truncated': truncated,
+        'elapsed_ms': int((time.monotonic() - started_at) * 1000),
+    })
 
 
 @app.route('/api/project/<project>/paste-clipboard', methods=['POST'])
