@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-27] - Add Gemini Live Chat Provider
+- Added Gemini Live to the enabled-provider settings and model catalog, including configured custom models and the `live:` model ID namespace.
+- Routed Live coding turns through the local Node bridge with streamed text, shared project tool calls and access-mode handling, plus model effort configuration.
+- Added Live health checks and bridge startup from chat requests, with clear handling for missing Node/bridge files and stale bridge versions.
+- Added browser-side Live audio playback controls and provider styling while keeping the existing microphone dictation workflow.
+
 ## [2026-12-27] - Defer Duplicate Session Cleanup Outside the Lock
 - Changed the terminal session race path to register the winning session under `sessions_lock`, then terminate the duplicate in a background thread after releasing the lock. This avoids blocking other session requests during PTY cleanup.
 - Moved chat backend incident logging to a module-level logger instead of importing it from `app` inside Codex, Pi, and Kiro turn functions.
