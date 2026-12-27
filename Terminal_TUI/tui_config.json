@@ -279,6 +279,27 @@
       "orderLocked": true
     },
     {
+      "name": "testing",
+      "path": "C:\\Users\\nahid\\Desktop\\test",
+      "category": "testing",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "orderLocked": false
+    },
+    {
       "name": "job-search",
       "path": "C:\\Users\\nahid\\delta\\ms1\\job-search",
       "androidPath": "",
@@ -1122,26 +1143,6 @@
       "name": "Rclone Status",
       "path": "C:\\@delta\\ms1\\scripts\\rclone\\rclone_status",
       "category": "rclone",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": []
-    },
-    {
-      "name": "testing",
-      "path": "C:\\Users\\nahid\\Desktop\\test",
-      "category": "testing",
       "pinned": false,
       "theme": {
         "background": "#000000",

@@ -2978,7 +2978,9 @@ def _run_codex_app_server_turn(
                         "approval_id": approval_id,
                         "tool_call": tc_record,
                     })
-                    ev.wait(timeout=300)
+                    while not ev.wait(0.25):
+                        if cancel_event.is_set():
+                            break
                     with _ACTIVE_RUNS_LOCK:
                         entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
                     allowed = entry.get("decision") == "allow" and not cancel_event.is_set()
@@ -2987,9 +2989,10 @@ def _run_codex_app_server_turn(
                     else:
                         send({"id": req_id, "result": {"decision": "accept" if allowed else "decline"}})
                     tc_record["status"] = "running" if allowed else "denied"
+                    tc_record.pop("approval_id", None)
                     if not allowed:
                         tc_record["result"] = "Denied by user."
-                        yield _sse("tool_result", tc_record)
+                    yield _sse("tool_start" if allowed else "tool_result", tc_record)
                     checkpoint(force=True)
                 else:
                     # Unhandled server request (e.g. elicitation / user input): decline gracefully
