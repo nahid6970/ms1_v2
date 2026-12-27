@@ -1,4 +1,12 @@
 # Recent Development Log
+## [2026-12-27] - Add Bounded File Line Reading Tool
+- Added the shared `read_file_lines` tool for one-based line ranges, capped at 500 lines per call and labeled with source line numbers.
+- Registered the tool in Gemini CLI function calling with defaults of lines 1–200; missing files, directories, empty ranges, and read failures return clear messages.
+
+
+## [2026-12-27] - Load Tavily Accounts for Gemini Live Tool Calls
+- Passed the Gemini proxy password resolver into the chat backend and load saved Tavily account credentials when Gemini Live has `search_tavily` enabled.
+- Forwarded the account map to shared tool execution and added Live prompt guidance to search first for current web questions, cite returned URLs, and use focused file-reading tools.
 
 ## [2026-12-27] - Refresh Gemini Live Model Catalog
 - Added Gemini 3.8 Live and Gemini 3.1 Flash Live to the built-in model choices.

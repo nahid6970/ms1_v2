@@ -1,5 +1,9 @@
 # Feature Specifications
 
+## Bounded File Line Reading Tool
+**Status:** ✅ Implemented
+**Description:** Gemini CLI models can inspect a one-based line range from a local text file without loading the entire file. The default range is lines 1–200, and each call returns at most 500 lines with line numbers.
+**Implementation:** `gemini_cli.py` registers `read_file_lines` in the shared function catalog and dispatches it through the normal workspace-relative path resolver. Missing files, directories, empty ranges, and read failures return descriptive results.
 ## Shared Browser Interface for Chat and Agents
 **Status:** ✅ Implemented
 **Description:** Integrated Chat includes a persistent Chromium browser pane. Chat providers and terminal shells can use the same live browser instance, sharing tabs, cookies, console output, and captured network errors.
@@ -14,6 +18,7 @@
 **Status:** ✅ Implemented; requires Node.js, the Gemini Live API key/config, bridge dependencies, and an available Gemini Live model.
 **Description:** Integrated Chat can run coding turns through Gemini Live models, with streamed text responses, shared project tools and access-mode handling, and optional voice playback. Gemini Live appears as an independently enabled provider in Chat Providers settings. The built-in catalog includes Gemini 3.8 and Gemini 3.1 Flash Live; an additional configured custom model is included unless it duplicates a built-in entry.
 **Implementation:** `chat_backend.py` discovers `live:` model IDs and routes turns through `gemini_live_bridge.mjs` at the local bridge URL (default `http://127.0.0.1:18766`, configurable with `TUI_LIVE_BRIDGE_URL`). The bridge exposes health and turn endpoints, forwards model output and audio, and coordinates function calls with the Python chat backend. Chat controls in `static/chat.js` handle Live voice playback; `static/chat.css` styles the provider and Live UI. The `GEMINI_LIVE_CONFIG_PATH` environment variable selects the Live config file.
+**Live tool guidance:** Gemini Live turns prefer `search_file` and `list_directory` for code discovery, using `read_file_lines` for relevant sections and `read_file` only when the full file is needed. For current or time-sensitive web questions, Live is instructed to call `search_tavily` first and cite returned URLs. Tavily account credentials are loaded from Gemini_CLI's encrypted account store using the resolved proxy password and passed to tool execution.
 
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete
