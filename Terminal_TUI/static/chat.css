@@ -476,11 +476,14 @@ body.tui-chat-open #terminal-wrapper {
     display: none;
     max-height: 260px;
     overflow-y: auto;
-    padding: 4px 6px 6px;
+    padding: 0 6px 6px;
     border-bottom: 1px solid rgba(148, 163, 184, 0.12);
     flex-direction: column;
     gap: 3px;
     background: rgba(7, 10, 16, 0.78);
+}
+.tchat-settled-drawer > .tchat-thread-item:first-child {
+    margin-top: 4px;
 }
 .tchat-settled-dock.open .tchat-settled-drawer {
     display: flex;
@@ -562,10 +565,9 @@ body.tui-chat-open #terminal-wrapper {
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    margin: -4px -6px 2px;
+    margin: 0 -6px 2px;
     padding: 7px 12px 6px;
-    background: rgba(9, 12, 18, 0.96);
-    backdrop-filter: blur(6px);
+    background: #090c12;
     border-bottom: 1px solid rgba(248, 113, 113, 0.18);
     font-size: 0.67rem;
     color: var(--text-secondary);
