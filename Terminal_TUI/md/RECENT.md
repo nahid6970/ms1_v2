@@ -1,4 +1,9 @@
 # Recent Development Log
+
+## [2026-12-27] - Batch Terminal Output and Cache Project Data
+- Batched PTY output before emitting it to connected browser sessions, reducing per-chunk socket overhead while keeping flushes bounded by size and a short interval.
+- Cached project disk status and added a persistent chat-thread summary index with signature-based reuse and incremental updates, reducing repeated directory scans and chat JSON parsing.
+- Reduced redundant frontend refresh work around chat/project state.
 ## [2026-12-27] - Add Bounded File Line Reading Tool
 - Added the shared `read_file_lines` tool for one-based line ranges, capped at 500 lines per call and labeled with source line numbers.
 - Registered the tool in Gemini CLI function calling with defaults of lines 1–200; missing files, directories, empty ranges, and read failures return clear messages.
