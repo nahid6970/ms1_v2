@@ -43,6 +43,8 @@
         runningPopoverOpen: false,
         runningPollTimer: null,
         lastRunningIdsKey: '',
+        historyIndex: -1,
+        historyDraft: null,
         openChatSeq: 0,
         liveDictation: null,
         queuedSend: null,
@@ -544,6 +546,7 @@
 
     async function syncChatProject(projName) {
         persistComposerDraft();
+        resetPromptHistory();
         state.project = projName;
         state.settledOpen = false;
         state.settledChats = null;
@@ -603,6 +606,7 @@
         if (!state.project) return;
         const seq = ++state.openChatSeq;
         persistComposerDraft();
+        resetPromptHistory();
         const input = $('tchat-input');
         const carriedDraft = getComposerDraftRaw();
         
@@ -767,6 +771,7 @@
         const targetProject = state.project;
         const seq = ++state.openChatSeq;
         persistComposerDraft();
+        resetPromptHistory();
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(targetProject)}/threads/${encodeURIComponent(chatId)}`, { cache: 'no-store' });
         if (!res.ok || seq !== state.openChatSeq || state.project !== targetProject) return;
         const data = await res.json();
@@ -3273,6 +3278,65 @@
         try { localStorage.removeItem(key); } catch (_) {}
     }
 
+    function resetPromptHistory() {
+        state.historyIndex = -1;
+        state.historyDraft = null;
+    }
+
+    function getSentPromptHistory() {
+        const msgs = state.activeChat?.messages || [];
+        const list = [];
+        for (const m of msgs) {
+            if (!m || m.role !== 'user') continue;
+            const txt = String(m.content || '').trim();
+            if (!txt) continue;
+            if (list.length && list[list.length - 1] === txt) continue;
+            list.push(txt);
+        }
+        return list;
+    }
+
+    function placeCaretAtEnd(root) {
+        if (!root) return;
+        const sel = window.getSelection();
+        if (!sel) return;
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }
+
+    function isCaretOnEdgeLine(root, edge) {
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
+        const range = sel.getRangeAt(0);
+        if (!root.contains(range.startContainer)) return false;
+        const fullText = getComposerText();
+        if (!fullText && !root.querySelector('.tchat-inline-img')) return true;
+        const offset = getCaretTextOffset(root);
+        if (edge === 'start' && offset === 0) return true;
+        if (edge === 'end' && offset >= fullText.length) return true;
+
+        const rect = range.getClientRects()[0] || range.getBoundingClientRect();
+        const rootRect = root.getBoundingClientRect();
+        if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0)) {
+            return edge === 'start' ? offset === 0 : offset >= fullText.length;
+        }
+        const cs = window.getComputedStyle(root);
+        const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.5) || 21;
+        const padTop = parseFloat(cs.paddingTop) || 0;
+        if (edge === 'start') {
+            return rect.top <= rootRect.top + padTop + lh * 0.75;
+        }
+        const fullRange = document.createRange();
+        fullRange.selectNodeContents(root);
+        const allRects = fullRange.getClientRects();
+        if (!allRects.length) return true;
+        const lastRect = allRects[allRects.length - 1];
+        return rect.bottom >= lastRect.bottom - lh * 0.75 && rect.top >= lastRect.top - lh * 0.75;
+    }
+
     async function toggleLiveDictation() {
         const button = $('tchat-live-mic-btn');
         if (state.liveDictation) {
@@ -3793,6 +3857,7 @@
 
         if (!isOverride && input) {
             clearComposerEditor();
+            resetPromptHistory();
             persistComposerDraft();
             autoResizeInput();
             state.attachments = [];
@@ -5349,6 +5414,7 @@
         const input = $('tchat-input');
         if (input) {
             input.addEventListener('input', () => {
+                resetPromptHistory();
                 if (syncInlineAttMapWithDom()) renderAttachmentChips();
                 cleanupEditorIfEmpty();
                 autoResizeInput();
@@ -5361,6 +5427,41 @@
                     if (e.key === 'ArrowUp') { e.preventDefault(); state.acIndex = (state.acIndex - 1 + state.acItems.length) % state.acItems.length; renderAC(); return; }
                     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyAC(state.acIndex); return; }
                     if (e.key === 'Escape') { e.preventDefault(); hideAC(); return; }
+                }
+                if (!e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                    if (e.key === 'ArrowUp' && isCaretOnEdgeLine(input, 'start')) {
+                        const history = getSentPromptHistory();
+                        if (history.length) {
+                            e.preventDefault();
+                            if (state.historyIndex < 0) {
+                                state.historyDraft = getComposerDraftRaw();
+                                state.historyIndex = history.length - 1;
+                            } else if (state.historyIndex > 0) {
+                                state.historyIndex -= 1;
+                            }
+                            setComposerTextOnly(history[state.historyIndex]);
+                            autoResizeInput();
+                            placeCaretAtEnd(input);
+                            hideAC();
+                            return;
+                        }
+                    } else if (e.key === 'ArrowDown' && state.historyIndex >= 0 && isCaretOnEdgeLine(input, 'end')) {
+                        const history = getSentPromptHistory();
+                        e.preventDefault();
+                        if (state.historyIndex < history.length - 1) {
+                            state.historyIndex += 1;
+                            setComposerTextOnly(history[state.historyIndex]);
+                        } else {
+                            const saved = state.historyDraft || '';
+                            resetPromptHistory();
+                            applyComposerDraftRaw(saved);
+                            persistComposerDraft();
+                        }
+                        autoResizeInput();
+                        placeCaretAtEnd(input);
+                        hideAC();
+                        return;
+                    }
                 }
                 if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                     e.preventDefault();
