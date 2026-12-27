@@ -31,6 +31,9 @@
         kiroModels: [],
         ollamaModels: [],
         ollamaLoaded: [],
+        ollamaRunning: null,
+        ollamaLocal: true,
+        ollamaActionBusy: false,
         enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true },
         titleModel: '',
         summaryModel: '',
@@ -112,6 +115,8 @@
     const THREAD_REF_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
     const PASTE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>`;
     const EJECT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5.2 5.4 14h13.2L12 5.2zM5 17.5h14v2H5v-2z"/></svg>`;
+    const PLAY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>`;
+    const POWER_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>`;
     const THREAD_COPY_STORAGE_KEY = 'tui-chat-copied-thread';
     const THREAD_REF_PATTERN = /tui-thread:\/\/([^/\s\]]+)\/([A-Za-z0-9_-]{4,80})/g;
 
@@ -505,6 +510,8 @@
                 state.kiroModels = data.kiro || [];
                 state.ollamaModels = data.ollama || [];
                 if (Array.isArray(data.ollama_loaded)) state.ollamaLoaded = data.ollama_loaded;
+                if (typeof data.ollama_running === 'boolean') state.ollamaRunning = data.ollama_running;
+                if (typeof data.ollama_local === 'boolean') state.ollamaLocal = data.ollama_local;
                 state.models = data.models || [];
                 state.enabledProviders = data.enabled_providers || state.enabledProviders;
                 state.modelsLoadError = false;
@@ -1926,12 +1933,76 @@
             const res = await fetch('/api/chat/ollama/loaded', { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
-            if (Array.isArray(data.loaded)) {
-                state.ollamaLoaded = data.loaded;
-                syncComposerEjectButton();
-                refreshOpenModelPicker();
-            }
+            if (typeof data.running === 'boolean') state.ollamaRunning = data.running;
+            if (typeof data.local === 'boolean') state.ollamaLocal = data.local;
+            if (Array.isArray(data.loaded)) state.ollamaLoaded = data.loaded;
+            syncComposerEjectButton();
+            refreshOpenModelPicker();
         } catch (_) {}
+    }
+
+    async function startOllama(mode = 'app', ev) {
+        if (ev) ev.stopPropagation();
+        if (state.ollamaActionBusy) return;
+        state.ollamaActionBusy = true;
+        refreshOpenModelPicker();
+        try {
+            const res = await fetch('/api/chat/ollama/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not start Ollama');
+            state.ollamaRunning = Boolean(data.running);
+            if (Array.isArray(data.loaded)) state.ollamaLoaded = data.loaded;
+            if (data.running) {
+                showChatToast(data.status === 'already_running' ? 'Ollama is already running' : `Ollama started (${data.mode || mode})`);
+                await loadModels(true);
+            } else {
+                showChatToast('Ollama is starting… click Refresh in a moment');
+                setTimeout(() => { refreshOllamaLoaded(); loadModels(true); }, 2500);
+            }
+        } catch (err) {
+            showChatToast(err.message || 'Could not start Ollama');
+        } finally {
+            state.ollamaActionBusy = false;
+            syncComposerEjectButton();
+            refreshOpenModelPicker();
+        }
+    }
+
+    async function killOllama(ev) {
+        if (ev) ev.stopPropagation();
+        if (state.ollamaActionBusy) return;
+        state.ollamaActionBusy = true;
+        refreshOpenModelPicker();
+        try {
+            const res = await fetch('/api/chat/ollama/kill', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not kill Ollama');
+            state.ollamaRunning = Boolean(data.running);
+            state.ollamaLoaded = Array.isArray(data.loaded) ? data.loaded : [];
+            if (!data.running) {
+                state.ollamaModels = [];
+                state.models = (state.models || []).filter(m => String(m?.provider || '').toLowerCase() !== 'ollama');
+                renderModelSelect();
+            }
+            const killedList = Array.isArray(data.killed) ? data.killed : [];
+            if (data.running) {
+                showChatToast('Ollama is still responding — check Task Manager');
+            } else if (killedList.length) {
+                showChatToast(`Killed Ollama (${killedList.join(', ')})`);
+            } else {
+                showChatToast('Ollama was not running');
+            }
+        } catch (err) {
+            showChatToast(err.message || 'Could not kill Ollama');
+        } finally {
+            state.ollamaActionBusy = false;
+            syncComposerEjectButton();
+            refreshOpenModelPicker();
+        }
     }
 
     async function ejectOllamaModel(modelValOrAll, ev) {
@@ -1997,7 +2068,7 @@
         if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
         if (state.models.some(m => m.provider === 'pi')) providers.push('pi');
         if (state.models.some(m => m.provider === 'kiro')) providers.push('kiro');
-        if (state.models.some(m => m.provider === 'ollama')) providers.push('ollama');
+        if (state.enabledProviders?.ollama !== false || state.models.some(m => m.provider === 'ollama')) providers.push('ollama');
         state.models.forEach(m => {
             const p = String(m.provider || 'gemini').toLowerCase();
             if (!providers.includes(p)) providers.push(p);
@@ -2060,18 +2131,45 @@
         const renderList = () => {
             const q = searchInput.value.trim().toLowerCase();
             const loadedList = Array.isArray(state.ollamaLoaded) ? state.ollamaLoaded : [];
-            if (state.mpTab === 'ollama' && !q && loadedList.length > 0) {
-                const memSummary = loadedList.length === 1
-                    ? (loadedList[0].size_vram || loadedList[0].size || '')
-                    : '';
+            const ollamaOnline = state.ollamaRunning === true || state.ollamaModels.length > 0;
+            const busyAttr = state.ollamaActionBusy ? 'disabled' : '';
+            if (state.mpTab === 'ollama' && !q) {
                 loadedBar.hidden = false;
-                loadedBar.innerHTML = `
-                    <span class="tchat-mp-loaded-summary">
-                        <span class="tchat-mp-loaded-dot" aria-hidden="true"></span>
-                        <span>${loadedList.length} loaded in memory${memSummary ? ` · ${escHtml(memSummary)}` : ''}</span>
-                    </span>
-                    <button type="button" class="tchat-mp-eject-all-btn" title="Unload all Ollama models from RAM/VRAM">${EJECT_ICON_SVG}<span>Eject all</span></button>`;
-                loadedBar.querySelector('.tchat-mp-eject-all-btn')?.addEventListener('click', (e) => ejectOllamaModel('all', e));
+                loadedBar.classList.toggle('offline', !ollamaOnline);
+                if (ollamaOnline) {
+                    const memSummary = loadedList.length === 1
+                        ? (loadedList[0].size_vram || loadedList[0].size || '')
+                        : '';
+                    const statusText = loadedList.length > 0
+                        ? `${loadedList.length} loaded${memSummary ? ` · ${escHtml(memSummary)}` : ''}`
+                        : 'Ollama online';
+                    loadedBar.innerHTML = `
+                        <span class="tchat-mp-loaded-summary">
+                            <span class="tchat-mp-loaded-dot" aria-hidden="true"></span>
+                            <span>${statusText}</span>
+                        </span>
+                        <span class="tchat-mp-bar-actions">
+                            ${loadedList.length > 0 ? `<button type="button" class="tchat-mp-eject-all-btn" title="Unload all Ollama models from RAM/VRAM" ${busyAttr}>${EJECT_ICON_SVG}<span>Eject all</span></button>` : ''}
+                            ${state.ollamaLocal ? `<button type="button" class="tchat-mp-kill-btn" title="Force-kill Ollama app, server &amp; lingering runners" ${busyAttr}>${POWER_ICON_SVG}<span>Kill</span></button>` : ''}
+                        </span>`;
+                    loadedBar.querySelector('.tchat-mp-eject-all-btn')?.addEventListener('click', (e) => ejectOllamaModel('all', e));
+                    loadedBar.querySelector('.tchat-mp-kill-btn')?.addEventListener('click', (e) => killOllama(e));
+                } else {
+                    loadedBar.innerHTML = `
+                        <span class="tchat-mp-loaded-summary">
+                            <span class="tchat-mp-loaded-dot offline" aria-hidden="true"></span>
+                            <span>${state.ollamaActionBusy ? 'Working…' : 'Ollama offline'}</span>
+                        </span>
+                        ${state.ollamaLocal ? `
+                        <span class="tchat-mp-bar-actions">
+                            <button type="button" class="tchat-mp-start-btn" title="Launch Ollama desktop app" ${busyAttr}>${PLAY_ICON_SVG}<span>Start</span></button>
+                            <button type="button" class="tchat-mp-serve-btn" title="Start headless ollama serve" ${busyAttr}><span>Serve</span></button>
+                            <button type="button" class="tchat-mp-kill-btn" title="Kill any lingering Ollama processes" ${busyAttr}>${POWER_ICON_SVG}</button>
+                        </span>` : ''}`;
+                    loadedBar.querySelector('.tchat-mp-start-btn')?.addEventListener('click', (e) => startOllama('app', e));
+                    loadedBar.querySelector('.tchat-mp-serve-btn')?.addEventListener('click', (e) => startOllama('serve', e));
+                    loadedBar.querySelector('.tchat-mp-kill-btn')?.addEventListener('click', (e) => killOllama(e));
+                }
             } else {
                 loadedBar.hidden = true;
                 loadedBar.innerHTML = '';
@@ -2096,6 +2194,20 @@
             if (!filtered.length) {
                 if (q) {
                     listEl.innerHTML = `<div class="tchat-mp-empty">No matching models</div>`;
+                } else if (state.mpTab === 'ollama' && !ollamaOnline) {
+                    listEl.innerHTML = `
+                        <div class="tchat-mp-empty">
+                            <div>Ollama is not running</div>
+                            ${state.ollamaLocal ? `
+                            <div class="tchat-mp-offline-actions">
+                                <button type="button" class="tchat-mp-start-btn" ${busyAttr}>${PLAY_ICON_SVG}<span>Start Ollama App</span></button>
+                                <button type="button" class="tchat-mp-serve-btn" ${busyAttr}><span>Run ollama serve</span></button>
+                            </div>` : ''}
+                        </div>`;
+                    listEl.querySelector('.tchat-mp-start-btn')?.addEventListener('click', (e) => startOllama('app', e));
+                    listEl.querySelector('.tchat-mp-serve-btn')?.addEventListener('click', (e) => startOllama('serve', e));
+                } else if (state.mpTab === 'ollama' && ollamaOnline) {
+                    listEl.innerHTML = `<div class="tchat-mp-empty">No local Ollama models found</div>`;
                 } else if (state.modelsLoading && !state.models.length) {
                     listEl.innerHTML = `<div class="tchat-mp-empty">Loading models…</div>`;
                 } else if (state.modelsLoadError && !state.models.length) {

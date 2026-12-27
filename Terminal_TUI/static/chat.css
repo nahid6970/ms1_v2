@@ -4584,6 +4584,102 @@ button.tchat-thread-running-icon.error:hover {
     cursor: wait;
 }
 
+.tchat-mp-loaded-bar.offline {
+    background: rgba(148, 163, 184, 0.08);
+    border-color: rgba(148, 163, 184, 0.22);
+    color: #cbd5e1;
+}
+
+.tchat-mp-loaded-dot.offline {
+    background: #64748b;
+    box-shadow: none;
+}
+
+.tchat-mp-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.tchat-mp-start-btn,
+.tchat-mp-serve-btn,
+.tchat-mp-kill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 0.66rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.tchat-mp-start-btn svg,
+.tchat-mp-serve-btn svg,
+.tchat-mp-kill-btn svg {
+    width: 11px;
+    height: 11px;
+    display: block;
+    pointer-events: none;
+}
+
+.tchat-mp-start-btn {
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: rgba(16, 185, 129, 0.16);
+    color: #a7f3d0;
+}
+
+.tchat-mp-start-btn:hover {
+    background: rgba(16, 185, 129, 0.3);
+    border-color: rgba(110, 231, 183, 0.78);
+    color: #ecfdf5;
+}
+
+.tchat-mp-serve-btn {
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    background: rgba(14, 165, 233, 0.14);
+    color: #bae6fd;
+}
+
+.tchat-mp-serve-btn:hover {
+    background: rgba(14, 165, 233, 0.28);
+    border-color: rgba(125, 211, 252, 0.75);
+    color: #f0f9ff;
+}
+
+.tchat-mp-kill-btn {
+    border: 1px solid rgba(248, 113, 113, 0.42);
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+}
+
+.tchat-mp-kill-btn:hover {
+    background: rgba(220, 38, 38, 0.32);
+    border-color: rgba(248, 113, 113, 0.8);
+    color: #fff;
+}
+
+.tchat-mp-start-btn:disabled,
+.tchat-mp-serve-btn:disabled,
+.tchat-mp-kill-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.tchat-mp-offline-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
+
 .tchat-running-section-head {
     display: flex;
     align-items: center;

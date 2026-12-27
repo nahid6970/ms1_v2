@@ -1488,6 +1488,43 @@ def _unload_ollama_model(model_name: str) -> None:
         raise RuntimeError(f"Ollama HTTP {resp.status_code}: {detail}")
 
 
+def _is_ollama_local_url(base_url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        host = (urlparse(base_url).hostname or "").strip().lower()
+    except Exception:
+        return False
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
+def _is_ollama_running() -> bool:
+    base_url = _ollama_base_url()
+    try:
+        resp = requests.get(f"{base_url}/api/version", timeout=1.2)
+        return resp.ok
+    except Exception:
+        return False
+
+
+def _find_ollama_executables() -> Dict[str, Optional[str]]:
+    cli_path = shutil.which("ollama")
+    app_path: Optional[str] = None
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        if not cli_path:
+            cand_cli = os.path.join(local_app, "Programs", "Ollama", "ollama.exe")
+            if os.path.isfile(cand_cli):
+                cli_path = cand_cli
+        app_candidates = [os.path.join(local_app, "Programs", "Ollama", "ollama app.exe")]
+        if cli_path:
+            app_candidates.insert(0, os.path.join(os.path.dirname(cli_path), "ollama app.exe"))
+        for cand in app_candidates:
+            if cand and os.path.isfile(cand):
+                app_path = cand
+                break
+    return {"cli": cli_path, "app": app_path}
+
+
 def _schema_to_json_schema(schema: Any) -> Any:
     """Convert Gemini uppercase schema types (OBJECT/STRING/...) to standard JSON Schema."""
     if isinstance(schema, dict):
@@ -4366,7 +4403,11 @@ def api_chat_models():
     pi_models = provider_results["pi"]
     kiro_models = provider_results["kiro"]
     ollama_models = provider_results["ollama"]
-    ollama_loaded = _list_ollama_loaded_models() if enabled["ollama"] else []
+    ollama_running = False
+    ollama_loaded: List[Dict[str, Any]] = []
+    if enabled["ollama"]:
+        ollama_running = bool(ollama_models) or _is_ollama_running()
+        ollama_loaded = _list_ollama_loaded_models() if ollama_running else []
     return jsonify({
         "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models,
         "gemini": gemini_models,
@@ -4375,6 +4416,8 @@ def api_chat_models():
         "kiro": kiro_models,
         "ollama": ollama_models,
         "ollama_loaded": ollama_loaded,
+        "ollama_running": ollama_running,
+        "ollama_local": _is_ollama_local_url(_ollama_base_url()),
         "enabled_providers": enabled,
         "codex_source": "app-server",
         "pi_source": "pi-cli",
@@ -4385,9 +4428,132 @@ def api_chat_models():
 
 @chat_bp.route("/api/chat/ollama/loaded", methods=["GET"])
 def api_chat_ollama_loaded():
+    base_url = _ollama_base_url()
+    running = _is_ollama_running()
     return jsonify({
-        "loaded": _list_ollama_loaded_models(),
-        "url": _ollama_base_url(),
+        "running": running,
+        "local": _is_ollama_local_url(base_url),
+        "loaded": _list_ollama_loaded_models() if running else [],
+        "url": base_url,
+    })
+
+
+@chat_bp.route("/api/chat/ollama/start", methods=["POST"])
+def api_chat_ollama_start():
+    """Start the local Ollama desktop app or headless `ollama serve` process."""
+    base_url = _ollama_base_url()
+    if not _is_ollama_local_url(base_url):
+        return jsonify({"error": f"Configured Ollama URL ({base_url}) is not local; start it on that host."}), 400
+    if _is_ollama_running():
+        return jsonify({
+            "ok": True,
+            "status": "already_running",
+            "running": True,
+            "models": _list_ollama_models(force=True),
+            "loaded": _list_ollama_loaded_models(),
+        })
+
+    data = request.get_json(silent=True) or {}
+    requested_mode = str(data.get("mode") or "").strip().lower()
+    exes = _find_ollama_executables()
+    if requested_mode not in {"app", "serve"}:
+        requested_mode = "app" if exes["app"] else "serve"
+
+    if requested_mode == "app" and exes["app"]:
+        cmd = [exes["app"]]
+        cflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    elif exes["cli"]:
+        requested_mode = "serve"
+        cmd = [exes["cli"], "serve"]
+        cflags = _CREATE_NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    else:
+        return jsonify({"error": "Ollama executable was not found. Make sure Ollama is installed and on PATH."}), 404
+
+    kwargs: Dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = cflags
+    else:
+        kwargs["start_new_session"] = True
+
+    try:
+        subprocess.Popen(cmd, **kwargs)
+    except OSError as exc:
+        return jsonify({"error": f"Could not start Ollama ({requested_mode}): {exc}"}), 500
+
+    running = False
+    for _ in range(28):
+        if _is_ollama_running():
+            running = True
+            break
+        time.sleep(0.3)
+
+    with _OLLAMA_MODELS_LOCK:
+        _OLLAMA_MODELS_CACHE["fetched_at"] = 0.0
+        _OLLAMA_MODELS_CACHE["models"] = []
+
+    return jsonify({
+        "ok": True,
+        "status": "started" if running else "starting",
+        "mode": requested_mode,
+        "running": running,
+        "models": _list_ollama_models(force=True) if running else [],
+        "loaded": _list_ollama_loaded_models() if running else [],
+    })
+
+
+@chat_bp.route("/api/chat/ollama/kill", methods=["POST"])
+def api_chat_ollama_kill():
+    """Force-terminate Ollama app, server, and any lingering runner processes."""
+    base_url = _ollama_base_url()
+    if not _is_ollama_local_url(base_url):
+        return jsonify({"error": f"Configured Ollama URL ({base_url}) is not local; cannot kill remote processes."}), 400
+
+    killed: List[str] = []
+    if os.name == "nt":
+        for image_name in ("ollama app.exe", "ollama.exe", "ollama_llama_server.exe"):
+            try:
+                res = subprocess.run(
+                    ["taskkill", "/F", "/T", "/IM", image_name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=_CREATE_NO_WINDOW,
+                    timeout=5,
+                    check=False,
+                )
+                if res.returncode == 0:
+                    killed.append(image_name)
+            except Exception:
+                continue
+    else:
+        try:
+            res = subprocess.run(
+                ["pkill", "-9", "-f", "ollama"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            if res.returncode == 0:
+                killed.append("ollama")
+        except Exception:
+            pass
+
+    with _OLLAMA_MODELS_LOCK:
+        _OLLAMA_MODELS_CACHE["fetched_at"] = 0.0
+        _OLLAMA_MODELS_CACHE["models"] = []
+
+    time.sleep(0.4)
+    running_after = _is_ollama_running()
+    return jsonify({
+        "ok": True,
+        "killed": killed,
+        "running": running_after,
+        "loaded": _list_ollama_loaded_models() if running_after else [],
     })
 
 
