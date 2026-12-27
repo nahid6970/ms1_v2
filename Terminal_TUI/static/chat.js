@@ -41,6 +41,7 @@
         activeRuns: new Map(),
         serverRuns: [],
         recentRuns: [],
+        hasPolledRuns: false,
         runningPopoverOpen: false,
         runningPollTimer: null,
         lastRunningIdsKey: '',
@@ -1711,9 +1712,16 @@
         }
         const currentProjKey = String(state.project || '').toLowerCase();
         const runningByChatId = new Map();
+        const recentByChatId = new Map();
         getMergedRunningAgents().forEach(r => {
             if (String(r.project || '').toLowerCase() === currentProjKey && r.chat_id) {
                 runningByChatId.set(r.chat_id, r);
+            }
+        });
+        (state.recentRuns || []).forEach(r => {
+            if (!r || !r.chat_id || runningByChatId.has(r.chat_id)) return;
+            if (String(r.project || '').toLowerCase() === currentProjKey && !recentByChatId.has(r.chat_id)) {
+                recentByChatId.set(r.chat_id, r);
             }
         });
         el.innerHTML = state.chats.map(c => {
@@ -1721,8 +1729,12 @@
             const locked = Boolean(c.order_locked);
             const needsDebug = Boolean(c.needs_debug);
             const runInfo = runningByChatId.get(c.id) || null;
-            const isRunning = Boolean(runInfo || c.is_running);
+            // Once /api/chat/runs has responded at least once, rely on live merged runs
+            // so a stale c.is_running flag in state.chats can never leave a spinner stuck.
+            const isRunning = Boolean(runInfo || (!state.hasPolledRuns && c.is_running));
             const isWaitingApproval = Boolean(runInfo?.waiting_approval);
+            const recentInfo = !isRunning ? (recentByChatId.get(c.id) || null) : null;
+            const recentStatus = recentInfo ? (recentInfo.status === 'error' ? 'error' : (recentInfo.status === 'stopped' ? 'stopped' : 'completed')) : '';
             const badgeCls = c.provider || 'gemini';
             const badgeIcon = providerIconHtml(c.provider);
             const lockBadge = locked
@@ -1735,9 +1747,11 @@
                 ? (isWaitingApproval
                     ? `<span class="tchat-thread-running-icon approval" title="Waiting for approval" aria-label="Waiting for approval">${toolStatusIconSvg('waiting_approval')}</span>`
                     : `<span class="tchat-thread-running-icon" title="${escHtml(runInfo?.status_text || 'Running…')}" aria-label="Running">${toolStatusIconSvg('running')}</span>`)
-                : '';
+                : (recentInfo
+                    ? `<button type="button" class="tchat-thread-running-icon ${recentStatus}" data-ack-run-id="${escHtml(recentInfo.run_id)}" title="${escHtml(recentInfo.status_text || 'Completed')} — click checkmark to dismiss" aria-label="Dismiss ${escHtml(recentInfo.status_text || 'completed')}">${recentStatus === 'error' ? toolStatusIconSvg('error') : CHECK_ICON_SVG}</button>`
+                    : '');
             return `
-                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''} ${recentStatus === 'completed' ? 'is-completed' : ''} ${recentStatus === 'error' ? 'is-error' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
                     <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}${runningBadge}</div>
                     <div class="tchat-thread-meta">
                         <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
@@ -1804,6 +1818,9 @@
         });
         el.querySelectorAll('[data-del-id]').forEach(btn => {
             btn.onclick = (e) => deleteChatThread(btn.dataset.delId, e);
+        });
+        el.querySelectorAll('[data-ack-run-id]').forEach(btn => {
+            btn.onclick = (e) => dismissRecentRun(btn.dataset.ackRunId, e);
         });
     }
 
@@ -4785,10 +4802,31 @@
         return list;
     }
 
-    async function clearRecentRuns() {
-        state.recentRuns = [];
-        renderRunningAgentsPopover();
+    async function dismissRecentRun(runId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!runId) return;
+        _runningPollSeq += 1;
+        state.recentRuns = (state.recentRuns || []).filter(r => r && r.run_id !== runId);
         updateRunningAgentsUI();
+        if (state.open && state.project) renderThreadList();
+        try {
+            const res = await fetch(`/api/chat/runs/recent/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data.recent)) {
+                    state.recentRuns = data.recent;
+                    updateRunningAgentsUI();
+                    if (state.open && state.project) renderThreadList();
+                }
+            }
+        } catch (_) {}
+    }
+
+    async function clearRecentRuns() {
+        _runningPollSeq += 1;
+        state.recentRuns = [];
+        updateRunningAgentsUI();
+        if (state.open && state.project) renderThreadList();
         try {
             await fetch('/api/chat/runs/clear-recent', { method: 'POST' });
         } catch (_) {}
@@ -4934,8 +4972,8 @@
 
         const recentHtml = recent.length ? `
             <div class="tchat-running-section-head">
-                <span>Recently finished</span>
-                <button type="button" class="tchat-running-clear-btn" id="tchat-running-clear-btn">Clear</button>
+                <span>Completed (${recent.length})</span>
+                <button type="button" class="tchat-running-clear-btn" id="tchat-running-clear-btn">Clear all</button>
             </div>
             ${recent.map((r, idx) => {
                 const isCurrent = isCurrentChat(r);
@@ -4962,6 +5000,7 @@
                                 ${detail ? `<span class="tchat-running-fin-time" title="${escHtml(detail)}">${escHtml(detail)}</span>` : ''}
                             </div>
                         </div>
+                        <button type="button" class="tchat-running-ack-btn" data-pop-ack-id="${escHtml(r.run_id)}" title="Mark as checked &amp; remove" aria-label="Dismiss ${escHtml(r.title)}">${CHECK_ICON_SVG}</button>
                     </div>`;
             }).join('')}` : '';
 
@@ -4969,10 +5008,14 @@
             ? activeHtml + recentHtml
             : `<div class="tchat-running-empty">No agents running right now.</div>`;
 
+        const headBadge = runs.length > 0
+            ? `<span class="tchat-running-pop-count">${runs.length}</span>`
+            : (recent.length > 0 ? `<span class="tchat-running-pop-count done">${recent.length} done</span>` : `<span class="tchat-running-pop-count">0</span>`);
+
         pop.innerHTML = `
             <div class="tchat-running-pop-head">
                 <span class="tchat-running-pop-title">Running Agents</span>
-                <span class="tchat-running-pop-count">${runs.length}</span>
+                ${headBadge}
                 <button type="button" class="tchat-running-pop-close" id="tchat-running-pop-close" aria-label="Close">×</button>
             </div>
             <div class="tchat-running-pop-list">${bodyHtml}</div>`;
@@ -4991,6 +5034,11 @@
                 stopRunningAgentFromList(run, e);
             });
         });
+        pop.querySelectorAll('[data-pop-ack-id]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                dismissRecentRun(btn.dataset.popAckId, e);
+            });
+        });
         pop.querySelectorAll('[data-run-idx]').forEach(row => {
             row.addEventListener('click', (e) => {
                 if (e.target.closest('[data-stop-run-idx]')) return;
@@ -4999,7 +5047,8 @@
             });
         });
         pop.querySelectorAll('[data-recent-idx]').forEach(row => {
-            row.addEventListener('click', () => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('[data-pop-ack-id]')) return;
                 const run = recent[Number(row.dataset.recentIdx)];
                 if (run) jumpToRunningChat(run.project, run.chat_id);
             });
@@ -5008,18 +5057,26 @@
 
     function updateRunningAgentsUI() {
         const runs = getMergedRunningAgents();
+        const activeKeys = new Set(runs.map(r => `${String(r.project).toLowerCase()}::${r.chat_id}`));
+        const recent = (state.recentRuns || []).filter(r => r && r.chat_id && !activeKeys.has(`${String(r.project).toLowerCase()}::${r.chat_id}`));
         const count = runs.length;
+        const recentCount = recent.length;
         const approvalCount = runs.filter(r => r.waiting_approval).length;
-        const hasRecent = (state.recentRuns || []).length > 0;
-        const allDoneView = count === 0 && hasRecent && state.runningPopoverOpen;
-        const labelText = allDoneView
-            ? 'All done'
-            : (approvalCount > 0 ? `${count} running · ${approvalCount} approval` : `${count} running`);
+        const allDoneView = count === 0 && recentCount > 0;
+        let labelText = '0 running';
+        if (count > 0) {
+            const parts = [`${count} running`];
+            if (approvalCount > 0) parts.push(`${approvalCount} approval`);
+            if (recentCount > 0) parts.push(`${recentCount} done`);
+            labelText = parts.join(' · ');
+        } else if (recentCount > 0) {
+            labelText = `${recentCount} done`;
+        }
 
         const topBtn = $('tchat-running-btn');
         const topLabel = $('tchat-running-btn-label');
         if (topBtn) {
-            topBtn.hidden = count === 0 && !allDoneView;
+            topBtn.hidden = count === 0 && recentCount === 0;
             topBtn.classList.toggle('has-approval', approvalCount > 0);
             topBtn.classList.toggle('all-done', allDoneView);
         }
@@ -5028,7 +5085,7 @@
         const floatBtn = $('tchat-running-float-btn');
         const floatLabel = $('tchat-running-float-label');
         if (floatBtn) {
-            floatBtn.hidden = (count === 0 && !allDoneView) || state.open;
+            floatBtn.hidden = (count === 0 && recentCount === 0) || state.open;
             floatBtn.classList.toggle('has-approval', approvalCount > 0);
             floatBtn.classList.toggle('all-done', allDoneView);
         }
@@ -5042,16 +5099,29 @@
             if (activeAnchor && !activeAnchor.hidden) {
                 _runningPopoverAnchor = activeAnchor;
                 positionRunningAgentsPopover(activeAnchor);
+            } else if (count === 0 && recentCount === 0) {
+                closeRunningAgentsPopover();
             }
         }
 
-        // Refresh active project's sidebar thread rail only when running state changes
+        // Sync active project's chat list running flags with live server state so finished
+        // threads never keep a stale spinner in the sidebar.
         const currentProjKey = String(state.project || '').toLowerCase();
-        const nextIdsKey = runs
+        const projRunIds = new Set(
+            runs.filter(r => String(r.project || '').toLowerCase() === currentProjKey).map(r => r.chat_id)
+        );
+        if (state.hasPolledRuns) {
+            (state.chats || []).forEach(c => {
+                c.is_running = projRunIds.has(c.id);
+            });
+        }
+        const activePart = runs
             .filter(r => String(r.project || '').toLowerCase() === currentProjKey)
-            .map(r => `${r.chat_id}:${r.waiting_approval ? 1 : 0}`)
-            .sort()
-            .join('|');
+            .map(r => `A:${r.chat_id}:${r.waiting_approval ? 1 : 0}`);
+        const recentPart = recent
+            .filter(r => String(r.project || '').toLowerCase() === currentProjKey)
+            .map(r => `R:${r.chat_id}:${r.run_id}:${r.status || 'completed'}`);
+        const nextIdsKey = [...activePart, ...recentPart].sort().join('|');
         if (nextIdsKey !== state.lastRunningIdsKey) {
             state.lastRunningIdsKey = nextIdsKey;
             if (state.open && state.project && !areRendersSuppressed()) {
@@ -5131,6 +5201,7 @@
             const res = await fetch('/api/chat/runs', { cache: 'no-store', signal: ac.signal });
             if (res.ok && seq === _runningPollSeq) {
                 const data = await res.json();
+                state.hasPolledRuns = true;
                 if (Array.isArray(data.runs)) state.serverRuns = data.runs;
                 if (Array.isArray(data.recent)) state.recentRuns = data.recent;
                 updateRunningAgentsUI();

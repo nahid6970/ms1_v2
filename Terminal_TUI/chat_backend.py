@@ -138,7 +138,7 @@ _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
 _ACTIVE_CHAT_RUNS: Dict[Tuple[str, str], str] = {}
 _RECENT_FINISHED_RUNS: List[Dict[str, Any]] = []
-_RECENT_FINISHED_MAX = 10
+_RECENT_FINISHED_MAX = 50
 
 
 def _finish_active_run(
@@ -4527,6 +4527,15 @@ def api_chat_list_runs():
         recent = [dict(r) for r in _RECENT_FINISHED_RUNS]
     runs.sort(key=lambda r: (not r["waiting_approval"], r["started_at"]))
     return jsonify({"runs": runs, "recent": recent})
+
+
+@chat_bp.route("/api/chat/runs/recent/<run_id>", methods=["DELETE"])
+def api_chat_dismiss_recent_run(run_id: str):
+    rid = str(run_id or "").strip()
+    with _ACTIVE_RUNS_LOCK:
+        _RECENT_FINISHED_RUNS[:] = [r for r in _RECENT_FINISHED_RUNS if str(r.get("run_id") or "") != rid]
+        remaining = [dict(r) for r in _RECENT_FINISHED_RUNS]
+    return jsonify({"ok": True, "recent": remaining})
 
 
 @chat_bp.route("/api/chat/runs/clear-recent", methods=["POST"])
