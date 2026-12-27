@@ -554,13 +554,19 @@ body.tui-chat-open #terminal-wrapper {
     color: var(--text-muted);
 }
 .tchat-trash-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 4px 6px 5px;
+    margin: -4px -6px 2px;
+    padding: 7px 12px 6px;
+    background: rgba(9, 12, 18, 0.96);
+    backdrop-filter: blur(6px);
     border-bottom: 1px solid rgba(248, 113, 113, 0.18);
-    margin-bottom: 2px;
     font-size: 0.67rem;
     color: var(--text-secondary);
 }
