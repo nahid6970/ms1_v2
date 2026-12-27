@@ -1814,6 +1814,29 @@ def read_file(path: Path) -> str:
         return f"Error reading file: {exc}"
 
 
+def read_file_lines(path: Path, start_line: int = 1, end_line: int = 200) -> str:
+    """Read a bounded, one-based line range from a text file."""
+    if not path.exists():
+        return f"Error: file not found: {path}"
+    if path.is_dir():
+        return f"Error: {path} is a directory."
+    start_line = max(1, int(start_line or 1))
+    end_line = max(start_line, int(end_line or start_line + 199))
+    end_line = min(end_line, start_line + 499)
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as stream:
+            selected = []
+            for line_no, line in enumerate(stream, start=1):
+                if line_no < start_line:
+                    continue
+                if line_no > end_line:
+                    break
+                selected.append(f"{line_no}: {line.rstrip()}" )
+        return "\n".join(selected) if selected else f"No lines found in range {start_line}-{end_line}."
+    except Exception as exc:
+        return f"Error reading file lines: {exc}"
+
+
 def write_file(path: Path, content: str) -> str:
     try:
         if path.parent:
@@ -4091,6 +4114,19 @@ FUNCTIONS = {
             "required": ["filepath"],
         },
     },
+    "read_file_lines": {
+        "name": "read_file_lines",
+        "description": "Read a specific bounded range of lines from a local text file. Prefer this for inspecting relevant sections instead of reading a whole large file.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "filepath": {"type": "STRING"},
+                "start_line": {"type": "INTEGER", "description": "One-based first line (default 1)."},
+                "end_line": {"type": "INTEGER", "description": "One-based last line; at most 500 lines are returned."},
+            },
+            "required": ["filepath"],
+        },
+    },
     "write_file": {
         "name": "write_file",
         "description": "Write content to a local file.",
@@ -4747,6 +4783,9 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
     if name == "read_file":
         filepath = args.get("filepath", "")
         return read_file(resolve_path(filepath, cwd))
+    if name == "read_file_lines":
+        filepath = args.get("filepath", "")
+        return read_file_lines(resolve_path(filepath, cwd), args.get("start_line", 1), args.get("end_line", 200))
     if name == "write_file":
         filepath = args.get("filepath", "")
         content = args.get("content", "")
