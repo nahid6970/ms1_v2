@@ -75,6 +75,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_impl_model": "codex:gpt-6-luna",
     "orchestrate_review_model": "",
     "orchestrate_auto_review": False,
+    "orchestrate_impl_use_selected": True,
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -470,7 +471,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review",):
+            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected"):
                 raw[k] = bool(v)
             elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
                 raw[k] = str(v or "").strip()
@@ -6792,14 +6793,27 @@ def api_chat_stream():
             })
 
             if use_orchestrate:
-                scout_model = str(cfg.get("orchestrate_scout_model") or "").strip()
-                if not scout_model or scout_model.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+                is_gemini_selected = not (is_codex or is_pi or is_kiro or is_ollama or is_live)
+                adapt_selected = bool(cfg.get("orchestrate_impl_use_selected", True))
+                configured_scout = str(cfg.get("orchestrate_scout_model") or "").strip()
+                configured_impl = str(cfg.get("orchestrate_impl_model") or "codex:gpt-6-luna").strip()
+                if not configured_impl.lower().startswith("codex:"):
+                    configured_impl = "codex:gpt-6-luna"
+
+                if configured_scout and not configured_scout.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+                    scout_model = configured_scout
+                elif adapt_selected and is_gemini_selected and model:
+                    scout_model = model
+                else:
                     scout_model = _pick_default_gemini_model()
-                impl_model = model if is_codex else str(cfg.get("orchestrate_impl_model") or "codex:gpt-6-luna").strip()
-                if not impl_model.lower().startswith("codex:"):
-                    impl_model = "codex:gpt-6-luna"
+
+                impl_model = model if (adapt_selected and is_codex) else configured_impl
                 impl_raw_model_id = impl_model.split(":", 1)[1].strip()
-                review_model = str(cfg.get("orchestrate_review_model") or "").strip() or scout_model
+                configured_review = str(cfg.get("orchestrate_review_model") or "").strip()
+                if configured_review and not configured_review.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+                    review_model = configured_review
+                else:
+                    review_model = scout_model
 
                 assistant_msg["orchestrated"] = True
                 assistant_msg["orchestrate_models"] = {

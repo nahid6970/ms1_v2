@@ -87,6 +87,14 @@
             try { return localStorage.getItem('tui-chat-orchestrate') === '1'; }
             catch (_) { return false; }
         })(),
+        orchestrateConfig: {
+            orchestrate_scout_model: '',
+            orchestrate_impl_model: 'codex:gpt-6-luna',
+            orchestrate_review_model: '',
+            orchestrate_auto_review: false,
+            orchestrate_impl_use_selected: true,
+        },
+        orchestrateConfigLoaded: false,
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
         mpTab: 'fav',
         mpKbIndex: 0,
@@ -2549,6 +2557,254 @@
         positionMenu(menu, anchor);
     }
 
+    function loadOrchestrateConfig(force = false) {
+        if (state.orchestrateConfigLoaded && !force) return Promise.resolve(state.orchestrateConfig);
+        return fetch('/api/chat/config')
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                const cfg = data?.config;
+                if (cfg && typeof cfg === 'object') {
+                    state.orchestrateConfig = {
+                        orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
+                        orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
+                        orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
+                        orchestrate_auto_review: !!cfg.orchestrate_auto_review,
+                        orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
+                    };
+                    state.orchestrateConfigLoaded = true;
+                    updateComposerMeta();
+                }
+                return state.orchestrateConfig;
+            })
+            .catch(() => state.orchestrateConfig);
+    }
+
+    function saveOrchestrateConfig(patch) {
+        state.orchestrateConfig = { ...state.orchestrateConfig, ...patch };
+        updateComposerMeta();
+        return fetch('/api/chat/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+        })
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (data?.config) {
+                    const cfg = data.config;
+                    state.orchestrateConfig = {
+                        orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
+                        orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
+                        orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
+                        orchestrate_auto_review: !!cfg.orchestrate_auto_review,
+                        orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
+                    };
+                }
+                return state.orchestrateConfig;
+            })
+            .catch(() => state.orchestrateConfig);
+    }
+
+    function resolveOrchestratePreview() {
+        const cfg = state.orchestrateConfig || {};
+        const selectedModel = state.activeChat?.model || state.selectedModel || '';
+        const selectedProvider = providerForModelId(selectedModel);
+        const adapt = cfg.orchestrate_impl_use_selected !== false;
+        const isGeminiSel = selectedProvider === 'gemini';
+        const isCodexSel = selectedProvider === 'codex';
+
+        const scoutId = cfg.orchestrate_scout_model
+            || (adapt && isGeminiSel && selectedModel ? selectedModel : 'auto Gemini');
+        const implId = (adapt && isCodexSel && selectedModel)
+            ? selectedModel
+            : (cfg.orchestrate_impl_model || 'codex:gpt-6-luna');
+        const reviewId = cfg.orchestrate_review_model || scoutId;
+        const fmt = (id) => (id === 'auto Gemini' ? 'Auto Gemini' : shortModelName(id));
+        return { scout: fmt(scoutId), impl: fmt(implId), review: fmt(reviewId), selectedModel, selectedProvider };
+    }
+
+    let orchPopoverEl = null;
+    let orchPopoverCleanup = null;
+
+    function closeOrchestrateSettingsPopover() {
+        if (orchPopoverEl) orchPopoverEl.classList.remove('show');
+        if (orchPopoverCleanup) {
+            orchPopoverCleanup();
+            orchPopoverCleanup = null;
+        }
+    }
+
+    function openOrchestrateSettingsPopover(anchorEl) {
+        if (orchPopoverEl && orchPopoverEl.classList.contains('show')) {
+            closeOrchestrateSettingsPopover();
+            return;
+        }
+        if (!orchPopoverEl) {
+            orchPopoverEl = document.createElement('div');
+            orchPopoverEl.className = 'tchat-orch-popover';
+            orchPopoverEl.id = 'tchat-orch-popover';
+            document.body.appendChild(orchPopoverEl);
+        }
+
+        const render = () => {
+            const cfg = state.orchestrateConfig || {};
+            const allModels = Array.isArray(state.models) ? state.models : [];
+            const geminiModels = allModels.filter(m => String(m.provider || '').toLowerCase() === 'gemini');
+            const codexModels = allModels.filter(m => String(m.provider || '').toLowerCase() === 'codex');
+
+            const optList = (list, selectedVal, extraFirst) => {
+                const rows = [];
+                if (extraFirst) {
+                    rows.push(`<option value="${escHtml(extraFirst.val)}"${selectedVal === extraFirst.val ? ' selected' : ''}>${escHtml(extraFirst.label)}</option>`);
+                }
+                const seen = new Set(rows.length ? [extraFirst.val] : []);
+                for (const m of list) {
+                    if (!m?.val || seen.has(m.val)) continue;
+                    seen.add(m.val);
+                    const lbl = m.name || shortModelName(m.val);
+                    rows.push(`<option value="${escHtml(m.val)}"${selectedVal === m.val ? ' selected' : ''}>${escHtml(lbl)}</option>`);
+                }
+                if (selectedVal && !seen.has(selectedVal)) {
+                    rows.push(`<option value="${escHtml(selectedVal)}" selected>${escHtml(shortModelName(selectedVal))}</option>`);
+                }
+                return rows.join('');
+            };
+
+            const prev = resolveOrchestratePreview();
+            const revBadge = cfg.orchestrate_auto_review ? ` → <code>${escHtml(prev.review)}</code>` : '';
+            const on = !!state.orchestrateEnabled;
+
+            orchPopoverEl.innerHTML = `
+                <div class="tchat-orch-head">
+                    <span class="tchat-orch-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="6" height="6" rx="1.5"/><rect x="15" y="4" width="6" height="6" rx="1.5"/><rect x="9" y="14" width="6" height="6" rx="1.5"/><path d="M9 7h6"/><path d="M6 10v1.5a2 2 0 0 0 2 2h1"/><path d="M18 10v1.5a2 2 0 0 1-2 2h-1"/></svg>
+                        Orchestration
+                    </span>
+                    <span class="tchat-orch-head-actions">
+                        <button type="button" class="tchat-orch-pill-toggle${on ? ' on' : ''}" id="tchat-orch-toggle-pill">${on ? 'ON' : 'OFF'}</button>
+                        <button type="button" class="tchat-orch-close" id="tchat-orch-close" aria-label="Close">×</button>
+                    </span>
+                </div>
+                <div class="tchat-orch-preview" id="tchat-orch-preview">
+                    <strong>Active flow:</strong> <code>${escHtml(prev.scout)}</code> → <code>${escHtml(prev.impl)}</code>${revBadge}
+                </div>
+                <div class="tchat-orch-field">
+                    <label>Plan / Scout <span class="hint">Gemini read-only</span></label>
+                    <select class="tchat-orch-select" id="tchat-orch-scout">
+                        ${optList(geminiModels, cfg.orchestrate_scout_model || '', { val: '', label: 'Auto (selected Gemini or default)' })}
+                    </select>
+                </div>
+                <div class="tchat-orch-field">
+                    <label>Implement <span class="hint">Codex writer</span></label>
+                    <select class="tchat-orch-select" id="tchat-orch-impl">
+                        ${optList(codexModels, cfg.orchestrate_impl_model || 'codex:gpt-6-luna')}
+                    </select>
+                </div>
+                <div class="tchat-orch-field">
+                    <label>Review <span class="hint">Gemini git diff</span></label>
+                    <select class="tchat-orch-select" id="tchat-orch-review">
+                        ${optList(geminiModels, cfg.orchestrate_review_model || '', { val: '', label: 'Same as Plan / Scout' })}
+                    </select>
+                </div>
+                <label class="tchat-orch-check">
+                    <input type="checkbox" id="tchat-orch-adapt"${cfg.orchestrate_impl_use_selected !== false ? ' checked' : ''} />
+                    <span>Adapt to composer model
+                        <small>Use selected Codex to implement, or selected Gemini to plan</small>
+                    </span>
+                </label>
+                <label class="tchat-orch-check">
+                    <input type="checkbox" id="tchat-orch-autoreview"${cfg.orchestrate_auto_review ? ' checked' : ''} />
+                    <span>Auto-review git diff after edits
+                        <small>Runs Step 3 automatically when files change</small>
+                    </span>
+                </label>
+                <div class="tchat-orch-foot">
+                    <span>Right-click icon anytime</span>
+                    <span class="tchat-orch-status" id="tchat-orch-status">Saved to config</span>
+                </div>
+            `;
+
+            const statusEl = orchPopoverEl.querySelector('#tchat-orch-status');
+            const previewEl = orchPopoverEl.querySelector('#tchat-orch-preview');
+            const flashSaved = (msg = 'Saved') => {
+                if (statusEl) {
+                    statusEl.textContent = msg;
+                    setTimeout(() => { if (statusEl) statusEl.textContent = 'Saved to config'; }, 1200);
+                }
+                if (previewEl) {
+                    const p = resolveOrchestratePreview();
+                    const r = state.orchestrateConfig?.orchestrate_auto_review ? ` → <code>${escHtml(p.review)}</code>` : '';
+                    previewEl.innerHTML = `<strong>Active flow:</strong> <code>${escHtml(p.scout)}</code> → <code>${escHtml(p.impl)}</code>${r}`;
+                }
+            };
+
+            orchPopoverEl.querySelector('#tchat-orch-close')?.addEventListener('click', closeOrchestrateSettingsPopover);
+            orchPopoverEl.querySelector('#tchat-orch-toggle-pill')?.addEventListener('click', (ev) => {
+                state.orchestrateEnabled = !state.orchestrateEnabled;
+                try { localStorage.setItem('tui-chat-orchestrate', state.orchestrateEnabled ? '1' : '0'); } catch (_) {}
+                ev.currentTarget.classList.toggle('on', state.orchestrateEnabled);
+                ev.currentTarget.textContent = state.orchestrateEnabled ? 'ON' : 'OFF';
+                updateComposerMeta();
+            });
+            orchPopoverEl.querySelector('#tchat-orch-scout')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_scout_model: ev.target.value }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+            orchPopoverEl.querySelector('#tchat-orch-impl')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_impl_model: ev.target.value }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+            orchPopoverEl.querySelector('#tchat-orch-review')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_review_model: ev.target.value }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+            orchPopoverEl.querySelector('#tchat-orch-adapt')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_impl_use_selected: ev.target.checked }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+            orchPopoverEl.querySelector('#tchat-orch-autoreview')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_auto_review: ev.target.checked }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+        };
+
+        render();
+        orchPopoverEl.classList.add('show');
+
+        const rect = anchorEl.getBoundingClientRect();
+        const popW = orchPopoverEl.offsetWidth || 310;
+        const popH = orchPopoverEl.offsetHeight || 300;
+        let left = rect.right - popW;
+        if (left < 10) left = 10;
+        if (left + popW > window.innerWidth - 10) left = window.innerWidth - popW - 10;
+        let top = rect.top - popH - 8;
+        if (top < 10) top = Math.min(window.innerHeight - popH - 10, rect.bottom + 8);
+        orchPopoverEl.style.left = `${Math.round(left)}px`;
+        orchPopoverEl.style.top = `${Math.round(top)}px`;
+
+        if (!state.orchestrateConfigLoaded) {
+            loadOrchestrateConfig(true).then(() => {
+                if (orchPopoverEl?.classList.contains('show')) render();
+            });
+        }
+
+        const onDocClick = (ev) => {
+            if (orchPopoverEl && !orchPopoverEl.contains(ev.target) && ev.target !== anchorEl && !anchorEl.contains(ev.target)) {
+                closeOrchestrateSettingsPopover();
+            }
+        };
+        const onKey = (ev) => {
+            if (ev.key === 'Escape') closeOrchestrateSettingsPopover();
+        };
+        setTimeout(() => {
+            document.addEventListener('mousedown', onDocClick);
+            document.addEventListener('keydown', onKey);
+        }, 0);
+        orchPopoverCleanup = () => {
+            document.removeEventListener('mousedown', onDocClick);
+            document.removeEventListener('keydown', onKey);
+        };
+    }
+
     function updateComposerMeta() {
         const chat = state.activeChat;
         const modelLabel = $('tchat-model-label');
@@ -2630,9 +2886,11 @@
             const on = !!state.orchestrateEnabled;
             orchBtn.classList.toggle('active', on);
             orchBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            const prev = resolveOrchestratePreview();
+            const revPart = state.orchestrateConfig?.orchestrate_auto_review ? ` → ${prev.review}` : '';
             orchBtn.title = on
-                ? 'Orchestrate ON: Gemini Scout → Codex Implement (click to turn off)'
-                : 'Orchestrate OFF: single model per message (click to turn on)';
+                ? `Orchestrate ON: ${prev.scout} → ${prev.impl}${revPart} (click off · right-click settings)`
+                : `Orchestrate OFF · Right-click to configure (${prev.scout} → ${prev.impl})`;
         }
         const activeStreaming = isActiveChatStreaming();
         state.streaming = activeStreaming;
@@ -4366,6 +4624,7 @@
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
             orchestrate: !!state.orchestrateEnabled,
+            orchestrate_auto_review: !!state.orchestrateConfig?.orchestrate_auto_review,
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
@@ -6115,6 +6374,12 @@
             try { localStorage.setItem('tui-chat-orchestrate', state.orchestrateEnabled ? '1' : '0'); } catch (_) {}
             updateComposerMeta();
         });
+        $('tchat-orchestrate-btn')?.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openOrchestrateSettingsPopover(e.currentTarget);
+        });
+        loadOrchestrateConfig();
         $('tchat-tools-search')?.addEventListener('input', (e) => renderToolsModal(e.target.value));
 
         $('tchat-lightbox')?.addEventListener('click', () => $('tchat-lightbox')?.classList.remove('show'));
