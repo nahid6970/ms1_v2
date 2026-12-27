@@ -2036,6 +2036,7 @@ def _run_pi_rpc_turn(
         stderr_lines: List[str] = []
 
         def read_stdout() -> None:
+            _incident_logger.info(f"Pi RPC stdout reader started for run_id={run_id}, session={session_id}, pid={proc.pid}")
             try:
                 assert proc and proc.stdout
                 for line in proc.stdout:
@@ -2046,17 +2047,23 @@ def _run_pi_rpc_turn(
                         records.put(json.loads(line))
                     except json.JSONDecodeError:
                         continue
+            except Exception as e:
+                _incident_logger.error(f"Pi RPC stdout reader exception for run_id={run_id}: {e}")
             finally:
                 records.put(None)
+                _incident_logger.info(f"Pi RPC stdout reader finished for run_id={run_id}")
 
         def read_stderr() -> None:
+            _incident_logger.info(f"Pi RPC stderr reader started for run_id={run_id}, session={session_id}, pid={proc.pid}")
             try:
                 assert proc and proc.stderr
                 for line in proc.stderr:
                     if len(stderr_lines) < 40:
                         stderr_lines.append(line.rstrip())
-            except Exception:
-                pass
+            except Exception as e:
+                _incident_logger.error(f"Pi RPC stderr reader exception for run_id={run_id}: {e}")
+            finally:
+                _incident_logger.info(f"Pi RPC stderr reader finished for run_id={run_id}")
 
         threading.Thread(target=read_stdout, daemon=True).start()
         threading.Thread(target=read_stderr, daemon=True).start()
@@ -2470,6 +2477,7 @@ def _run_kiro_acp_turn(
     stderr_buf: List[str] = []
 
     def read_stdout() -> None:
+        _incident_logger.info(f"Kiro ACP stdout reader started for run_id={run_id}, pid={proc.pid}")
         try:
             assert proc.stdout
             for line in proc.stdout:
@@ -2480,17 +2488,23 @@ def _run_kiro_acp_turn(
                     msg_queue.put(json.loads(line))
                 except json.JSONDecodeError:
                     continue
+        except Exception as e:
+            _incident_logger.error(f"Kiro ACP stdout reader exception for run_id={run_id}: {e}")
         finally:
             msg_queue.put(None)
+            _incident_logger.info(f"Kiro ACP stdout reader finished for run_id={run_id}")
 
     def read_stderr() -> None:
+        _incident_logger.info(f"Kiro ACP stderr reader started for run_id={run_id}, pid={proc.pid}")
         try:
             assert proc.stderr
             for line in proc.stderr:
                 if len(stderr_buf) < 40:
                     stderr_buf.append(line.rstrip())
-        except Exception:
-            pass
+        except Exception as e:
+            _incident_logger.error(f"Kiro ACP stderr reader exception for run_id={run_id}: {e}")
+        finally:
+            _incident_logger.info(f"Kiro ACP stderr reader finished for run_id={run_id}")
 
     threading.Thread(target=read_stdout, daemon=True).start()
     threading.Thread(target=read_stderr, daemon=True).start()
