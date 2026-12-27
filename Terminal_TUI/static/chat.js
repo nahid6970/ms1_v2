@@ -39,6 +39,10 @@
         contextBudget: 128000,
         streaming: false,
         activeRuns: new Map(),
+        serverRuns: [],
+        runningPopoverOpen: false,
+        runningPollTimer: null,
+        lastRunningIdsKey: '',
         openChatSeq: 0,
         liveDictation: null,
         queuedSend: null,
@@ -438,6 +442,7 @@
                 }, 40);
             }
         }
+        updateRunningAgentsUI();
     }
 
     // ------------------------------------------------------------------
@@ -1698,10 +1703,20 @@
                 : '';
             return;
         }
+        const currentProjKey = String(state.project || '').toLowerCase();
+        const runningByChatId = new Map();
+        getMergedRunningAgents().forEach(r => {
+            if (String(r.project || '').toLowerCase() === currentProjKey && r.chat_id) {
+                runningByChatId.set(r.chat_id, r);
+            }
+        });
         el.innerHTML = state.chats.map(c => {
             const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
             const locked = Boolean(c.order_locked);
             const needsDebug = Boolean(c.needs_debug);
+            const runInfo = runningByChatId.get(c.id) || null;
+            const isRunning = Boolean(runInfo || c.is_running);
+            const isWaitingApproval = Boolean(runInfo?.waiting_approval);
             const badgeCls = c.provider || 'gemini';
             const badgeIcon = providerIconHtml(c.provider);
             const lockBadge = locked
@@ -1710,9 +1725,14 @@
             const debugBadge = needsDebug
                 ? `<span class="tchat-thread-debug-icon" data-testid="chat-debug-flag" title="Marked for bug fixing" aria-label="Marked for bug fixing">${DEBUG_ICON_SVG}</span>`
                 : '';
+            const runningBadge = isRunning
+                ? (isWaitingApproval
+                    ? `<span class="tchat-thread-running-icon approval" title="Waiting for approval" aria-label="Waiting for approval">${toolStatusIconSvg('waiting_approval')}</span>`
+                    : `<span class="tchat-thread-running-icon" title="${escHtml(runInfo?.status_text || 'Running…')}" aria-label="Running">${toolStatusIconSvg('running')}</span>`)
+                : '';
             return `
-                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
-                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}</div>
+                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}${runningBadge}</div>
                     <div class="tchat-thread-meta">
                         <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
                         <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
@@ -2224,7 +2244,7 @@
         state.streaming = activeStreaming;
         if (sendBtn) {
             sendBtn.classList.toggle('stop', activeStreaming);
-            sendBtn.title = activeStreaming ? 'Stop generation' : 'Send (Enter)';
+            sendBtn.title = activeStreaming ? 'Stop generation' : 'Send (Enter) · Empty Enter sends "continue"';
             sendBtn.innerHTML = activeStreaming
                 ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
                 : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
@@ -2249,12 +2269,12 @@
 
     function formatToolDuration(ms) {
         if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
-        if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
         const sec = ms / 1000;
         if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
-        const m = Math.floor(sec / 60);
-        const s = Math.round(sec % 60);
-        return `${m}m ${s}s`;
+        const whole = Math.round(sec);
+        const m = Math.floor(whole / 60);
+        const s = whole % 60;
+        return `${m}m ${String(s).padStart(2, '0')}s`;
     }
 
     function formatClockTime(isoStr) {
@@ -2270,7 +2290,12 @@
 
     function formatLiveElapsed(ms) {
         if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
-        return `${(ms / 1000).toFixed(1)}s`;
+        const sec = ms / 1000;
+        if (sec < 60) return `${sec.toFixed(1)}s`;
+        const whole = Math.floor(sec);
+        const m = Math.floor(whole / 60);
+        const s = whole % 60;
+        return `${m}m ${String(s).padStart(2, '0')}s`;
     }
 
     const CP_FILE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6M9 11h3"/></svg>`;
@@ -2464,20 +2489,28 @@
         if (_liveTimerId) return;
         _liveTimerId = setInterval(() => {
             const run = getActiveRun(state.project, state.activeChat?.id);
-            if (!run) {
+            const hasAnyRuns = getMergedRunningAgents().length > 0;
+            if (!run && !hasAnyRuns) {
                 document.querySelectorAll('.tchat-meta-spin').forEach(node => node.remove());
                 clearInterval(_liveTimerId);
                 _liveTimerId = null;
                 return;
             }
-            const startedMs = run.startedAtMs || 0;
-            if (!startedMs) return;
-            const elapsedMs = Math.max(0, Date.now() - startedMs);
-            const msgId = run.liveAssistant?.id;
-            if (!msgId) return;
-            const el = document.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(msgId)}"] .tchat-elapsed`);
-            if (el) {
-                el.textContent = ` · ${formatLiveElapsed(elapsedMs)}`;
+            if (run && run.startedAtMs) {
+                const elapsedMs = Math.max(0, Date.now() - run.startedAtMs);
+                const msgId = run.liveAssistant?.id;
+                if (msgId) {
+                    const el = document.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(msgId)}"] .tchat-elapsed`);
+                    if (el) {
+                        el.textContent = ` · ${formatLiveElapsed(elapsedMs)}`;
+                    }
+                }
+            }
+            if (state.runningPopoverOpen) {
+                document.querySelectorAll('#tchat-running-popover [data-run-started-ms]').forEach(el => {
+                    const sMs = Number(el.dataset.runStartedMs) || 0;
+                    if (sMs > 0) el.textContent = formatLiveElapsed(Math.max(0, Date.now() - sMs));
+                });
             }
         }, 100);
     }
@@ -3522,6 +3555,9 @@
             key: runKey,
             project: runProject,
             chatId: runChatId,
+            title: runChat.title || 'New chat',
+            model: runChat.model || state.selectedModel || '',
+            provider: providerForModelId(runChat.model || state.selectedModel || ''),
             runId,
             startedAtMs: activeRunInfo.started_at ? Math.round(activeRunInfo.started_at * 1000) : Date.now(),
             abortController: new AbortController(),
@@ -3530,6 +3566,7 @@
         };
         state.activeRuns.set(runKey, runState);
         ensureLiveElapsedTimer();
+        updateRunningAgentsUI();
 
         let refreshInFlight = null;
         const refreshRunningChat = (mergeLive = true) => {
@@ -3628,6 +3665,8 @@
                     updateComposerMeta();
                     renderActiveChat(true);
                 }
+                updateRunningAgentsUI();
+                pollRunningAgents();
                 notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
                 await refreshRunningChat(false);
                 if (isRunChatVisible()) renderActiveChat(true);
@@ -3770,6 +3809,9 @@
             key: runKey,
             project: runProject,
             chatId: runChatId,
+            title: runChat.title || 'New chat',
+            model: model || '',
+            provider: providerForModelId(model),
             runId: null,
             startedAtMs: Date.now(),
             abortController: new AbortController(),
@@ -3778,6 +3820,8 @@
         };
         if (runKey) state.activeRuns.set(runKey, runState);
         ensureLiveElapsedTimer();
+        updateRunningAgentsUI();
+        setTimeout(pollRunningAgents, 600);
         renderActiveChat(true);
 
         let refreshInFlight = null;
@@ -3880,6 +3924,8 @@
                 updateComposerMeta();
                 renderActiveChat(true);
             }
+            updateRunningAgentsUI();
+            pollRunningAgents();
             notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
             await refreshRunningChat(false);
             if (isRunChatVisible()) renderActiveChat(true);
@@ -3920,12 +3966,17 @@
 
     function handleStreamEvent(evt, data, liveAssistant, scheduleRender, runChat, runState) {
         if (evt === 'meta') {
-            if (runState) runState.runId = data.run_id || null;
+            if (runState) {
+                runState.runId = data.run_id || null;
+                if (data.title) runState.title = data.title;
+            }
             liveAssistant.id = data.assistant_id || liveAssistant.id;
             if (data.title && runChat) runChat.title = data.title;
+            updateRunningAgentsUI();
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
+            if (state.runningPopoverOpen) updateRunningAgentsUI();
         } else if (evt === 'token') {
             liveAssistant.status_text = '';
             const txt = data.text || '';
@@ -3953,6 +4004,7 @@
                 ensureSegTool(liveAssistant, tc.id);
             }
             notifyChatApprovalRequired(runChat, runState?.project || state.project, runState?.chatId || runChat?.id, tc);
+            pollRunningAgents();
             scheduleRender();
         } else if (evt === 'error') {
             liveAssistant.error = data.message || 'Unknown error';
@@ -4595,6 +4647,343 @@
     // Wire DOM events on load
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // Running Agents Switcher (cross-workspace live visibility & quick jump)
+    // ------------------------------------------------------------------
+
+    function getMergedRunningAgents() {
+        const byKey = new Map();
+        for (const r of (state.serverRuns || [])) {
+            if (!r || !r.project || !r.chat_id) continue;
+            const key = `${String(r.project).toLowerCase()}::${r.chat_id}`;
+            byKey.set(key, {
+                run_id: r.run_id || '',
+                project: r.project,
+                chat_id: r.chat_id,
+                title: r.title || 'New chat',
+                model: r.model || '',
+                provider: r.provider || providerForModelId(r.model),
+                status_text: r.status_text || 'Running…',
+                startedAtMs: r.started_at ? Math.round(r.started_at * 1000) : 0,
+                waiting_approval: Boolean(r.waiting_approval),
+                approval_count: Number(r.approval_count) || 0,
+            });
+        }
+        for (const local of state.activeRuns.values()) {
+            if (!local || !local.project || !local.chatId) continue;
+            const key = `${String(local.project).toLowerCase()}::${local.chatId}`;
+            const existing = byKey.get(key);
+            const hasLocalApproval = Boolean((local.liveAssistant?.tool_calls || []).some(tc => tc && tc.status === 'waiting_approval'));
+            const localStatus = String(local.liveAssistant?.status_text || '').trim();
+            const merged = {
+                run_id: local.runId || existing?.run_id || '',
+                project: local.project,
+                chat_id: local.chatId,
+                title: local.title || existing?.title || 'New chat',
+                model: local.model || local.liveAssistant?.model || existing?.model || '',
+                provider: local.provider || local.liveAssistant?.provider || existing?.provider || providerForModelId(local.model || ''),
+                status_text: localStatus || existing?.status_text || 'Running…',
+                startedAtMs: existing?.startedAtMs || local.startedAtMs || Date.now(),
+                waiting_approval: Boolean(existing?.waiting_approval || hasLocalApproval),
+                approval_count: Math.max(Number(existing?.approval_count) || 0, hasLocalApproval ? 1 : 0),
+            };
+            byKey.set(key, merged);
+        }
+        const list = [...byKey.values()];
+        list.sort((a, b) => {
+            if (a.waiting_approval !== b.waiting_approval) return a.waiting_approval ? -1 : 1;
+            return (a.startedAtMs || 0) - (b.startedAtMs || 0);
+        });
+        return list;
+    }
+
+    function initRunningAgentsUI() {
+        const topActions = document.querySelector('.tchat-topbar-actions');
+        if (topActions && !$('tchat-running-btn')) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'tchat-running-btn';
+            btn.className = 'tchat-running-btn';
+            btn.hidden = true;
+            btn.title = 'View & jump to running AI agents across workspaces';
+            btn.setAttribute('aria-label', 'Running AI agents');
+            btn.setAttribute('aria-expanded', 'false');
+            btn.innerHTML = `<span class="tchat-running-dot" aria-hidden="true"></span><span id="tchat-running-btn-label">0 running</span>`;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleRunningAgentsPopover(btn);
+            });
+            topActions.insertBefore(btn, topActions.firstChild);
+        }
+
+        if (!$('tchat-running-float-btn')) {
+            const floatBtn = document.createElement('button');
+            floatBtn.type = 'button';
+            floatBtn.id = 'tchat-running-float-btn';
+            floatBtn.className = 'tchat-running-float-btn';
+            floatBtn.hidden = true;
+            floatBtn.title = 'View & jump to running AI agents across workspaces';
+            floatBtn.setAttribute('aria-label', 'Running AI agents');
+            floatBtn.setAttribute('aria-expanded', 'false');
+            floatBtn.innerHTML = `<span class="tchat-running-dot" aria-hidden="true"></span><span id="tchat-running-float-label">0 running</span>`;
+            floatBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleRunningAgentsPopover(floatBtn);
+            });
+            document.body.appendChild(floatBtn);
+        }
+
+        if (!$('tchat-running-popover')) {
+            const pop = document.createElement('div');
+            pop.id = 'tchat-running-popover';
+            pop.className = 'tchat-running-popover';
+            pop.setAttribute('role', 'dialog');
+            pop.setAttribute('aria-label', 'Running AI agents');
+            document.body.appendChild(pop);
+        }
+
+        updateRunningAgentsUI();
+        pollRunningAgents();
+    }
+
+    let _runningPopoverAnchor = null;
+
+    function closeRunningAgentsPopover() {
+        state.runningPopoverOpen = false;
+        _runningPopoverAnchor = null;
+        const pop = $('tchat-running-popover');
+        if (pop) pop.classList.remove('show');
+        $('tchat-running-btn')?.setAttribute('aria-expanded', 'false');
+        $('tchat-running-float-btn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    function positionRunningAgentsPopover(anchor) {
+        const pop = $('tchat-running-popover');
+        if (!pop || !anchor) return;
+        const r = anchor.getBoundingClientRect();
+        pop.classList.add('show');
+        const pw = pop.offsetWidth || 360;
+        const ph = pop.offsetHeight || 180;
+        const left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.right - pw));
+        let top;
+        if (r.top > window.innerHeight / 2) {
+            top = Math.max(12, r.top - ph - 8);
+        } else {
+            top = Math.min(window.innerHeight - ph - 12, Math.max(12, r.bottom + 8));
+        }
+        pop.style.left = left + 'px';
+        pop.style.top = top + 'px';
+    }
+
+    function toggleRunningAgentsPopover(anchor) {
+        if (state.runningPopoverOpen && _runningPopoverAnchor === anchor) {
+            closeRunningAgentsPopover();
+            return;
+        }
+        closeDropdown();
+        closeThreadContextMenu();
+        state.runningPopoverOpen = true;
+        _runningPopoverAnchor = anchor;
+        anchor?.setAttribute('aria-expanded', 'true');
+        renderRunningAgentsPopover();
+        positionRunningAgentsPopover(anchor);
+        pollRunningAgents();
+    }
+
+    function renderRunningAgentsPopover() {
+        const pop = $('tchat-running-popover');
+        if (!pop) return;
+        const runs = getMergedRunningAgents();
+        const stopIcon = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>`;
+        const bodyHtml = runs.length
+            ? runs.map((r, idx) => {
+                const isCurrent = Boolean(
+                    state.open &&
+                    state.project &&
+                    state.activeChat &&
+                    state.project.toLowerCase() === String(r.project).toLowerCase() &&
+                    state.activeChat.id === r.chat_id
+                );
+                const elapsed = r.startedAtMs ? formatLiveElapsed(Math.max(0, Date.now() - r.startedAtMs)) : '';
+                const statusLabel = r.waiting_approval
+                    ? `Approval required${r.approval_count > 1 ? ` (${r.approval_count})` : ''}`
+                    : (r.status_text || 'Running…');
+                return `
+                    <div class="tchat-running-row ${isCurrent ? 'current' : ''} ${r.waiting_approval ? 'approval' : ''}" data-run-idx="${idx}" title="Jump to ${escHtml(r.project)} · ${escHtml(r.title)}">
+                        <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
+                        <div class="tchat-running-row-body">
+                            <div class="tchat-running-row-top">
+                                <span class="tchat-running-row-title">${escHtml(r.title)}</span>
+                                ${isCurrent ? '<span class="tchat-running-cur-pill">Current</span>' : ''}
+                            </div>
+                            <div class="tchat-running-row-meta">
+                                <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
+                                <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
+                                <span class="tchat-running-elapsed" data-run-started-ms="${r.startedAtMs || 0}">${escHtml(elapsed)}</span>
+                            </div>
+                            <div class="tchat-running-row-status">${escHtml(statusLabel)}</div>
+                        </div>
+                        <button type="button" class="tchat-running-stop-btn" data-stop-run-idx="${idx}" title="Stop this agent" aria-label="Stop ${escHtml(r.title)}">${stopIcon}</button>
+                    </div>`;
+            }).join('')
+            : `<div class="tchat-running-empty">No agents running right now.</div>`;
+
+        pop.innerHTML = `
+            <div class="tchat-running-pop-head">
+                <span class="tchat-running-pop-title">Running Agents</span>
+                <span class="tchat-running-pop-count">${runs.length}</span>
+                <button type="button" class="tchat-running-pop-close" id="tchat-running-pop-close" aria-label="Close">×</button>
+            </div>
+            <div class="tchat-running-pop-list">${bodyHtml}</div>`;
+
+        pop.querySelector('#tchat-running-pop-close')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeRunningAgentsPopover();
+        });
+        pop.querySelectorAll('[data-stop-run-idx]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const run = runs[Number(btn.dataset.stopRunIdx)];
+                stopRunningAgentFromList(run, e);
+            });
+        });
+        pop.querySelectorAll('.tchat-running-row').forEach(row => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('[data-stop-run-idx]')) return;
+                const run = runs[Number(row.dataset.runIdx)];
+                if (run) jumpToRunningChat(run.project, run.chat_id);
+            });
+        });
+    }
+
+    function updateRunningAgentsUI() {
+        const runs = getMergedRunningAgents();
+        const count = runs.length;
+        const approvalCount = runs.filter(r => r.waiting_approval).length;
+        const labelText = approvalCount > 0
+            ? `${count} running · ${approvalCount} approval`
+            : `${count} running`;
+
+        const topBtn = $('tchat-running-btn');
+        const topLabel = $('tchat-running-btn-label');
+        if (topBtn) {
+            topBtn.hidden = count === 0;
+            topBtn.classList.toggle('has-approval', approvalCount > 0);
+        }
+        if (topLabel) topLabel.textContent = labelText;
+
+        const floatBtn = $('tchat-running-float-btn');
+        const floatLabel = $('tchat-running-float-label');
+        if (floatBtn) {
+            floatBtn.hidden = count === 0 || state.open;
+            floatBtn.classList.toggle('has-approval', approvalCount > 0);
+        }
+        if (floatLabel) floatLabel.textContent = labelText;
+
+        if (count > 0) ensureLiveElapsedTimer();
+
+        if (state.runningPopoverOpen) {
+            renderRunningAgentsPopover();
+            const activeAnchor = (state.open ? topBtn : floatBtn) || _runningPopoverAnchor;
+            if (activeAnchor && !activeAnchor.hidden) {
+                _runningPopoverAnchor = activeAnchor;
+                positionRunningAgentsPopover(activeAnchor);
+            }
+        }
+
+        // Refresh active project's sidebar thread rail only when running state changes
+        const currentProjKey = String(state.project || '').toLowerCase();
+        const nextIdsKey = runs
+            .filter(r => String(r.project || '').toLowerCase() === currentProjKey)
+            .map(r => `${r.chat_id}:${r.waiting_approval ? 1 : 0}`)
+            .sort()
+            .join('|');
+        if (nextIdsKey !== state.lastRunningIdsKey) {
+            state.lastRunningIdsKey = nextIdsKey;
+            if (state.open && state.project && !areRendersSuppressed()) {
+                renderThreadList();
+            }
+        }
+    }
+
+    async function jumpToRunningChat(targetProject, targetChatId) {
+        closeRunningAgentsPopover();
+        if (!targetProject || !targetChatId) return;
+        try { localStorage.setItem('tui-chat-last-' + targetProject, targetChatId); } catch (_) {}
+        const currentProj = activeProjectName();
+        const sameProject = currentProj && currentProj.toLowerCase() === targetProject.toLowerCase();
+        if (sameProject) {
+            if (!state.open) {
+                await window.toggleTUIChatView(true);
+            }
+            if (!state.project || state.project.toLowerCase() !== targetProject.toLowerCase()) {
+                await syncChatProject(targetProject);
+            } else if (state.activeChat?.id !== targetChatId) {
+                await openChatThread(targetChatId);
+            }
+            return;
+        }
+        state.open = true;
+        try { localStorage.setItem('tui-chat-open', '1'); } catch (_) {}
+        applyViewVisibility();
+        await ensureBootstrapLoaded();
+        if (typeof selectProject === 'function') {
+            selectProject(targetProject);
+        } else {
+            await syncChatProject(targetProject);
+        }
+    }
+
+    async function stopRunningAgentFromList(run, ev) {
+        if (ev) ev.stopPropagation();
+        if (!run) return;
+        const localRun = getActiveRun(run.project, run.chat_id);
+        if (localRun) {
+            await stopActiveRun(run.project, run.chat_id);
+        } else {
+            fetch('/api/chat/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: run.run_id || '', project: run.project, chat_id: run.chat_id }),
+            }).catch(() => {});
+        }
+        state.serverRuns = (state.serverRuns || []).filter(
+            r => !(String(r.project).toLowerCase() === String(run.project).toLowerCase() && r.chat_id === run.chat_id)
+        );
+        updateRunningAgentsUI();
+        setTimeout(pollRunningAgents, 400);
+    }
+
+    let _runningPollInFlight = false;
+    function scheduleRunningAgentsPoll() {
+        clearTimeout(state.runningPollTimer);
+        const hasRuns = getMergedRunningAgents().length > 0;
+        const delay = state.runningPopoverOpen ? 1500 : (hasRuns ? 2500 : 5000);
+        state.runningPollTimer = setTimeout(pollRunningAgents, delay);
+    }
+
+    async function pollRunningAgents() {
+        if (_runningPollInFlight) return;
+        if (document.hidden) {
+            scheduleRunningAgentsPoll();
+            return;
+        }
+        _runningPollInFlight = true;
+        try {
+            const res = await fetch('/api/chat/runs', { cache: 'no-store' });
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data.runs)) {
+                    state.serverRuns = data.runs;
+                    updateRunningAgentsUI();
+                }
+            }
+        } catch (_) {
+        } finally {
+            _runningPollInFlight = false;
+            scheduleRunningAgentsPoll();
+        }
+    }
+
     function initChatFolderButton() {
         const footerLeft = document.querySelector('.tchat-footer-left');
         if (!footerLeft || $('tchat-open-chats-folder-btn')) return;
@@ -4653,6 +5042,7 @@
         });
         $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
         initBrowserPanel();
+        initRunningAgentsUI();
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -4900,6 +5290,10 @@
             if (ctxMenu?.classList.contains('show') && !ctxMenu.contains(e.target)) {
                 closeThreadContextMenu();
             }
+            const runPop = $('tchat-running-popover');
+            if (state.runningPopoverOpen && runPop && !runPop.contains(e.target) && !e.target.closest('#tchat-running-btn, #tchat-running-float-btn')) {
+                closeRunningAgentsPopover();
+            }
             if (!state.openDropdown) return;
             const dm = $('tchat-dropdown-menu');
             const mp = $('tchat-model-picker-menu');
@@ -4907,9 +5301,21 @@
             if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn')) return;
             closeDropdown();
         });
-        window.addEventListener('resize', closeThreadContextMenu);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) pollRunningAgents();
+        });
+        window.addEventListener('resize', () => {
+            closeThreadContextMenu();
+            if (state.runningPopoverOpen && _runningPopoverAnchor) {
+                positionRunningAgentsPopover(_runningPopoverAnchor);
+            }
+        });
         window.addEventListener('blur', closeThreadContextMenu);
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && state.runningPopoverOpen) {
+                closeRunningAgentsPopover();
+                return;
+            }
             if (e.key === 'Escape' && $('tchat-cp-diff-modal')?.classList.contains('show')) {
                 $('tchat-cp-diff-modal').classList.remove('show');
                 return;
@@ -4956,10 +5362,32 @@
                     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyAC(state.acIndex); return; }
                     if (e.key === 'Escape') { e.preventDefault(); hideAC(); return; }
                 }
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                     e.preventDefault();
                     const composed = getComposerPayload();
-                    if (isActiveChatStreaming() && (composed.text.trim() || composed.attachments.length || state.referencedFiles.length || state.referencedSkills.length || state.referencedThreads.length || state.referencedElements.length)) {
+                    const hasContent = Boolean(
+                        composed.text.trim() ||
+                        composed.attachments.length ||
+                        state.referencedFiles.length ||
+                        state.referencedSkills.length ||
+                        state.referencedThreads.length ||
+                        state.referencedElements.length
+                    );
+                    if (!hasContent) {
+                        if (isActiveChatStreaming() || !state.activeChat) return;
+                        sendMessage({
+                            queuedSend: true,
+                            text: 'continue',
+                            segments: [],
+                            attachments: [],
+                            referencedFiles: [],
+                            skills: [],
+                            referencedThreads: [],
+                            referencedElements: [],
+                        });
+                        return;
+                    }
+                    if (isActiveChatStreaming()) {
                         if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
                         state.queuedSend.push({
                             project: state.project,
@@ -5324,7 +5752,6 @@
         if (!cfg.inapp && !cfg.browser) return;
         if (assistantMsg?.stopped) return;
         const durationMs = startedAtMs ? Math.max(0, Date.now() - startedAtMs) : 0;
-        const secs = (durationMs / 1000).toFixed(1);
         const chatTitle = chatObj?.title || 'AI Chat';
         const title = `${projectName || 'Chat'} · ${chatTitle}`;
         const model = assistantMsg?.model || chatObj?.model || '';
@@ -5332,7 +5759,7 @@
         const statusText = assistantMsg?.error ? 'Response ended with an error' : 'Response finished';
         const parts = [statusText];
         if (modelShort) parts.push(modelShort);
-        if (durationMs > 0) parts.push(`${secs}s`);
+        if (durationMs > 0) parts.push(formatLiveElapsed(durationMs));
         const message = parts.join(' · ');
 
         const focusChat = () => {

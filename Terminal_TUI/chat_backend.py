@@ -4137,6 +4137,9 @@ def api_chat_thread_detail(project: str, chat_id: str):
         data = request.get_json(silent=True) or {}
         if "title" in data:
             chat["title"] = str(data["title"]).strip()[:120] or chat["title"]
+            active_run = _get_active_run_state(proj["name"], chat_id)
+            if active_run:
+                active_run["title"] = chat["title"]
         if "model" in data:
             new_model = str(data["model"]).strip()
             old_model = str(chat.get("model") or "")
@@ -4455,6 +4458,33 @@ def api_chat_get_upload(filename: str):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", filename):
         return jsonify({"error": "Invalid filename"}), 400
     return send_from_directory(str(CHAT_UPLOADS_DIR), filename)
+
+
+@chat_bp.route("/api/chat/runs", methods=["GET"])
+def api_chat_list_runs():
+    """List all currently active chat runs across all workspaces."""
+    runs: List[Dict[str, Any]] = []
+    with _ACTIVE_RUNS_LOCK:
+        for st in _ACTIVE_RUNS.values():
+            if st.get("done"):
+                continue
+            approval_count = len(st.get("approvals") or {})
+            model_val = str(st.get("model") or "")
+            runs.append({
+                "run_id": str(st.get("run_id") or ""),
+                "project": str(st.get("project") or ""),
+                "chat_id": str(st.get("chat_id") or ""),
+                "title": str(st.get("title") or "New chat"),
+                "model": model_val,
+                "provider": str(st.get("provider") or _provider_for_model(model_val)),
+                "assistant_id": str(st.get("assistant_id") or ""),
+                "status_text": str(st.get("status_text") or "Running…"),
+                "started_at": float(st.get("started_at") or 0.0),
+                "waiting_approval": approval_count > 0,
+                "approval_count": approval_count,
+            })
+    runs.sort(key=lambda r: (not r["waiting_approval"], r["started_at"]))
+    return jsonify({"runs": runs})
 
 
 @chat_bp.route("/api/chat/runs/<run_id>/events", methods=["GET"])
@@ -4918,6 +4948,9 @@ def api_chat_stream():
         "run_id": run_id,
         "project": proj["name"],
         "chat_id": chat["id"],
+        "title": str(chat.get("title") or "New chat"),
+        "model": model,
+        "provider": _provider_for_model(model),
         "assistant_id": assistant_msg_id,
         "status_text": "Starting…",
         "started_at": time.time(),
