@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Enforce and Cancel Codex Ask-Mode Approvals
+- Enforced inline Codex tool approval prompts when chat access mode is Ask, keeping tools blocked until the user allows or denies the request.
+- Made pending approval waits respond to run cancellation, removed stale approval IDs, and emitted the final tool state so stopped runs do not leave approval UI behind.
+- Updated the associated default TUI configuration values in the same follow-up.
+
 ## [2026-12-27] - Cache Model Catalogs and Speed Provider Refresh
 - Persisted Codex, Pi, and Kiro model catalogs to `chat_models_cache.json` and seed them at startup; stale data refreshes in a background thread.
 - Reused provider model caches, cached Ollama catalogs per URL, and parallelized required provider lookups to reduce refresh latency.
