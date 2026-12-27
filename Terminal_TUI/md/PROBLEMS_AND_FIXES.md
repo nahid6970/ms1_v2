@@ -425,3 +425,9 @@ Unexpected token 'True' in expression or statement.
 **Solution:** Ignore paste events originating inside `#tui-chat-panel` in the global terminal image-paste listener. The chat composer remains responsible for attaching those files.
 **Files Modified:** `templates/index.html`
 
+# 2026-12-27 — Duplicate terminal session cleanup could block the session lock
+
+When concurrent requests created the same terminal session, the losing request terminated its duplicate PTY while holding `sessions_lock`. PTY termination can block, delaying unrelated session lookups and registrations. The losing session is now captured under the lock and terminated on a daemon thread after the lock is released.
+
+Chat backend Codex, Pi, and Kiro startup logging also now uses a module-level incident logger, avoiding runtime imports from `app` during provider turns.
+

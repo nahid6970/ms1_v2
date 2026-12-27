@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Defer Duplicate Session Cleanup Outside the Lock
+- Changed the terminal session race path to register the winning session under `sessions_lock`, then terminate the duplicate in a background thread after releasing the lock. This avoids blocking other session requests during PTY cleanup.
+- Moved chat backend incident logging to a module-level logger instead of importing it from `app` inside Codex, Pi, and Kiro turn functions.
+
 ## [2026-12-27] - Add Ollama to Chat Provider Settings
 - Added an Ollama toggle to Settings → Chat Providers and included it when loading and saving enabled-provider settings.
 - Populated default provider/model, title, and summary choices from Ollama's discovered model catalog; refreshes those choices when models load.
