@@ -2302,3 +2302,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 ## [2026-12-27] - Track and Dismiss Finished Chat Runs
 - Added finished-run tracking and controls to dismiss completed entries from the chat run UI.
 - Queue agent polling so status refreshes are coordinated while active and finished runs remain visible until dismissed.
+
+## [2026-12-27] - Deduplicate Recent Runs and Mark the Open Chat
+- Deduplicate recent finished-run entries by project and chat, replacing the previous entry when the conversation runs again.
+- Mark the currently open chat with a dot in the run list.

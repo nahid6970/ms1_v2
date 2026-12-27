@@ -459,3 +459,5 @@ pm install before using dictation.
 - **Cross-workspace active chat runs:** A runs endpoint exposes currently active chat responses across projects with their project, thread, provider/model, status, start time, and pending approval count. Runs awaiting approval are listed first, followed by other runs in start order.
 
 - **Finished chat run notifications:** Track completed runs in the chat run panel and let users dismiss them independently from active runs. Queue agent status polls to keep run state updates coordinated and avoid overlapping polling requests.
+
+- **Recent run list clarity:** Keep at most one recent finished-run entry per project and chat, replacing older entries when that chat runs again. Mark the currently open chat with a dot in the run list.
