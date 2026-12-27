@@ -1500,7 +1500,7 @@ def _list_live_models() -> List[Dict[str, Any]]:
     """Return supported Gemini Live coding models (using gemini_live_config.json if present)."""
     catalog: List[Dict[str, Any]] = [
         {"val": "live:gemini-4-live", "raw_id": "gemini-4-live", "label": "Gemini 4 Live", "provider": "live", "efforts": ["off", "low", "medium", "high"]},
-        {"val": "live:gemini-live-1", "raw_id": "gemini-live-1", "label": "Gemini Live 1", "provider": "live", "efforts": ["off", "low", "medium", "high"]},
+
         {"val": "live:gemini-3.8-live", "raw_id": "gemini-3.8-live", "label": "Gemini 3.8 Live", "provider": "live", "efforts": ["off"]},
         {"val": "live:gemini-3.1-flash-live-preview", "raw_id": "gemini-3.1-flash-live-preview", "label": "Gemini 3.1 Flash Live", "provider": "live", "efforts": ["off"]},
     ]
