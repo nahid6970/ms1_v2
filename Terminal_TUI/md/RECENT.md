@@ -2290,3 +2290,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 
 ## [2026-12-27] - Open Project Chat Folder
 - Added a chat toolbar action and backend route to open the active project's chat storage folder in the system file manager, selecting the active thread JSON when available.
+
+## [2026-12-27] - Add Chat Thread Trash and Restore
+- Changed thread deletion to move conversations into a per-project Trash drawer, with lazy loading and a trash count.
+- Added restore, permanent deletion, and empty-trash actions for trashed conversations.

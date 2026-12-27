@@ -453,3 +453,5 @@ pm install before using dictation.
 - **Settled chat archive:** Move inactive threads out of the active thread list into a per-project Settled drawer, then restore them when needed. Settled threads are loaded only when the drawer is opened; active responses must be stopped before a thread can be settled. Settled threads remain addressable for viewing and deletion.
 
 - **Open project chat folder:** A chat toolbar action opens the active project's conversation storage folder in the system file manager and selects the current thread JSON when available.
+
+- **Chat thread trash:** Deleting a thread moves it to a per-project Trash drawer, where it can be restored or permanently deleted. The drawer loads trashed threads only when opened, and offers an empty-trash action for permanent removal of all items.
