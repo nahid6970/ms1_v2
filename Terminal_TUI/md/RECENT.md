@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Start and Stop Local Ollama from Chat
+- Added Ollama online/offline status and local process controls to the model picker: launch the desktop app, start `ollama serve`, and force-kill the app/server/runner processes.
+- Added backend start and kill endpoints with local-host checks, executable discovery, startup polling, and model cache refresh. Remote Ollama hosts remain status-only.
+
 ## [2026-12-27] - Inspect and Eject Loaded Ollama Models
 - Added loaded model status from Ollama's `/api/ps` endpoint, shown in the model picker with available RAM/VRAM size.
 - Added per-model and eject-all controls in the picker, plus a composer eject button for the active loaded Ollama model. Ejection uses Ollama `/api/chat` with `keep_alive: 0` and refreshes the loaded model list.
