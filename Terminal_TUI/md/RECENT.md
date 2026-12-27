@@ -2279,3 +2279,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 - Added `updateDefaultProviderUIState()` to toggle provider/model dropdown availability based on inherit checkbox state.
 
 **Files Modified:** `chat_backend.py`, `chat_config.json`, `static/chat.js`, `templates/index.html`, `md/FEATURES.md`, `md/RECENT.md`.
+
+## [2026-12-27] - Add Per-Turn Workspace Checkpoints to Chat
+- Capture bounded workspace file manifests and content-addressed blobs around chat turns, then attach changed-file summaries to assistant messages.
+- Added per-turn diff review and restore-to-before/after endpoints, including safe handling for added, removed, binary, and skipped files.
