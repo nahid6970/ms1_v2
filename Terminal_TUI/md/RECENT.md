@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-28] - Add Scout → Implementer Chat Orchestration
+- Added a persistent Orchestrate toggle to the chat composer. When enabled, eligible Gemini/Codex chat requests run a read-only Gemini Scout step followed by Codex implementation, with step headings and status streamed into the assistant response.
+- Scout tools are restricted to read-only workspace inspection; Codex implements using the selected Codex model or configured implementation model. Optional auto-review sends the resulting Git diff to a Gemini reviewer.
+- Added chat configuration for Scout, implementation, and review models and the auto-review preference.
+
 ## [2026-12-27] - Open External Chat Links in the Default Browser
 - Rendered external HTTP and HTTPS links in chat as safe new-tab links and route clicks through a new `/api/chat/open-url` endpoint to open them in the host's default browser.
 - LAN clients open links in their own browser; only HTTP and HTTPS URLs are accepted. Existing project-scoped `file://` link handling remains in place.
