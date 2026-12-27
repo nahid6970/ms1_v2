@@ -6273,16 +6273,16 @@ def api_session(project):
         return jsonify({"error": f"Could not start terminal for {project}: {exc}"}), 500
     
     # Only hold lock briefly to register the new session
+    duplicate_session = None
     with sessions_lock:
         # Double-check in case another request created it while we were blocked
         if session_key not in active_sessions or not active_sessions[session_key].pty.isalive():
             active_sessions[session_key] = new_session
         else:
-            # Another thread beat us; close the duplicate
-            try:
-                new_session.pty.terminate(force=True)
-            except Exception:
-                pass
+            # Another thread beat us; close the duplicate outside the lock
+            duplicate_session = new_session
+    if duplicate_session is not None:
+        threading.Thread(target=duplicate_session.kill, daemon=True).start()
             
     return jsonify({
         "status": "connected",

@@ -15,6 +15,7 @@ import datetime as dt
 import difflib
 import hashlib
 import json
+import logging
 import mimetypes
 import os
 import queue
@@ -33,6 +34,8 @@ import requests
 from flask import Blueprint, Response, jsonify, request, send_file, send_from_directory, stream_with_context
 
 chat_bp = Blueprint("tui_chat", __name__)
+
+_incident_logger = logging.getLogger("terminal_tui.incidents")
 
 # Dependencies injected by Terminal_TUI/app.py via init_chat_module(...)
 _DEPS: Dict[str, Any] = {}
@@ -2083,7 +2086,6 @@ def _run_codex_app_server_turn(
     approval_policy, sandbox_mode, sandbox_policy = _codex_access_params(access_mode, target_cwd)
 
     # Log Codex agent startup attempt
-    from app import _incident_logger
     _incident_logger.info(f"Starting Codex app-server: model={model_id}, cwd={target_cwd}, account={codex_account_id or 'default'}")
     
     try:
@@ -2623,7 +2625,6 @@ def _run_pi_rpc_turn(
             cmd.extend(["--extension", str(BASE_DIR / "static" / "pi_chat_approval.ts")])
         
         # Log Pi agent startup attempt
-        from app import _incident_logger
         _incident_logger.info(f"Starting Pi RPC: model={model_id}, provider={provider_id}, cwd={target_cwd}, session={session_id}")
         
         try:
@@ -3056,7 +3057,6 @@ def _run_kiro_acp_turn(
     cmd = [kiro_exe, *_KIRO_ACP_ARGS]
 
     # Log Kiro agent startup attempt
-    from app import _incident_logger
     _incident_logger.info(f"Starting Kiro ACP: model={model_id}, cwd={target_cwd}")
     
     try:
