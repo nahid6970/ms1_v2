@@ -4783,3 +4783,374 @@ button.tchat-thread-running-icon.error:hover {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* Gemini Live provider badge & optional voice output toggle */
+.tchat-badge.live {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.34);
+}
+.tchat-live-voice-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(255, 255, 255, 0.04);
+    color: #9ca3af;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+.tchat-live-voice-btn[hidden] {
+    display: none !important;
+}
+.tchat-live-voice-btn svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    pointer-events: none;
+}
+.tchat-live-voice-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #f3f4f6;
+}
+.tchat-live-voice-btn.active {
+    border-color: rgba(52, 211, 153, 0.5);
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Standalone Gemini Live Agent Pane
+   ═══════════════════════════════════════════════════════════════════════════ */
+.tlive-top-btn {
+    gap: 5px;
+}
+.tlive-top-btn svg {
+    width: 14px;
+    height: 14px;
+}
+.tlive-top-btn .tlive-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #64748b;
+    flex-shrink: 0;
+}
+.tlive-top-btn.active {
+    color: #a7f3d0 !important;
+    border-color: rgba(16, 185, 129, 0.55) !important;
+    background: rgba(16, 185, 129, 0.14) !important;
+}
+.tlive-top-btn.connected .tlive-dot {
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+.tchat-live-agent-resizer {
+    display: none;
+    width: 5px;
+    flex: 0 0 5px;
+    cursor: col-resize;
+    background: transparent;
+    border-left: 1px solid var(--border-color);
+    transition: background 0.15s ease;
+    position: relative;
+    z-index: 6;
+}
+.tchat-live-agent-resizer:hover,
+.tchat-live-agent-resizer.dragging {
+    background: rgba(52, 211, 153, 0.45);
+}
+.tchat-live-agent-resizer.open {
+    display: block;
+}
+
+#tchat-live-agent-pane {
+    display: none;
+    flex: 0 0 460px;
+    min-width: 320px;
+    max-width: 72%;
+    min-height: 0;
+    flex-direction: column;
+    background: #0b0f17;
+    overflow: hidden;
+}
+#tchat-live-agent-pane.open {
+    display: flex;
+}
+
+.tlive-head {
+    height: 40px;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 10px;
+    background: #101622;
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+.tlive-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.tlive-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+    flex-shrink: 0;
+}
+.tlive-status-dot.connecting {
+    background: #fbbf24;
+    animation: tchat-pulse-amber 1.3s ease-in-out infinite;
+}
+.tlive-status-dot.connected {
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+.tlive-title-wrap {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.tlive-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #f8fafc;
+    line-height: 1.15;
+}
+.tlive-status {
+    font-size: 0.65rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tlive-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.tlive-conn-btn {
+    height: 25px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(16, 185, 129, 0.48);
+    background: rgba(16, 185, 129, 0.16);
+    color: #a7f3d0;
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.13s ease;
+}
+.tlive-conn-btn:hover {
+    background: rgba(16, 185, 129, 0.28);
+    color: #ecfdf5;
+}
+.tlive-conn-btn.connected {
+    border-color: rgba(248, 113, 113, 0.48);
+    background: rgba(239, 68, 68, 0.15);
+    color: #fecaca;
+}
+.tlive-conn-btn.connected:hover {
+    background: rgba(239, 68, 68, 0.28);
+    color: #fff;
+}
+#tlive-speaker-btn.muted {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.tlive-controls-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    background: #0d121c;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.69rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.tlive-ctrl-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.tlive-select {
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color);
+    background: #141b29;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.69rem;
+    outline: none;
+}
+.tlive-save-check {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    user-select: none;
+    color: #cbd5e1;
+}
+
+.tlive-messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.tlive-empty {
+    margin: auto;
+    max-width: 310px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 0.77rem;
+    line-height: 1.5;
+}
+.tlive-empty-icon {
+    width: 36px;
+    height: 36px;
+    margin: 0 auto 10px;
+    border-radius: 10px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: #34d399;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.tlive-empty-icon svg {
+    width: 18px;
+    height: 18px;
+}
+.tlive-empty h4 {
+    margin: 0 0 6px;
+    color: #f8fafc;
+    font-size: 0.9rem;
+}
+.tlive-empty p {
+    margin: 0;
+}
+.tlive-cp-note {
+    font-size: 0.67rem;
+    color: #6ee7b7;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    align-self: flex-start;
+}
+
+.tlive-composer-wrap {
+    flex-shrink: 0;
+    padding: 8px 10px 10px;
+    border-top: 1px solid var(--border-color);
+    background: #0d121c;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tlive-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.tlive-chips:empty {
+    display: none;
+}
+.tlive-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: #131a27;
+}
+.tlive-composer:focus-within {
+    border-color: rgba(52, 211, 153, 0.55);
+}
+#tlive-input {
+    flex: 1;
+    min-width: 0;
+    min-height: 34px;
+    max-height: 130px;
+    resize: none;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    padding: 5px 2px;
+}
+.tlive-mic-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(255, 255, 255, 0.04);
+    color: #cbd5e1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.14s ease;
+}
+.tlive-mic-btn svg {
+    width: 15px;
+    height: 15px;
+}
+.tlive-mic-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.09);
+}
+.tlive-mic-btn.active {
+    color: #fecaca;
+    background: rgba(220, 38, 38, 0.24);
+    border-color: rgba(248, 113, 113, 0.65);
+    animation: tchat-mic-pulse 1.2s ease-in-out infinite;
+}
+.tlive-send-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: none;
+    background: #10b981;
+    color: #052e22;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.14s ease;
+}
+.tlive-send-btn svg {
+    width: 14px;
+    height: 14px;
+}
+.tlive-send-btn:hover {
+    background: #34d399;
+}

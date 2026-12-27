@@ -58,7 +58,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "inherit_model_from_active_chat": False,  # If True, inherit model from active chat; if False, use default_provider
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
-    "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True, "ollama": True},
+    "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True, "ollama": True, "live": True},
     "ollama_url": os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/"),
     "title_model": "",
     "summary_model": "",
@@ -143,6 +143,9 @@ _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
 _ACTIVE_CHAT_RUNS: Dict[Tuple[str, str], str] = {}
 _RECENT_FINISHED_RUNS: List[Dict[str, Any]] = []
 _RECENT_FINISHED_MAX = 50
+_LIVE_BRIDGE_LOCK = threading.Lock()
+_LIVE_BRIDGE_URL = os.environ.get("TUI_LIVE_BRIDGE_URL", "http://127.0.0.1:18766").rstrip("/")
+_LIVE_CFG_PATH = Path(os.environ.get("GEMINI_LIVE_CONFIG_PATH", r"C:\Users\nahid\delta\ms1\statusbar\gemini_live_config.json"))
 
 
 def _finish_active_run(
@@ -396,7 +399,7 @@ def _load_chat_config() -> Dict[str, Any]:
         enabled = merged.get("enabled_providers")
         merged["enabled_providers"] = {
             provider: bool(enabled.get(provider, True)) if isinstance(enabled, dict) else True
-            for provider in ("gemini", "codex", "pi", "kiro", "ollama")
+            for provider in ("gemini", "codex", "pi", "kiro", "ollama", "live")
         }
         return merged
 
@@ -421,7 +424,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 raw[k] = str(v)
             elif k == "enabled_providers" and isinstance(v, dict):
                 current = raw.get("enabled_providers") if isinstance(raw.get("enabled_providers"), dict) else {}
-                providers = {p: bool(v.get(p, current.get(p, True))) for p in ("gemini", "codex", "pi", "kiro", "ollama")}
+                providers = {p: bool(v.get(p, current.get(p, True))) for p in ("gemini", "codex", "pi", "kiro", "ollama", "live")}
                 if any(providers.values()):
                     raw[k] = providers
             elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval", "inherit_model_from_active_chat"):
@@ -493,6 +496,8 @@ def _provider_for_model(model_id: str) -> str:
         return "kiro"
     if model_id.startswith("ollama:"):
         return "ollama"
+    if model_id.startswith("live:"):
+        return "live"
     return "gemini"
 
 
@@ -1489,6 +1494,286 @@ def _unload_ollama_model(model_name: str) -> None:
         except Exception:
             pass
         raise RuntimeError(f"Ollama HTTP {resp.status_code}: {detail}")
+
+
+def _list_live_models() -> List[Dict[str, Any]]:
+    """Return supported Gemini Live coding models (using gemini_live_config.json if present)."""
+    catalog: List[Dict[str, Any]] = [
+        {"val": "live:gemini-4-live", "raw_id": "gemini-4-live", "label": "Gemini 4 Live", "provider": "live", "efforts": ["off", "low", "medium", "high"]},
+        {"val": "live:gemini-live-1", "raw_id": "gemini-live-1", "label": "Gemini Live 1", "provider": "live", "efforts": ["off", "low", "medium", "high"]},
+    ]
+    cfg = _read_json(_LIVE_CFG_PATH, {})
+    custom = str((cfg or {}).get("model") or "").strip() if isinstance(cfg, dict) else ""
+    if custom and not any(m["raw_id"] == custom for m in catalog):
+        catalog.insert(0, {
+            "val": f"live:{custom}",
+            "raw_id": custom,
+            "label": custom,
+            "provider": "live",
+            "efforts": ["off", "low", "medium", "high"],
+        })
+    return catalog
+
+
+def _ensure_live_bridge_running() -> None:
+    """Verify the local Gemini Live Node bridge is up and exposes /live-turn."""
+    try:
+        r = requests.get(f"{_LIVE_BRIDGE_URL}/health", timeout=1.2)
+        if r.ok:
+            return
+        if r.status_code == 404:
+            raise RuntimeError(
+                "An older Gemini Live bridge is still running on port 18766. "
+                "Stop the old node.exe process and restart Terminal TUI."
+            )
+    except requests.exceptions.RequestException:
+        pass
+
+    with _LIVE_BRIDGE_LOCK:
+        try:
+            r = requests.get(f"{_LIVE_BRIDGE_URL}/health", timeout=1.0)
+            if r.ok:
+                return
+            if r.status_code == 404:
+                raise RuntimeError(
+                    "An older Gemini Live bridge is still running on port 18766. "
+                    "Stop the old node.exe process and restart Terminal TUI."
+                )
+        except requests.exceptions.RequestException:
+            pass
+
+        node_bin = shutil.which("node")
+        bridge_path = BASE_DIR / "gemini_live_bridge.mjs"
+        if not node_bin or not bridge_path.is_file():
+            raise RuntimeError("Node.js or gemini_live_bridge.mjs is missing.")
+        try:
+            subprocess.Popen(
+                [node_bin, str(bridge_path)],
+                cwd=str(BASE_DIR),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=_CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            raise RuntimeError(f"Could not start Gemini Live bridge: {exc}") from exc
+
+        for _ in range(20):
+            time.sleep(0.25)
+            try:
+                r = requests.get(f"{_LIVE_BRIDGE_URL}/health", timeout=0.8)
+                if r.ok:
+                    return
+            except requests.exceptions.RequestException:
+                continue
+        raise RuntimeError("Timed out starting Gemini Live bridge on port 18766.")
+
+
+def _run_live_turn(
+    *,
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model_id: str,
+    effort: str,
+    access_mode: str,
+    cwd: str,
+    sys_inst: str,
+    history_messages: List[Dict[str, Any]],
+    enabled_tools: List[str],
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+) -> Generator[str, None, None]:
+    """Stream one turn from a Gemini Live model via the local Live bridge with shared tool calls."""
+    _ensure_live_bridge_running()
+
+    load_gcli = _DEPS.get("load_gemini_cli_tools")
+    target_cwd = Path(cwd) if (cwd and os.path.isdir(cwd)) else BASE_DIR
+
+    decls: List[Dict[str, Any]] = []
+    gcli_mod = None
+    if enabled_tools:
+        try:
+            tools_list = _get_gemini_tool_decls(enabled_tools, access_mode)
+            if tools_list and isinstance(tools_list[0], dict):
+                decls = list(tools_list[0].get("functionDeclarations") or [])
+            gcli_mod = load_gcli() if load_gcli else None
+        except Exception as exc:
+            yield status_event(f"Tools unavailable: {exc}")
+
+    thinking_map = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH", "max": "HIGH"}
+    thinking_level = thinking_map.get((effort or "").lower(), "")
+
+    live_sys_inst = "\n\n".join([
+        sys_inst,
+        (
+            "LIVE CODING RULES:\n"
+            "- Always inspect, search, edit files, and run commands using your declared function tools.\n"
+            "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified."
+        ),
+    ]).strip()
+
+    turns = _messages_to_gemini_contents(history_messages[-24:])
+    turn_id = f"lt_{uuid.uuid4().hex[:12]}"
+    done_flag = threading.Event()
+
+    def _cancel_watcher() -> None:
+        while not done_flag.wait(0.25):
+            if cancel_event.is_set():
+                try:
+                    requests.post(f"{_LIVE_BRIDGE_URL}/live-turn-stop", json={"turn_id": turn_id}, timeout=2.0)
+                except Exception:
+                    pass
+                break
+
+    threading.Thread(target=_cancel_watcher, daemon=True).start()
+
+    def _append_msg_text(text: str) -> None:
+        if not text:
+            return
+        segs = assistant_msg.setdefault("segments", [])
+        if segs and segs[-1].get("type") == "text":
+            segs[-1]["text"] = segs[-1].get("text", "") + text
+        else:
+            segs.append({"type": "text", "text": text})
+
+    def _append_msg_tool(tc_id: str) -> None:
+        segs = assistant_msg.setdefault("segments", [])
+        if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+            segs.append({"type": "tool", "id": tc_id})
+
+    payload = {
+        "turn_id": turn_id,
+        "model": model_id,
+        "system_instruction": live_sys_inst,
+        "turns": turns,
+        "function_declarations": decls,
+        "thinking_level": thinking_level,
+    }
+
+    try:
+        with requests.post(f"{_LIVE_BRIDGE_URL}/live-turn", json=payload, stream=True, timeout=(10, 600)) as resp:
+            if resp.status_code != 200:
+                raise RuntimeError(f"Live bridge HTTP {resp.status_code}: {resp.text[:400]}")
+            for raw_line in resp.iter_lines(decode_unicode=True):
+                if cancel_event.is_set():
+                    break
+                if not raw_line:
+                    continue
+                try:
+                    ev = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    continue
+
+                etype = str(ev.get("type") or "")
+                if etype == "status":
+                    yield status_event(str(ev.get("text") or "Running…"))
+                elif etype == "token":
+                    txt = str(ev.get("text") or "")
+                    if txt:
+                        assistant_msg["content"] += txt
+                        assistant_msg["status_text"] = ""
+                        _append_msg_text(txt)
+                        checkpoint()
+                        yield _sse("token", {"text": txt})
+                elif etype == "audio":
+                    if ev.get("data"):
+                        yield _sse("audio", {"data": ev["data"]})
+                elif etype == "interrupted":
+                    yield _sse("interrupted", {})
+                elif etype == "tool_calls":
+                    calls = ev.get("calls") if isinstance(ev.get("calls"), list) else []
+                    batch_id = str(ev.get("batch_id") or "")
+                    function_responses: List[Dict[str, Any]] = []
+                    for fc in calls:
+                        if cancel_event.is_set():
+                            break
+                        t_name = str(fc.get("name") or "")
+                        t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+                        tc_id = str(fc.get("id") or f"tc_{uuid.uuid4().hex[:8]}")
+                        tc_record: Dict[str, Any] = {
+                            "id": tc_id,
+                            "name": t_name,
+                            "args": t_args,
+                            "status": "running",
+                            "result": "",
+                        }
+                        assistant_msg["tool_calls"].append(tc_record)
+                        _append_msg_tool(tc_id)
+                        checkpoint(force=True)
+
+                        if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
+                            tc_record["status"] = "denied"
+                            tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                            checkpoint(force=True)
+                            yield _sse("tool_result", tc_record)
+                            function_responses.append({"id": fc.get("id"), "name": t_name, "response": {"result": tc_record["result"]}})
+                            continue
+
+                        if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
+                            approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                            ev_wait = threading.Event()
+                            with _ACTIVE_RUNS_LOCK:
+                                run_state["approvals"][approval_id] = {"event": ev_wait, "decision": "deny"}
+                            tc_record["status"] = "waiting_approval"
+                            tc_record["approval_id"] = approval_id
+                            checkpoint(force=True)
+                            yield _sse("approval_required", {
+                                "run_id": run_id,
+                                "approval_id": approval_id,
+                                "tool_call": tc_record,
+                            })
+                            ev_wait.wait(timeout=300)
+                            with _ACTIVE_RUNS_LOCK:
+                                entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                            if entry.get("decision") != "allow" or cancel_event.is_set():
+                                tc_record["status"] = "denied"
+                                tc_record["result"] = "Denied by user."
+                                yield _sse("tool_result", tc_record)
+                                function_responses.append({"id": fc.get("id"), "name": t_name, "response": {"result": tc_record["result"]}})
+                                continue
+                            tc_record["status"] = "running"
+
+                        _mark_tool_start(tc_record)
+                        yield _sse("tool_start", tc_record)
+                        checkpoint(force=True)
+
+                        try:
+                            if gcli_mod is None and load_gcli:
+                                gcli_mod = load_gcli()
+                            result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                            tc_record["status"] = "done"
+                            tc_record["result"] = result_str[:24000]
+                        except Exception as exc:
+                            result_str = f"Error executing {t_name}: {exc}"
+                            tc_record["status"] = "error"
+                            tc_record["result"] = result_str
+                        _mark_tool_end(tc_record)
+
+                        checkpoint(force=True)
+                        yield _sse("tool_result", tc_record)
+                        function_responses.append({"id": fc.get("id"), "name": t_name, "response": {"result": result_str[:16000]}})
+
+                    if not cancel_event.is_set() and batch_id:
+                        r_tool = requests.post(
+                            f"{_LIVE_BRIDGE_URL}/live-tool-result",
+                            json={"turn_id": turn_id, "batch_id": batch_id, "function_responses": function_responses},
+                            timeout=10.0,
+                        )
+                        if not r_tool.ok:
+                            raise RuntimeError(f"Live bridge rejected tool response ({r_tool.status_code})")
+                        if assistant_msg["content"] and not assistant_msg["content"].endswith("\n"):
+                            assistant_msg["content"] += "\n\n"
+                            _append_msg_text("\n\n")
+                            yield _sse("token", {"text": "\n\n"})
+                elif etype == "error":
+                    raise RuntimeError(str(ev.get("message") or "Gemini Live error"))
+                elif etype == "done":
+                    break
+    finally:
+        done_flag.set()
 
 
 def _is_ollama_local_url(base_url: str) -> bool:
@@ -4403,18 +4688,20 @@ def api_chat_models():
     pi_models = provider_results["pi"]
     kiro_models = provider_results["kiro"]
     ollama_models = provider_results["ollama"]
+    live_models = _list_live_models() if enabled.get("live", True) else []
     ollama_running = False
     ollama_loaded: List[Dict[str, Any]] = []
     if enabled["ollama"]:
         ollama_running = bool(ollama_models) or _is_ollama_running()
         ollama_loaded = _list_ollama_loaded_models() if ollama_running else []
     return jsonify({
-        "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models,
+        "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models + live_models,
         "gemini": gemini_models,
         "codex": codex_models,
         "pi": pi_models,
         "kiro": kiro_models,
         "ollama": ollama_models,
+        "live": live_models,
         "ollama_loaded": ollama_loaded,
         "ollama_running": ollama_running,
         "ollama_local": _is_ollama_local_url(_ollama_base_url()),
@@ -5055,6 +5342,26 @@ def api_chat_regenerate_title(project: str, chat_id: str):
                 system_instruction="Return only a concise chat title, with no quotes or markdown.",
                 timeout=90,
             )
+        elif provider == "live":
+            dummy_chat: Dict[str, Any] = {
+                "id": f"title_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model,
+                "messages": [], "summary": "", "codex_thread_id": "", "pi_session_id": "",
+                "kiro_session_id": "", "effort": "off", "access_mode": "read", "enabled_tools": [],
+            }
+            assistant_msg: Dict[str, Any] = {"content": "", "tool_calls": [], "segments": []}
+            cancel_event = threading.Event()
+            run_state: Dict[str, Any] = {"cancel": cancel_event, "approvals": {}, "allow_all": False}
+            generator = _run_live_turn(
+                chat=dummy_chat, assistant_msg=assistant_msg, model_id=model.split(":", 1)[1].strip(),
+                effort="off", access_mode="read", cwd=proj["path"],
+                sys_inst="Return only a concise chat title, with no quotes or markdown.",
+                history_messages=[{"role": "user", "content": prompt}], enabled_tools=[],
+                run_id=dummy_chat["id"], run_state=run_state, cancel_event=cancel_event,
+                checkpoint=lambda force=False: None, status_event=lambda text: "",
+            )
+            for _event in generator:
+                pass
+            generated = str(assistant_msg.get("content") or "").strip()
         else:
             dummy_chat: Dict[str, Any] = {
                 "id": f"title_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model,
@@ -5484,6 +5791,22 @@ def api_chat_summarize(project: str, chat_id: str):
                 system_instruction="Return a concise technical summary only.",
                 timeout=180,
             )
+        elif provider == "live":
+            dummy_chat = {"id": f"summary_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model, "messages": [], "summary": "", "codex_thread_id": "", "pi_session_id": "", "kiro_session_id": "", "effort": "off", "access_mode": "read", "enabled_tools": []}
+            assistant_msg = {"content": "", "tool_calls": [], "segments": []}
+            cancel_event = threading.Event()
+            run_state = {"cancel": cancel_event, "approvals": {}, "allow_all": False}
+            generator = _run_live_turn(
+                chat=dummy_chat, assistant_msg=assistant_msg, model_id=model.split(":", 1)[1].strip(),
+                effort="off", access_mode="read", cwd=proj["path"],
+                sys_inst="Return a concise technical summary only.",
+                history_messages=[{"role": "user", "content": prompt}], enabled_tools=[],
+                run_id=dummy_chat["id"], run_state=run_state, cancel_event=cancel_event,
+                checkpoint=lambda force=False: None, status_event=lambda text: "",
+            )
+            for _event in generator:
+                pass
+            summary_text = str(assistant_msg.get("content") or "").strip()
         else:
             dummy_chat = {"id": f"summary_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model, "messages": [], "summary": "", "codex_thread_id": "", "pi_session_id": "", "kiro_session_id": "", "effort": "low", "access_mode": "read", "enabled_tools": []}
             assistant_msg = {"content": "", "tool_calls": [], "segments": []}
@@ -5792,6 +6115,7 @@ def api_chat_stream():
         is_pi = model.lower().startswith("pi:")
         is_kiro = model.lower().startswith("kiro:")
         is_ollama = model.lower().startswith("ollama:")
+        is_live = model.lower().startswith("live:")
         provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
             "id": assistant_msg_id,
@@ -5975,6 +6299,42 @@ def api_chat_stream():
                     history_messages=history_copy,
                     enabled_tools=enabled_tools,
                     max_tool_loops=int(cfg.get("max_tool_loops") or 15),
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
+                )
+            elif is_live:
+                live_model_id = model.split(":", 1)[1].strip()
+                sys_inst = _build_system_instruction(proj, chat, skill_blocks)
+                history_copy = []
+                for prev_msg in chat["messages"][:-1]:
+                    if prev_msg.get("role") == "user" and any(
+                        isinstance(a, dict) and a.get("type") in ("thread", "element")
+                        for a in (prev_msg.get("attachments") or [])
+                    ):
+                        prev_copy = dict(prev_msg)
+                        prev_copy["attachments"] = _hydrate_thread_attachments(
+                            prev_msg.get("attachments") or [],
+                            max_chars_per_thread=40000,
+                        )
+                        history_copy.append(prev_copy)
+                    else:
+                        history_copy.append(prev_msg)
+                current_user_copy = dict(user_msg)
+                current_user_copy["attachments"] = attachments
+                history_copy.append(current_user_copy)
+                yield from _run_live_turn(
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model_id=live_model_id,
+                    effort=effort,
+                    access_mode=access_mode,
+                    cwd=proj["path"],
+                    sys_inst=sys_inst,
+                    history_messages=history_copy,
+                    enabled_tools=enabled_tools,
                     run_id=run_id,
                     run_state=run_state,
                     cancel_event=cancel_event,
@@ -6275,3 +6635,5 @@ def api_chat_stream():
             "Connection": "keep-alive",
         },
     )
+
+

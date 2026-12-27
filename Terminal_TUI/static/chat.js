@@ -30,12 +30,17 @@
         piModels: [],
         kiroModels: [],
         ollamaModels: [],
+        liveModels: [],
+        liveVoiceOn: (() => {
+            try { return localStorage.getItem('tui-chat-live-voice') === '1'; }
+            catch (_) { return false; }
+        })(),
         ollamaLoaded: [],
         ollamaRunning: null,
         ollamaLocal: true,
         ollamaActionBusy: false,
         providerSettingsLoaded: false,
-        enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true },
+        enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true, live: true },
         titleModel: '',
         summaryModel: '',
         titleModels: [],
@@ -87,6 +92,9 @@
         renderSuppressedUntil: 0,
     };
 
+
+
+
     try {
         const savedFavs = JSON.parse(localStorage.getItem('tui-chat-fav-models') || '[]');
         if (Array.isArray(savedFavs)) state.favModels = savedFavs.filter(x => typeof x === 'string');
@@ -99,6 +107,7 @@
         pi: `<img src="/static/icon-pi.svg" alt="Pi">`,
         kiro: `<img src="/static/icon-kiro.svg" alt="Kiro">`,
         ollama: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 10V4.8a1.5 1.5 0 0 1 3 0V7.5h3V4.8a1.5 1.5 0 0 1 3 0V10"/><path d="M6 12.8c0-2.9 2.6-5.2 6-5.2s6 2.3 6 5.2v1.6c0 3.4-2.6 5.9-6 5.9s-6-2.5-6-5.9z"/><circle cx="9.7" cy="13.1" r="1" fill="currentColor" stroke="none"/><circle cx="14.3" cy="13.1" r="1" fill="currentColor" stroke="none"/><path d="M10.8 16.2c.4.4.8.6 1.2.6s.8-.2 1.2-.6"/></svg>`,
+        live: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 6v12"/><path d="M22 12h-2"/></svg>`,
         starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
         starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
     };
@@ -319,6 +328,7 @@
         if (low.startsWith('pi:')) return 'pi';
         if (low.startsWith('kiro:')) return 'kiro';
         if (low.startsWith('ollama:')) return 'ollama';
+        if (low.startsWith('live:')) return 'live';
         return 'gemini';
     }
 
@@ -329,6 +339,7 @@
         if (p === 'pi') return 'Pi';
         if (p === 'kiro') return 'Kiro';
         if (p === 'ollama') return 'Ollama';
+        if (p === 'live') return 'Live';
         return cap(p);
     }
 
@@ -347,7 +358,7 @@
         if (found) {
             return cleanModelDisplayName(found).replace(/^Gemini\s+/i, '');
         }
-        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^ollama:/i, '').replace(/^gemini-/i, '');
+        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^ollama:/i, '').replace(/^live:/i, '').replace(/^gemini-/i, '');
     }
 
     function saveFavModels() {
@@ -510,6 +521,7 @@
                 state.piModels = data.pi || [];
                 state.kiroModels = data.kiro || [];
                 state.ollamaModels = data.ollama || [];
+                state.liveModels = data.live || [];
                 if (Array.isArray(data.ollama_loaded)) state.ollamaLoaded = data.ollama_loaded;
                 if (typeof data.ollama_running === 'boolean') state.ollamaRunning = data.ollama_running;
                 if (typeof data.ollama_local === 'boolean') state.ollamaLocal = data.ollama_local;
@@ -2077,6 +2089,7 @@
         if (state.models.some(m => m.provider === 'pi')) providers.push('pi');
         if (state.models.some(m => m.provider === 'kiro')) providers.push('kiro');
         if (state.enabledProviders?.ollama !== false || state.models.some(m => m.provider === 'ollama')) providers.push('ollama');
+        if (state.models.some(m => m.provider === 'live')) providers.push('live');
         state.models.forEach(m => {
             const p = String(m.provider || 'gemini').toLowerCase();
             if (!providers.includes(p)) providers.push(p);
@@ -2109,7 +2122,7 @@
         sep.className = 'tchat-mp-rail-sep';
         rail.appendChild(sep);
         providers.forEach(p => {
-            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : (p === 'ollama' ? 'Ollama (local)' : cap(p)))));
+            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : (p === 'ollama' ? 'Ollama (local)' : (p === 'live' ? 'Gemini Live (Voice + Coding)' : cap(p))))));
             rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
         });
 
@@ -2379,7 +2392,7 @@
         ];
         const selectedModel = state.activeChat?.model || state.selectedModel;
         const modelInfo = state.models.find(m => m.val === selectedModel);
-        const opts = (modelInfo?.provider === 'pi' || modelInfo?.provider === 'kiro') && Array.isArray(modelInfo.efforts) && modelInfo.efforts.length
+        const opts = (modelInfo?.provider === 'pi' || modelInfo?.provider === 'kiro' || modelInfo?.provider === 'live') && Array.isArray(modelInfo.efforts) && modelInfo.efforts.length
             ? allOpts.filter(o => modelInfo.efforts.includes(o.id))
             : allOpts.filter(o => ['low', 'medium', 'high', 'xhigh'].includes(o.id));
         opts.forEach(o => {
@@ -2483,8 +2496,10 @@
                         ? 'Kiro uses its native ACP tools, agents, and MCP servers'
                         : (selectedProvider === 'ollama'
                             ? 'Configure tools for this Ollama chat (requires a tool-capable model)'
-                            : 'Configure Gemini CLI tools for this chat')));
-            toolsBtn.style.opacity = (selectedProvider === 'gemini' || selectedProvider === 'ollama') ? '1' : '0.65';
+                            : (selectedProvider === 'live'
+                                ? 'Configure Gemini Live tools for this chat'
+                                : 'Configure Gemini CLI tools for this chat'))));
+            toolsBtn.style.opacity = (selectedProvider === 'gemini' || selectedProvider === 'ollama' || selectedProvider === 'live') ? '1' : '0.65';
             toolsBtn.disabled = false;
         }
         if (ctxPill) {
@@ -2509,6 +2524,7 @@
                 : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
         }
         syncComposerEjectButton();
+        syncLiveVoiceButton();
     }
 
     function toolStatusIconSvg(status) {
@@ -3827,6 +3843,7 @@
         if (state.project === project && state.activeChat?.id === chatId) {
             renderActiveChat(false);
         }
+        stopLiveAudioPlayback();
         fetch('/api/chat/stop', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -4320,6 +4337,10 @@
             liveAssistant.content += txt;
             ensureSegText(liveAssistant, txt);
             scheduleRender();
+        } else if (evt === 'audio') {
+            if (state.liveVoiceOn && data.data) playLivePcm24k(data.data);
+        } else if (evt === 'interrupted') {
+            stopLiveAudioPlayback();
         } else if (evt === 'tool_start') {
             const idx = liveAssistant.tool_calls.findIndex(t => t.id === data.id);
             if (idx >= 0) liveAssistant.tool_calls[idx] = data;
@@ -5569,7 +5590,84 @@
             });
             modelBtn.parentNode.insertBefore(ejectBtn, modelBtn.nextSibling);
             syncComposerEjectButton();
+
+            if (!$('tchat-live-voice-btn')) {
+                const voiceBtn = document.createElement('button');
+                voiceBtn.type = 'button';
+                voiceBtn.id = 'tchat-live-voice-btn';
+                voiceBtn.className = 'tchat-live-voice-btn';
+                voiceBtn.hidden = true;
+                voiceBtn.addEventListener('click', () => {
+                    state.liveVoiceOn = !state.liveVoiceOn;
+                    try { localStorage.setItem('tui-chat-live-voice', state.liveVoiceOn ? '1' : '0'); } catch (_) {}
+                    if (!state.liveVoiceOn) stopLiveAudioPlayback();
+                    syncLiveVoiceButton();
+                    showChatToast(state.liveVoiceOn ? 'Gemini Live voice output unmuted' : 'Gemini Live voice output muted');
+                });
+                modelBtn.parentNode.insertBefore(voiceBtn, ejectBtn.nextSibling);
+                syncLiveVoiceButton();
+            }
         }
+    }
+
+    function syncLiveVoiceButton() {
+        const btn = $('tchat-live-voice-btn');
+        if (!btn) return;
+        const selectedModel = state.activeChat?.model || state.selectedModel || '';
+        const isLive = providerForModelId(selectedModel) === 'live';
+        btn.hidden = !isLive;
+        if (isLive) {
+            btn.classList.toggle('active', Boolean(state.liveVoiceOn));
+            btn.title = state.liveVoiceOn ? 'Gemini Live voice output: ON (click to mute)' : 'Gemini Live voice output: OFF (click to hear voice)';
+            btn.setAttribute('aria-label', btn.title);
+            btn.innerHTML = state.liveVoiceOn
+                ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`
+                : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+        }
+    }
+
+    let _livePlayCtx = null;
+    let _liveNextPlayTime = 0;
+    const _livePlayNodes = new Set();
+
+    function playLivePcm24k(b64) {
+        try {
+            if (!_livePlayCtx || _livePlayCtx.state === 'closed') {
+                _livePlayCtx = new AudioContext({ sampleRate: 24000 });
+                _liveNextPlayTime = 0;
+            }
+            const ctx = _livePlayCtx;
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            const bin = atob(b64);
+            const len = bin.length;
+            if (len < 2) return;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+            const view = new DataView(bytes.buffer);
+            const sampleCount = Math.floor(len / 2);
+            const floats = new Float32Array(sampleCount);
+            for (let i = 0; i < sampleCount; i++) {
+                floats[i] = view.getInt16(i * 2, true) / 32768;
+            }
+            const buf = ctx.createBuffer(1, sampleCount, 24000);
+            buf.copyToChannel(floats, 0);
+            const node = ctx.createBufferSource();
+            node.buffer = buf;
+            node.connect(ctx.destination);
+            const startAt = Math.max(ctx.currentTime, _liveNextPlayTime);
+            _liveNextPlayTime = startAt + buf.duration;
+            _livePlayNodes.add(node);
+            node.onended = () => _livePlayNodes.delete(node);
+            node.start(startAt);
+        } catch (_) {}
+    }
+
+    function stopLiveAudioPlayback() {
+        for (const node of _livePlayNodes) {
+            try { node.stop(); } catch (_) {}
+        }
+        _livePlayNodes.clear();
+        _liveNextPlayTime = 0;
     }
 
     function ensureOllamaProviderCheckbox() {
@@ -5614,10 +5712,37 @@
         return input;
     }
 
+    function ensureLiveProviderCheckbox() {
+        if ($('chat-provider-live')) return $('chat-provider-live');
+        const anchorInput = $('chat-provider-ollama') || $('chat-provider-kiro');
+        if (!anchorInput) return null;
+        const row = anchorInput.closest('label') || anchorInput.parentElement;
+        if (!row || !row.parentNode) return null;
+        const clone = row.cloneNode(true);
+        const input = clone.querySelector('input[type="checkbox"]');
+        if (!input) return null;
+        input.id = 'chat-provider-live';
+        input.checked = state.enabledProviders?.live !== false;
+        const textNodes = [];
+        const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+            if (node.nodeValue && node.nodeValue.trim()) textNodes.push(node);
+        }
+        if (textNodes.length) {
+            textNodes[textNodes.length - 1].nodeValue = ' Gemini Live · Voice & Coding';
+        } else {
+            clone.appendChild(document.createTextNode(' Gemini Live · Voice & Coding'));
+        }
+        row.parentNode.insertBefore(clone, row.nextSibling);
+        return input;
+    }
+
     function bindEvents() {
         ensureOllamaProviderCheckbox();
+        ensureLiveProviderCheckbox();
         loadProviderSettings();
-        ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
+        ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
         $('chat-inherit-model')?.addEventListener('change', () => saveInheritModelSetting());
@@ -6187,10 +6312,11 @@
     async function loadProviderSettings() {
         try {
             ensureOllamaProviderCheckbox();
+            ensureLiveProviderCheckbox();
             const res = await fetch('/api/chat/config', { cache: 'no-store' });
             const data = await res.json();
             const enabled = data.config?.enabled_providers || {};
-            ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
+            ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'].forEach(provider => {
                 const input = $(`chat-provider-${provider}`);
                 if (input) input.checked = enabled[provider] !== false;
             });
@@ -6233,7 +6359,7 @@
         const modelSelect = $('chat-title-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama', live: 'Gemini Live' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         const selectedModel = preferredModel || state.titleModel || models[0]?.val || '';
         let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
@@ -6253,7 +6379,7 @@
         const modelSelect = $('chat-summary-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama', live: 'Gemini Live' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         const selectedModel = preferredModel || state.summaryModel || state.titleModel || models[0]?.val || '';
         let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
@@ -6273,7 +6399,7 @@
         const modelSelect = $('chat-default-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama', live: 'Gemini Live' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         
         // Rebuild and set provider dropdown so dynamic providers like Ollama appear
@@ -6547,7 +6673,7 @@
 
     async function saveProviderSettings(changedProvider) {
         const providers = {};
-        ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
+        ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'].forEach(provider => {
             const el = $(`chat-provider-${provider}`);
             if (el) providers[provider] = Boolean(el.checked);
         });
@@ -7319,6 +7445,7 @@
         });
         canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     }
+
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', bindEvents);
