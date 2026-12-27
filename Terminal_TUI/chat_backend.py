@@ -286,6 +286,10 @@ def _subscribe_run(run_state: Dict[str, Any], since: int = 0) -> Generator[str, 
         if is_done:
             break
 
+CHAT_MODELS_CACHE_FILE = BASE_DIR / "chat_models_cache.json"
+_MODELS_DISK_CACHE_LOCK = threading.Lock()
+_MODELS_DISK_LOADED = False
+_MODELS_BG_REFRESHING = False
 _CODEX_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _CODEX_MODELS_LOCK = threading.Lock()
 _CODEX_CLIENT_VERSION = "1.0.0"
@@ -293,8 +297,49 @@ _PI_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _PI_MODELS_LOCK = threading.Lock()
 _KIRO_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _KIRO_MODELS_LOCK = threading.Lock()
-_OLLAMA_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "url": "", "models": []}
+_OLLAMA_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "url": "", "models": [], "offline_until": 0.0}
 _OLLAMA_MODELS_LOCK = threading.Lock()
+
+
+def _seed_models_from_disk_cache() -> bool:
+    """Populate in-memory CLI model caches from disk on startup so Chat opens instantaneously."""
+    global _MODELS_DISK_LOADED
+    with _MODELS_DISK_CACHE_LOCK:
+        if _MODELS_DISK_LOADED:
+            return False
+        _MODELS_DISK_LOADED = True
+        raw = _read_json(CHAT_MODELS_CACHE_FILE, {})
+    if not isinstance(raw, dict):
+        return False
+    saved_at = float(raw.get("saved_at") or 0.0)
+    stale = (time.time() - saved_at) > 120.0
+    # Mark fetched_at as just-loaded when not stale, or slightly aged so bg refresh triggers.
+    seed_mono = time.monotonic() if not stale else max(0.0, time.monotonic() - 110.0)
+    with _CODEX_MODELS_LOCK:
+        if not _CODEX_MODELS_CACHE["models"] and isinstance(raw.get("codex"), list) and raw["codex"]:
+            _CODEX_MODELS_CACHE["models"] = list(raw["codex"])
+            _CODEX_MODELS_CACHE["fetched_at"] = seed_mono
+    with _PI_MODELS_LOCK:
+        if not _PI_MODELS_CACHE["models"] and isinstance(raw.get("pi"), list) and raw["pi"]:
+            _PI_MODELS_CACHE["models"] = list(raw["pi"])
+            _PI_MODELS_CACHE["fetched_at"] = seed_mono
+    with _KIRO_MODELS_LOCK:
+        if not _KIRO_MODELS_CACHE["models"] and isinstance(raw.get("kiro"), list) and raw["kiro"]:
+            _KIRO_MODELS_CACHE["models"] = list(raw["kiro"])
+            _KIRO_MODELS_CACHE["fetched_at"] = seed_mono
+    return stale
+
+
+def _save_models_disk_cache(codex: List[Dict[str, Any]], pi: List[Dict[str, Any]], kiro: List[Dict[str, Any]]) -> None:
+    try:
+        with _MODELS_DISK_CACHE_LOCK:
+            _atomic_write_json(
+                CHAT_MODELS_CACHE_FILE,
+                {"saved_at": time.time(), "codex": codex, "pi": pi, "kiro": kiro},
+                compact=True,
+            )
+    except OSError:
+        pass
 _KIRO_ACP_ARGS = ("acp", "--agent-engine=v3", "--auth-method=cli")
 _KIRO_MODEL_EFFORT: Dict[str, Tuple[List[str], str]] = {
     "claude-fable-5.1": (["low", "medium", "high", "xhigh", "max"], "high"),
@@ -1543,15 +1588,14 @@ def _list_ollama_models(force: bool = False) -> List[Dict[str, Any]]:
     base_url = _ollama_base_url()
     now = time.monotonic()
     with _OLLAMA_MODELS_LOCK:
-        if (
-            not force
-            and _OLLAMA_MODELS_CACHE["url"] == base_url
-            and _OLLAMA_MODELS_CACHE["models"]
-            and (now - _OLLAMA_MODELS_CACHE["fetched_at"] < 15)
-        ):
-            return list(_OLLAMA_MODELS_CACHE["models"])
+        if not force and _OLLAMA_MODELS_CACHE["url"] == base_url:
+            if _OLLAMA_MODELS_CACHE["models"] and (now - _OLLAMA_MODELS_CACHE["fetched_at"] < 15):
+                return list(_OLLAMA_MODELS_CACHE["models"])
+            if now < _OLLAMA_MODELS_CACHE.get("offline_until", 0.0):
+                return []
+    req_timeout = 0.8 if _is_ollama_local_url(base_url) else 2.5
     try:
-        resp = requests.get(f"{base_url}/api/tags", timeout=2.5)
+        resp = requests.get(f"{base_url}/api/tags", timeout=req_timeout)
         if not resp.ok:
             return []
         payload = resp.json() or {}
@@ -1582,11 +1626,14 @@ def _list_ollama_models(force: bool = False) -> List[Dict[str, Any]]:
             _OLLAMA_MODELS_CACHE["fetched_at"] = time.monotonic()
             _OLLAMA_MODELS_CACHE["url"] = base_url
             _OLLAMA_MODELS_CACHE["models"] = list(out)
+            _OLLAMA_MODELS_CACHE["offline_until"] = 0.0
         return out
     except Exception:
         with _OLLAMA_MODELS_LOCK:
             _OLLAMA_MODELS_CACHE["fetched_at"] = 0.0
+            _OLLAMA_MODELS_CACHE["url"] = base_url
             _OLLAMA_MODELS_CACHE["models"] = []
+            _OLLAMA_MODELS_CACHE["offline_until"] = time.monotonic() + 15.0
         return []
 
 
@@ -1948,12 +1995,24 @@ def _is_ollama_local_url(base_url: str) -> bool:
     return host in {"127.0.0.1", "localhost", "::1"}
 
 
-def _is_ollama_running() -> bool:
+def _is_ollama_running(force: bool = False) -> bool:
     base_url = _ollama_base_url()
+    now = time.monotonic()
+    with _OLLAMA_MODELS_LOCK:
+        if not force and _OLLAMA_MODELS_CACHE["url"] == base_url and now < _OLLAMA_MODELS_CACHE.get("offline_until", 0.0):
+            return False
+    req_timeout = 0.7 if _is_ollama_local_url(base_url) else 1.2
     try:
-        resp = requests.get(f"{base_url}/api/version", timeout=1.2)
-        return resp.ok
+        resp = requests.get(f"{base_url}/api/version", timeout=req_timeout)
+        if resp.ok:
+            with _OLLAMA_MODELS_LOCK:
+                _OLLAMA_MODELS_CACHE["offline_until"] = 0.0
+            return True
+        return False
     except Exception:
+        with _OLLAMA_MODELS_LOCK:
+            _OLLAMA_MODELS_CACHE["url"] = base_url
+            _OLLAMA_MODELS_CACHE["offline_until"] = time.monotonic() + 15.0
         return False
 
 
@@ -4852,11 +4911,45 @@ def api_chat_config():
     return jsonify({"config": _load_chat_config()})
 
 
+def _refresh_cli_models_background(enabled: Dict[str, bool], account_id: str = "") -> None:
+    global _MODELS_BG_REFRESHING
+    try:
+        tasks: Dict[str, Callable[[], List[Dict[str, Any]]]] = {}
+        if enabled.get("codex"):
+            tasks["codex"] = lambda: _list_codex_app_server_models(force=True, account_id=account_id)
+        if enabled.get("pi"):
+            tasks["pi"] = lambda: _list_pi_models(force=True)
+        if enabled.get("kiro"):
+            tasks["kiro"] = lambda: _list_kiro_models(force=True)
+        if tasks:
+            results: Dict[str, List[Dict[str, Any]]] = {}
+            with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+                futures = {name: pool.submit(fn) for name, fn in tasks.items()}
+                for name, fut in futures.items():
+                    try:
+                        results[name] = fut.result()
+                    except Exception:
+                        results[name] = []
+            if not account_id:
+                _save_models_disk_cache(
+                    results.get("codex") or list(_CODEX_MODELS_CACHE["models"]),
+                    results.get("pi") or list(_PI_MODELS_CACHE["models"]),
+                    results.get("kiro") or list(_KIRO_MODELS_CACHE["models"]),
+                )
+    finally:
+        _MODELS_BG_REFRESHING = False
+
+
 @chat_bp.route("/api/chat/models", methods=["GET"])
 def api_chat_models():
     """Return Gemini, Codex app-server, and Pi-native model catalogs."""
+    global _MODELS_BG_REFRESHING
     force_refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
     account_id = str(request.args.get("codexAccountId") or "").strip()
+
+    disk_stale = False
+    if not force_refresh and not account_id:
+        disk_stale = _seed_models_from_disk_cache()
 
     enabled = _load_chat_config()["enabled_providers"]
     gemini_models: List[Dict[str, Any]] = []
@@ -4883,11 +4976,26 @@ def api_chat_models():
     provider_results: Dict[str, List[Dict[str, Any]]] = {"codex": [], "pi": [], "kiro": [], "ollama": []}
     tasks: Dict[str, Callable[[], List[Dict[str, Any]]]] = {}
     if enabled["codex"]:
-        tasks["codex"] = lambda: _list_codex_app_server_models(force=force_refresh, account_id=account_id)
+        with _CODEX_MODELS_LOCK:
+            has_codex = bool(_CODEX_MODELS_CACHE["models"]) and not force_refresh and not account_id
+        if has_codex:
+            provider_results["codex"] = list(_CODEX_MODELS_CACHE["models"])
+        else:
+            tasks["codex"] = lambda: _list_codex_app_server_models(force=force_refresh, account_id=account_id)
     if enabled["pi"]:
-        tasks["pi"] = lambda: _list_pi_models(force=force_refresh)
+        with _PI_MODELS_LOCK:
+            has_pi = bool(_PI_MODELS_CACHE["models"]) and not force_refresh
+        if has_pi:
+            provider_results["pi"] = list(_PI_MODELS_CACHE["models"])
+        else:
+            tasks["pi"] = lambda: _list_pi_models(force=force_refresh)
     if enabled["kiro"]:
-        tasks["kiro"] = lambda: _list_kiro_models(force=force_refresh)
+        with _KIRO_MODELS_LOCK:
+            has_kiro = bool(_KIRO_MODELS_CACHE["models"]) and not force_refresh
+        if has_kiro:
+            provider_results["kiro"] = list(_KIRO_MODELS_CACHE["models"])
+        else:
+            tasks["kiro"] = lambda: _list_kiro_models(force=force_refresh)
     if enabled["ollama"]:
         tasks["ollama"] = lambda: _list_ollama_models(force=force_refresh)
     if tasks:
@@ -4902,11 +5010,22 @@ def api_chat_models():
     pi_models = provider_results["pi"]
     kiro_models = provider_results["kiro"]
     ollama_models = provider_results["ollama"]
+    if not account_id and (force_refresh or any(k in tasks for k in ("codex", "pi", "kiro"))):
+        _save_models_disk_cache(codex_models, pi_models, kiro_models)
+    elif disk_stale and not account_id and not _MODELS_BG_REFRESHING:
+        _MODELS_BG_REFRESHING = True
+        threading.Thread(
+            target=_refresh_cli_models_background,
+            args=(dict(enabled), ""),
+            daemon=True,
+            name="chat-models-bg-refresh",
+        ).start()
+
     live_models = _list_live_models() if enabled.get("live", True) else []
     ollama_running = False
     ollama_loaded: List[Dict[str, Any]] = []
     if enabled["ollama"]:
-        ollama_running = bool(ollama_models) or _is_ollama_running()
+        ollama_running = bool(ollama_models) or _is_ollama_running(force=force_refresh)
         ollama_loaded = _list_ollama_loaded_models() if ollama_running else []
     return jsonify({
         "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models + live_models,
@@ -4945,7 +5064,9 @@ def api_chat_ollama_start():
     base_url = _ollama_base_url()
     if not _is_ollama_local_url(base_url):
         return jsonify({"error": f"Configured Ollama URL ({base_url}) is not local; start it on that host."}), 400
-    if _is_ollama_running():
+    with _OLLAMA_MODELS_LOCK:
+        _OLLAMA_MODELS_CACHE["offline_until"] = 0.0
+    if _is_ollama_running(force=True):
         return jsonify({
             "ok": True,
             "status": "already_running",

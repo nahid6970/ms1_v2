@@ -15,7 +15,7 @@
         chatsTotal: 0,
         chatsHasMore: false,
         chatsLoadingMore: false,
-        chatsPageSize: 40,
+        chatsPageSize: 25,
         activeChat: null,
         threadSearch: '',
         threadSearchTimer: null,
@@ -421,7 +421,7 @@
         try { localStorage.setItem('tui-chat-open', next ? '1' : '0'); } catch (_) {}
         applyViewVisibility();
         if (next) {
-            await ensureBootstrapLoaded();
+            ensureBootstrapLoaded();
             await syncChatProject(proj);
             animateChatWorkspaceContent();
             setTimeout(() => $('tchat-input')?.focus(), 60);
@@ -443,7 +443,7 @@
         }
         if (state.open) {
             applyViewVisibility();
-            await ensureBootstrapLoaded();
+            ensureBootstrapLoaded();
             await syncChatProject(projName);
             animateChatWorkspaceContent();
         } else {
@@ -585,7 +585,17 @@
         } catch (_) {}
     }
 
+    let _syncChatSeq = 0;
+    let _syncingProject = null;
+    let _syncPromise = null;
+
     async function syncChatProject(projName) {
+        if (!projName) return;
+        if (_syncPromise && _syncingProject === projName) {
+            return _syncPromise;
+        }
+        const seq = ++_syncChatSeq;
+        _syncingProject = projName;
         persistComposerDraft();
         resetPromptHistory();
         state.project = projName;
@@ -597,7 +607,18 @@
         state.trashCount = 0;
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
-        await loadProjectThreads(projName);
+        const listEl = $('tchat-thread-list');
+        if (listEl && !state.chats.length) {
+            listEl.innerHTML = `<div class="tchat-thread-empty">Loading chats…</div>`;
+        }
+        const p = loadProjectThreads(projName).finally(() => {
+            if (seq === _syncChatSeq) {
+                _syncingProject = null;
+                _syncPromise = null;
+            }
+        });
+        _syncPromise = p;
+        return p;
     }
 
     function animateChatWorkspaceContent() {
@@ -6520,14 +6541,14 @@
                 if (proj) {
                     clearInterval(poll);
                     applyViewVisibility();
-                    await ensureBootstrapLoaded();
+                    ensureBootstrapLoaded();
                     await syncChatProject(proj);
                 } else if (attempts >= 60) {
                     clearInterval(poll);
                     state.open = false;
                     applyViewVisibility();
                 }
-            }, 100);
+            }, 50);
         }
     }
 
@@ -6563,15 +6584,26 @@
             state.summaryModel = String(data.config?.summary_model || '');
             state.defaultProvider = String(data.config?.default_provider || 'gemini');
             state.defaultModel = String(data.config?.default_model || '');
-            const modelRes = await fetch('/api/chat/models', { cache: 'no-store' });
-            if (modelRes.ok) {
-                const modelData = await modelRes.json();
-                state.titleModels = modelData.models || [];
-                state.providerSettingsLoaded = true;
+            state.providerSettingsLoaded = true;
+            if (state.models && state.models.length) {
+                state.titleModels = state.models;
                 renderTitleModelOptions(state.titleModel);
                 renderSummaryModelOptions(state.summaryModel);
                 renderDefaultProviderOptions(state.defaultProvider, state.defaultModel);
                 updateDefaultProviderUIState();
+            } else {
+                // Lazy-load model lists for Settings dropdowns only when interacted with (or via ensureBootstrapLoaded in Chat).
+                const lazyFillSettingsModels = () => {
+                    if (!state.models.length && !state.modelsLoading) loadModels(false);
+                };
+                ['chat-default-provider', 'chat-default-model', 'chat-title-provider', 'chat-title-model', 'chat-summary-provider', 'chat-summary-model'].forEach(id => {
+                    const el = $(id);
+                    if (el && !el.dataset.lazyModelsBound) {
+                        el.dataset.lazyModelsBound = 'true';
+                        el.addEventListener('pointerdown', lazyFillSettingsModels, { once: true });
+                        el.addEventListener('focus', lazyFillSettingsModels, { once: true });
+                    }
+                });
             }
         } catch (_) {}
     }
