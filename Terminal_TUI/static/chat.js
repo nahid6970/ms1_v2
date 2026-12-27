@@ -29,7 +29,8 @@
         codexModels: [],
         piModels: [],
         kiroModels: [],
-        enabledProviders: { gemini: true, codex: true, pi: true, kiro: true },
+        ollamaModels: [],
+        enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true },
         titleModel: '',
         summaryModel: '',
         titleModels: [],
@@ -92,6 +93,7 @@
         gemini: `<img src="/static/icon-gemini.svg" alt="Gemini">`,
         pi: `<img src="/static/icon-pi.svg" alt="Pi">`,
         kiro: `<img src="/static/icon-kiro.svg" alt="Kiro">`,
+        ollama: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 10V4.8a1.5 1.5 0 0 1 3 0V7.5h3V4.8a1.5 1.5 0 0 1 3 0V10"/><path d="M6 12.8c0-2.9 2.6-5.2 6-5.2s6 2.3 6 5.2v1.6c0 3.4-2.6 5.9-6 5.9s-6-2.5-6-5.9z"/><circle cx="9.7" cy="13.1" r="1" fill="currentColor" stroke="none"/><circle cx="14.3" cy="13.1" r="1" fill="currentColor" stroke="none"/><path d="M10.8 16.2c.4.4.8.6 1.2.6s.8-.2 1.2-.6"/></svg>`,
         starOutline: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9L12 3z"/></svg>`,
         starFilled: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`,
     };
@@ -308,6 +310,7 @@
         if (low.startsWith('codex:')) return 'codex';
         if (low.startsWith('pi:')) return 'pi';
         if (low.startsWith('kiro:')) return 'kiro';
+        if (low.startsWith('ollama:')) return 'ollama';
         return 'gemini';
     }
 
@@ -317,6 +320,7 @@
         if (p === 'gemini') return 'Gemini';
         if (p === 'pi') return 'Pi';
         if (p === 'kiro') return 'Kiro';
+        if (p === 'ollama') return 'Ollama';
         return cap(p);
     }
 
@@ -335,7 +339,7 @@
         if (found) {
             return cleanModelDisplayName(found).replace(/^Gemini\s+/i, '');
         }
-        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^gemini-/i, '');
+        return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^ollama:/i, '').replace(/^gemini-/i, '');
     }
 
     function saveFavModels() {
@@ -497,6 +501,7 @@
                 state.codexModels = data.codex || [];
                 state.piModels = data.pi || [];
                 state.kiroModels = data.kiro || [];
+                state.ollamaModels = data.ollama || [];
                 state.models = data.models || [];
                 state.enabledProviders = data.enabled_providers || state.enabledProviders;
                 state.modelsLoadError = false;
@@ -1916,6 +1921,7 @@
         if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
         if (state.models.some(m => m.provider === 'pi')) providers.push('pi');
         if (state.models.some(m => m.provider === 'kiro')) providers.push('kiro');
+        if (state.models.some(m => m.provider === 'ollama')) providers.push('ollama');
         state.models.forEach(m => {
             const p = String(m.provider || 'gemini').toLowerCase();
             if (!providers.includes(p)) providers.push(p);
@@ -1948,7 +1954,7 @@
         sep.className = 'tchat-mp-rail-sep';
         rail.appendChild(sep);
         providers.forEach(p => {
-            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : cap(p))));
+            const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : (p === 'ollama' ? 'Ollama (local)' : cap(p)))));
             rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
         });
 
@@ -2018,7 +2024,9 @@
                     row.dataset.modelId = m.val;
                     row.draggable = true;
                 }
-                const pBadge = providerBadgeText(m.provider);
+                const pBadge = m.provider === 'ollama'
+                    ? (m.parameter_size || m.size || providerBadgeText(m.provider))
+                    : providerBadgeText(m.provider);
                 const shortcut = idx < 9 ? `<span class="tchat-mp-kbd">Ctrl+${idx + 1}</span>` : '';
                 row.innerHTML = `
                     ${canReorderFavs ? '<span class="tchat-mp-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">⠿</span>' : ''}
@@ -2247,8 +2255,10 @@
                     ? 'Pi uses its configured native tools and access mode'
                     : (selectedProvider === 'kiro'
                         ? 'Kiro uses its native ACP tools, agents, and MCP servers'
-                        : 'Configure Gemini CLI tools for this chat'));
-            toolsBtn.style.opacity = selectedProvider === 'gemini' ? '1' : '0.65';
+                        : (selectedProvider === 'ollama'
+                            ? 'Configure tools for this Ollama chat (requires a tool-capable model)'
+                            : 'Configure Gemini CLI tools for this chat')));
+            toolsBtn.style.opacity = (selectedProvider === 'gemini' || selectedProvider === 'ollama') ? '1' : '0.65';
             toolsBtn.disabled = false;
         }
         if (ctxPill) {
@@ -5929,7 +5939,7 @@
         const modelSelect = $('chat-title-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         const selectedModel = preferredModel || state.titleModel || models[0]?.val || '';
         let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
@@ -5949,7 +5959,7 @@
         const modelSelect = $('chat-summary-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         const selectedModel = preferredModel || state.summaryModel || state.titleModel || models[0]?.val || '';
         let selectedProvider = providerSelect.value || providerForModelId(selectedModel);
@@ -5969,7 +5979,7 @@
         const modelSelect = $('chat-default-model');
         if (!providerSelect || !modelSelect) return;
         const models = state.titleModels || [];
-        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro' };
+        const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         
         // Set provider dropdown
@@ -6242,8 +6252,9 @@
 
     async function saveProviderSettings(changedProvider) {
         const providers = {};
-        ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
-            providers[provider] = Boolean($(`chat-provider-${provider}`)?.checked);
+        ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
+            const el = $(`chat-provider-${provider}`);
+            if (el) providers[provider] = Boolean(el.checked);
         });
         const status = $('chat-provider-settings-status');
         if (!Object.values(providers).some(Boolean)) {

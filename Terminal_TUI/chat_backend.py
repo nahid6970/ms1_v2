@@ -55,7 +55,8 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "inherit_model_from_active_chat": False,  # If True, inherit model from active chat; if False, use default_provider
     "default_effort": "medium",
     "default_access_mode": "full",  # 'full' | 'ask' | 'read'
-    "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True},
+    "enabled_providers": {"gemini": True, "codex": True, "pi": True, "kiro": True, "ollama": True},
+    "ollama_url": os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/"),
     "title_model": "",
     "summary_model": "",
     "pi_auto_continue_truncated": False,
@@ -286,6 +287,8 @@ _PI_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _PI_MODELS_LOCK = threading.Lock()
 _KIRO_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "models": []}
 _KIRO_MODELS_LOCK = threading.Lock()
+_OLLAMA_MODELS_CACHE: Dict[str, Any] = {"fetched_at": 0.0, "url": "", "models": []}
+_OLLAMA_MODELS_LOCK = threading.Lock()
 _KIRO_ACP_ARGS = ("acp", "--agent-engine=v3", "--auth-method=cli")
 _KIRO_MODEL_EFFORT: Dict[str, Tuple[List[str], str]] = {
     "claude-fable-5.1": (["low", "medium", "high", "xhigh", "max"], "high"),
@@ -390,7 +393,7 @@ def _load_chat_config() -> Dict[str, Any]:
         enabled = merged.get("enabled_providers")
         merged["enabled_providers"] = {
             provider: bool(enabled.get(provider, True)) if isinstance(enabled, dict) else True
-            for provider in ("gemini", "codex", "pi", "kiro")
+            for provider in ("gemini", "codex", "pi", "kiro", "ollama")
         }
         return merged
 
@@ -414,13 +417,16 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
             elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
                 raw[k] = str(v)
             elif k == "enabled_providers" and isinstance(v, dict):
-                providers = {p: bool(v.get(p, True)) for p in ("gemini", "codex", "pi", "kiro")}
+                current = raw.get("enabled_providers") if isinstance(raw.get("enabled_providers"), dict) else {}
+                providers = {p: bool(v.get(p, current.get(p, True))) for p in ("gemini", "codex", "pi", "kiro", "ollama")}
                 if any(providers.values()):
                     raw[k] = providers
             elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval", "inherit_model_from_active_chat"):
                 raw[k] = bool(v)
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()
+            elif k == "ollama_url":
+                raw[k] = str(v or "").strip().rstrip("/") or "http://127.0.0.1:11434"
             elif k in ("default_model", "default_provider", "system_prompt"):
                 raw[k] = str(v)
             elif k == "title_model":
@@ -482,6 +488,8 @@ def _provider_for_model(model_id: str) -> str:
         return "pi"
     if model_id.startswith("kiro:"):
         return "kiro"
+    if model_id.startswith("ollama:"):
+        return "ollama"
     return "gemini"
 
 
@@ -919,6 +927,10 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
                     kiro_models = _list_kiro_models(force=False)
                     if kiro_models:
                         selected_model = kiro_models[0].get("val", "")
+                elif default_provider == "ollama":
+                    ollama_models = _list_ollama_models(force=False)
+                    if ollama_models:
+                        selected_model = ollama_models[0].get("val", "")
             except Exception:
                 pass
         
@@ -1355,6 +1367,469 @@ def _list_kiro_models(force: bool = False) -> List[Dict[str, Any]]:
     except Exception:
         with _KIRO_MODELS_LOCK:
             return list(_KIRO_MODELS_CACHE["models"])
+
+
+def _ollama_base_url() -> str:
+    cfg = _load_chat_config()
+    raw = str(cfg.get("ollama_url") or os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").strip()
+    if raw and not re.match(r"^https?://", raw, re.IGNORECASE):
+        raw = f"http://{raw}"
+    return raw.rstrip("/")
+
+
+def _format_bytes_compact(num_bytes: Any) -> str:
+    try:
+        n = float(num_bytes or 0)
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024.0 or unit == "TB":
+            return f"{n:.1f} {unit}" if unit in ("GB", "TB") else f"{int(round(n))} {unit}"
+        n /= 1024.0
+    return ""
+
+
+def _list_ollama_models(force: bool = False) -> List[Dict[str, Any]]:
+    """Query locally installed models from Ollama's GET /api/tags endpoint."""
+    base_url = _ollama_base_url()
+    now = time.monotonic()
+    with _OLLAMA_MODELS_LOCK:
+        if (
+            not force
+            and _OLLAMA_MODELS_CACHE["url"] == base_url
+            and _OLLAMA_MODELS_CACHE["models"]
+            and (now - _OLLAMA_MODELS_CACHE["fetched_at"] < 15)
+        ):
+            return list(_OLLAMA_MODELS_CACHE["models"])
+    try:
+        resp = requests.get(f"{base_url}/api/tags", timeout=2.5)
+        if not resp.ok:
+            return []
+        payload = resp.json() or {}
+        raw_models = payload.get("models") if isinstance(payload, dict) else []
+        out: List[Dict[str, Any]] = []
+        seen = set()
+        for m in raw_models or []:
+            if not isinstance(m, dict):
+                continue
+            mid = str(m.get("name") or m.get("model") or "").strip()
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            details = m.get("details") if isinstance(m.get("details"), dict) else {}
+            out.append({
+                "val": f"ollama:{mid}",
+                "raw_id": mid,
+                "label": mid,
+                "provider": "ollama",
+                "size": _format_bytes_compact(m.get("size")),
+                "parameter_size": str(details.get("parameter_size") or ""),
+                "family": str(details.get("family") or ""),
+                "quantization": str(details.get("quantization_level") or ""),
+                "efforts": ["off", "low", "medium", "high"],
+            })
+        out.sort(key=lambda item: item["raw_id"].lower())
+        with _OLLAMA_MODELS_LOCK:
+            _OLLAMA_MODELS_CACHE["fetched_at"] = time.monotonic()
+            _OLLAMA_MODELS_CACHE["url"] = base_url
+            _OLLAMA_MODELS_CACHE["models"] = list(out)
+        return out
+    except Exception:
+        with _OLLAMA_MODELS_LOCK:
+            _OLLAMA_MODELS_CACHE["fetched_at"] = 0.0
+            _OLLAMA_MODELS_CACHE["models"] = []
+        return []
+
+
+def _schema_to_json_schema(schema: Any) -> Any:
+    """Convert Gemini uppercase schema types (OBJECT/STRING/...) to standard JSON Schema."""
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for k, v in schema.items():
+            if k == "type" and isinstance(v, str):
+                out[k] = v.lower()
+            else:
+                out[k] = _schema_to_json_schema(v)
+        return out
+    if isinstance(schema, list):
+        return [_schema_to_json_schema(item) for item in schema]
+    return schema
+
+
+def _get_ollama_tools(enabled_tools: List[str], access_mode: str) -> List[Dict[str, Any]]:
+    """Build OpenAI/Ollama tool definitions from Gemini_CLI.FUNCTIONS."""
+    loader = _DEPS.get("load_gemini_cli_tools")
+    if not loader or not enabled_tools:
+        return []
+    gcli = loader()
+    enabled_set = set(enabled_tools)
+    tools: List[Dict[str, Any]] = []
+    for name, decl in getattr(gcli, "FUNCTIONS", {}).items():
+        if name not in enabled_set:
+            continue
+        if access_mode == "read" and name in MUTATING_OR_EXEC_TOOLS:
+            continue
+        tools.append({
+            "type": "function",
+            "function": {
+                "name": str(decl.get("name") or name),
+                "description": str(decl.get("description") or ""),
+                "parameters": _schema_to_json_schema(
+                    decl.get("parameters") or {"type": "OBJECT", "properties": {}}
+                ),
+            },
+        })
+    return tools
+
+
+def _load_image_b64_from_att(att: Dict[str, Any]) -> str:
+    data = str(att.get("data") or "").strip()
+    if data:
+        if data.startswith("data:") and "," in data:
+            return data.split(",", 1)[1].strip()
+        return data
+    path = str(att.get("path") or "").strip()
+    if path and os.path.isfile(path):
+        try:
+            return base64.b64encode(Path(path).read_bytes()).decode("ascii")
+        except OSError:
+            return ""
+    return ""
+
+
+def _messages_to_ollama_messages(messages: List[Dict[str, Any]], sys_inst: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    if sys_inst:
+        out.append({"role": "system", "content": sys_inst})
+    for msg in messages:
+        role = msg.get("role")
+        if role == "user":
+            text_chunks: List[str] = []
+            images: List[str] = []
+            atts = msg.get("attachments") or []
+            segs = msg.get("segments") or []
+            has_inline_imgs = bool(segs and any(isinstance(s, dict) and s.get("type") == "image" for s in segs))
+            if has_inline_imgs:
+                for att in atts:
+                    if isinstance(att, dict) and att.get("type") == "text" and att.get("content"):
+                        text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
+                inline_parts: List[str] = []
+                used_idxs = set()
+                for seg in segs:
+                    if not isinstance(seg, dict):
+                        continue
+                    if seg.get("type") == "text":
+                        t = str(seg.get("text") or "")
+                        if t:
+                            inline_parts.append(t)
+                    elif seg.get("type") == "image":
+                        idx = seg.get("index")
+                        if isinstance(idx, int) and 0 <= idx < len(atts):
+                            used_idxs.add(idx)
+                            b64 = _load_image_b64_from_att(atts[idx])
+                            if b64:
+                                images.append(b64)
+                                inline_parts.append(f"[Image {len(images)}]")
+                for idx, att in enumerate(atts):
+                    if idx in used_idxs or not isinstance(att, dict) or att.get("type") != "image":
+                        continue
+                    b64 = _load_image_b64_from_att(att)
+                    if b64:
+                        images.append(b64)
+                        inline_parts.append(f"[Image {len(images)}]")
+                combined_inline = "".join(inline_parts).strip()
+                if combined_inline:
+                    text_chunks.append(combined_inline)
+            else:
+                for att in atts:
+                    if not isinstance(att, dict):
+                        continue
+                    if att.get("type") == "text" and att.get("content"):
+                        text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
+                    elif att.get("type") == "image":
+                        b64 = _load_image_b64_from_att(att)
+                        if b64:
+                            images.append(b64)
+                body = str(msg.get("content") or "")
+                if body:
+                    text_chunks.append(body)
+            content = "\n\n".join(text_chunks).strip()
+            if content or images:
+                entry: Dict[str, Any] = {"role": "user", "content": content}
+                if images:
+                    entry["images"] = images
+                out.append(entry)
+        elif role == "assistant":
+            text_chunks = []
+            tcs = msg.get("tool_calls") or []
+            if tcs:
+                summary_lines = []
+                for tc in tcs:
+                    res_preview = str(tc.get("result") or "")
+                    if len(res_preview) > 1200:
+                        res_preview = res_preview[:1200] + "\n...[truncated]"
+                    args_str = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                    if len(args_str) > 400:
+                        args_str = args_str[:400] + "..."
+                    summary_lines.append(
+                        f"[Tool `{tc.get('name')}` status={tc.get('status')} args={args_str}]\n{res_preview}"
+                    )
+                text_chunks.append("\n".join(summary_lines))
+            if msg.get("content"):
+                text_chunks.append(str(msg["content"]))
+            full_text = "\n\n".join(text_chunks).strip()
+            if full_text:
+                out.append({"role": "assistant", "content": full_text})
+    return out
+
+
+def _call_ollama_generate(model_id: str, prompt: str, system_instruction: str = "", timeout: int = 120) -> str:
+    """One-shot non-streaming Ollama /api/chat call for titles and summaries."""
+    base_url = _ollama_base_url()
+    msgs: List[Dict[str, str]] = []
+    if system_instruction:
+        msgs.append({"role": "system", "content": system_instruction})
+    msgs.append({"role": "user", "content": prompt})
+    resp = requests.post(
+        f"{base_url}/api/chat",
+        json={"model": model_id, "messages": msgs, "stream": False, "options": {"temperature": 0.3}},
+        timeout=timeout,
+    )
+    if not resp.ok:
+        detail = resp.text[:400]
+        try:
+            detail = str((resp.json() or {}).get("error") or detail)
+        except Exception:
+            pass
+        raise RuntimeError(f"Ollama HTTP {resp.status_code}: {detail}")
+    data = resp.json() or {}
+    return str(((data.get("message") or {}).get("content")) or "").strip()
+
+
+def _run_ollama_turn(
+    *,
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model_id: str,
+    access_mode: str,
+    cwd: str,
+    sys_inst: str,
+    history_messages: List[Dict[str, Any]],
+    enabled_tools: List[str],
+    max_tool_loops: int,
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+) -> Generator[str, None, None]:
+    """Stream one turn from a local Ollama server with optional shared tool execution."""
+    base_url = _ollama_base_url()
+    messages = _messages_to_ollama_messages(history_messages, sys_inst)
+    load_gcli = _DEPS.get("load_gemini_cli_tools")
+    target_cwd = Path(cwd) if (cwd and os.path.isdir(cwd)) else BASE_DIR
+
+    ollama_tools: List[Dict[str, Any]] = []
+    gcli_mod = None
+    if enabled_tools:
+        try:
+            ollama_tools = _get_ollama_tools(enabled_tools, access_mode)
+            gcli_mod = load_gcli() if load_gcli else None
+        except Exception as exc:
+            yield status_event(f"Tools unavailable: {exc}")
+
+    def _append_msg_text(text: str) -> None:
+        if not text:
+            return
+        segs = assistant_msg.setdefault("segments", [])
+        if segs and segs[-1].get("type") == "text":
+            segs[-1]["text"] = segs[-1].get("text", "") + text
+        else:
+            segs.append({"type": "text", "text": text})
+
+    def _append_msg_tool(tc_id: str) -> None:
+        segs = assistant_msg.setdefault("segments", [])
+        if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+            segs.append({"type": "tool", "id": tc_id})
+
+    tools_disabled_for_model = False
+    for loop_idx in range(max_tool_loops):
+        if cancel_event.is_set():
+            break
+
+        active_tools = [] if tools_disabled_for_model else ollama_tools
+        yield status_event(f"Thinking with {model_id}…" if loop_idx == 0 else "Continuing with tool results…")
+
+        turn_text = ""
+        raw_tool_calls: List[Dict[str, Any]] = []
+        last_think_emit = 0.0
+        retry_without_tools = False
+
+        payload: Dict[str, Any] = {
+            "model": model_id,
+            "messages": messages,
+            "stream": True,
+            "options": {"temperature": 0.4},
+        }
+        if active_tools:
+            payload["tools"] = active_tools
+
+        try:
+            with requests.post(f"{base_url}/api/chat", json=payload, stream=True, timeout=(10, 600)) as resp:
+                if resp.status_code != 200:
+                    err_text = resp.text[:600]
+                    try:
+                        err_text = str((resp.json() or {}).get("error") or err_text)
+                    except Exception:
+                        pass
+                    if (
+                        resp.status_code == 400
+                        and active_tools
+                        and ("does not support tools" in err_text.lower() or "tools are not supported" in err_text.lower())
+                    ):
+                        tools_disabled_for_model = True
+                        retry_without_tools = True
+                    else:
+                        raise RuntimeError(f"Ollama HTTP {resp.status_code}: {err_text}")
+                else:
+                    for raw_line in resp.iter_lines(decode_unicode=True):
+                        if cancel_event.is_set():
+                            break
+                        if not raw_line:
+                            continue
+                        try:
+                            chunk = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            continue
+                        if chunk.get("error"):
+                            raise RuntimeError(str(chunk["error"]))
+                        msg = chunk.get("message") if isinstance(chunk.get("message"), dict) else {}
+                        thinking = str(msg.get("thinking") or "").strip()
+                        if thinking:
+                            now = time.monotonic()
+                            if now - last_think_emit >= 1.2:
+                                last_think_emit = now
+                                preview = thinking.replace("\n", " ")[-90:]
+                                assistant_msg["status_text"] = f"Thinking: {preview}"
+                                run_state["status_text"] = assistant_msg["status_text"]
+                                yield _sse("status", {"text": assistant_msg["status_text"]})
+                        content_delta = str(msg.get("content") or "")
+                        if content_delta:
+                            turn_text += content_delta
+                            assistant_msg["content"] += content_delta
+                            assistant_msg["status_text"] = ""
+                            _append_msg_text(content_delta)
+                            checkpoint()
+                            yield _sse("token", {"text": content_delta})
+                        tcs = msg.get("tool_calls")
+                        if isinstance(tcs, list) and tcs:
+                            raw_tool_calls.extend(tcs)
+                        if chunk.get("done"):
+                            break
+        except requests.exceptions.ConnectionError as exc:
+            raise RuntimeError(f"Could not connect to Ollama at {base_url}. Make sure Ollama is running.") from exc
+
+        if retry_without_tools:
+            yield status_event(f"{model_id} does not support tools — continuing in chat mode…")
+            continue
+
+        if cancel_event.is_set() or not raw_tool_calls:
+            break
+
+        messages.append({
+            "role": "assistant",
+            "content": turn_text,
+            "tool_calls": raw_tool_calls,
+        })
+
+        for tc in raw_tool_calls:
+            if cancel_event.is_set():
+                break
+            fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+            t_name = str(fn.get("name") or "").strip()
+            raw_args = fn.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    t_args = json.loads(raw_args) if raw_args.strip() else {}
+                except json.JSONDecodeError:
+                    t_args = {}
+            elif isinstance(raw_args, dict):
+                t_args = dict(raw_args)
+            else:
+                t_args = {}
+            if not t_name:
+                continue
+
+            tc_id = f"tc_{uuid.uuid4().hex[:8]}"
+            tc_record: Dict[str, Any] = {
+                "id": tc_id,
+                "name": t_name,
+                "args": t_args,
+                "status": "running",
+                "result": "",
+            }
+            assistant_msg["tool_calls"].append(tc_record)
+            _append_msg_tool(tc_id)
+            checkpoint(force=True)
+
+            if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
+                tc_record["status"] = "denied"
+                tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                checkpoint(force=True)
+                yield _sse("tool_result", tc_record)
+                messages.append({"role": "tool", "tool_name": t_name, "content": tc_record["result"]})
+                continue
+
+            if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
+                approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                ev = threading.Event()
+                with _ACTIVE_RUNS_LOCK:
+                    run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                tc_record["status"] = "waiting_approval"
+                tc_record["approval_id"] = approval_id
+                checkpoint(force=True)
+                yield _sse("approval_required", {
+                    "run_id": run_id,
+                    "approval_id": approval_id,
+                    "tool_call": tc_record,
+                })
+                ev.wait(timeout=300)
+                with _ACTIVE_RUNS_LOCK:
+                    entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                if entry.get("decision") != "allow" or cancel_event.is_set():
+                    tc_record["status"] = "denied"
+                    tc_record["result"] = "Denied by user."
+                    yield _sse("tool_result", tc_record)
+                    messages.append({"role": "tool", "tool_name": t_name, "content": tc_record["result"]})
+                    continue
+                tc_record["status"] = "running"
+
+            _mark_tool_start(tc_record)
+            yield _sse("tool_start", tc_record)
+            checkpoint(force=True)
+
+            try:
+                if gcli_mod is None and load_gcli:
+                    gcli_mod = load_gcli()
+                result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                tc_record["status"] = "done"
+                tc_record["result"] = result_str[:24000]
+            except Exception as exc:
+                result_str = f"Error executing {t_name}: {exc}"
+                tc_record["status"] = "error"
+                tc_record["result"] = result_str
+            _mark_tool_end(tc_record)
+
+            checkpoint(force=True)
+            yield _sse("tool_result", tc_record)
+            messages.append({"role": "tool", "tool_name": t_name, "content": result_str[:16000]})
+
+        if turn_text and not assistant_msg["content"].endswith("\n"):
+            assistant_msg["content"] += "\n\n"
+            _append_msg_text("\n\n")
+            yield _sse("token", {"text": "\n\n"})
 
 
 def _resolve_codex_home(account_id: str = "") -> Optional[str]:
@@ -3824,7 +4299,7 @@ def api_chat_models():
                     "efforts": ["low", "medium", "high", "xhigh"],
                 })
 
-    provider_results: Dict[str, List[Dict[str, Any]]] = {"codex": [], "pi": [], "kiro": []}
+    provider_results: Dict[str, List[Dict[str, Any]]] = {"codex": [], "pi": [], "kiro": [], "ollama": []}
     tasks: Dict[str, Callable[[], List[Dict[str, Any]]]] = {}
     if enabled["codex"]:
         tasks["codex"] = lambda: _list_codex_app_server_models(force=force_refresh, account_id=account_id)
@@ -3832,6 +4307,8 @@ def api_chat_models():
         tasks["pi"] = lambda: _list_pi_models(force=force_refresh)
     if enabled["kiro"]:
         tasks["kiro"] = lambda: _list_kiro_models(force=force_refresh)
+    if enabled["ollama"]:
+        tasks["ollama"] = lambda: _list_ollama_models(force=force_refresh)
     if tasks:
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
             futures = {name: pool.submit(fn) for name, fn in tasks.items()}
@@ -3843,16 +4320,19 @@ def api_chat_models():
     codex_models = provider_results["codex"]
     pi_models = provider_results["pi"]
     kiro_models = provider_results["kiro"]
+    ollama_models = provider_results["ollama"]
     return jsonify({
-        "models": gemini_models + codex_models + pi_models + kiro_models,
+        "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models,
         "gemini": gemini_models,
         "codex": codex_models,
         "pi": pi_models,
         "kiro": kiro_models,
+        "ollama": ollama_models,
         "enabled_providers": enabled,
         "codex_source": "app-server",
         "pi_source": "pi-cli",
         "kiro_source": "kiro-acp",
+        "ollama_source": "ollama-local",
     })
 
 
@@ -4305,6 +4785,13 @@ def api_chat_regenerate_title(project: str, chat_id: str):
             response.raise_for_status()
             parts = ((response.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
             generated = "".join(str(part.get("text") or "") for part in parts).strip()
+        elif provider == "ollama":
+            generated = _call_ollama_generate(
+                model.split(":", 1)[1].strip(),
+                prompt,
+                system_instruction="Return only a concise chat title, with no quotes or markdown.",
+                timeout=90,
+            )
         else:
             dummy_chat: Dict[str, Any] = {
                 "id": f"title_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model,
@@ -4727,6 +5214,13 @@ def api_chat_summarize(project: str, chat_id: str):
             resp.raise_for_status()
             parts = ((resp.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
             summary_text = "".join(str(p.get("text") or "") for p in parts).strip()
+        elif provider == "ollama":
+            summary_text = _call_ollama_generate(
+                model.split(":", 1)[1].strip(),
+                prompt,
+                system_instruction="Return a concise technical summary only.",
+                timeout=180,
+            )
         else:
             dummy_chat = {"id": f"summary_{uuid.uuid4().hex[:10]}", "project": proj["name"], "model": model, "messages": [], "summary": "", "codex_thread_id": "", "pi_session_id": "", "kiro_session_id": "", "effort": "low", "access_mode": "read", "enabled_tools": []}
             assistant_msg = {"content": "", "tool_calls": [], "segments": []}
@@ -5034,6 +5528,7 @@ def api_chat_stream():
         is_codex = model.lower().startswith("codex:")
         is_pi = model.lower().startswith("pi:")
         is_kiro = model.lower().startswith("kiro:")
+        is_ollama = model.lower().startswith("ollama:")
         provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
             "id": assistant_msg_id,
@@ -5186,6 +5681,42 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     user_segments=user_segments or None,
+                )
+            elif is_ollama:
+                ollama_model_id = model.split(":", 1)[1].strip()
+                sys_inst = _build_system_instruction(proj, chat, skill_blocks)
+                history_copy = []
+                for prev_msg in chat["messages"][:-1]:
+                    if prev_msg.get("role") == "user" and any(
+                        isinstance(a, dict) and a.get("type") in ("thread", "element")
+                        for a in (prev_msg.get("attachments") or [])
+                    ):
+                        prev_copy = dict(prev_msg)
+                        prev_copy["attachments"] = _hydrate_thread_attachments(
+                            prev_msg.get("attachments") or [],
+                            max_chars_per_thread=40000,
+                        )
+                        history_copy.append(prev_copy)
+                    else:
+                        history_copy.append(prev_msg)
+                current_user_copy = dict(user_msg)
+                current_user_copy["attachments"] = attachments
+                history_copy.append(current_user_copy)
+                yield from _run_ollama_turn(
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model_id=ollama_model_id,
+                    access_mode=access_mode,
+                    cwd=proj["path"],
+                    sys_inst=sys_inst,
+                    history_messages=history_copy,
+                    enabled_tools=enabled_tools,
+                    max_tool_loops=int(cfg.get("max_tool_loops") or 15),
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
                 )
             else:
                 get_proxy = _DEPS.get("get_gemini_proxy_config")

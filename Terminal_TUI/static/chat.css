@@ -298,13 +298,15 @@ body.tui-chat-open #terminal-wrapper {
     gap: 2px;
 }
 
-.tchat-badge:has(img) {
+.tchat-badge:has(img),
+.tchat-badge:has(svg) {
     padding: 0;
     background: transparent !important;
     border: none !important;
 }
 
-.tchat-badge img {
+.tchat-badge img,
+.tchat-badge svg {
     width: 14px;
     height: 14px;
     display: block;
@@ -333,6 +335,12 @@ body.tui-chat-open #terminal-wrapper {
     color: #d8b4fe;
     background: rgba(144,70,255,.16);
     border: 1px solid rgba(144,70,255,.35);
+}
+
+.tchat-badge.ollama {
+    color: #6ee7b7;
+    background: rgba(16,185,129,.14);
+    border: 1px solid rgba(52,211,153,.32);
 }
 
 .tchat-thread-actions {
