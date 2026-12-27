@@ -1506,7 +1506,7 @@ def _list_live_models() -> List[Dict[str, Any]]:
     ]
     cfg = _read_json(_LIVE_CFG_PATH, {})
     custom = str((cfg or {}).get("model") or "").strip() if isinstance(cfg, dict) else ""
-    if custom and not any(m["raw_id"] == custom for m in catalog):
+    if custom and custom.lower() != "gemini-live-1" and not any(m["raw_id"] == custom for m in catalog):
         catalog.insert(0, {
             "val": f"live:{custom}",
             "raw_id": custom,
