@@ -4833,10 +4833,11 @@
             error: String(liveAssistant?.error || '').slice(0, 200),
             _localPending: !runId,
         };
+        const entryProj = String(entry.project).toLowerCase();
         const list = (state.recentRuns || []).filter(r => {
             if (!r) return false;
             if (runId && r.run_id === runId) return false;
-            if (r._localPending && String(r.project).toLowerCase() === String(entry.project).toLowerCase() && r.chat_id === entry.chat_id) return false;
+            if (String(r.project || '').toLowerCase() === entryProj && r.chat_id === entry.chat_id) return false;
             return true;
         });
         list.unshift(entry);
@@ -4999,7 +5000,7 @@
                     <div class="tchat-running-row-body">
                         <div class="tchat-running-row-top">
                             <span class="tchat-running-row-title">${escHtml(r.title)}</span>
-                            ${isCurrent ? '<span class="tchat-running-cur-pill">Current</span>' : ''}
+                            ${isCurrent ? '<span class="tchat-running-cur-dot" title="Current chat" aria-label="Current chat"></span>' : ''}
                         </div>
                         <div class="tchat-running-row-meta">
                             <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
@@ -5032,7 +5033,7 @@
                         <div class="tchat-running-row-body">
                             <div class="tchat-running-row-top">
                                 <span class="tchat-running-row-title">${escHtml(r.title)}</span>
-                                ${isCurrent ? '<span class="tchat-running-cur-pill">Current</span>' : ''}
+                                ${isCurrent ? '<span class="tchat-running-cur-dot" title="Current chat" aria-label="Current chat"></span>' : ''}
                             </div>
                             <div class="tchat-running-row-meta">
                                 <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>

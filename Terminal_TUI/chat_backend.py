@@ -174,7 +174,13 @@ def _finish_active_run(
             "finished_at": time.time(),
             "error": str(error or "")[:200],
         }
-        _RECENT_FINISHED_RUNS[:] = [r for r in _RECENT_FINISHED_RUNS if r.get("run_id") != run_id]
+        entry_proj = entry["project"].casefold()
+        entry_chat = entry["chat_id"]
+        _RECENT_FINISHED_RUNS[:] = [
+            r for r in _RECENT_FINISHED_RUNS
+            if r.get("run_id") != run_id
+            and not (str(r.get("project") or "").casefold() == entry_proj and str(r.get("chat_id") or "") == entry_chat)
+        ]
         _RECENT_FINISHED_RUNS.insert(0, entry)
         if len(_RECENT_FINISHED_RUNS) > _RECENT_FINISHED_MAX:
             del _RECENT_FINISHED_RUNS[_RECENT_FINISHED_MAX:]
