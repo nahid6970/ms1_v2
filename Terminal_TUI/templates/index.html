@@ -9571,7 +9571,7 @@ npm run build:app</pre>
                             const response = await fetch('/api/codex/login', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ accountId: account.id || '' })
+                                body: JSON.stringify({ accountId: account.id || '', email: currentEmail || '' })
                             });
                             const result = await response.json().catch(() => ({}));
                             if (!response.ok) {

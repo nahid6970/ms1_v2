@@ -4565,6 +4565,12 @@ def api_codex_login():
         command = [codex_executable, '--no-daemon', 'app-server', '--listen', 'stdio://']
 
     global _CODEX_LOGIN_PROC
+    email = str(data.get('email') or '').strip()
+    if not email:
+        try:
+            email = str(_read_codex_account_email(codex_home) or '').strip()
+        except Exception:
+            email = ''
     with _CODEX_LOGIN_LOCK:
         if _CODEX_LOGIN_PROC is not None and _CODEX_LOGIN_PROC.poll() is None:
             try:
@@ -4690,6 +4696,12 @@ def api_codex_login():
 
     threading.Thread(target=_wait_for_completion, daemon=True).start()
 
+    if email:
+        from urllib.parse import quote
+        sep = '&' if '?' in auth_url else '?'
+        if 'login_hint=' not in auth_url:
+            auth_url = f'{auth_url}{sep}login_hint={quote(email, safe="")}'
+
     try:
         subprocess.Popen([chrome_executable, '--incognito', auth_url])
     except Exception as exc:
@@ -4699,7 +4711,7 @@ def api_codex_login():
             pass
         return jsonify({'status': 'error', 'error': f'Could not open Chrome incognito: {exc}'}), 500
 
-    return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home, 'incognito': True})
+    return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home, 'incognito': True, 'loginHint': email or None})
 
 
 @app.route('/api/codex/limits', methods=['GET'])
