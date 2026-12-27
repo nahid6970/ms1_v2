@@ -2366,3 +2366,22 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 ## [2026-12-27] - Deduplicate Recent Runs and Mark the Open Chat
 - Deduplicate recent finished-run entries by project and chat, replacing the previous entry when the conversation runs again.
 - Mark the currently open chat with a dot in the run list.
+
+
+## [2026-12-27] - Debug Codex Chat Approval Mode Issue
+- Added comprehensive logging to diagnose why Codex approval mode (Ask approval) may not be working as expected while other providers (Gemini, Pi, Kiro) work correctly.
+- Logs now track: Codex startup with `access_mode` and `approval_policy` values, approval request reception with current `access_mode`, and which approval path is taken (auto-approve, auto-deny, or show UI).
+- The approval flow logic was already correct: `access_mode == "full"` auto-approves, `access_mode == "read"` auto-denies, and `access_mode == "ask"` shows the approval UI.
+- Logs will help identify if the issue is with access_mode not being passed correctly, or if Codex is behaving differently than expected.
+**Files Modified:** `chat_backend.py`
+
+
+## [2026-12-27] - Fix Codex Chat Approval Mode
+- **Fixed:** Codex "Ask approval" mode now properly requests user confirmation before executing tools.
+- **Root Cause:** The sandbox policy for "ask" mode was using `workspaceWrite` with pre-granted `writableRoots`, which allowed Codex to write files directly without asking. This made the `approvalPolicy: "on-request"` setting ineffective.
+- **Solution:** Changed "ask" mode to use a `readOnly` sandbox policy, forcing Codex to request approval for any write operations or commands. The approval policy `on-request` now works as expected.
+- **Mode Mapping:**
+  - **Full access** → `approvalPolicy: "never"`, `sandboxPolicy: dangerFullAccess` (auto-approve everything)
+  - **Ask approval** → `approvalPolicy: "on-request"`, `sandboxPolicy: readOnly` (must ask for all operations)
+  - **Read-only** → `approvalPolicy: "never"`, `sandboxPolicy: readOnly` (deny all write operations)
+**Files Modified:** `chat_backend.py`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`

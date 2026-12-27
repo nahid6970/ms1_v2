@@ -431,3 +431,15 @@ When concurrent requests created the same terminal session, the losing request t
 
 Chat backend Codex, Pi, and Kiro startup logging also now uses a module-level incident logger, avoiding runtime imports from `app` during provider turns.
 
+
+
+## [2026-12-27] - Codex Chat Approval Mode (Ask Approval) Not Working — FIXED
+**Problem:** The chat access mode button's "Ask approval" setting works correctly for Gemini, Pi, Kiro, and Ollama providers, but Codex was auto-executing tool calls even when `access_mode` was set to `"ask"`.
+**Investigation:** Added diagnostic logging and confirmed that `access_mode=ask` and `approvalPolicy=on-request` were being passed correctly to the Codex process. However, Codex was not sending any approval requests back.
+**Root Cause:** The sandbox policy for "ask" mode was using `workspaceWrite` with pre-granted `writableRoots`, which gave Codex permission to write to the workspace directory without asking. This made the `approvalPolicy: "on-request"` setting ineffective because Codex already had the permissions it needed.
+**Solution:** Changed the sandbox policy for "ask" mode from `workspaceWrite` with `writableRoots` to `readOnly`. Now Codex must request approval for any write operation, file change, or command execution. The approval UI appears correctly and user decisions are honored.
+**Mode Mapping After Fix:**
+- **Full access** → `approvalPolicy: "never"`, `sandboxPolicy: {"type": "dangerFullAccess"}` (auto-approve everything)
+- **Ask approval** → `approvalPolicy: "on-request"`, `sandboxPolicy: {"type": "readOnly", "networkAccess": False}` (must ask for all operations)
+- **Read-only** → `approvalPolicy: "never"`, `sandboxPolicy: {"type": "readOnly", "networkAccess": False}` (deny all write operations)
+**Files Modified:** `chat_backend.py`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`

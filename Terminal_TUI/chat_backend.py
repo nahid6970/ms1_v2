@@ -2558,10 +2558,10 @@ def _codex_access_params(access_mode: str, cwd: str) -> Tuple[str, str, Dict[str
     if access_mode == "read":
         return "never", "read-only", {"type": "readOnly", "networkAccess": False}
     if access_mode == "ask":
-        return "on-request", "workspace-write", {
-            "type": "workspaceWrite",
-            "writableRoots": [cwd] if cwd else [],
-            "networkAccess": True,
+        # For ask mode, use read-only sandbox so Codex must request approval for writes
+        return "on-request", "read-only", {
+            "type": "readOnly",
+            "networkAccess": False,
         }
     return "never", "danger-full-access", {"type": "dangerFullAccess"}
 
@@ -2597,7 +2597,7 @@ def _run_codex_app_server_turn(
     approval_policy, sandbox_mode, sandbox_policy = _codex_access_params(access_mode, target_cwd)
 
     # Log Codex agent startup attempt
-    _incident_logger.info(f"Starting Codex app-server: model={model_id}, cwd={target_cwd}, account={codex_account_id or 'default'}")
+    _incident_logger.info(f"Starting Codex app-server: model={model_id}, cwd={target_cwd}, account={codex_account_id or 'default'}, access_mode={access_mode}, approval_policy={approval_policy}")
     
     try:
         proc = subprocess.Popen(
@@ -2924,20 +2924,28 @@ def _run_codex_app_server_turn(
                     "execCommandApproval",
                     "applyPatchApproval",
                 ):
+                    _incident_logger.info(f"Codex approval request: method={method}, access_mode={access_mode}, allow_all={run_state.get('allow_all')}")
+                    # Full access: auto-approve all requests
                     if access_mode == "full" or run_state.get("allow_all"):
+                        _incident_logger.info(f"Auto-approving Codex request (access_mode=full or allow_all)")
                         decision = "accept"
                         if method == "item/permissions/requestApproval":
                             send({"id": req_id, "result": {"permissions": params.get("permissions") or {}, "scope": "turn"}})
                         else:
                             send({"id": req_id, "result": {"decision": decision}})
                         continue
+                    
+                    # Read-only: auto-deny all requests
                     if access_mode == "read":
+                        _incident_logger.info(f"Auto-denying Codex request (access_mode=read)")
                         if method == "item/permissions/requestApproval":
                             send({"id": req_id, "result": {"permissions": {}, "scope": "turn"}})
                         else:
                             send({"id": req_id, "result": {"decision": "decline"}})
                         continue
 
+                    # Ask approval: show UI and wait for user decision (access_mode == "ask")
+                    _incident_logger.info(f"Showing approval UI for Codex request (access_mode=ask)")
                     # Ask user inline in chat GUI
                     approval_id = f"ap_{uuid.uuid4().hex[:8]}"
                     ev = threading.Event()
