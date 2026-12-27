@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-27] - Add Bounded File Line Reading Tool
+- Registered `read_file_lines` for one-based, line-numbered file ranges, defaulting to lines 1–200 and capped at 500 lines per call.
+- Routed tool calls through the existing workspace-relative path resolver.
+
 
 ## [2026-12-25] - Run Codex Proxy Requests Without the Daemon
 - `CodexExecClient` now starts Codex with `--no-daemon` so `codex:*` proxy requests can use shared account profile folders whose ACLs are not private to the current user.

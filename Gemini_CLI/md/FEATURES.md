@@ -2,6 +2,11 @@
 
 The detailed documents below are preserved as the source of feature behavior and implementation notes. Status labels summarize the documents' stated condition and have not been revalidated against the current code.
 
+## Bounded File Line Reading
+**Status:** Implemented (`gemini_cli.py`)
+**Description:** The `read_file_lines` tool reads a one-based range from a local text file, returning line-numbered output. Defaults to lines 1–200 and limits each call to 500 lines.
+**Implementation:** Registered in the shared function catalog and dispatched through the workspace-relative path resolver.
+
 ## Browser automation
 **Status:** Implemented according to existing guides
 **Description:** Browser interaction through agent-browser, including page inspection, selectors, and form workflows.
