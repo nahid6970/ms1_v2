@@ -40,6 +40,7 @@
         streaming: false,
         activeRuns: new Map(),
         serverRuns: [],
+        recentRuns: [],
         runningPopoverOpen: false,
         runningPollTimer: null,
         lastRunningIdsKey: '',
@@ -3619,6 +3620,7 @@
             key: runKey,
             project: runProject,
             chatId: runChatId,
+            assistantId: liveAssistant.id || '',
             title: runChat.title || 'New chat',
             model: runChat.model || state.selectedModel || '',
             provider: providerForModelId(runChat.model || state.selectedModel || ''),
@@ -3725,6 +3727,9 @@
                 if (state.activeRuns.get(runKey) === runState) {
                     state.activeRuns.delete(runKey);
                 }
+                state.serverRuns = (state.serverRuns || []).filter(
+                    r => !(String(r.project).toLowerCase() === String(runProject).toLowerCase() && r.chat_id === runChatId)
+                );
                 if (isRunChatVisible()) {
                     updateComposerMeta();
                     renderActiveChat(true);
@@ -3874,6 +3879,7 @@
             key: runKey,
             project: runProject,
             chatId: runChatId,
+            assistantId: liveAssistant.id || '',
             title: runChat.title || 'New chat',
             model: model || '',
             provider: providerForModelId(model),
@@ -3985,6 +3991,9 @@
             if (runKey && state.activeRuns.get(runKey) === runState) {
                 state.activeRuns.delete(runKey);
             }
+            state.serverRuns = (state.serverRuns || []).filter(
+                r => !(String(r.project).toLowerCase() === String(runProject).toLowerCase() && r.chat_id === runChatId)
+            );
             if (isRunChatVisible()) {
                 updateComposerMeta();
                 renderActiveChat(true);
@@ -4033,6 +4042,7 @@
         if (evt === 'meta') {
             if (runState) {
                 runState.runId = data.run_id || null;
+                if (data.assistant_id) runState.assistantId = data.assistant_id;
                 if (data.title) runState.title = data.title;
             }
             liveAssistant.id = data.assistant_id || liveAssistant.id;
@@ -4716,15 +4726,27 @@
     // Running Agents Switcher (cross-workspace live visibility & quick jump)
     // ------------------------------------------------------------------
 
+    function isRunAlreadyCompletedInActiveChat(run) {
+        if (!run || !state.activeChat || !state.project) return false;
+        if (String(run.project || '').toLowerCase() !== String(state.project).toLowerCase()) return false;
+        if (run.chat_id !== state.activeChat.id) return false;
+        if (getActiveRun(run.project, run.chat_id)) return false;
+        if (!run.assistant_id) return false;
+        const msg = (state.activeChat.messages || []).find(m => m && m.id === run.assistant_id);
+        return Boolean(msg && msg.finished_at && !msg.in_progress);
+    }
+
     function getMergedRunningAgents() {
         const byKey = new Map();
         for (const r of (state.serverRuns || [])) {
             if (!r || !r.project || !r.chat_id) continue;
+            if (isRunAlreadyCompletedInActiveChat(r)) continue;
             const key = `${String(r.project).toLowerCase()}::${r.chat_id}`;
             byKey.set(key, {
                 run_id: r.run_id || '',
                 project: r.project,
                 chat_id: r.chat_id,
+                assistant_id: r.assistant_id || '',
                 title: r.title || 'New chat',
                 model: r.model || '',
                 provider: r.provider || providerForModelId(r.model),
@@ -4744,6 +4766,7 @@
                 run_id: local.runId || existing?.run_id || '',
                 project: local.project,
                 chat_id: local.chatId,
+                assistant_id: local.assistantId || local.liveAssistant?.id || existing?.assistant_id || '',
                 title: local.title || existing?.title || 'New chat',
                 model: local.model || local.liveAssistant?.model || existing?.model || '',
                 provider: local.provider || local.liveAssistant?.provider || existing?.provider || providerForModelId(local.model || ''),
@@ -4760,6 +4783,15 @@
             return (a.startedAtMs || 0) - (b.startedAtMs || 0);
         });
         return list;
+    }
+
+    async function clearRecentRuns() {
+        state.recentRuns = [];
+        renderRunningAgentsPopover();
+        updateRunningAgentsUI();
+        try {
+            await fetch('/api/chat/runs/clear-recent', { method: 'POST' });
+        } catch (_) {}
     }
 
     function initRunningAgentsUI() {
@@ -4859,22 +4891,61 @@
         const pop = $('tchat-running-popover');
         if (!pop) return;
         const runs = getMergedRunningAgents();
+        const activeKeys = new Set(runs.map(r => `${String(r.project).toLowerCase()}::${r.chat_id}`));
+        const recent = (state.recentRuns || []).filter(r => r && r.chat_id && !activeKeys.has(`${String(r.project).toLowerCase()}::${r.chat_id}`));
         const stopIcon = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>`;
-        const bodyHtml = runs.length
-            ? runs.map((r, idx) => {
-                const isCurrent = Boolean(
-                    state.open &&
-                    state.project &&
-                    state.activeChat &&
-                    state.project.toLowerCase() === String(r.project).toLowerCase() &&
-                    state.activeChat.id === r.chat_id
-                );
-                const elapsed = r.startedAtMs ? formatLiveElapsed(Math.max(0, Date.now() - r.startedAtMs)) : '';
-                const statusLabel = r.waiting_approval
-                    ? `Approval required${r.approval_count > 1 ? ` (${r.approval_count})` : ''}`
-                    : (r.status_text || 'Running…');
+        const statusIcon = (st) => {
+            if (st === 'completed') return CHECK_ICON_SVG;
+            if (st === 'error') return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+            return stopIcon;
+        };
+        const isCurrentChat = (r) => Boolean(
+            state.open &&
+            state.project &&
+            state.activeChat &&
+            state.project.toLowerCase() === String(r.project).toLowerCase() &&
+            state.activeChat.id === r.chat_id
+        );
+
+        const activeHtml = runs.map((r, idx) => {
+            const isCurrent = isCurrentChat(r);
+            const elapsed = r.startedAtMs ? formatLiveElapsed(Math.max(0, Date.now() - r.startedAtMs)) : '';
+            const statusLabel = r.waiting_approval
+                ? `Approval required${r.approval_count > 1 ? ` (${r.approval_count})` : ''}`
+                : (r.status_text || 'Running…');
+            return `
+                <div class="tchat-running-row ${isCurrent ? 'current' : ''} ${r.waiting_approval ? 'approval' : ''}" data-run-idx="${idx}" title="Jump to ${escHtml(r.project)} · ${escHtml(r.title)}">
+                    <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
+                    <div class="tchat-running-row-body">
+                        <div class="tchat-running-row-top">
+                            <span class="tchat-running-row-title">${escHtml(r.title)}</span>
+                            ${isCurrent ? '<span class="tchat-running-cur-pill">Current</span>' : ''}
+                        </div>
+                        <div class="tchat-running-row-meta">
+                            <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
+                            <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
+                            <span class="tchat-running-elapsed" data-run-started-ms="${r.startedAtMs || 0}">${escHtml(elapsed)}</span>
+                        </div>
+                        <div class="tchat-running-row-status">${escHtml(statusLabel)}</div>
+                    </div>
+                    <button type="button" class="tchat-running-stop-btn" data-stop-run-idx="${idx}" title="Stop this agent" aria-label="Stop ${escHtml(r.title)}">${stopIcon}</button>
+                </div>`;
+        }).join('');
+
+        const recentHtml = recent.length ? `
+            <div class="tchat-running-section-head">
+                <span>Recently finished</span>
+                <button type="button" class="tchat-running-clear-btn" id="tchat-running-clear-btn">Clear</button>
+            </div>
+            ${recent.map((r, idx) => {
+                const isCurrent = isCurrentChat(r);
+                const st = r.status === 'error' ? 'error' : (r.status === 'stopped' ? 'stopped' : 'completed');
+                const pillLabel = st === 'completed' ? 'Completed' : (st === 'stopped' ? 'Stopped' : 'Failed');
+                const elapsed = Number(r.elapsed_ms) > 0 ? formatLiveElapsed(Number(r.elapsed_ms)) : '';
+                const finClock = r.finished_at ? new Date(r.finished_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+                const detail = st === 'error' && r.error ? r.error : finClock;
                 return `
-                    <div class="tchat-running-row ${isCurrent ? 'current' : ''} ${r.waiting_approval ? 'approval' : ''}" data-run-idx="${idx}" title="Jump to ${escHtml(r.project)} · ${escHtml(r.title)}">
+                    <div class="tchat-running-row finished ${st} ${isCurrent ? 'current' : ''}" data-recent-idx="${idx}" title="Open ${escHtml(r.project)} · ${escHtml(r.title)}">
                         <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
                         <div class="tchat-running-row-body">
                             <div class="tchat-running-row-top">
@@ -4884,13 +4955,18 @@
                             <div class="tchat-running-row-meta">
                                 <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
                                 <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
-                                <span class="tchat-running-elapsed" data-run-started-ms="${r.startedAtMs || 0}">${escHtml(elapsed)}</span>
+                                ${elapsed ? `<span class="tchat-running-elapsed">${escHtml(elapsed)}</span>` : ''}
                             </div>
-                            <div class="tchat-running-row-status">${escHtml(statusLabel)}</div>
+                            <div class="tchat-running-row-status">
+                                <span class="tchat-running-status-pill ${st}">${statusIcon(st)}<span>${pillLabel}</span></span>
+                                ${detail ? `<span class="tchat-running-fin-time" title="${escHtml(detail)}">${escHtml(detail)}</span>` : ''}
+                            </div>
                         </div>
-                        <button type="button" class="tchat-running-stop-btn" data-stop-run-idx="${idx}" title="Stop this agent" aria-label="Stop ${escHtml(r.title)}">${stopIcon}</button>
                     </div>`;
-            }).join('')
+            }).join('')}` : '';
+
+        const bodyHtml = (activeHtml || recentHtml)
+            ? activeHtml + recentHtml
             : `<div class="tchat-running-empty">No agents running right now.</div>`;
 
         pop.innerHTML = `
@@ -4905,16 +4981,26 @@
             e.stopPropagation();
             closeRunningAgentsPopover();
         });
+        pop.querySelector('#tchat-running-clear-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            clearRecentRuns();
+        });
         pop.querySelectorAll('[data-stop-run-idx]').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 const run = runs[Number(btn.dataset.stopRunIdx)];
                 stopRunningAgentFromList(run, e);
             });
         });
-        pop.querySelectorAll('.tchat-running-row').forEach(row => {
+        pop.querySelectorAll('[data-run-idx]').forEach(row => {
             row.addEventListener('click', (e) => {
                 if (e.target.closest('[data-stop-run-idx]')) return;
                 const run = runs[Number(row.dataset.runIdx)];
+                if (run) jumpToRunningChat(run.project, run.chat_id);
+            });
+        });
+        pop.querySelectorAll('[data-recent-idx]').forEach(row => {
+            row.addEventListener('click', () => {
+                const run = recent[Number(row.dataset.recentIdx)];
                 if (run) jumpToRunningChat(run.project, run.chat_id);
             });
         });
@@ -4924,23 +5010,27 @@
         const runs = getMergedRunningAgents();
         const count = runs.length;
         const approvalCount = runs.filter(r => r.waiting_approval).length;
-        const labelText = approvalCount > 0
-            ? `${count} running · ${approvalCount} approval`
-            : `${count} running`;
+        const hasRecent = (state.recentRuns || []).length > 0;
+        const allDoneView = count === 0 && hasRecent && state.runningPopoverOpen;
+        const labelText = allDoneView
+            ? 'All done'
+            : (approvalCount > 0 ? `${count} running · ${approvalCount} approval` : `${count} running`);
 
         const topBtn = $('tchat-running-btn');
         const topLabel = $('tchat-running-btn-label');
         if (topBtn) {
-            topBtn.hidden = count === 0;
+            topBtn.hidden = count === 0 && !allDoneView;
             topBtn.classList.toggle('has-approval', approvalCount > 0);
+            topBtn.classList.toggle('all-done', allDoneView);
         }
         if (topLabel) topLabel.textContent = labelText;
 
         const floatBtn = $('tchat-running-float-btn');
         const floatLabel = $('tchat-running-float-label');
         if (floatBtn) {
-            floatBtn.hidden = count === 0 || state.open;
+            floatBtn.hidden = (count === 0 && !allDoneView) || state.open;
             floatBtn.classList.toggle('has-approval', approvalCount > 0);
+            floatBtn.classList.toggle('all-done', allDoneView);
         }
         if (floatLabel) floatLabel.textContent = labelText;
 
@@ -5019,6 +5109,7 @@
     }
 
     let _runningPollInFlight = false;
+    let _runningPollSeq = 0;
     function scheduleRunningAgentsPoll() {
         clearTimeout(state.runningPollTimer);
         const hasRuns = getMergedRunningAgents().length > 0;
@@ -5033,17 +5124,20 @@
             return;
         }
         _runningPollInFlight = true;
+        const seq = ++_runningPollSeq;
+        const ac = new AbortController();
+        const timeoutId = setTimeout(() => ac.abort(), 8000);
         try {
-            const res = await fetch('/api/chat/runs', { cache: 'no-store' });
-            if (res.ok) {
+            const res = await fetch('/api/chat/runs', { cache: 'no-store', signal: ac.signal });
+            if (res.ok && seq === _runningPollSeq) {
                 const data = await res.json();
-                if (Array.isArray(data.runs)) {
-                    state.serverRuns = data.runs;
-                    updateRunningAgentsUI();
-                }
+                if (Array.isArray(data.runs)) state.serverRuns = data.runs;
+                if (Array.isArray(data.recent)) state.recentRuns = data.recent;
+                updateRunningAgentsUI();
             }
         } catch (_) {
         } finally {
+            clearTimeout(timeoutId);
             _runningPollInFlight = false;
             scheduleRunningAgentsPoll();
         }

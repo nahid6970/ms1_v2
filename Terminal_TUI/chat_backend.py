@@ -137,6 +137,47 @@ _CHAT_LOCK = threading.Lock()
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
 _ACTIVE_CHAT_RUNS: Dict[Tuple[str, str], str] = {}
+_RECENT_FINISHED_RUNS: List[Dict[str, Any]] = []
+_RECENT_FINISHED_MAX = 10
+
+
+def _finish_active_run(
+    run_state: Dict[str, Any],
+    chat_key: Tuple[str, str],
+    status: str,
+    elapsed_ms: int = 0,
+    error: str = "",
+) -> None:
+    """Atomically remove a run from active registries and record its final status."""
+    run_id = str(run_state.get("run_id") or "")
+    label = "Completed" if status == "completed" else ("Stopped" if status == "stopped" else "Failed")
+    with _ACTIVE_RUNS_LOCK:
+        if run_state.get("finished"):
+            return
+        run_state["finished"] = True
+        run_state["done"] = True
+        run_state["status_text"] = label
+        if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:
+            _ACTIVE_CHAT_RUNS.pop(chat_key, None)
+        _ACTIVE_RUNS.pop(run_id, None)
+        entry = {
+            "run_id": run_id,
+            "project": str(run_state.get("project") or ""),
+            "chat_id": str(run_state.get("chat_id") or ""),
+            "title": str(run_state.get("title") or "New chat"),
+            "model": str(run_state.get("model") or ""),
+            "provider": str(run_state.get("provider") or _provider_for_model(run_state.get("model") or "")),
+            "assistant_id": str(run_state.get("assistant_id") or ""),
+            "status": status,
+            "status_text": label,
+            "elapsed_ms": max(0, int(elapsed_ms or 0)),
+            "finished_at": time.time(),
+            "error": str(error or "")[:200],
+        }
+        _RECENT_FINISHED_RUNS[:] = [r for r in _RECENT_FINISHED_RUNS if r.get("run_id") != run_id]
+        _RECENT_FINISHED_RUNS.insert(0, entry)
+        if len(_RECENT_FINISHED_RUNS) > _RECENT_FINISHED_MAX:
+            del _RECENT_FINISHED_RUNS[_RECENT_FINISHED_MAX:]
 
 
 def _get_active_run_state(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
@@ -4462,11 +4503,11 @@ def api_chat_get_upload(filename: str):
 
 @chat_bp.route("/api/chat/runs", methods=["GET"])
 def api_chat_list_runs():
-    """List all currently active chat runs across all workspaces."""
+    """List all active chat runs and recently finished runs across all workspaces."""
     runs: List[Dict[str, Any]] = []
     with _ACTIVE_RUNS_LOCK:
         for st in _ACTIVE_RUNS.values():
-            if st.get("done"):
+            if st.get("done") or st.get("finished"):
                 continue
             approval_count = len(st.get("approvals") or {})
             model_val = str(st.get("model") or "")
@@ -4483,8 +4524,16 @@ def api_chat_list_runs():
                 "waiting_approval": approval_count > 0,
                 "approval_count": approval_count,
             })
+        recent = [dict(r) for r in _RECENT_FINISHED_RUNS]
     runs.sort(key=lambda r: (not r["waiting_approval"], r["started_at"]))
-    return jsonify({"runs": runs})
+    return jsonify({"runs": runs, "recent": recent})
+
+
+@chat_bp.route("/api/chat/runs/clear-recent", methods=["POST"])
+def api_chat_clear_recent_runs():
+    with _ACTIVE_RUNS_LOCK:
+        _RECENT_FINISHED_RUNS.clear()
+    return jsonify({"ok": True})
 
 
 @chat_bp.route("/api/chat/runs/<run_id>/events", methods=["GET"])
@@ -5294,6 +5343,7 @@ def api_chat_stream():
                 assistant_msg["stopped"] = True
             _finalize_open_tools(assistant_msg)
             if turn_baseline is not None:
+                run_state["status_text"] = "Saving checkpoint…"
                 try:
                     cp_summary = _cp_finalize_turn(
                         proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
@@ -5310,6 +5360,16 @@ def api_chat_stream():
                 chat["messages"].remove(assistant_msg)
                 _save_chat(chat)
 
+            # Release from active runs BEFORE yielding 'done' so concurrent /api/chat/runs
+            # polls never show a completed turn as still running.
+            final_status = "stopped" if cancel_event.is_set() else "completed"
+            _finish_active_run(run_state, chat_key, final_status, assistant_msg["elapsed_ms"])
+
+            try:
+                usage_summary = _load_usage_summary()
+            except Exception:
+                usage_summary = None
+
             yield _sse("done", {
                 "run_id": run_id,
                 "assistant": assistant_msg,
@@ -5319,7 +5379,7 @@ def api_chat_stream():
                 "kiro_session_id": chat.get("kiro_session_id", ""),
                 "stopped": cancel_event.is_set(),
                 "title": chat["title"],
-                "usage": _load_usage_summary(),
+                "usage": usage_summary,
             })
         except Exception as exc:
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
@@ -5327,6 +5387,7 @@ def api_chat_stream():
             assistant_msg["error"] = str(exc)
             _finalize_open_tools(assistant_msg)
             if turn_baseline is not None:
+                run_state["status_text"] = "Saving checkpoint…"
                 try:
                     cp_summary = _cp_finalize_turn(
                         proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
@@ -5343,6 +5404,7 @@ def api_chat_stream():
                 if assistant_msg in chat.get("messages", []):
                     chat["messages"].remove(assistant_msg)
                 _save_chat(chat)
+            _finish_active_run(run_state, chat_key, "error", assistant_msg["elapsed_ms"], str(exc))
             yield _sse("error", {"message": str(exc), "run_id": run_id})
         finally:
             if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
@@ -5352,10 +5414,12 @@ def api_chat_stream():
                 assistant_msg["interrupted"] = True
                 _finalize_open_tools(assistant_msg)
                 checkpoint(force=True)
-            with _ACTIVE_RUNS_LOCK:
-                if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:
-                    _ACTIVE_CHAT_RUNS.pop(chat_key, None)
-                _ACTIVE_RUNS.pop(run_id, None)
+            _finish_active_run(
+                run_state,
+                chat_key,
+                "stopped" if cancel_event.is_set() else "completed",
+                assistant_msg.get("elapsed_ms") or int((time.time() - started) * 1000),
+            )
 
     def _run_worker() -> None:
         cond: threading.Condition = run_state["cond"]
@@ -5368,18 +5432,27 @@ def api_chat_stream():
                     events.append(chunk)
                     cond.notify_all()
         except Exception as exc:
+            _finish_active_run(
+                run_state,
+                chat_key,
+                "error",
+                int((time.time() - run_state["started_at"]) * 1000),
+                str(exc),
+            )
             err_chunk = _sse("error", {"message": str(exc), "run_id": run_id})
             with cond:
                 events.append(err_chunk)
                 cond.notify_all()
         finally:
+            _finish_active_run(
+                run_state,
+                chat_key,
+                "stopped" if cancel_event.is_set() else "completed",
+                int((time.time() - run_state["started_at"]) * 1000),
+            )
             with cond:
                 run_state["done"] = True
                 cond.notify_all()
-            with _ACTIVE_RUNS_LOCK:
-                if _ACTIVE_CHAT_RUNS.get(chat_key) == run_id:
-                    _ACTIVE_CHAT_RUNS.pop(chat_key, None)
-                _ACTIVE_RUNS.pop(run_id, None)
 
     worker = threading.Thread(target=_run_worker, daemon=True, name=f"chat-run-{run_id}")
     worker.start()

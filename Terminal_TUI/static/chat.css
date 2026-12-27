@@ -4190,3 +4190,118 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-thread-running-icon.approval svg {
     animation: none;
 }
+
+.tchat-running-btn.all-done {
+    border-color: rgba(52, 211, 153, 0.5);
+    background: rgba(16, 185, 129, 0.14);
+    color: #a7f3d0;
+}
+
+.tchat-running-btn.all-done .tchat-running-dot {
+    background: #34d399;
+    animation: none;
+}
+
+.tchat-running-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 4px 2px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.tchat-running-clear-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.63rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    padding: 1px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.tchat-running-clear-btn:hover {
+    color: #f8fafc;
+    background: rgba(148, 163, 184, 0.16);
+}
+
+.tchat-running-row.finished {
+    opacity: 0.88;
+}
+
+.tchat-running-row.finished:hover {
+    opacity: 1;
+}
+
+.tchat-running-row.completed {
+    border-color: rgba(52, 211, 153, 0.3);
+    background: rgba(16, 185, 129, 0.06);
+}
+
+.tchat-running-row.stopped {
+    border-color: rgba(251, 191, 36, 0.28);
+    background: rgba(245, 158, 11, 0.05);
+}
+
+.tchat-running-row.error {
+    border-color: rgba(248, 113, 113, 0.34);
+    background: rgba(239, 68, 68, 0.06);
+}
+
+.tchat-running-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.tchat-running-status-pill svg {
+    width: 10px;
+    height: 10px;
+    display: block;
+}
+
+.tchat-running-status-pill.completed {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+.tchat-running-status-pill.stopped {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.32);
+}
+
+.tchat-running-status-pill.error {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.38);
+}
+
+.tchat-running-row.finished .tchat-running-row-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+}
+
+.tchat-running-fin-time {
+    color: var(--text-muted);
+    font-size: 0.62rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
