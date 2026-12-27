@@ -2829,7 +2829,7 @@
         return raw.length > 90 ? raw.slice(0, 87) + '…' : raw;
     }
 
-    function renderToolCard(tc) {
+    function renderToolCard(tc, segKey) {
         const status = tc.status || 'running';
         const argsPretty = tc.args && Object.keys(tc.args).length ? JSON.stringify(tc.args, null, 2) : '';
         const shortPreview = formatToolSummary(tc);
@@ -2851,8 +2851,9 @@
                 </div>`;
         }
         const chevron = `<svg class="tchat-tool-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+        const segAttr = segKey ? ` data-seg-key="${escHtml(segKey)}"` : '';
         return `
-            <details class="tchat-tool-card status-${escHtml(status)}" data-tc-id="${escHtml(tc.id)}" ${status === 'waiting_approval' ? 'open' : ''}>
+            <details class="tchat-tool-card status-${escHtml(status)}" data-tc-id="${escHtml(tc.id)}"${segAttr} ${status === 'waiting_approval' ? 'open' : ''}>
                 <summary>
                     <span class="tchat-tool-status-icon ${escHtml(status)}">${toolStatusIconSvg(status)}</span>
                     <span class="tchat-tool-name">${escHtml(tc.name || 'tool')}</span>
@@ -3057,22 +3058,23 @@
         if (segs.length) {
             const renderedTcIds = new Set();
             const parts = [];
-            for (const seg of segs) {
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
                 if (seg.type === 'text' && seg.text) {
-                    parts.push(`<div class="tchat-md tchat-seg-text">${renderMarkdown(seg.text)}</div>`);
+                    parts.push(`<div class="tchat-md tchat-seg-text" data-seg-key="t:${i}">${renderMarkdown(seg.text)}</div>`);
                 } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
                     renderedTcIds.add(seg.id);
-                    parts.push(renderToolCard(tcMap.get(seg.id)));
+                    parts.push(renderToolCard(tcMap.get(seg.id), `tool:${seg.id}`));
                 }
             }
             // Append any tool calls missing from segments as fallback
             for (const tc of (m.tool_calls || [])) {
-                if (!renderedTcIds.has(tc.id)) parts.push(renderToolCard(tc));
+                if (!renderedTcIds.has(tc.id)) parts.push(renderToolCard(tc, `tool:${tc.id}`));
             }
             innerHtml = parts.join('');
         } else {
             const toolsHtml = (m.tool_calls || []).length
-                ? `<div class="tchat-tools-list">${m.tool_calls.map(renderToolCard).join('')}</div>`
+                ? `<div class="tchat-tools-list">${m.tool_calls.map(tc => renderToolCard(tc, `tool:${tc.id}`)).join('')}</div>`
                 : '';
             const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
             innerHtml = toolsHtml + bodyHtml;
@@ -3852,6 +3854,176 @@
         try { run.abortController?.abort(); } catch (_) {}
     }
 
+    function patchLiveAssistantDom(liveAssistant, runState) {
+        const msgContainer = $('tchat-messages');
+        if (!msgContainer || !liveAssistant?.id) return false;
+        if (state.editingMsgId && state.editingMsgId === liveAssistant.id) return false;
+        const msgNode = msgContainer.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(liveAssistant.id)}"]`);
+        if (!msgNode) return false;
+        const timeline = msgNode.querySelector('.tchat-msg-bubble.tchat-timeline');
+        if (!timeline) return false;
+
+        const nearBottom = (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 140;
+        const cache = runState.segCache || (runState.segCache = new Map());
+        const segs = Array.isArray(liveAssistant.segments) ? liveAssistant.segments : [];
+        const toolCalls = Array.isArray(liveAssistant.tool_calls) ? liveAssistant.tool_calls : [];
+        const tcMap = new Map(toolCalls.map(tc => [tc.id, tc]));
+
+        const desired = [];
+        const seenTcIds = new Set();
+        for (let i = 0; i < segs.length; i++) {
+            const seg = segs[i];
+            if (!seg) continue;
+            if (seg.type === 'text' && seg.text) {
+                desired.push({ key: `t:${i}`, type: 'text', text: seg.text });
+            } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                seenTcIds.add(seg.id);
+                desired.push({ key: `tool:${seg.id}`, type: 'tool', tc: tcMap.get(seg.id) });
+            }
+        }
+        for (const tc of toolCalls) {
+            if (!seenTcIds.has(tc.id)) {
+                desired.push({ key: `tool:${tc.id}`, type: 'tool', tc });
+            }
+        }
+
+        const existingByKey = new Map();
+        timeline.querySelectorAll(':scope > [data-seg-key]').forEach(el => {
+            existingByKey.set(el.dataset.segKey, el);
+        });
+
+        const anchor = timeline.querySelector(':scope > .tchat-status-line')
+            || timeline.querySelector(':scope > .tchat-error-box')
+            || null;
+
+        // If timeline started with non-keyed fallback nodes (e.g. tools list), clear once
+        if (desired.length) {
+            timeline.querySelectorAll(':scope > .tchat-tools-list, :scope > .tchat-md:not([data-seg-key])').forEach(el => el.remove());
+        }
+
+        const keepKeys = new Set();
+        let prevEl = null;
+        for (const item of desired) {
+            keepKeys.add(item.key);
+            let el = existingByKey.get(item.key) || null;
+            const cached = cache.get(item.key);
+
+            if (item.type === 'text') {
+                if (!el || !cached || cached.text !== item.text) {
+                    const html = renderMarkdown(item.text);
+                    cache.set(item.key, { text: item.text, html });
+                    if (!el) {
+                        el = document.createElement('div');
+                        el.className = 'tchat-md tchat-seg-text';
+                        el.dataset.segKey = item.key;
+                    }
+                    el.innerHTML = html;
+                }
+            } else {
+                const tc = item.tc;
+                const fp = `${tc.status || ''}|${(tc.result || '').length}|${tc.approval_id || ''}|${tc.elapsed_ms ?? ''}|${tc.name || ''}|${tc.args ? Object.keys(tc.args).length : 0}`;
+                if (!el || !cached || cached.fp !== fp) {
+                    const wasOpen = el ? Boolean(el.open) : false;
+                    const tpl = document.createElement('template');
+                    tpl.innerHTML = renderToolCard(tc, item.key).trim();
+                    const nextEl = tpl.content.firstElementChild;
+                    if (nextEl) {
+                        nextEl.open = wasOpen || tc.status === 'waiting_approval';
+                        if (el) {
+                            el.replaceWith(nextEl);
+                        }
+                        el = nextEl;
+                    }
+                    cache.set(item.key, { fp });
+                }
+            }
+
+            if (el) {
+                const expectedNext = prevEl ? prevEl.nextElementSibling : timeline.firstElementChild;
+                if (el !== expectedNext) {
+                    timeline.insertBefore(el, anchor || expectedNext || null);
+                }
+                prevEl = el;
+            }
+        }
+
+        for (const [key, el] of existingByKey.entries()) {
+            if (!keepKeys.has(key)) {
+                el.remove();
+                cache.delete(key);
+            }
+        }
+
+        // Update status line in place
+        const isMsgRunning = Boolean(
+            isChatStreaming(state.project, state.activeChat?.id)
+            && !liveAssistant.finished_at && !liveAssistant.stopped && !liveAssistant.interrupted && !liveAssistant.error
+        );
+        let statusEl = timeline.querySelector(':scope > .tchat-status-line');
+        if (isMsgRunning && liveAssistant.status_text) {
+            if (!statusEl) {
+                statusEl = document.createElement('div');
+                statusEl.className = 'tchat-status-line';
+                const errEl = timeline.querySelector(':scope > .tchat-error-box');
+                timeline.insertBefore(statusEl, errEl || null);
+            }
+            if (statusEl.textContent !== liveAssistant.status_text) {
+                statusEl.textContent = liveAssistant.status_text;
+            }
+        } else if (statusEl) {
+            statusEl.remove();
+        }
+
+        // Update error box in place
+        let errEl = timeline.querySelector(':scope > .tchat-error-box');
+        if (liveAssistant.error) {
+            if (!errEl) {
+                errEl = document.createElement('div');
+                errEl.className = 'tchat-error-box';
+                timeline.appendChild(errEl);
+            }
+            if (errEl.textContent !== liveAssistant.error) {
+                errEl.textContent = liveAssistant.error;
+            }
+        } else if (errEl) {
+            errEl.remove();
+        }
+
+        if (nearBottom) {
+            msgContainer.scrollTop = msgContainer.scrollHeight;
+        }
+        return true;
+    }
+
+    function createStreamScheduler(runProject, runChatId, liveAssistant, runState) {
+        let rafId = null;
+        let lastPaintAt = 0;
+        let timerId = null;
+        const paint = () => {
+            rafId = null;
+            timerId = null;
+            if (state.project !== runProject || state.activeChat?.id !== runChatId) return;
+            if (areRendersSuppressed()) return;
+            lastPaintAt = performance.now();
+            if (!patchLiveAssistantDom(liveAssistant, runState)) {
+                renderActiveChat(true);
+            }
+        };
+        return () => {
+            if (rafId !== null || timerId !== null) return;
+            if (areRendersSuppressed()) return;
+            const elapsed = performance.now() - lastPaintAt;
+            if (elapsed >= 50) {
+                rafId = requestAnimationFrame(paint);
+            } else {
+                timerId = setTimeout(() => {
+                    timerId = null;
+                    rafId = requestAnimationFrame(paint);
+                }, Math.max(16, 50 - elapsed));
+            }
+        };
+    }
+
     function reattachActiveRun(runProject, runChat, activeRunInfo) {
         const runChatId = runChat?.id;
         const runId = activeRunInfo?.run_id;
@@ -3929,23 +4101,7 @@
             return refreshInFlight;
         };
         const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
-        const msgContainer = $('tchat-messages');
-        const stickBottom = () => {
-            if (!msgContainer) return;
-            msgContainer.scrollTop = msgContainer.scrollHeight;
-        };
-        let renderTimer = null;
-        const scheduleRender = () => {
-            if (renderTimer !== null) return;
-            if (areRendersSuppressed()) return; // skip renders during user interaction
-            renderTimer = setTimeout(() => {
-                renderTimer = null;
-                if (!isRunChatVisible()) return;
-                if (areRendersSuppressed()) return; // double-check at render time
-                renderActiveChat(true);
-                stickBottom();
-            }, 120);
-        };
+        const scheduleRender = createStreamScheduler(runProject, runChatId, liveAssistant, runState);
 
         (async () => {
             let reader = null;
@@ -4194,24 +4350,7 @@
             return refreshInFlight;
         };
         const isRunChatVisible = () => state.project === runProject && state.activeChat?.id === runChatId;
-        const msgContainer = $('tchat-messages');
-        const stickBottom = () => {
-            if (!msgContainer) return;
-            msgContainer.scrollTop = msgContainer.scrollHeight;
-        };
-
-        let renderTimer = null;
-        const scheduleRender = () => {
-            if (renderTimer !== null) return;
-            if (areRendersSuppressed()) return; // skip renders during user interaction
-            renderTimer = setTimeout(() => {
-                renderTimer = null;
-                if (!isRunChatVisible()) return;
-                if (areRendersSuppressed()) return; // double-check at render time
-                renderActiveChat(true);
-                stickBottom();
-            }, 120);
-        };
+        const scheduleRender = createStreamScheduler(runProject, runChatId, liveAssistant, runState);
 
         let reader = null;
         try {
@@ -4324,7 +4463,12 @@
                 if (data.assistant_id) runState.assistantId = data.assistant_id;
                 if (data.title) runState.title = data.title;
             }
+            const oldAssistantId = liveAssistant.id;
             liveAssistant.id = data.assistant_id || liveAssistant.id;
+            if (oldAssistantId && liveAssistant.id && oldAssistantId !== liveAssistant.id) {
+                const oldNode = document.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(oldAssistantId)}"]`);
+                if (oldNode) oldNode.dataset.msgId = liveAssistant.id;
+            }
             if (data.title && runChat) runChat.title = data.title;
             updateRunningAgentsUI();
         } else if (evt === 'status') {

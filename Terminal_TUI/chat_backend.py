@@ -354,10 +354,13 @@ def _terminate_process_tree(proc: Optional[subprocess.Popen]) -> None:
             pass
 
 
-def _atomic_write_json(path: Path, data: Any) -> None:
+def _atomic_write_json(path: Path, data: Any, compact: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:6]}.tmp")
-    payload = json.dumps(data, indent=2, ensure_ascii=False)
+    if compact:
+        payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    else:
+        payload = json.dumps(data, indent=2, ensure_ascii=False)
     try:
         tmp.write_text(payload, encoding="utf-8")
         last_err: Optional[Exception] = None
@@ -729,19 +732,123 @@ def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
 
+_CHAT_INDEX_LOCK = threading.RLock()
+_CHAT_INDEX_MEM: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+
+def _estimate_message_tokens(m: Dict[str, Any]) -> int:
+    if not isinstance(m, dict):
+        return 0
+    if not m.get("in_progress") and isinstance(m.get("_tokens"), int):
+        return m["_tokens"]
+    total = _estimate_tokens(str(m.get("content") or ""))
+    for att in m.get("attachments") or []:
+        if att.get("type") == "text":
+            total += _estimate_tokens(str(att.get("content") or ""))
+        elif att.get("type") == "image":
+            total += 800
+    for tc in m.get("tool_calls") or []:
+        total += _estimate_tokens(json.dumps(tc.get("args") or {}, ensure_ascii=False))
+        total += _estimate_tokens(str(tc.get("result") or "")[:4000])
+    if not m.get("in_progress"):
+        m["_tokens"] = total
+    return total
+
+
 def _estimate_chat_tokens(chat: Dict[str, Any]) -> int:
     total = _estimate_tokens(str(chat.get("summary") or ""))
     for m in chat.get("messages") or []:
-        total += _estimate_tokens(str(m.get("content") or ""))
-        for att in m.get("attachments") or []:
-            if att.get("type") == "text":
-                total += _estimate_tokens(str(att.get("content") or ""))
-            elif att.get("type") == "image":
-                total += 800
-        for tc in m.get("tool_calls") or []:
-            total += _estimate_tokens(json.dumps(tc.get("args") or {}, ensure_ascii=False))
-            total += _estimate_tokens(str(tc.get("result") or "")[:4000])
+        total += _estimate_message_tokens(m)
     return total
+
+
+def _chat_index_path(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "_index.json"
+
+
+def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    msgs = data.get("messages") or []
+    last_preview = ""
+    for m in reversed(msgs):
+        body = str(m.get("content") or "").strip()
+        if body:
+            last_preview = body.replace("\n", " ")[:120]
+            break
+    model_id = str(data.get("model") or "")
+    provider = _provider_for_model(model_id)
+    return {
+        "id": str(data["id"]),
+        "project": project_name,
+        "title": str(data.get("title") or "New chat"),
+        "model": model_id,
+        "provider": provider,
+        "effort": str(data.get("effort") or "medium"),
+        "access_mode": str(data.get("access_mode") or "full"),
+        "order_locked": bool(data.get("order_locked", False)),
+        "needs_debug": bool(data.get("needs_debug", False)),
+        "created_at": str(data.get("created_at") or ""),
+        "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
+        "message_count": len(msgs),
+        "context_tokens": int(data.get("context_tokens") or 0),
+        "codex_thread_id": str(data.get("codex_thread_id") or ""),
+        "kiro_session_id": str(data.get("kiro_session_id") or ""),
+        "preview": last_preview,
+    }
+
+
+def _load_chat_index(project_name: str) -> Dict[str, Dict[str, Any]]:
+    with _CHAT_INDEX_LOCK:
+        mem = _CHAT_INDEX_MEM.get(project_name)
+        if mem is not None:
+            return mem
+        raw = _read_json(_chat_index_path(project_name), {})
+        entries = raw if isinstance(raw, dict) else {}
+        cleaned: Dict[str, Dict[str, Any]] = {
+            k: v for k, v in entries.items()
+            if isinstance(k, str) and isinstance(v, dict)
+            and isinstance(v.get("sig"), list) and len(v["sig"]) == 2
+            and isinstance(v.get("summary"), dict) and v["summary"].get("id")
+        }
+        _CHAT_INDEX_MEM[project_name] = cleaned
+        return cleaned
+
+
+def _persist_chat_index(project_name: str, entries: Dict[str, Dict[str, Any]]) -> None:
+    try:
+        with _CHAT_LOCK:
+            _atomic_write_json(_chat_index_path(project_name), entries, compact=True)
+    except OSError:
+        pass
+
+
+def _update_chat_index_entry(project_name: str, path: Path, chat: Dict[str, Any], persist: bool = False) -> None:
+    if not chat.get("id") or chat.get("settled") or chat.get("trashed"):
+        return
+    try:
+        st = path.stat()
+        sig = [st.st_mtime_ns, st.st_size]
+    except OSError:
+        return
+    summary = _build_chat_summary(project_name, chat)
+    with _CHAT_INDEX_LOCK:
+        entries = _load_chat_index(project_name)
+        entries[path.name] = {"sig": sig, "summary": summary}
+        snapshot = dict(entries) if persist else None
+    if snapshot is not None:
+        _persist_chat_index(project_name, snapshot)
+
+
+def _remove_chat_index_entry(project_name: str, chat_id: str) -> None:
+    fname = f"{chat_id}.json"
+    with _CHAT_INDEX_LOCK:
+        entries = _load_chat_index(project_name)
+        if fname in entries:
+            entries.pop(fname, None)
+            snapshot = dict(entries)
+        else:
+            snapshot = None
+    if snapshot is not None:
+        _persist_chat_index(project_name, snapshot)
 
 
 def _chat_order_path(project_name: str) -> Path:
@@ -766,7 +873,7 @@ def _save_chat_order(project_name: str, ids: List[str]) -> None:
             seen.add(s)
             clean.append(s)
     with _CHAT_LOCK:
-        _atomic_write_json(_chat_order_path(project_name), {"ids": clean})
+        _atomic_write_json(_chat_order_path(project_name), {"ids": clean}, compact=True)
 
 
 def _keep_locked_chat_slots(proposed_ids: List[str], current_items: List[Dict[str, Any]]) -> List[str]:
@@ -797,13 +904,13 @@ def _register_new_chat_in_order(project_name: str, chat_id: str) -> None:
     saved_ids = _load_chat_order(project_name)
     if not saved_ids or chat_id in saved_ids:
         return
-    # Build current_items strictly from saved order before chat_id was added so locked
-    # chats retain their exact prior slot indices.
+    # Read lock flags from the lightweight summary index instead of parsing full JSON files.
+    by_id = {str(item["id"]): item for item in _list_chats(project_name) if item.get("id")}
     prior_items: List[Dict[str, Any]] = []
     for cid in saved_ids:
-        data = _load_chat(project_name, cid)
-        if isinstance(data, dict) and data.get("id"):
-            prior_items.append({"id": str(data["id"]), "order_locked": bool(data.get("order_locked", False))})
+        item = by_id.get(cid)
+        if item:
+            prior_items.append({"id": cid, "order_locked": bool(item.get("order_locked", False))})
     prior_ids = [item["id"] for item in prior_items]
     proposed = [chat_id] + prior_ids
     final_ids = _keep_locked_chat_slots(proposed, prior_items)
@@ -811,6 +918,7 @@ def _register_new_chat_in_order(project_name: str, chat_id: str) -> None:
 
 
 def _remove_chat_from_order(project_name: str, chat_id: str) -> None:
+    _remove_chat_index_entry(project_name, chat_id)
     order_path = _chat_order_path(project_name)
     if not order_path.is_file():
         return
@@ -838,46 +946,76 @@ def _chat_matches_query(data: Dict[str, Any], query_low: str, preview: str, mode
     return False
 
 
+def _summary_matches_query(summary: Dict[str, Any], query_low: str) -> bool:
+    haystacks = (
+        str(summary.get("title") or ""),
+        str(summary.get("preview") or ""),
+        str(summary.get("model") or ""),
+        str(summary.get("provider") or ""),
+    )
+    return any(query_low in h.lower() for h in haystacks)
+
+
 def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
     d = _project_chat_dir(project_name)
     query_low = str(query or "").strip().lower()
     items: List[Dict[str, Any]] = []
-    for p in d.glob("*.json"):
-        if p.name.startswith("_"):
-            continue
-        data = _read_json(p)
-        if not isinstance(data, dict) or not data.get("id"):
-            continue
-        msgs = data.get("messages") or []
-        last_preview = ""
-        for m in reversed(msgs):
-            body = str(m.get("content") or "").strip()
-            if body:
-                last_preview = body.replace("\n", " ")[:120]
-                break
-        model_id = str(data.get("model") or "")
-        provider = _provider_for_model(model_id)
-        if query_low and not _chat_matches_query(data, query_low, last_preview, model_id, provider):
-            continue
-        items.append({
-            "id": data["id"],
-            "project": project_name,
-            "title": str(data.get("title") or "New chat"),
-            "model": model_id,
-            "provider": provider,
-            "effort": str(data.get("effort") or "medium"),
-            "access_mode": str(data.get("access_mode") or "full"),
-            "order_locked": bool(data.get("order_locked", False)),
-            "needs_debug": bool(data.get("needs_debug", False)),
-            "created_at": str(data.get("created_at") or ""),
-            "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
-            "message_count": len(msgs),
-            "context_tokens": int(data.get("context_tokens") or 0),
-            "codex_thread_id": str(data.get("codex_thread_id") or ""),
-            "kiro_session_id": str(data.get("kiro_session_id") or ""),
-            "preview": last_preview,
-            "is_running": bool(_get_active_run_state(project_name, str(data["id"]))),
-        })
+    seen_files = set()
+    dirty = False
+
+    with _CHAT_INDEX_LOCK:
+        index_entries = _load_chat_index(project_name)
+        try:
+            with os.scandir(d) as entries:
+                for entry in entries:
+                    if not entry.name.endswith(".json") or entry.name.startswith("_"):
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    seen_files.add(entry.name)
+                    sig = [st.st_mtime_ns, st.st_size]
+                    cached = index_entries.get(entry.name)
+                    data: Optional[Dict[str, Any]] = None
+                    if cached and cached.get("sig") == sig:
+                        summary = dict(cached["summary"])
+                    else:
+                        data = _read_json(Path(entry.path))
+                        if not isinstance(data, dict) or not data.get("id"):
+                            if entry.name in index_entries:
+                                index_entries.pop(entry.name, None)
+                                dirty = True
+                            continue
+                        summary = _build_chat_summary(project_name, data)
+                        index_entries[entry.name] = {"sig": sig, "summary": dict(summary)}
+                        dirty = True
+
+                    if query_low and not _summary_matches_query(summary, query_low):
+                        if data is None:
+                            data = _read_json(Path(entry.path))
+                        if not isinstance(data, dict) or not _chat_matches_query(
+                            data, query_low, summary.get("preview", ""), summary.get("model", ""), summary.get("provider", "")
+                        ):
+                            continue
+
+                    summary["is_running"] = bool(_get_active_run_state(project_name, str(summary["id"])))
+                    items.append(summary)
+        except OSError:
+            pass
+
+        stale_keys = [k for k in index_entries.keys() if k not in seen_files]
+        if stale_keys:
+            for k in stale_keys:
+                index_entries.pop(k, None)
+            dirty = True
+        snapshot = dict(index_entries) if dirty else None
+
+    if snapshot is not None:
+        _persist_chat_index(project_name, snapshot)
+
     items.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
     saved_order = _load_chat_order(project_name)
     if saved_order:
@@ -970,7 +1108,7 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
     return chat
 
 
-def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
+def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False, persist_index: bool = False) -> None:
     chat["updated_at"] = _now_iso()
     chat["context_tokens"] = _estimate_chat_tokens(chat)
     if chat.get("trashed"):
@@ -992,7 +1130,8 @@ def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
                         chat[key] = existing[key]
                 if existing.get("title") and existing.get("title") != "New chat":
                     chat["title"] = existing["title"]
-        _atomic_write_json(path, chat)
+        _atomic_write_json(path, chat, compact=True)
+    _update_chat_index_entry(chat["project"], path, chat, persist=persist_index)
 
 
 def _load_chat(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
@@ -1587,6 +1726,7 @@ def _run_live_turn(
     cancel_event: threading.Event,
     checkpoint: Callable[..., None],
     status_event: Callable[[str], str],
+    on_before_mutating_tool: Optional[Callable[[], None]] = None,
 ) -> Generator[str, None, None]:
     """Stream one turn from a Gemini Live model via the local Live bridge with shared tool calls."""
     _ensure_live_bridge_running()
@@ -1756,6 +1896,9 @@ def _run_live_turn(
                         _mark_tool_start(tc_record)
                         yield _sse("tool_start", tc_record)
                         checkpoint(force=True)
+
+                        if on_before_mutating_tool and t_name in MUTATING_OR_EXEC_TOOLS:
+                            on_before_mutating_tool()
 
                         try:
                             if gcli_mod is None and load_gcli:
@@ -2014,6 +2157,7 @@ def _run_ollama_turn(
     cancel_event: threading.Event,
     checkpoint: Callable[..., None],
     status_event: Callable[[str], str],
+    on_before_mutating_tool: Optional[Callable[[], None]] = None,
 ) -> Generator[str, None, None]:
     """Stream one turn from a local Ollama server with optional shared tool execution."""
     base_url = _ollama_base_url()
@@ -2199,6 +2343,9 @@ def _run_ollama_turn(
             _mark_tool_start(tc_record)
             yield _sse("tool_start", tc_record)
             checkpoint(force=True)
+
+            if on_before_mutating_tool and t_name in MUTATING_OR_EXEC_TOOLS:
+                on_before_mutating_tool()
 
             try:
                 if gcli_mod is None and load_gcli:
@@ -4308,6 +4455,36 @@ def _cp_read_blob(project_name: str, digest: Optional[str]) -> Optional[bytes]:
         return None
 
 
+def _turn_may_have_mutated(provider: str, assistant_msg: Dict[str, Any]) -> bool:
+    """Return False when a turn made no tool calls that could modify workspace files."""
+    tcs = assistant_msg.get("tool_calls") or []
+    if not tcs:
+        return False
+    p = str(provider or "").lower()
+    if p in ("gemini", "ollama", "live"):
+        return any(
+            isinstance(tc, dict)
+            and tc.get("status") != "denied"
+            and tc.get("name") in MUTATING_OR_EXEC_TOOLS
+            for tc in tcs
+        )
+    if p == "codex":
+        return any(
+            isinstance(tc, dict)
+            and tc.get("status") != "denied"
+            and tc.get("name") != "codex_web_search"
+            for tc in tcs
+        )
+    if p == "pi":
+        return any(
+            isinstance(tc, dict)
+            and tc.get("status") != "denied"
+            and str(tc.get("name") or "").lower() not in {"read", "grep", "find", "ls"}
+            for tc in tcs
+        )
+    return any(isinstance(tc, dict) and tc.get("status") != "denied" for tc in tcs)
+
+
 def _cp_scan_manifest(
     project_name: str,
     project_path: str,
@@ -4315,66 +4492,83 @@ def _cp_scan_manifest(
 ) -> Optional[Dict[str, Dict[str, Any]]]:
     """Scan workspace files into {rel_path: {hash, size, binary}} within strict safety budgets.
 
+    Uses os.scandir() to avoid extra per-file stat syscalls on Windows.
     Returns None if the folder is missing or exceeds the scan time/file budget (e.g. a user home dir).
     """
     if not project_path or not os.path.isdir(project_path):
         return None
-    root = Path(project_path).resolve()
-    is_tui_root = (root == BASE_DIR.resolve())
+    root_str = str(Path(project_path).resolve())
+    is_tui_root = (root_str == str(BASE_DIR.resolve()))
+    tui_skip_dirs = {"Project_data", "chat_uploads"}
     manifest: Dict[str, Dict[str, Any]] = {}
     deadline = time.monotonic() + _CP_TIME_BUDGET_SEC
     scanned = 0
+    stack: List[Tuple[str, str]] = [(root_str, "")]
 
-    for dirpath, dirnames, filenames in os.walk(root):
+    while stack:
         if time.monotonic() > deadline:
             return None
-        cur = Path(dirpath)
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in SKIP_DIRS
-            and not (is_tui_root and cur == root and d in {"Project_data", "chat_uploads"})
-        ]
-        for fname in filenames:
-            if fname.lower() in _CP_SKIP_NAMES or fname.endswith(".tmp"):
-                continue
-            scanned += 1
-            if scanned > _CP_MAX_FILES or (scanned % 128 == 0 and time.monotonic() > deadline):
-                return None
-            full = cur / fname
-            try:
-                st = full.stat()
-            except OSError:
-                continue
-            if st.st_size > _CP_MAX_FILE_BYTES:
-                continue
-            abs_key = str(full)
-            try:
-                rel = full.relative_to(root).as_posix()
-            except ValueError:
-                continue
-            cached = _CP_STAT_CACHE.get(abs_key)
-            if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-                digest, is_bin = cached[2], cached[3]
-                if store_blobs and not _cp_blob_path(project_name, digest).is_file():
+        cur_dir, rel_prefix = stack.pop()
+        is_root_dir = (cur_dir == root_str)
+        try:
+            with os.scandir(cur_dir) as entries:
+                for entry in entries:
+                    name = entry.name
                     try:
-                        data = full.read_bytes()
+                        if entry.is_dir(follow_symlinks=False):
+                            if name in SKIP_DIRS:
+                                continue
+                            if is_tui_root and is_root_dir and name in tui_skip_dirs:
+                                continue
+                            child_rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                            stack.append((entry.path, child_rel))
+                            continue
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
                     except OSError:
                         continue
-                    _cp_store_blob(project_name, digest, data)
-            else:
-                try:
-                    data = full.read_bytes()
-                except OSError:
-                    continue
-                is_bin = b"\x00" in data[:4096]
-                digest = hashlib.sha256(data).hexdigest()
-                with _CP_LOCK:
-                    if len(_CP_STAT_CACHE) > 40000:
-                        _CP_STAT_CACHE.clear()
-                    _CP_STAT_CACHE[abs_key] = (st.st_mtime_ns, st.st_size, digest, is_bin)
-                if store_blobs:
-                    _cp_store_blob(project_name, digest, data)
-            manifest[rel] = {"hash": digest, "size": st.st_size, "binary": is_bin}
+
+                    if name.lower() in _CP_SKIP_NAMES or name.endswith(".tmp"):
+                        continue
+                    scanned += 1
+                    if scanned > _CP_MAX_FILES or (scanned % 128 == 0 and time.monotonic() > deadline):
+                        return None
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if st.st_size > _CP_MAX_FILE_BYTES:
+                        continue
+                    abs_key = entry.path
+                    rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                    with _CP_LOCK:
+                        cached = _CP_STAT_CACHE.get(abs_key)
+                    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                        digest, is_bin = cached[2], cached[3]
+                        if store_blobs and not _cp_blob_path(project_name, digest).is_file():
+                            try:
+                                data = Path(abs_key).read_bytes()
+                            except OSError:
+                                continue
+                            _cp_store_blob(project_name, digest, data)
+                    else:
+                        try:
+                            data = Path(abs_key).read_bytes()
+                        except OSError:
+                            continue
+                        is_bin = b"\x00" in data[:4096]
+                        digest = hashlib.sha256(data).hexdigest()
+                        with _CP_LOCK:
+                            if len(_CP_STAT_CACHE) > 40000:
+                                evict_count = len(_CP_STAT_CACHE) // 4
+                                for old_k in list(_CP_STAT_CACHE.keys())[:evict_count]:
+                                    _CP_STAT_CACHE.pop(old_k, None)
+                            _CP_STAT_CACHE[abs_key] = (st.st_mtime_ns, st.st_size, digest, is_bin)
+                        if store_blobs:
+                            _cp_store_blob(project_name, digest, data)
+                    manifest[rel] = {"hash": digest, "size": st.st_size, "binary": is_bin}
+        except OSError:
+            continue
     return manifest
 
 
@@ -4472,7 +4666,7 @@ def _cp_finalize_turn(
     turn_path = _cp_turn_path(project_name, chat_id, turn_id)
     if turn_path:
         with _CP_LOCK:
-            _atomic_write_json(turn_path, record)
+            _atomic_write_json(turn_path, record, compact=True)
     return _cp_summary(record)
 
 
@@ -4558,7 +4752,7 @@ def _cp_apply_state(
     all_files = record.get("files") or []
     record["reverted"] = bool(all_files) and all(bool(f.get("reverted")) for f in all_files)
     with _CP_LOCK:
-        _atomic_write_json(turn_path, record)
+        _atomic_write_json(turn_path, record, compact=True)
 
     summary = _cp_summary(record)
     chat = _load_chat(project_name, chat_id)
@@ -5108,7 +5302,8 @@ def api_chat_threads_reorder(project: str):
             seen.add(cid)
             proposed.append(cid)
     _save_chat_order(proj["name"], proposed)
-    return jsonify({"chats": _list_chats(proj["name"])})
+    by_id = {str(item["id"]): item for item in current_items if item.get("id")}
+    return jsonify({"chats": [by_id[cid] for cid in proposed if cid in by_id]})
 
 
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/order-lock", methods=["POST"])
@@ -5287,6 +5482,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
                 if m.get("id") == em_id:
                     m["content"] = em_text
                     m["edited_at"] = _now_iso()
+                    m.pop("_tokens", None)
                     chat["codex_thread_id"] = ""
                     chat["pi_session_id"] = ""
                     chat["kiro_session_id"] = ""
@@ -6172,23 +6368,34 @@ def api_chat_stream():
 
         def checkpoint(force: bool = False) -> None:
             now = time.monotonic()
-            if force or now - last_checkpoint[0] >= 1.0:
+            if force or now - last_checkpoint[0] >= 2.5:
                 assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
-                _save_chat(chat, merge_external_meta=True)
+                _save_chat(chat, merge_external_meta=True, persist_index=force)
                 last_checkpoint[0] = now
 
         def status_event(text: str) -> str:
             assistant_msg["status_text"] = text
             run_state["status_text"] = text
-            checkpoint(force=True)
+            checkpoint()
             return _sse("status", {"text": text})
 
-        turn_baseline = None
-        if access_mode != "read" and proj.get("path") and os.path.isdir(proj["path"]):
-            try:
-                turn_baseline = _cp_scan_manifest(proj["name"], proj["path"], store_blobs=True)
-            except Exception:
-                turn_baseline = None
+        turn_baseline: List[Optional[Dict[str, Dict[str, Any]]]] = [None]
+        baseline_attempted = [False]
+
+        def ensure_turn_baseline() -> None:
+            if baseline_attempted[0] or access_mode == "read":
+                return
+            baseline_attempted[0] = True
+            if proj.get("path") and os.path.isdir(proj["path"]):
+                try:
+                    turn_baseline[0] = _cp_scan_manifest(proj["name"], proj["path"], store_blobs=True)
+                except Exception:
+                    turn_baseline[0] = None
+
+        # For native CLI agents (Codex/Pi/Kiro), take the baseline before starting the turn.
+        # For Gemini/Ollama/Live, capture lazily only when a mutating tool actually executes.
+        if is_codex or is_pi or is_kiro:
+            ensure_turn_baseline()
 
         try:
             checkpoint(force=True)
@@ -6324,6 +6531,7 @@ def api_chat_stream():
                     cancel_event=cancel_event,
                     checkpoint=checkpoint,
                     status_event=status_event,
+                    on_before_mutating_tool=ensure_turn_baseline,
                 )
             elif is_live:
                 live_model_id = model.split(":", 1)[1].strip()
@@ -6360,6 +6568,7 @@ def api_chat_stream():
                     cancel_event=cancel_event,
                     checkpoint=checkpoint,
                     status_event=status_event,
+                    on_before_mutating_tool=ensure_turn_baseline,
                 )
             else:
                 get_proxy = _DEPS.get("get_gemini_proxy_config")
@@ -6504,6 +6713,9 @@ def api_chat_stream():
                         yield _sse("tool_start", tc_record)
                         checkpoint(force=True)
 
+                        if t_name in MUTATING_OR_EXEC_TOOLS:
+                            ensure_turn_baseline()
+
                         try:
                             if gcli_mod is None and load_gcli:
                                 gcli_mod = load_gcli()
@@ -6531,11 +6743,11 @@ def api_chat_stream():
             if cancel_event.is_set():
                 assistant_msg["stopped"] = True
             _finalize_open_tools(assistant_msg)
-            if turn_baseline is not None:
+            if turn_baseline[0] is not None and _turn_may_have_mutated(provider, assistant_msg):
                 run_state["status_text"] = "Saving checkpoint…"
                 try:
                     cp_summary = _cp_finalize_turn(
-                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
+                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline[0]
                     )
                     if cp_summary:
                         assistant_msg["checkpoint"] = cp_summary
@@ -6547,7 +6759,7 @@ def api_chat_stream():
                 checkpoint(force=True)
             else:
                 chat["messages"].remove(assistant_msg)
-                _save_chat(chat)
+                _save_chat(chat, persist_index=True)
 
             # Release from active runs BEFORE yielding 'done' so concurrent /api/chat/runs
             # polls never show a completed turn as still running.
@@ -6575,11 +6787,11 @@ def api_chat_stream():
             assistant_msg["finished_at"] = _now_iso()
             assistant_msg["error"] = str(exc)
             _finalize_open_tools(assistant_msg)
-            if turn_baseline is not None:
+            if turn_baseline[0] is not None and _turn_may_have_mutated(provider, assistant_msg):
                 run_state["status_text"] = "Saving checkpoint…"
                 try:
                     cp_summary = _cp_finalize_turn(
-                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
+                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline[0]
                     )
                     if cp_summary:
                         assistant_msg["checkpoint"] = cp_summary

@@ -92,6 +92,7 @@ import base64
 import copy
 import shutil
 import queue
+from collections import deque
 import re
 import logging
 import traceback
@@ -302,7 +303,7 @@ def _save_raw_config(config_data):
     except Exception as e:
         print(f"Error saving unified config: {e}")
 
-def get_config_val(key, default_factory=dict):
+def get_config_val(key, default_factory=dict, copy_result=True):
     global _CONFIG_CACHE, _CONFIG_CACHE_FILE_SIGNATURE
     with _CONFIG_LOCK:
         file_signature = _config_file_signature()
@@ -313,8 +314,7 @@ def get_config_val(key, default_factory=dict):
         if val is None:
             val = default_factory()
             _CONFIG_CACHE[key] = val
-        import copy
-        return copy.deepcopy(val)
+        return copy.deepcopy(val) if copy_result else val
 
 DEFAULT_GEMINI_PROXY_URL = os.environ.get('GEMINI_PROXY_URL', 'http://127.0.0.1:8765').rstrip('/')
 DEFAULT_GEMINI_PROXY_KEY = os.environ.get('GEMINI_PROXY_KEY', 'pi-local-secret')
@@ -692,7 +692,7 @@ sessions_lock = threading.Lock()
 temporary_workspaces = {}
 
 def runtime_project_details(project_name):
-    project = next((item for item in scan_projects() if item['name'].casefold() == project_name.casefold()), None)
+    project = get_project_by_name(project_name)
     if project:
         return project
     with sessions_lock:
@@ -920,7 +920,8 @@ class TerminalSession:
             self.rows,
             backend=Backend.ConPTY if os.name == 'nt' else None,
         )
-        self.history = ""
+        self.history_chunks = deque()
+        self.history_len = 0
         self.history_lock = threading.Lock()
         
         # Ensure project-specific data directory exists
@@ -1094,13 +1095,31 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
         self.connected_sids = set()
         self.sids_lock = threading.Lock()
         
-        self.output_queue = queue.Queue()
+        self.output_queue = queue.Queue(maxsize=2000)
+        self.sse_clients = 0
+        self.sse_clients_lock = threading.Lock()
         self.reader_thread = threading.Thread(target=self._read_loop, daemon=True)
         self.reader_thread.start()
         
+    def _flush_pty_batch(self, pending_chunks):
+        if not pending_chunks:
+            return
+        payload = "".join(pending_chunks)
+        pending_chunks.clear()
+        with self.sids_lock:
+            sids = list(self.connected_sids)
+        for sid in sids:
+            try:
+                socketio.emit('pty-output', {'data': payload}, room=sid, namespace='/pty')
+            except Exception:
+                pass
+
     def _read_loop(self):
         import time
         idle_loops = 0
+        pending_chunks = []
+        pending_len = 0
+        batch_started_at = 0.0
         while self.pty.isalive():
             try:
                 data = self.pty.read(blocking=False)
@@ -1108,22 +1127,44 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
                     idle_loops = 0
                     self._track_command_completion(data)
                     with self.history_lock:
-                        self.history += data
-                    # Keep enough scrollback to restore long AI/tool transcripts
-                    # when the browser reconnects after a page refresh.
-                    if len(self.history) > 500000:
-                        self.history = self.history[-500000:]
+                        self.history_chunks.append(data)
+                        self.history_len += len(data)
+                        # Keep enough scrollback to restore long AI/tool transcripts
+                        # when the browser reconnects after a page refresh.
+                        while self.history_len > 500000 and len(self.history_chunks) > 1:
+                            removed = self.history_chunks.popleft()
+                            self.history_len -= len(removed)
+                        if self.history_len > 500000 and self.history_chunks:
+                            tail = self.history_chunks[0][-500000:]
+                            self.history_chunks[0] = tail
+                            self.history_len = len(tail)
                     
-                    self.output_queue.put(data)
-                    
-                    with self.sids_lock:
-                        sids = list(self.connected_sids)
-                    for sid in sids:
+                    with self.sse_clients_lock:
+                        has_sse = self.sse_clients > 0
+                    if has_sse:
                         try:
-                            socketio.emit('pty-output', {'data': data}, room=sid, namespace='/pty')
-                        except Exception:
-                            pass
+                            self.output_queue.put_nowait(data)
+                        except queue.Full:
+                            try:
+                                self.output_queue.get_nowait()
+                            except queue.Empty:
+                                pass
+                            try:
+                                self.output_queue.put_nowait(data)
+                            except queue.Full:
+                                pass
+
+                    if not pending_chunks:
+                        batch_started_at = time.monotonic()
+                    pending_chunks.append(data)
+                    pending_len += len(data)
+                    if pending_len >= 16384 or (time.monotonic() - batch_started_at) >= 0.012:
+                        self._flush_pty_batch(pending_chunks)
+                        pending_len = 0
                 else:
+                    if pending_chunks:
+                        self._flush_pty_batch(pending_chunks)
+                        pending_len = 0
                     idle_loops += 1
                     if idle_loops < 20:
                         time.sleep(0.005) # fast polling for 0.1s after last output
@@ -1132,7 +1173,15 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
             except Exception:
                 _incident_logger.exception('terminal_reader_failed workspace=%r pane=%r pid=%r', self.name, self.pane_id, getattr(self.pty, 'pid', None))
                 break
-        self.output_queue.put(None)
+        if pending_chunks:
+            self._flush_pty_batch(pending_chunks)
+        with self.sse_clients_lock:
+            has_sse = self.sse_clients > 0
+        if has_sse:
+            try:
+                self.output_queue.put_nowait(None)
+            except queue.Full:
+                pass
         with self.sids_lock:
             sids = list(self.connected_sids)
         for sid in sids:
@@ -1230,7 +1279,7 @@ Write-Host "$([char]0x1b)[2J$([char]0x1b)[H" -NoNewline
 
     def get_history(self):
         with self.history_lock:
-            return self.history
+            return "".join(self.history_chunks)
 
     def kill(self):
         with self._kill_lock:
@@ -1371,71 +1420,142 @@ def is_empty_directory(path):
     except OSError:
         return False
 
-def scan_projects():
-    config_projects = load_projects_config()
-    projects = []
-    for p in config_projects:
-        name = p["name"]
-        path = project_path_for_runtime(p)
-        pinned = p.get("pinned", False)
-        default_theme = {
-            "background": "#000000",
-            "foreground": "#d1d5db",
-            "cursor": "#3b82f6",
-            "scrollbarColor": "#475569",
-            "scrollbarIdleColor": "#2d3748"
-        }
-        theme = p.get("theme", {})
-        for k, v in default_theme.items():
-            if k not in theme:
-                theme[k] = v
+_PROJECT_DISK_CACHE = {}
+_PROJECT_DISK_CACHE_LOCK = threading.Lock()
+_PROJECT_DISK_CACHE_SECONDS = 10.0
+_DEFAULT_TERMINAL_THEME = {
+    "background": "#000000",
+    "foreground": "#d1d5db",
+    "cursor": "#3b82f6",
+    "scrollbarColor": "#475569",
+    "scrollbarIdleColor": "#2d3748",
+}
+_DEFAULT_CARD_THEME = {
+    "bgColor": "#161c26",
+    "textColor": "#f1f5f9",
+    "pathColor": "#94a3b8",
+    "accentColor": "#2563eb",
+}
 
-        default_card_theme = {
-            "bgColor": "#161c26",
-            "textColor": "#f1f5f9",
-            "pathColor": "#94a3b8",
-            "accentColor": "#2563eb"
-        }
-        card_theme = p.get("cardTheme", {})
-        for k, v in default_card_theme.items():
-            if k not in card_theme:
-                card_theme[k] = v
-        
-        with sessions_lock:
-            is_active = any(
-                session_belongs_to_project(session_key, name) and session.pty.isalive()
-                for session_key, session in active_sessions.items()
-            )
-            
-        bookmarks = p.get("bookmarks", [])
-        layout = p.get("layout", {})
-        category = p.get("category", "")
-        project_path = os.path.expanduser(path)
-        path_exists = os.path.exists(project_path)
-        projects.append({
-            "name": name,
-            "path": path.replace("\\", "/"),
-            "androidPath": str(p.get("androidPath") or ""),
-            "windowsPath": str(p.get("_configuredWindowsPath", p.get("path")) or ""),
-            "runtimePlatform": "windows" if os.name == "nt" else "posix",
-            "category": category,
-            "is_active": is_active,
-            "pinned": pinned,
-            "orderLocked": bool(p.get("orderLocked", False)),
-            "theme": theme,
-            "cardTheme": card_theme,
-            "bookmarks": bookmarks,
-            "iconPath": str(p.get("iconPath") or ""),
-            "layout": layout,
-            "gitRemote": p.get("gitRemote", ""),
-            "hideGitInit": bool(p.get("hideGitInit", False)),
-            "pathExists": path_exists,
-            "pathIsEmpty": os.path.isdir(project_path) and is_empty_directory(project_path),
-            "hasRcloneDestination": bool(str((p.get("rclone") or {}).get("dest") or "").strip()),
-            "rcloneDestination": str((p.get("rclone") or {}).get("dest") or ""),
-            "androidPullOnly": bool((p.get("rclone") or {}).get("androidPullOnly", False))
-        })
-    return projects
+
+def _project_disk_status_cached(project_path):
+    key = os.path.normcase(os.path.abspath(project_path)) if project_path else ""
+    now = time.monotonic()
+    with _PROJECT_DISK_CACHE_LOCK:
+        cached = _PROJECT_DISK_CACHE.get(key)
+        if cached and now - cached[0] < _PROJECT_DISK_CACHE_SECONDS:
+            return cached[1], cached[2]
+    path_exists = os.path.exists(project_path) if project_path else False
+    path_is_empty = path_exists and os.path.isdir(project_path) and is_empty_directory(project_path)
+    with _PROJECT_DISK_CACHE_LOCK:
+        if len(_PROJECT_DISK_CACHE) > 256:
+            _PROJECT_DISK_CACHE.clear()
+        _PROJECT_DISK_CACHE[key] = (now, path_exists, path_is_empty)
+    return path_exists, path_is_empty
+
+
+def _sanitize_bookmarks_readonly(raw_bookmarks):
+    sanitized = []
+    for bm in raw_bookmarks or []:
+        if isinstance(bm, str):
+            sanitized.append({"command": bm, "global": False, "windowTitle": ""})
+        elif isinstance(bm, dict):
+            sanitized.append({
+                "command": bm.get("command", ""),
+                "global": bm.get("global", False),
+                "name": bm.get("name", ""),
+                "windowTitle": bm.get("windowTitle", ""),
+                "displayOrder": bm.get("displayOrder"),
+                "color": bm.get("color", ""),
+                "iconSvg": bm.get("iconSvg", ""),
+                "iconHoverMap": load_bookmark_icon_hover_map(bm.get("iconHoverMap", {})),
+            })
+    return sanitized
+
+
+def _build_project_summary(p, alive_session_keys, include_disk_checks=True):
+    name = p["name"]
+    windows_path = str(p.get("path") or "")
+    android_path = str(p.get("androidPath") or "")
+    rclone_cfg = p.get("rclone") or {}
+    if os.name != "nt":
+        configured_android = android_path or str(rclone_cfg.get("androidSource") or "")
+        if configured_android:
+            resolved_android = os.path.expanduser(configured_android)
+            if not os.path.isabs(resolved_android):
+                resolved_android = os.path.join(os.path.expanduser("~"), resolved_android)
+            android_path = os.path.abspath(resolved_android)
+            path = android_path
+        else:
+            path = windows_path
+    else:
+        path = windows_path
+
+    raw_theme = p.get("theme")
+    theme = {**_DEFAULT_TERMINAL_THEME, **(raw_theme if isinstance(raw_theme, dict) else {})}
+    raw_card = p.get("cardTheme")
+    card_theme = {**_DEFAULT_CARD_THEME, **(raw_card if isinstance(raw_card, dict) else {})}
+    is_active = any(session_belongs_to_project(sk, name) for sk in alive_session_keys)
+    project_path = os.path.expanduser(path)
+    if include_disk_checks:
+        path_exists, path_is_empty = _project_disk_status_cached(project_path)
+    else:
+        path_exists, path_is_empty = True, False
+    dest = str(rclone_cfg.get("dest") or "")
+    return {
+        "name": name,
+        "path": path.replace("\\", "/"),
+        "androidPath": android_path,
+        "windowsPath": windows_path,
+        "runtimePlatform": "windows" if os.name == "nt" else "posix",
+        "category": p.get("category", ""),
+        "is_active": is_active,
+        "pinned": p.get("pinned", False),
+        "orderLocked": bool(p.get("orderLocked", False)),
+        "theme": theme,
+        "cardTheme": card_theme,
+        "bookmarks": _sanitize_bookmarks_readonly(p.get("bookmarks")),
+        "iconPath": str(p.get("iconPath") or ""),
+        "layout": dict(p.get("layout") or {}),
+        "gitRemote": p.get("gitRemote", ""),
+        "hideGitInit": bool(p.get("hideGitInit", False)),
+        "pathExists": path_exists,
+        "pathIsEmpty": path_is_empty,
+        "hasRcloneDestination": bool(dest.strip()),
+        "rcloneDestination": dest,
+        "androidPullOnly": bool(rclone_cfg.get("androidPullOnly", False)),
+    }
+
+
+def get_project_by_name(project_name, include_disk_checks=False):
+    """Fast single-project lookup without scanning/stat'ing all configured projects."""
+    target = str(project_name or "").casefold()
+    if not target:
+        return None
+    raw_projects = get_config_val("projects", list, copy_result=False)
+    matched = next((p for p in raw_projects if isinstance(p, dict) and str(p.get("name") or "").casefold() == target), None)
+    if not matched:
+        return None
+    with sessions_lock:
+        alive_keys = [
+            session_key for session_key, session in active_sessions.items()
+            if session.pty.isalive()
+        ]
+    return _build_project_summary(matched, alive_keys, include_disk_checks=include_disk_checks)
+
+
+def scan_projects():
+    raw_projects = get_config_val("projects", list, copy_result=False)
+    with sessions_lock:
+        alive_keys = [
+            session_key for session_key, session in active_sessions.items()
+            if session.pty.isalive()
+        ]
+    return [
+        _build_project_summary(p, alive_keys, include_disk_checks=True)
+        for p in raw_projects
+        if isinstance(p, dict) and p.get("name")
+    ]
 
 
 PROJECT_ICON_EXTENSIONS = {".svg", ".png", ".ico"}
@@ -6341,8 +6461,7 @@ def api_session_stats(project):
             if session_belongs_to_project(key, project):
                 project_sessions.append(session)
                 
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = get_project_by_name(project)
     git_info = None
     if proj_details:
         git_info = get_git_status(proj_details["path"])
@@ -10138,23 +10257,28 @@ def api_stream(project):
         return Response("Session not found", status=404)
         
     def generate():
-        # Yield accumulated terminal history immediately on stream open!
-        with session.history_lock:
-            history_data = session.history
-        if history_data:
-            yield f"data: {json.dumps({'data': history_data})}\n\n"
-            
-        while True:
-            try:
-                data = session.output_queue.get(timeout=2.0)
-                if data is None:
-                    yield f"data: {json.dumps({'eof': True})}\n\n"
+        with session.sse_clients_lock:
+            session.sse_clients += 1
+        try:
+            # Yield accumulated terminal history immediately on stream open!
+            history_data = session.get_history()
+            if history_data:
+                yield f"data: {json.dumps({'data': history_data})}\n\n"
+                
+            while True:
+                try:
+                    data = session.output_queue.get(timeout=2.0)
+                    if data is None:
+                        yield f"data: {json.dumps({'eof': True})}\n\n"
+                        break
+                    yield f"data: {json.dumps({'data': data})}\n\n"
+                except queue.Empty:
+                    yield f"data: {json.dumps({'heartbeat': True})}\n\n"
+                except Exception:
                     break
-                yield f"data: {json.dumps({'data': data})}\n\n"
-            except queue.Empty:
-                yield f"data: {json.dumps({'heartbeat': True})}\n\n"
-            except Exception:
-                break
+        finally:
+            with session.sse_clients_lock:
+                session.sse_clients = max(0, session.sse_clients - 1)
                 
     return Response(stream_with_context(generate()), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
