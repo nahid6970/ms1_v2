@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Add Ollama to Chat Provider Settings
+- Added an Ollama toggle to Settings → Chat Providers and included it when loading and saving enabled-provider settings.
+- Populated default provider/model, title, and summary choices from Ollama's discovered model catalog; refreshes those choices when models load.
+
 ## [2026-12-27] - Start and Stop Local Ollama from Chat
 - Added Ollama online/offline status and local process controls to the model picker: launch the desktop app, start `ollama serve`, and force-kill the app/server/runner processes.
 - Added backend start and kill endpoints with local-host checks, executable discovery, startup polling, and model cache refresh. Remote Ollama hosts remain status-only.
