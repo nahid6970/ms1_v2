@@ -13119,6 +13119,7 @@ try:
         get_gemini_proxy_config=_get_gemini_proxy_config,
         ensure_gemini_proxy_running=_ensure_gemini_proxy_running,
         load_gemini_cli_tools=_load_gemini_cli_tools,
+        resolve_gemini_proxy_password=_resolve_gemini_proxy_password,
         codex_home_for_account_id=_codex_home_for_account_id,
     )
     app.register_blueprint(_tui_chat_bp)

@@ -1605,6 +1605,18 @@ def _run_live_turn(
         except Exception as exc:
             yield status_event(f"Tools unavailable: {exc}")
 
+    tavily_accounts: Dict[str, str] = {}
+    if gcli_mod is not None and "search_tavily" in enabled_tools:
+        try:
+            get_password = _DEPS.get("resolve_gemini_proxy_password")
+            password = get_password() if get_password else os.environ.get("GEMINI_ACCOUNTS_PASSWORD")
+            stored = gcli_mod.load_api_accounts(password=password)
+            raw_accounts = stored.get("tavily_accounts", {}) if isinstance(stored, dict) else {}
+            if isinstance(raw_accounts, dict):
+                tavily_accounts = {str(k): str(v) for k, v in raw_accounts.items() if v}
+        except Exception as exc:
+            yield status_event(f"Tavily accounts unavailable: {exc}")
+
     thinking_map = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH", "max": "HIGH"}
     thinking_level = thinking_map.get((effort or "").lower(), "")
 
@@ -1613,6 +1625,8 @@ def _run_live_turn(
         (
             "LIVE CODING RULES:\n"
             "- Always inspect, search, edit files, and run commands using your declared function tools.\n"
+            "- For code discovery, prefer search_file and list_directory. Use read_file_lines for relevant sections; read_file only when the full file is needed.\n"
+            "- For current or time-sensitive web questions, call search_tavily first when available, then cite the URLs returned by the tool.\n"
             "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified.\n"
             "- Whenever writing mathematics, equations, expressions, variables, or numeric sequences, format them in LaTeX/KaTeX ($...$ for inline, $$...$$ for display equations) rather than spelling them out in words."
         ),
@@ -1746,7 +1760,10 @@ def _run_live_turn(
                         try:
                             if gcli_mod is None and load_gcli:
                                 gcli_mod = load_gcli()
-                            result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                            result_str = str(gcli_mod.execute_tool(
+                                t_name, dict(t_args), cwd=target_cwd,
+                                tavily_accounts=tavily_accounts,
+                            ))
                             tc_record["status"] = "done"
                             tc_record["result"] = result_str[:24000]
                         except Exception as exc:
