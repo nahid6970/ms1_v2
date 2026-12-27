@@ -9561,10 +9561,41 @@ npm run build:app</pre>
                         }
                     };
                     
+                    // Codex login button (opens a PowerShell window running `codex login` for this profile)
+                    const codexBtn = document.createElement('button');
+                    codexBtn.type = 'button';
+                    codexBtn.id = `codex-comparison-login-${account.id || 'default'}`;
+                    codexBtn.dataset.testid = 'codex-comparison-login';
+                    codexBtn.title = `Run codex login for ${accountLabel}`;
+                    codexBtn.setAttribute('aria-label', `Run codex login for ${accountLabel}`);
+                    codexBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M13.8 12H3"/></svg>';
+                    codexBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;';
+                    codexBtn.onmouseenter = () => { codexBtn.style.borderColor = '#10b981'; codexBtn.style.color = '#10b981'; };
+                    codexBtn.onmouseleave = () => { codexBtn.style.borderColor = 'var(--border-color)'; codexBtn.style.color = 'var(--text-secondary)'; };
+                    codexBtn.onclick = async () => {
+                        status.textContent = `Opening PowerShell for codex login (${accountLabel})...`;
+                        try {
+                            const response = await fetch('/api/codex/login', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ accountId: account.id || '' })
+                            });
+                            const result = await response.json().catch(() => ({}));
+                            if (!response.ok) {
+                                status.textContent = `Could not start codex login: ${result.error || response.statusText}`;
+                            } else {
+                                status.textContent = `Opened PowerShell running codex login for ${accountLabel}. Complete sign-in in your browser, then refresh.`;
+                            }
+                        } catch (error) {
+                            status.textContent = `Error starting codex login: ${error.message || error}`;
+                        }
+                    };
+                    
                     const buttonContainer = document.createElement('div');
                     buttonContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;';
                     buttonContainer.appendChild(useBtn);
                     buttonContainer.appendChild(studioBtn);
+                    buttonContainer.appendChild(codexBtn);
                     useCell.appendChild(buttonContainer);
 
                     row.append(accountCell, quotaCell, useCell);

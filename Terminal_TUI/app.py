@@ -4499,6 +4499,45 @@ $env:CODEX_HOME = '{codex_home_escaped}'
         return jsonify({'error': f'Failed to update Codex profile: {str(e)}'}), 500
 
 
+@app.route('/api/codex/login', methods=['POST'])
+def api_codex_login():
+    """Open a visible PowerShell window running `codex login` for the selected profile."""
+    if os.name != 'nt':
+        return jsonify({'status': 'error', 'error': 'This feature is only available on Windows'}), 400
+    data = request.get_json(silent=True) or {}
+    account_id = str(data.get('accountId') or '').strip()
+    account = next((item for item in _codex_usage_accounts() if item['id'] == account_id), None) if account_id else None
+    if account_id and account is None:
+        return jsonify({'status': 'error', 'error': 'Codex profile not found.'}), 404
+
+    if account:
+        codex_home = os.path.abspath(os.path.expandvars(os.path.expanduser(account['codexHome'])))
+        ps_home = codex_home.replace("'", "''")
+        ps_name = str(account.get('name') or account_id).replace("'", "''")
+        ps_script = (
+            f"$env:CODEX_HOME = '{ps_home}'; "
+            f"Write-Host \"Logging in Codex profile: {ps_name} ($env:CODEX_HOME)\" -ForegroundColor Cyan; "
+            "codex login"
+        )
+    else:
+        codex_home = None
+        ps_script = (
+            "Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue; "
+            "Write-Host 'Logging in Default Codex profile' -ForegroundColor Cyan; "
+            "codex login"
+        )
+
+    encoded = base64.b64encode(ps_script.encode('utf-16-le')).decode('ascii')
+    try:
+        subprocess.Popen(
+            ['powershell.exe', '-NoExit', '-NoProfile', '-EncodedCommand', encoded],
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
+        return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home})
+    except Exception as exc:
+        return jsonify({'status': 'error', 'error': str(exc)}), 500
+
+
 @app.route('/api/codex/limits', methods=['GET'])
 def api_codex_limits():
     """Return subscription limits for the default CLI login or a saved profile."""

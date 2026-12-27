@@ -1,9 +1,10 @@
 # Recent Development Log
 
-## [2026-12-27] - Add AI Studio Button to Codex Usage Comparison Modal
+## [2026-12-27] - Add AI Studio and Codex Login Buttons to Usage Comparison Modal
 - Added a Google AI Studio logo button beside each "Use" button in the Codex usage comparison modal.
 - The button opens Google's account selection page in a new Chrome incognito window, then redirects to Google AI Studio.
 - When an account has an associated email, the Google login page pre-fills the email address field.
+- Added a Codex login button (green arrow icon) that triggers `kiro-cli login` command for the selected profile, useful for re-authenticating after session expiry.
 - The user can select the account and continue directly to AI Studio after authentication.
 - Added backend route `/api/open-external-command` to safely execute shell commands for opening external URLs.
 

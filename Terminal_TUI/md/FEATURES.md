@@ -336,7 +336,7 @@ Right-click the same folder button to open the active project folder in Windows 
 - Additional named Codex profiles, each mapped to a separate Codex home folder; the selected profile is used for quota reads and newly started terminal sessions
 - Additional named Kiro CLI profiles, each mapped to a separate `KIRO_HOME`; the selected profile is used for Kiro usage checks and newly started terminal sessions
 - Right-click the Codex quota badge to rotate the displayed quota between the default login and saved profiles
-- Open the Codex usage comparison modal to compare usage across profiles and switch the active account; each profile row also has a globe button that opens Google AI Studio in a new Chrome incognito window. When a profile has an email, the Google account chooser pre-fills it before continuing to AI Studio.
+- Open the Codex usage comparison modal to compare usage across profiles and switch the active account; each profile row has two login buttons: a Google AI Studio logo button that opens AI Studio with pre-filled email, and a green arrow button that runs `kiro-cli login` for that profile to re-authenticate when sessions expire.
 - Independent settings for visible auto-refresh cadence, browser snapshot reuse, and backend CLI-result caching, with an info popup explaining each interval
 - Kiro included credits remaining and monthly reset date from `kiro-cli /usage`
 - Google Antigravity CLI start/continue actions in Settings and the AGENT picker
