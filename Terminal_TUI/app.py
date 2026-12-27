@@ -4499,9 +4499,42 @@ $env:CODEX_HOME = '{codex_home_escaped}'
         return jsonify({'error': f'Failed to update Codex profile: {str(e)}'}), 500
 
 
+_CODEX_LOGIN_LOCK = threading.Lock()
+_CODEX_LOGIN_PROC = None
+
+
+def _find_chrome_executable():
+    """Return path to chrome.exe on Windows, or None if not found."""
+    found = shutil.which('chrome') or shutil.which('chrome.exe')
+    if found and os.path.isfile(found):
+        return found
+    candidates = [
+        r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+        r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
+        os.path.expandvars(r'%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe'),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    if os.name == 'nt':
+        try:
+            import winreg
+            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                try:
+                    with winreg.OpenKey(hive, r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') as key:
+                        reg_path, _ = winreg.QueryValueEx(key, '')
+                        if reg_path and os.path.isfile(reg_path):
+                            return reg_path
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+    return None
+
+
 @app.route('/api/codex/login', methods=['POST'])
 def api_codex_login():
-    """Open a visible PowerShell window running `codex login` for the selected profile."""
+    """Start Codex OAuth login via app-server and open the auth URL in Chrome incognito."""
     if os.name != 'nt':
         return jsonify({'status': 'error', 'error': 'This feature is only available on Windows'}), 400
     data = request.get_json(silent=True) or {}
@@ -4510,32 +4543,163 @@ def api_codex_login():
     if account_id and account is None:
         return jsonify({'status': 'error', 'error': 'Codex profile not found.'}), 404
 
-    if account:
-        codex_home = os.path.abspath(os.path.expandvars(os.path.expanduser(account['codexHome'])))
-        ps_home = codex_home.replace("'", "''")
-        ps_name = str(account.get('name') or account_id).replace("'", "''")
-        ps_script = (
-            f"$env:CODEX_HOME = '{ps_home}'; "
-            f"Write-Host \"Logging in Codex profile: {ps_name} ($env:CODEX_HOME)\" -ForegroundColor Cyan; "
-            "codex login"
-        )
-    else:
-        codex_home = None
-        ps_script = (
-            "Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue; "
-            "Write-Host 'Logging in Default Codex profile' -ForegroundColor Cyan; "
-            "codex login"
-        )
+    codex_executable = shutil.which('codex')
+    if not codex_executable:
+        return jsonify({'status': 'error', 'error': 'Codex CLI was not found on PATH.'}), 503
 
-    encoded = base64.b64encode(ps_script.encode('utf-16-le')).decode('ascii')
+    chrome_executable = _find_chrome_executable()
+    if not chrome_executable:
+        return jsonify({'status': 'error', 'error': 'Google Chrome was not found on this machine.'}), 503
+
+    codex_home = os.path.abspath(os.path.expandvars(os.path.expanduser(account['codexHome']))) if account else None
+    process_env = os.environ.copy()
+    if codex_home:
+        process_env['CODEX_HOME'] = codex_home
+    else:
+        process_env.pop('CODEX_HOME', None)
+
+    if codex_executable.lower().endswith(('.cmd', '.bat')):
+        command = [os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/s', '/c',
+                   f'"{codex_executable}" --no-daemon app-server --listen stdio://']
+    else:
+        command = [codex_executable, '--no-daemon', 'app-server', '--listen', 'stdio://']
+
+    global _CODEX_LOGIN_PROC
+    with _CODEX_LOGIN_LOCK:
+        if _CODEX_LOGIN_PROC is not None and _CODEX_LOGIN_PROC.poll() is None:
+            try:
+                _CODEX_LOGIN_PROC.terminate()
+                _CODEX_LOGIN_PROC.wait(timeout=3)
+            except Exception:
+                try:
+                    _CODEX_LOGIN_PROC.kill()
+                except Exception:
+                    pass
+        _CODEX_LOGIN_PROC = None
+
     try:
-        subprocess.Popen(
-            ['powershell.exe', '-NoExit', '-NoProfile', '-EncodedCommand', encoded],
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            bufsize=1,
+            env=process_env,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-        return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home})
     except Exception as exc:
+        return jsonify({'status': 'error', 'error': f'Could not start Codex app-server: {exc}'}), 500
+
+    lines = queue.Queue()
+
+    def _read_stdout():
+        try:
+            for line in process.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=_read_stdout, daemon=True).start()
+
+    def _send(payload):
+        process.stdin.write(json.dumps(payload) + '\n')
+        process.stdin.flush()
+
+    try:
+        _send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'terminal-tui', 'version': '1.0'}}})
+        _send({'method': 'initialized'})
+        _send({'id': 2, 'method': 'account/login/start', 'params': {'type': 'chatgpt'}})
+
+        auth_url = None
+        login_id = None
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            remaining = max(0.1, deadline - time.monotonic())
+            try:
+                raw_line = lines.get(timeout=remaining)
+            except queue.Empty:
+                break
+            if raw_line is None:
+                break
+            raw_line = raw_line.strip()
+            if not raw_line:
+                continue
+            try:
+                msg = json.loads(raw_line)
+            except json.JSONDecodeError:
+                continue
+            if msg.get('id') == 2:
+                if 'error' in msg:
+                    raise RuntimeError(str(msg['error'].get('message') or 'Codex login failed to start.'))
+                result = msg.get('result') or {}
+                auth_url = result.get('authUrl')
+                login_id = result.get('loginId')
+                break
+
+        if not auth_url:
+            raise RuntimeError('Codex app-server did not return an authorization URL.')
+    except Exception as exc:
+        try:
+            process.terminate()
+        except Exception:
+            pass
         return jsonify({'status': 'error', 'error': str(exc)}), 500
+
+    with _CODEX_LOGIN_LOCK:
+        _CODEX_LOGIN_PROC = process
+
+    def _wait_for_completion():
+        try:
+            wait_deadline = time.monotonic() + 300
+            while time.monotonic() < wait_deadline and process.poll() is None:
+                remaining = max(0.2, min(2.0, wait_deadline - time.monotonic()))
+                try:
+                    raw_line = lines.get(timeout=remaining)
+                except queue.Empty:
+                    continue
+                if raw_line is None:
+                    break
+                try:
+                    msg = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    continue
+                if msg.get('method') == 'account/login/completed':
+                    params = msg.get('params') or {}
+                    if not login_id or params.get('loginId') == login_id:
+                        cache_key = f'identity-v2:{account_id or "default"}'
+                        with _CODEX_LIMITS_CACHE_LOCK:
+                            _CODEX_LIMITS_CACHE.pop(cache_key, None)
+                        break
+        finally:
+            try:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=3)
+            except Exception:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+            with _CODEX_LOGIN_LOCK:
+                global _CODEX_LOGIN_PROC
+                if _CODEX_LOGIN_PROC is process:
+                    _CODEX_LOGIN_PROC = None
+
+    threading.Thread(target=_wait_for_completion, daemon=True).start()
+
+    try:
+        subprocess.Popen([chrome_executable, '--incognito', auth_url])
+    except Exception as exc:
+        try:
+            process.terminate()
+        except Exception:
+            pass
+        return jsonify({'status': 'error', 'error': f'Could not open Chrome incognito: {exc}'}), 500
+
+    return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home, 'incognito': True})
 
 
 @app.route('/api/codex/limits', methods=['GET'])
