@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-27] - Prefill Codex OAuth with the Profile Email
+- The Codex login action sends the loaded account email to `/api/codex/login`; when the request does not include one, the backend reads it from that profile's Codex account data.
+- The OAuth authorization URL now includes an encoded `login_hint` when an email is available, and the response reports the applied hint.
+
+## [2026-12-27] - Load Codex Profile Quotas Asynchronously
+- The usage comparison modal creates each profile row immediately with a loading indicator, then fills in quota and account-email details as each request finishes.
+- Progress reports loaded versus total profiles; empty profile lists show an explicit message, and stale requests still stop updating a closed or refreshed modal.
+
 ## [2026-12-27] - Add AI Studio and Codex Login Buttons to Usage Comparison Modal
 - Added a Google AI Studio logo button beside each "Use" control. It opens Google's account chooser in Chrome incognito and pre-fills the profile email when available.
 - Added a green arrow button to start Codex ChatGPT OAuth for the selected default or named profile. The app starts a Codex app-server with that profile's `CODEX_HOME`, opens the returned authorization URL in Chrome incognito, and reports startup failures in the modal.
