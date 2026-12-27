@@ -449,3 +449,5 @@ pm install before using dictation.
 - **Browser element capture:** Inspect elements under the pointer and attach picked page elements to chat messages. Element context includes a selector, page URL and title, visible text, bounds, computed styles, HTML, and recent console errors; an optional screenshot can accompany it. The model receives structured text context, while a compact descriptor remains saved with the message.
 
 - **Per-turn workspace checkpoints:** Chat records bounded, content-addressed workspace snapshots around AI turns and stores file-change summaries with completed assistant messages. Review a turn's unified diff and restore the workspace to its before or after state; binary files are tracked without textual diffs, and scan limits keep checkpointing bounded.
+
+- **Settled chat archive:** Move inactive threads out of the active thread list into a per-project Settled drawer, then restore them when needed. Settled threads are loaded only when the drawer is opened; active responses must be stopped before a thread can be settled. Settled threads remain addressable for viewing and deletion.

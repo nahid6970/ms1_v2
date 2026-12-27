@@ -2283,3 +2283,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 ## [2026-12-27] - Add Per-Turn Workspace Checkpoints to Chat
 - Capture bounded workspace file manifests and content-addressed blobs around chat turns, then attach changed-file summaries to assistant messages.
 - Added per-turn diff review and restore-to-before/after endpoints, including safe handling for added, removed, binary, and skipped files.
+
+## [2026-12-27] - Add Settled Thread Archive and Restore
+- Added per-project settled thread storage with a lazy-loaded Settled drawer and settled-thread counts.
+- Added actions to settle and restore threads while preserving thread metadata; prevent settling while a response is active and support opening or deleting settled threads.
