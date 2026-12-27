@@ -451,3 +451,5 @@ pm install before using dictation.
 - **Per-turn workspace checkpoints:** Chat records bounded, content-addressed workspace snapshots around AI turns and stores file-change summaries with completed assistant messages. Review a turn's unified diff and restore the workspace to its before or after state; binary files are tracked without textual diffs, and scan limits keep checkpointing bounded.
 
 - **Settled chat archive:** Move inactive threads out of the active thread list into a per-project Settled drawer, then restore them when needed. Settled threads are loaded only when the drawer is opened; active responses must be stopped before a thread can be settled. Settled threads remain addressable for viewing and deletion.
+
+- **Open project chat folder:** A chat toolbar action opens the active project's conversation storage folder in the system file manager and selects the current thread JSON when available.

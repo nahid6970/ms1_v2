@@ -2287,3 +2287,6 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 ## [2026-12-27] - Add Settled Thread Archive and Restore
 - Added per-project settled thread storage with a lazy-loaded Settled drawer and settled-thread counts.
 - Added actions to settle and restore threads while preserving thread metadata; prevent settling while a response is active and support opening or deleting settled threads.
+
+## [2026-12-27] - Open Project Chat Folder
+- Added a chat toolbar action and backend route to open the active project's chat storage folder in the system file manager, selecting the active thread JSON when available.
