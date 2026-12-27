@@ -2012,6 +2012,59 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-orch-status { color: #34d399; font-weight: 500; }
 
+/* Plan approval comment button & inline box */
+.tchat-approve-comment {
+    background: rgba(56, 189, 248, 0.14);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.tchat-approve-comment:hover {
+    background: rgba(56, 189, 248, 0.24);
+    color: #e0f2fe;
+}
+.tchat-plan-comment-box {
+    display: none;
+    gap: 6px;
+    align-items: center;
+    padding: 8px 10px;
+    background: rgba(15, 23, 42, 0.75);
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.tchat-plan-comment-box.show { display: flex; }
+.tchat-plan-comment-input {
+    flex: 1;
+    min-width: 0;
+    background: #0f131b;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 0.74rem;
+    outline: none;
+}
+.tchat-plan-comment-input:focus { border-color: #38bdf8; }
+.tchat-plan-comment-send {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tchat-plan-comment-send:hover {
+    background: rgba(16, 185, 129, 0.32);
+    color: #ecfdf5;
+}
+
 /* ChatBOX-style floating dropdown menu (effort, approval) */
 .tchat-dropdown-menu {
     position: fixed;

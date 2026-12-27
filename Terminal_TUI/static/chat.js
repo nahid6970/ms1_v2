@@ -83,10 +83,7 @@
         })(),
         selectedEffort: 'medium',
         selectedAccessMode: 'full',
-        orchestrateEnabled: (() => {
-            try { return localStorage.getItem('tui-chat-orchestrate') === '1'; }
-            catch (_) { return false; }
-        })(),
+        orchestrateEnabled: false,
         orchestrateConfig: {
             orchestrate_scout_model: '',
             orchestrate_impl_model: 'codex:gpt-6-luna',
@@ -759,6 +756,8 @@
         const data = await res.json();
         if (seq !== state.openChatSeq) return;
         state.activeChat = data.chat;
+        state.orchestrateEnabled = false;
+        if (state.activeChat) state.activeChat.orchestrate_enabled = false;
         const hasNewChatDraft = readComposerDraft(state.project, data.chat?.id) !== null;
         if (hasNewChatDraft) {
             restoreComposerDraft(data.chat?.id);
@@ -917,6 +916,7 @@
         if (seq !== state.openChatSeq || state.project !== targetProject) return;
         if (data.chat) mergeLiveRunIntoChat(targetProject, data.chat);
         state.activeChat = data.chat;
+        state.orchestrateEnabled = !!data.chat?.orchestrate_enabled;
         restoreComposerDraft(chatId);
         if (data.chat?.model) {
             state.selectedModel = data.chat.model;
@@ -2748,11 +2748,9 @@
 
             orchPopoverEl.querySelector('#tchat-orch-close')?.addEventListener('click', closeOrchestrateSettingsPopover);
             orchPopoverEl.querySelector('#tchat-orch-toggle-pill')?.addEventListener('click', (ev) => {
-                state.orchestrateEnabled = !state.orchestrateEnabled;
-                try { localStorage.setItem('tui-chat-orchestrate', state.orchestrateEnabled ? '1' : '0'); } catch (_) {}
+                setActiveChatOrchestrate(!state.orchestrateEnabled);
                 ev.currentTarget.classList.toggle('on', state.orchestrateEnabled);
                 ev.currentTarget.textContent = state.orchestrateEnabled ? 'ON' : 'OFF';
-                updateComposerMeta();
             });
             orchPopoverEl.querySelector('#tchat-orch-scout')?.addEventListener('change', (ev) => {
                 saveOrchestrateConfig({ orchestrate_scout_model: ev.target.value }).then(() => flashSaved('Saved ✓'));
@@ -3239,7 +3237,12 @@
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
                     <span style="color:#fcd34d;font-weight:600;margin-right:auto;">Proceed with implementation?</span>
                     <button type="button" class="tchat-approve-allow" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','allow')">Allow</button>
+                    <button type="button" class="tchat-approve-comment" onclick="window._tuiTogglePlanComment('${escHtml(tc.approval_id)}')">Comment</button>
                     <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
+                </div>
+                <div class="tchat-plan-comment-box" id="tchat-plan-comment-${escHtml(tc.approval_id)}">
+                    <input type="text" class="tchat-plan-comment-input" id="tchat-plan-comment-input-${escHtml(tc.approval_id)}" placeholder="Tell the implementer what to change…" onkeydown="if(event.key==='Enter'){event.preventDefault();window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}');}" />
+                    <button type="button" class="tchat-plan-comment-send" onclick="window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}')">Send &amp; Proceed</button>
                 </div>`
                 : `
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
@@ -4213,16 +4216,55 @@
         return chat;
     }
 
-    window._tuiChatDecide = async function (approvalId, decision) {
+    function setActiveChatOrchestrate(enabled) {
+        const next = !!enabled;
+        state.orchestrateEnabled = next;
+        if (state.activeChat) {
+            state.activeChat.orchestrate_enabled = next;
+            if (state.project && state.activeChat.id) {
+                fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ orchestrate_enabled: next }),
+                }).catch(() => {});
+            }
+        }
+        updateComposerMeta();
+    }
+
+    window._tuiChatDecide = async function (approvalId, decision, comment) {
         const run = getActiveRun();
         if (!run?.runId) return;
         try {
+            const body = { run_id: run.runId, approval_id: approvalId, decision };
+            if (comment) body.comment = comment;
             await fetch('/api/chat/approve', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ run_id: run.runId, approval_id: approvalId, decision }),
+                body: JSON.stringify(body),
             });
         } catch (_) {}
+    };
+
+    window._tuiTogglePlanComment = function (approvalId) {
+        const box = document.getElementById(`tchat-plan-comment-${approvalId}`);
+        if (!box) return;
+        const willShow = !box.classList.contains('show');
+        box.classList.toggle('show', willShow);
+        if (willShow) {
+            const inp = document.getElementById(`tchat-plan-comment-input-${approvalId}`);
+            setTimeout(() => inp?.focus(), 0);
+        }
+    };
+
+    window._tuiSubmitPlanComment = function (approvalId) {
+        const inp = document.getElementById(`tchat-plan-comment-input-${approvalId}`);
+        const text = (inp?.value || '').trim();
+        if (!text) {
+            inp?.focus();
+            return;
+        }
+        window._tuiChatDecide(approvalId, 'comment', text);
     };
 
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {
@@ -6392,9 +6434,7 @@
         $('tchat-effort-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });
         $('tchat-mode-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
         $('tchat-orchestrate-btn')?.addEventListener('click', () => {
-            state.orchestrateEnabled = !state.orchestrateEnabled;
-            try { localStorage.setItem('tui-chat-orchestrate', state.orchestrateEnabled ? '1' : '0'); } catch (_) {}
-            updateComposerMeta();
+            setActiveChatOrchestrate(!state.orchestrateEnabled);
         });
         $('tchat-orchestrate-btn')?.addEventListener('contextmenu', (e) => {
             e.preventDefault();

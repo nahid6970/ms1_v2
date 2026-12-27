@@ -5614,6 +5614,8 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["effort"] = str(data["effort"]).lower()
         if "access_mode" in data and str(data["access_mode"]) in ("full", "ask", "read"):
             chat["access_mode"] = str(data["access_mode"])
+        if "orchestrate_enabled" in data:
+            chat["orchestrate_enabled"] = bool(data["orchestrate_enabled"])
         if "enabled_tools" in data and isinstance(data["enabled_tools"], list):
             chat["enabled_tools"] = [str(x) for x in data["enabled_tools"] if isinstance(x, str)]
         if data.get("reset_messages"):
@@ -6070,6 +6072,7 @@ def api_chat_approve():
     run_id = str(data.get("run_id") or "")
     approval_id = str(data.get("approval_id") or "")
     decision = str(data.get("decision") or "deny").lower()
+    comment = str(data.get("comment") or "").strip()
     with _ACTIVE_RUNS_LOCK:
         state = _ACTIVE_RUNS.get(run_id)
         if not state:
@@ -6080,7 +6083,14 @@ def api_chat_approve():
         entry = state["approvals"].get(approval_id)
         if not entry:
             return jsonify({"ok": False, "error": "Approval not found"}), 404
-        entry["decision"] = "allow" if decision == "allow" else "deny"
+        if decision == "allow":
+            entry["decision"] = "allow"
+        elif decision == "comment":
+            entry["decision"] = "comment"
+        else:
+            entry["decision"] = "deny"
+        if comment:
+            entry["comment"] = comment[:4000]
         entry["event"].set()
     return jsonify({"ok": True})
 
@@ -6898,9 +6908,14 @@ def api_chat_stream():
                     ev_wait.wait(timeout=600)
                     with _ACTIVE_RUNS_LOCK:
                         entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
-                    if entry.get("decision") == "allow" and not cancel_event.is_set():
+                    decision = entry.get("decision")
+                    plan_comment = str(entry.get("comment") or "").strip()
+                    if decision in ("allow", "comment") and not cancel_event.is_set():
                         plan_tc["status"] = "done"
-                        plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
+                        if decision == "comment" and plan_comment:
+                            plan_tc["result"] = f"Proceeding with user changes: {plan_comment}"
+                        else:
+                            plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
                         checkpoint(force=True)
                         yield _sse("tool_result", plan_tc)
                     else:
@@ -6920,10 +6935,17 @@ def api_chat_stream():
                     yield _sse("token", {"text": impl_header})
                     yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
 
+                    comment_block = (
+                        f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
+                        if 'plan_comment' in locals() and plan_comment
+                        else ""
+                    )
                     codex_prompt = (
                         "You are the Implementer in a Gemini Scout -> Codex Implementer pipeline.\n"
-                        "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n\n"
-                        f"## Scout Brief\n{scout_brief or '(no brief produced)'}\n\n"
+                        "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
+                        "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
+                        f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
+                        f"{comment_block}\n\n"
                         f"## User Task\n{user_text}"
                     )
                     yield from _run_codex_app_server_turn(
