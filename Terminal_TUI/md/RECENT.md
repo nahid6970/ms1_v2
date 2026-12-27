@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Cache Model Catalogs and Speed Provider Refresh
+- Persisted Codex, Pi, and Kiro model catalogs to `chat_models_cache.json` and seed them at startup; stale data refreshes in a background thread.
+- Reused provider model caches, cached Ollama catalogs per URL, and parallelized required provider lookups to reduce refresh latency.
+- Deferred loading settings model lists until Chat bootstrap or the related dropdown is opened.
+
 ## [2026-12-27] - Prune Excluded Code Merger Directories
 - Skip hidden and pattern-matched directories during recursive Code Merger file discovery so excluded trees are not walked.
 - Fetch selected file contents concurrently when assembling PREP prompts, retaining selection order and skipping failed reads.
