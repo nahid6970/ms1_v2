@@ -34,6 +34,7 @@
         ollamaRunning: null,
         ollamaLocal: true,
         ollamaActionBusy: false,
+        providerSettingsLoaded: false,
         enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true },
         titleModel: '',
         summaryModel: '',
@@ -518,6 +519,13 @@
                 await ensureActiveModelProviderEnabled();
                 if (seq !== modelsLoadSeq) return;
                 renderModelSelect();
+                if (state.providerSettingsLoaded) {
+                    state.titleModels = state.models;
+                    renderTitleModelOptions(state.titleModel);
+                    renderSummaryModelOptions(state.summaryModel);
+                    renderDefaultProviderOptions(state.defaultProvider, state.defaultModel);
+                    updateDefaultProviderUIState();
+                }
             } catch (_) {
                 if (seq === modelsLoadSeq) state.modelsLoadError = true;
             } finally {
@@ -5564,9 +5572,52 @@
         }
     }
 
+    function ensureOllamaProviderCheckbox() {
+        if ($('chat-provider-ollama')) return $('chat-provider-ollama');
+        const kiroInput = $('chat-provider-kiro');
+        if (!kiroInput) return null;
+        const row = kiroInput.closest('label') || kiroInput.parentElement;
+        if (!row || !row.parentNode) return null;
+        const clone = row.cloneNode(true);
+        const input = clone.matches?.('#chat-provider-kiro') ? clone : clone.querySelector('#chat-provider-kiro');
+        if (!input) return null;
+        input.id = 'chat-provider-ollama';
+        input.checked = state.enabledProviders?.ollama !== false;
+        clone.querySelectorAll?.('label[for="chat-provider-kiro"]').forEach(lbl => {
+            lbl.setAttribute('for', 'chat-provider-ollama');
+        });
+        const textNodes = [];
+        const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+            if (node.nodeValue && node.nodeValue.trim()) textNodes.push(node);
+        }
+        let replaced = false;
+        if (textNodes.length === 1 && /kiro/i.test(textNodes[0].nodeValue)) {
+            textNodes[0].nodeValue = ' Ollama · Local models';
+            replaced = true;
+        } else {
+            for (const tn of textNodes) {
+                if (/kiro cli acp/i.test(tn.nodeValue)) {
+                    tn.nodeValue = tn.nodeValue.replace(/Kiro CLI ACP v\d+/i, 'Local models');
+                    replaced = true;
+                } else if (/kiro/i.test(tn.nodeValue)) {
+                    tn.nodeValue = tn.nodeValue.replace(/Kiro/gi, 'Ollama');
+                    replaced = true;
+                }
+            }
+        }
+        if (!replaced) {
+            clone.appendChild(document.createTextNode(' Ollama · Local models'));
+        }
+        row.parentNode.insertBefore(clone, row.nextSibling);
+        return input;
+    }
+
     function bindEvents() {
+        ensureOllamaProviderCheckbox();
         loadProviderSettings();
-        ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
+        ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
         });
         $('chat-inherit-model')?.addEventListener('change', () => saveInheritModelSetting());
@@ -6135,10 +6186,11 @@
 
     async function loadProviderSettings() {
         try {
+            ensureOllamaProviderCheckbox();
             const res = await fetch('/api/chat/config', { cache: 'no-store' });
             const data = await res.json();
             const enabled = data.config?.enabled_providers || {};
-            ['gemini', 'codex', 'pi', 'kiro'].forEach(provider => {
+            ['gemini', 'codex', 'pi', 'kiro', 'ollama'].forEach(provider => {
                 const input = $(`chat-provider-${provider}`);
                 if (input) input.checked = enabled[provider] !== false;
             });
@@ -6167,6 +6219,7 @@
             if (modelRes.ok) {
                 const modelData = await modelRes.json();
                 state.titleModels = modelData.models || [];
+                state.providerSettingsLoaded = true;
                 renderTitleModelOptions(state.titleModel);
                 renderSummaryModelOptions(state.summaryModel);
                 renderDefaultProviderOptions(state.defaultProvider, state.defaultModel);
@@ -6223,7 +6276,8 @@
         const providerNames = { gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama' };
         const providers = [...new Set(models.map(model => String(model.provider || providerForModelId(model.val))))];
         
-        // Set provider dropdown
+        // Rebuild and set provider dropdown so dynamic providers like Ollama appear
+        providerSelect.innerHTML = providers.map(provider => `<option value="${escHtml(provider)}">${escHtml(providerNames[provider] || cap(provider))}</option>`).join('');
         let selectedProvider = preferredProvider || state.defaultProvider || 'gemini';
         if (!providers.includes(selectedProvider) && providers.length) selectedProvider = providers[0];
         providerSelect.value = selectedProvider;
