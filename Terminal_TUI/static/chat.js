@@ -3574,6 +3574,8 @@
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {
         const run = getActiveRun(project, chatId);
         if (!run) return;
+        run.stopping = true;
+        if (run.liveAssistant) run.liveAssistant.stopped = true;
         for (const tc of (run.liveAssistant?.tool_calls || [])) {
             if (tc && (tc.status === 'running' || tc.status === 'waiting_approval')) {
                 tc.status = 'interrupted';
@@ -3747,12 +3749,14 @@
                 state.serverRuns = (state.serverRuns || []).filter(
                     r => !(String(r.project).toLowerCase() === String(runProject).toLowerCase() && r.chat_id === runChatId)
                 );
+                recordLocalFinishedRun(runState, liveAssistant);
+                _runningPollSeq += 1;
                 if (isRunChatVisible()) {
                     updateComposerMeta();
                     renderActiveChat(true);
                 }
                 updateRunningAgentsUI();
-                pollRunningAgents();
+                pollRunningAgents(true);
                 notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
                 await refreshRunningChat(false);
                 if (isRunChatVisible()) renderActiveChat(true);
@@ -4011,12 +4015,14 @@
             state.serverRuns = (state.serverRuns || []).filter(
                 r => !(String(r.project).toLowerCase() === String(runProject).toLowerCase() && r.chat_id === runChatId)
             );
+            recordLocalFinishedRun(runState, liveAssistant);
+            _runningPollSeq += 1;
             if (isRunChatVisible()) {
                 updateComposerMeta();
                 renderActiveChat(true);
             }
             updateRunningAgentsUI();
-            pollRunningAgents();
+            pollRunningAgents(true);
             notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
             await refreshRunningChat(false);
             if (isRunChatVisible()) renderActiveChat(true);
@@ -4802,6 +4808,41 @@
         return list;
     }
 
+    function recordLocalFinishedRun(runState, liveAssistant) {
+        if (!runState || !runState.project || !runState.chatId) return;
+        const status = liveAssistant?.error
+            ? 'error'
+            : ((runState.stopping || liveAssistant?.stopped) ? 'stopped' : 'completed');
+        const label = status === 'completed' ? 'Completed' : (status === 'stopped' ? 'Stopped' : 'Failed');
+        const runId = runState.runId || '';
+        const elapsedMs = (typeof liveAssistant?.elapsed_ms === 'number' && liveAssistant.elapsed_ms > 0)
+            ? liveAssistant.elapsed_ms
+            : (runState.startedAtMs ? Math.max(0, Date.now() - runState.startedAtMs) : 0);
+        const entry = {
+            run_id: runId || `local_${Date.now()}_${runState.chatId}`,
+            project: runState.project,
+            chat_id: runState.chatId,
+            assistant_id: liveAssistant?.id || runState.assistantId || '',
+            title: runState.title || 'New chat',
+            model: liveAssistant?.model || runState.model || '',
+            provider: liveAssistant?.provider || runState.provider || providerForModelId(runState.model || ''),
+            status,
+            status_text: label,
+            elapsed_ms: Math.round(elapsedMs),
+            finished_at: Date.now() / 1000,
+            error: String(liveAssistant?.error || '').slice(0, 200),
+            _localPending: !runId,
+        };
+        const list = (state.recentRuns || []).filter(r => {
+            if (!r) return false;
+            if (runId && r.run_id === runId) return false;
+            if (r._localPending && String(r.project).toLowerCase() === String(entry.project).toLowerCase() && r.chat_id === entry.chat_id) return false;
+            return true;
+        });
+        list.unshift(entry);
+        state.recentRuns = list;
+    }
+
     async function dismissRecentRun(runId, ev) {
         if (ev) ev.stopPropagation();
         if (!runId) return;
@@ -4809,6 +4850,7 @@
         state.recentRuns = (state.recentRuns || []).filter(r => r && r.run_id !== runId);
         updateRunningAgentsUI();
         if (state.open && state.project) renderThreadList();
+        if (String(runId).startsWith('local_')) return;
         try {
             const res = await fetch(`/api/chat/runs/recent/${encodeURIComponent(runId)}`, { method: 'DELETE' });
             if (res.ok) {
@@ -5123,9 +5165,17 @@
             .map(r => `R:${r.chat_id}:${r.run_id}:${r.status || 'completed'}`);
         const nextIdsKey = [...activePart, ...recentPart].sort().join('|');
         if (nextIdsKey !== state.lastRunningIdsKey) {
-            state.lastRunningIdsKey = nextIdsKey;
-            if (state.open && state.project && !areRendersSuppressed()) {
-                renderThreadList();
+            if (state.open && state.project) {
+                if (areRendersSuppressed()) {
+                    setTimeout(() => {
+                        if (state.open && state.project) updateRunningAgentsUI();
+                    }, 350);
+                } else {
+                    state.lastRunningIdsKey = nextIdsKey;
+                    renderThreadList();
+                }
+            } else {
+                state.lastRunningIdsKey = nextIdsKey;
             }
         }
     }
@@ -5175,25 +5225,30 @@
             r => !(String(r.project).toLowerCase() === String(run.project).toLowerCase() && r.chat_id === run.chat_id)
         );
         updateRunningAgentsUI();
-        setTimeout(pollRunningAgents, 400);
+        pollRunningAgents(true);
     }
 
     let _runningPollInFlight = false;
+    let _runningPollQueued = false;
     let _runningPollSeq = 0;
     function scheduleRunningAgentsPoll() {
         clearTimeout(state.runningPollTimer);
         const hasRuns = getMergedRunningAgents().length > 0;
-        const delay = state.runningPopoverOpen ? 1500 : (hasRuns ? 2500 : 5000);
+        const delay = state.runningPopoverOpen ? 1000 : (hasRuns ? 1200 : 5000);
         state.runningPollTimer = setTimeout(pollRunningAgents, delay);
     }
 
-    async function pollRunningAgents() {
-        if (_runningPollInFlight) return;
-        if (document.hidden) {
+    async function pollRunningAgents(force = false) {
+        if (_runningPollInFlight) {
+            if (force) _runningPollQueued = true;
+            return;
+        }
+        if (document.hidden && !force) {
             scheduleRunningAgentsPoll();
             return;
         }
         _runningPollInFlight = true;
+        _runningPollQueued = false;
         const seq = ++_runningPollSeq;
         const ac = new AbortController();
         const timeoutId = setTimeout(() => ac.abort(), 8000);
@@ -5210,7 +5265,12 @@
         } finally {
             clearTimeout(timeoutId);
             _runningPollInFlight = false;
-            scheduleRunningAgentsPoll();
+            if (_runningPollQueued) {
+                _runningPollQueued = false;
+                pollRunningAgents(true);
+            } else {
+                scheduleRunningAgentsPoll();
+            }
         }
     }
 
