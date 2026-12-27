@@ -455,3 +455,5 @@ pm install before using dictation.
 - **Open project chat folder:** A chat toolbar action opens the active project's conversation storage folder in the system file manager and selects the current thread JSON when available.
 
 - **Chat thread trash:** Deleting a thread moves it to a per-project Trash drawer, where it can be restored or permanently deleted. The drawer loads trashed threads only when opened, and offers an empty-trash action for permanent removal of all items.
+
+- **Cross-workspace active chat runs:** A runs endpoint exposes currently active chat responses across projects with their project, thread, provider/model, status, start time, and pending approval count. Runs awaiting approval are listed first, followed by other runs in start order.
