@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Add Iterative Plan Revision to Orchestration
+- Plan approval feedback now offers two choices: **New Plan** sends feedback back to the read-only Gemini Scout for a revised brief, while **Implement** forwards feedback to Codex and proceeds.
+- Replanning can repeat up to five times; denying approval or reaching the limit skips implementation and automatic review.
+
 ## [2026-12-28] - Add Plan Feedback and Per-Chat Orchestration
 - Plan approval now offers a Comment action; submitted feedback is passed to the Codex implementer along with the Scout Brief, while Allow proceeds unchanged and Deny skips implementation.
 - Orchestration enablement is now stored per chat and restored when reopening that chat, instead of using a browser-wide local-storage toggle.
