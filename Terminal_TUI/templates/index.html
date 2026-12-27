@@ -9430,25 +9430,27 @@ npm run build:app</pre>
                     })) : []),
                 ];
                 const selectedId = getSelectedCodexUsageAccount();
-
-                const results = await Promise.all(accounts.map(async account => {
-                    try {
-                        const query = new URLSearchParams({ cacheSeconds: String(getUsageServerCacheSeconds()) });
-                        if (account.id) query.set('accountId', account.id);
-                        const response = await fetch(`/api/codex/limits?${query}`);
-                        const data = await response.json();
-                        if (!response.ok) throw new Error(data.error || 'Could not load usage.');
-                        return { account, data };
-                    } catch (error) {
-                        return { account, error: String(error.message || error) };
-                    }
-                }));
                 if (generation !== codexUsageComparisonGeneration || !modal.classList.contains('show')) return;
 
-                results.forEach(({ account, data, error }) => {
+                if (!accounts.length) {
+                    const row = document.createElement('tr');
+                    const cell = document.createElement('td');
+                    cell.colSpan = 3;
+                    cell.style.cssText = 'padding:12px 4px;color:var(--text-muted);';
+                    cell.textContent = 'No Codex profiles found.';
+                    row.appendChild(cell);
+                    rows.appendChild(row);
+                    status.textContent = '0 profiles.';
+                    return;
+                }
+
+                const buildRowShell = (account) => {
+                    const accountLabel = account.id === '' ? 'Default' : account.name;
+                    const isActive = account.id === selectedId;
                     const row = document.createElement('tr');
                     row.id = `codex-comparison-row-${account.id || 'default'}`;
                     row.style.borderBottom = '1px solid var(--border-color)';
+
                     const accountCell = document.createElement('td');
                     const quotaCell = document.createElement('td');
                     const useCell = document.createElement('td');
@@ -9461,15 +9463,11 @@ npm run build:app</pre>
                     useCell.style.textAlign = 'center';
                     useCell.style.verticalAlign = 'middle';
 
-                    // Account label
-                    const isActive = account.id === selectedId;
-                    const email = data?.accountEmail;
-                    const accountLabel = account.id === '' ? 'Default' : account.name;
                     const accountInfo = document.createElement('div');
                     accountInfo.style.cssText = 'display:flex;align-items:center;gap:6px;';
                     const nameEl = document.createElement('div');
                     nameEl.style.cssText = 'font-weight:600;color:var(--text-primary);';
-                    nameEl.textContent = email ? `${accountLabel} · ${email}` : accountLabel;
+                    nameEl.textContent = accountLabel;
                     accountInfo.appendChild(nameEl);
                     const copyBtn = document.createElement('button');
                     copyBtn.type = 'button';
@@ -9494,17 +9492,13 @@ npm run build:app</pre>
                     };
                     accountInfo.appendChild(copyBtn);
                     accountCell.appendChild(accountInfo);
-                    if (error) {
-                        accountCell.title = error;
-                        renderQuotaCell(quotaCell, [], 'Unavailable', account);
-                    } else if (!data?.available) {
-                        accountCell.title = data?.error || 'Quota unavailable';
-                        renderQuotaCell(quotaCell, [], data?.error ? 'Not signed in' : '—', account);
-                    } else {
-                        const windows = Array.isArray(data.windows) ? data.windows : [];
-                        const displayedWindow = windows.slice(0, 1);
-                        renderQuotaCell(quotaCell, displayedWindow, '—', account);
-                    }
+
+                    const loadingNote = document.createElement('span');
+                    loadingNote.textContent = 'Loading…';
+                    loadingNote.style.cssText = 'color:var(--text-muted);font-size:.72rem;';
+                    quotaCell.appendChild(loadingNote);
+
+                    let currentEmail = '';
 
                     // Use button / active indicator
                     const useBtn = document.createElement('button');
@@ -9526,26 +9520,25 @@ npm run build:app</pre>
                             closeCodexUsageComparison();
                         };
                     }
-                    
+
                     // AI Studio button (opens Google AI Studio in incognito with email if available)
                     const studioBtn = document.createElement('button');
                     studioBtn.type = 'button';
                     studioBtn.id = `codex-comparison-studio-${account.id || 'default'}`;
                     studioBtn.dataset.testid = 'codex-comparison-studio';
-                    studioBtn.title = email ? `Open AI Studio login with ${email}` : 'Open AI Studio';
-                    studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio');
+                    studioBtn.title = 'Open AI Studio';
+                    studioBtn.setAttribute('aria-label', 'Open Google AI Studio');
                     studioBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 938 757"><defs><linearGradient id="upper" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#08b96b"/><stop offset="34%" stop-color="#08b96b"/><stop offset="57%" stop-color="#168ed9"/><stop offset="100%" stop-color="#3182f6"/></linearGradient><radialGradient id="upperGlow" cx="59%" cy="95%" r="48%"><stop offset="0%" stop-color="#b8d938" stop-opacity=".72"/><stop offset="55%" stop-color="#15b994" stop-opacity=".25"/><stop offset="100%" stop-color="#15b994" stop-opacity="0"/></radialGradient><linearGradient id="lower" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#3282f6"/><stop offset="43%" stop-color="#3282f6"/><stop offset="68%" stop-color="#f4bc12"/><stop offset="100%" stop-color="#f0444b"/></linearGradient><radialGradient id="lowerGlow" cx="61%" cy="60%" r="47%"><stop offset="0%" stop-color="#ffc20c" stop-opacity=".75"/><stop offset="56%" stop-color="#a3a94d" stop-opacity=".26"/><stop offset="100%" stop-color="#3282f6" stop-opacity="0"/></radialGradient><clipPath id="upperClip"><path d="M315 58H727C772 58 807 93 807 138c0 31-18 57-44 71L379 401c-20 12-42 19-64 19-99 0-179-80-179-179S216 58 315 58Z"/></clipPath><clipPath id="lowerClip"><path d="M217 723c-45 0-80-35-80-80 0-32 18-58 46-73l367-193c24-12 49-16 73-16 101 0 184 82 184 183S724 723 623 723H217Z"/></clipPath></defs><g clip-path="url(#upperClip)"><rect x="130" y="50" width="700" height="390" fill="url(#upper)"/><rect x="130" y="50" width="700" height="390" fill="url(#upperGlow)"/></g><g clip-path="url(#lowerClip)"><rect x="125" y="350" width="700" height="390" fill="url(#lower)"/><rect x="125" y="350" width="700" height="390" fill="url(#lowerGlow)"/></g></svg>';
                     studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;';
                     studioBtn.onmouseenter = () => { studioBtn.style.borderColor = '#a855f7'; studioBtn.style.color = '#a855f7'; };
                     studioBtn.onmouseleave = () => { studioBtn.style.borderColor = 'var(--border-color)'; studioBtn.style.color = 'var(--text-secondary)'; };
                     studioBtn.onclick = async () => {
-                        // Build URL to Google account selection with email pre-filled, then continue to AI Studio
                         const continueUrl = encodeURIComponent('https://aistudio.google.com/');
-                        const loginUrl = email
-                            ? `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(email)}&continue=${continueUrl}`
+                        const loginUrl = currentEmail
+                            ? `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(currentEmail)}&continue=${continueUrl}`
                             : `https://accounts.google.com/AccountChooser?continue=${continueUrl}`;
                         const incognitoCmd = `start chrome --incognito "${loginUrl}"`;
-                        
+
                         try {
                             const response = await fetch('/api/open-external-command', {
                                 method: 'POST',
@@ -9560,7 +9553,7 @@ npm run build:app</pre>
                             console.error('Error opening AI Studio:', error);
                         }
                     };
-                    
+
                     // Codex login button (starts Codex OAuth login and opens Chrome incognito)
                     const codexBtn = document.createElement('button');
                     codexBtn.type = 'button';
@@ -9590,7 +9583,7 @@ npm run build:app</pre>
                             status.textContent = `Error starting codex login: ${error.message || error}`;
                         }
                     };
-                    
+
                     const buttonContainer = document.createElement('div');
                     buttonContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;';
                     buttonContainer.appendChild(useBtn);
@@ -9600,18 +9593,55 @@ npm run build:app</pre>
 
                     row.append(accountCell, quotaCell, useCell);
                     rows.appendChild(row);
-                });
 
-                if (!results.length) {
-                    const row = document.createElement('tr');
-                    const cell = document.createElement('td');
-                    cell.colSpan = 3;
-                    cell.style.cssText = 'padding:12px 4px;color:var(--text-muted);';
-                    cell.textContent = 'No Codex profiles found.';
-                    row.appendChild(cell);
-                    rows.appendChild(row);
-                }
-                status.textContent = `${results.length} profile${results.length === 1 ? '' : 's'}. Click Use to switch the active account.`;
+                    return {
+                        applyResult(data, error) {
+                            const email = data?.accountEmail || '';
+                            currentEmail = email;
+                            nameEl.textContent = email ? `${accountLabel} · ${email}` : accountLabel;
+                            studioBtn.title = email ? `Open AI Studio login with ${email}` : 'Open AI Studio';
+                            studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio');
+                            quotaCell.replaceChildren();
+                            if (error) {
+                                accountCell.title = error;
+                                renderQuotaCell(quotaCell, [], 'Unavailable', account);
+                            } else if (!data?.available) {
+                                accountCell.title = data?.error || 'Quota unavailable';
+                                renderQuotaCell(quotaCell, [], data?.error ? 'Not signed in' : '—', account);
+                            } else {
+                                accountCell.title = '';
+                                const windows = Array.isArray(data.windows) ? data.windows : [];
+                                const displayedWindow = windows.slice(0, 1);
+                                renderQuotaCell(quotaCell, displayedWindow, '—', account);
+                            }
+                        },
+                    };
+                };
+
+                const rowControllers = accounts.map(account => buildRowShell(account));
+                let loadedCount = 0;
+                status.textContent = `Loading 0/${accounts.length} profiles…`;
+
+                await Promise.all(accounts.map(async (account, index) => {
+                    try {
+                        const query = new URLSearchParams({ cacheSeconds: String(getUsageServerCacheSeconds()) });
+                        if (account.id) query.set('accountId', account.id);
+                        const response = await fetch(`/api/codex/limits?${query}`);
+                        const data = await response.json();
+                        if (!response.ok) throw new Error(data.error || 'Could not load usage.');
+                        if (generation !== codexUsageComparisonGeneration || !modal.classList.contains('show')) return;
+                        rowControllers[index].applyResult(data, null);
+                    } catch (error) {
+                        if (generation !== codexUsageComparisonGeneration || !modal.classList.contains('show')) return;
+                        rowControllers[index].applyResult(null, String(error.message || error));
+                    }
+                    loadedCount += 1;
+                    if (loadedCount < accounts.length) {
+                        status.textContent = `Loading ${loadedCount}/${accounts.length} profiles…`;
+                    } else {
+                        status.textContent = `${accounts.length} profile${accounts.length === 1 ? '' : 's'}. Click Use to switch the active account.`;
+                    }
+                }));
             } catch (error) {
                 if (generation !== codexUsageComparisonGeneration || !modal.classList.contains('show')) return;
                 status.textContent = String(error.message || error);
