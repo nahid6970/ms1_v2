@@ -4437,6 +4437,153 @@ button.tchat-thread-running-icon.error:hover {
     }
 }
 
+/* Ollama loaded-in-memory indicator & eject controls */
+.tchat-mp-loaded-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    margin-bottom: 6px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.09);
+    border: 1px solid rgba(52, 211, 153, 0.26);
+    font-size: 0.7rem;
+    color: #a7f3d0;
+    flex-shrink: 0;
+}
+
+.tchat-mp-loaded-bar[hidden] {
+    display: none !important;
+}
+
+.tchat-mp-loaded-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tchat-mp-loaded-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 7px rgba(52, 211, 153, 0.75);
+    flex-shrink: 0;
+}
+
+.tchat-mp-eject-all-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(251, 146, 60, 0.42);
+    background: rgba(249, 115, 22, 0.14);
+    color: #fed7aa;
+    font-family: inherit;
+    font-size: 0.67rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.tchat-mp-eject-all-btn svg {
+    width: 11px;
+    height: 11px;
+    display: block;
+    pointer-events: none;
+}
+
+.tchat-mp-eject-all-btn:hover {
+    background: rgba(249, 115, 22, 0.28);
+    border-color: rgba(253, 186, 116, 0.75);
+    color: #fff7ed;
+}
+
+.tchat-mp-eject-all-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.tchat-mp-eject-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid rgba(251, 146, 60, 0.34);
+    background: rgba(249, 115, 22, 0.12);
+    color: #fdba74;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.tchat-mp-eject-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+    pointer-events: none;
+}
+
+.tchat-mp-eject-btn:hover {
+    background: rgba(249, 115, 22, 0.3);
+    border-color: rgba(253, 186, 116, 0.78);
+    color: #fff7ed;
+}
+
+.tchat-mp-eject-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.tchat-ollama-eject-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid rgba(251, 146, 60, 0.36);
+    background: rgba(249, 115, 22, 0.12);
+    color: #fdba74;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.tchat-ollama-eject-btn[hidden] {
+    display: none !important;
+}
+
+.tchat-ollama-eject-btn svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+    pointer-events: none;
+}
+
+.tchat-ollama-eject-btn:hover {
+    background: rgba(249, 115, 22, 0.28);
+    border-color: rgba(253, 186, 116, 0.75);
+    color: #fff7ed;
+}
+
+.tchat-ollama-eject-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
 .tchat-running-section-head {
     display: flex;
     align-items: center;

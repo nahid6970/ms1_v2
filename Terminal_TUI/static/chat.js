@@ -30,6 +30,7 @@
         piModels: [],
         kiroModels: [],
         ollamaModels: [],
+        ollamaLoaded: [],
         enabledProviders: { gemini: true, codex: true, pi: true, kiro: true, ollama: true },
         titleModel: '',
         summaryModel: '',
@@ -110,6 +111,7 @@
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
     const THREAD_REF_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
     const PASTE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>`;
+    const EJECT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5.2 5.4 14h13.2L12 5.2zM5 17.5h14v2H5v-2z"/></svg>`;
     const THREAD_COPY_STORAGE_KEY = 'tui-chat-copied-thread';
     const THREAD_REF_PATTERN = /tui-thread:\/\/([^/\s\]]+)\/([A-Za-z0-9_-]{4,80})/g;
 
@@ -502,6 +504,7 @@
                 state.piModels = data.pi || [];
                 state.kiroModels = data.kiro || [];
                 state.ollamaModels = data.ollama || [];
+                if (Array.isArray(data.ollama_loaded)) state.ollamaLoaded = data.ollama_loaded;
                 state.models = data.models || [];
                 state.enabledProviders = data.enabled_providers || state.enabledProviders;
                 state.modelsLoadError = false;
@@ -1892,6 +1895,77 @@
         menu.style.top = top + 'px';
     }
 
+    function getOllamaLoadedEntry(modelValOrId) {
+        if (!modelValOrId) return null;
+        const raw = String(modelValOrId).replace(/^ollama:/i, '').trim().toLowerCase();
+        if (!raw) return null;
+        const list = Array.isArray(state.ollamaLoaded) ? state.ollamaLoaded : [];
+        return list.find(item => {
+            const name = String(item?.name || '').trim().toLowerCase();
+            return name === raw || (!raw.includes(':') && name === `${raw}:latest`);
+        }) || null;
+    }
+
+    function syncComposerEjectButton() {
+        const btn = $('tchat-ollama-eject-btn');
+        if (!btn) return;
+        const selectedModel = state.activeChat?.model || state.selectedModel || '';
+        const isOllama = providerForModelId(selectedModel) === 'ollama';
+        const loaded = isOllama ? getOllamaLoadedEntry(selectedModel) : null;
+        btn.hidden = !loaded;
+        if (loaded) {
+            const mem = loaded.size_vram || loaded.size || '';
+            btn.title = `Eject ${loaded.name} from memory${mem ? ` (${mem})` : ''}`;
+            btn.setAttribute('aria-label', btn.title);
+        }
+    }
+
+    async function refreshOllamaLoaded() {
+        if (state.enabledProviders?.ollama === false) return;
+        try {
+            const res = await fetch('/api/chat/ollama/loaded', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data.loaded)) {
+                state.ollamaLoaded = data.loaded;
+                syncComposerEjectButton();
+                refreshOpenModelPicker();
+            }
+        } catch (_) {}
+    }
+
+    async function ejectOllamaModel(modelValOrAll, ev) {
+        if (ev) ev.stopPropagation();
+        const btn = ev?.currentTarget;
+        if (btn?.disabled) return;
+        const isAll = modelValOrAll === 'all';
+        const payload = isAll ? { all: true } : { model: String(modelValOrAll || '') };
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch('/api/chat/ollama/eject', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not eject Ollama model');
+            if (Array.isArray(data.loaded)) state.ollamaLoaded = data.loaded;
+            syncComposerEjectButton();
+            refreshOpenModelPicker();
+            const ejected = Array.isArray(data.ejected) ? data.ejected : [];
+            if (isAll) {
+                showChatToast(ejected.length ? `Ejected ${ejected.length} Ollama model${ejected.length === 1 ? '' : 's'}` : 'No Ollama models loaded');
+            } else {
+                const label = ejected[0] || String(modelValOrAll || '').replace(/^ollama:/i, '');
+                showChatToast(`Ejected ${label} from memory`);
+            }
+        } catch (err) {
+            showChatToast(err.message || 'Could not eject Ollama model');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     function openModelDropdown(anchor) {
         if (state.openDropdown === 'model') { closeDropdown(); return; }
         suppressRendersBriefly(300); // pause renders during dropdown interaction
@@ -1903,6 +1977,8 @@
         renderModelPickerMenu(anchor, { preserveFocus: false });
         if (!state.models.length && !state.modelsLoading) {
             loadModels(false);
+        } else {
+            refreshOllamaLoaded();
         }
     }
 
@@ -1970,15 +2046,36 @@
         searchInput.value = prevQuery;
         searchWrap.appendChild(searchInput);
 
+        const loadedBar = document.createElement('div');
+        loadedBar.className = 'tchat-mp-loaded-bar';
+        loadedBar.hidden = true;
         const listEl = document.createElement('div');
         listEl.className = 'tchat-mp-list';
         main.appendChild(searchWrap);
+        main.appendChild(loadedBar);
         main.appendChild(listEl);
         menu.appendChild(rail);
         menu.appendChild(main);
 
         const renderList = () => {
             const q = searchInput.value.trim().toLowerCase();
+            const loadedList = Array.isArray(state.ollamaLoaded) ? state.ollamaLoaded : [];
+            if (state.mpTab === 'ollama' && !q && loadedList.length > 0) {
+                const memSummary = loadedList.length === 1
+                    ? (loadedList[0].size_vram || loadedList[0].size || '')
+                    : '';
+                loadedBar.hidden = false;
+                loadedBar.innerHTML = `
+                    <span class="tchat-mp-loaded-summary">
+                        <span class="tchat-mp-loaded-dot" aria-hidden="true"></span>
+                        <span>${loadedList.length} loaded in memory${memSummary ? ` · ${escHtml(memSummary)}` : ''}</span>
+                    </span>
+                    <button type="button" class="tchat-mp-eject-all-btn" title="Unload all Ollama models from RAM/VRAM">${EJECT_ICON_SVG}<span>Eject all</span></button>`;
+                loadedBar.querySelector('.tchat-mp-eject-all-btn')?.addEventListener('click', (e) => ejectOllamaModel('all', e));
+            } else {
+                loadedBar.hidden = true;
+                loadedBar.innerHTML = '';
+            }
             let pool;
             if (q) pool = state.models;
             else if (state.mpTab === 'fav') pool = getFavModelList();
@@ -2027,17 +2124,26 @@
                 const pBadge = m.provider === 'ollama'
                     ? (m.parameter_size || m.size || providerBadgeText(m.provider))
                     : providerBadgeText(m.provider);
+                const loadedEntry = m.provider === 'ollama' ? getOllamaLoadedEntry(m.val) : null;
+                const loadedMem = loadedEntry ? (loadedEntry.size_vram || loadedEntry.size || '') : '';
                 const shortcut = idx < 9 ? `<span class="tchat-mp-kbd">Ctrl+${idx + 1}</span>` : '';
                 row.innerHTML = `
                     ${canReorderFavs ? '<span class="tchat-mp-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">⠿</span>' : ''}
                     <span class="tchat-mp-item-icon">${providerIconHtml(m.provider)}</span>
                     <span class="tchat-mp-item-name" title="${escHtml(m.val)}">${escHtml(cleanModelDisplayName(m))}</span>
+                    ${loadedEntry ? `<span class="tchat-mp-loaded-dot" title="Loaded in memory${loadedMem ? ` (${escHtml(loadedMem)})` : ''}" aria-label="Loaded in memory"></span>` : ''}
                     ${isCurrent ? '<span class="tchat-mp-item-check" title="Selected">✓</span>' : ''}
                     ${pBadge ? `<span class="tchat-mp-item-provider">${escHtml(pBadge)}</span>` : ''}
+                    ${loadedEntry ? `<button type="button" class="tchat-mp-eject-btn" title="Eject ${escHtml(cleanModelDisplayName(m))} from memory${loadedMem ? ` (${escHtml(loadedMem)})` : ''}" aria-label="Eject ${escHtml(cleanModelDisplayName(m))}">${EJECT_ICON_SVG}</button>` : ''}
                     <button type="button" class="tchat-mp-star-btn ${isFav ? 'fav' : ''}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">${isFav ? PROVIDER_ICONS.starFilled : PROVIDER_ICONS.starOutline}</button>
                     ${shortcut}
                 `;
                 row.addEventListener('click', (e) => {
+                    const ejectBtn = e.target.closest('.tchat-mp-eject-btn');
+                    if (ejectBtn) {
+                        ejectOllamaModel(m.val, { stopPropagation: () => e.stopPropagation(), currentTarget: ejectBtn });
+                        return;
+                    }
                     if (e.target.closest('.tchat-mp-star-btn')) {
                         e.stopPropagation();
                         toggleFavModel(m.val);
@@ -2282,6 +2388,7 @@
                 ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
                 : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
         }
+        syncComposerEjectButton();
     }
 
     function toolStatusIconSvg(status) {
@@ -3772,6 +3879,7 @@
                 if (isRunChatVisible()) renderActiveChat(true);
                 refreshThreadListOnly();
                 loadUsage();
+                if (runState.provider === 'ollama') refreshOllamaLoaded();
             }
         })();
     }
@@ -4038,6 +4146,7 @@
             if (isRunChatVisible()) renderActiveChat(true);
             refreshThreadListOnly();
             loadUsage();
+            if (runState.provider === 'ollama') refreshOllamaLoaded();
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
             const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId);
             if (nextIdx >= 0 && runProject === state.project && runChatId === state.activeChat?.id) {
@@ -5320,6 +5429,26 @@
             footerLeft.insertBefore(btn, attachBtn.nextSibling);
         } else {
             footerLeft.appendChild(btn);
+        }
+
+        const modelBtn = $('tchat-model-btn');
+        if (modelBtn && modelBtn.parentNode && !$('tchat-ollama-eject-btn')) {
+            const ejectBtn = document.createElement('button');
+            ejectBtn.type = 'button';
+            ejectBtn.id = 'tchat-ollama-eject-btn';
+            ejectBtn.className = 'tchat-ollama-eject-btn';
+            ejectBtn.hidden = true;
+            ejectBtn.title = 'Eject Ollama model from memory';
+            ejectBtn.setAttribute('aria-label', 'Eject Ollama model from memory');
+            ejectBtn.innerHTML = EJECT_ICON_SVG;
+            ejectBtn.addEventListener('click', (e) => {
+                const selectedModel = state.activeChat?.model || state.selectedModel || '';
+                if (providerForModelId(selectedModel) === 'ollama') {
+                    ejectOllamaModel(selectedModel, e);
+                }
+            });
+            modelBtn.parentNode.insertBefore(ejectBtn, modelBtn.nextSibling);
+            syncComposerEjectButton();
         }
     }
 

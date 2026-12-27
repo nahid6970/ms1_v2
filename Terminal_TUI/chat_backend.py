@@ -1443,6 +1443,51 @@ def _list_ollama_models(force: bool = False) -> List[Dict[str, Any]]:
         return []
 
 
+def _list_ollama_loaded_models() -> List[Dict[str, Any]]:
+    """Query models currently loaded in memory/VRAM via Ollama's GET /api/ps."""
+    base_url = _ollama_base_url()
+    try:
+        resp = requests.get(f"{base_url}/api/ps", timeout=2.0)
+        if not resp.ok:
+            return []
+        payload = resp.json() or {}
+        raw_models = payload.get("models") if isinstance(payload, dict) else []
+        out: List[Dict[str, Any]] = []
+        for m in raw_models or []:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("model") or "").strip()
+            if not name:
+                continue
+            out.append({
+                "name": name,
+                "val": f"ollama:{name}",
+                "size": _format_bytes_compact(m.get("size")),
+                "size_vram": _format_bytes_compact(m.get("size_vram")),
+                "expires_at": str(m.get("expires_at") or ""),
+            })
+        return out
+    except Exception:
+        return []
+
+
+def _unload_ollama_model(model_name: str) -> None:
+    """Ask Ollama to immediately unload a model from memory/VRAM using keep_alive=0."""
+    base_url = _ollama_base_url()
+    resp = requests.post(
+        f"{base_url}/api/chat",
+        json={"model": model_name, "messages": [], "keep_alive": 0},
+        timeout=15,
+    )
+    if not resp.ok:
+        detail = resp.text[:400]
+        try:
+            detail = str((resp.json() or {}).get("error") or detail)
+        except Exception:
+            pass
+        raise RuntimeError(f"Ollama HTTP {resp.status_code}: {detail}")
+
+
 def _schema_to_json_schema(schema: Any) -> Any:
     """Convert Gemini uppercase schema types (OBJECT/STRING/...) to standard JSON Schema."""
     if isinstance(schema, dict):
@@ -4321,6 +4366,7 @@ def api_chat_models():
     pi_models = provider_results["pi"]
     kiro_models = provider_results["kiro"]
     ollama_models = provider_results["ollama"]
+    ollama_loaded = _list_ollama_loaded_models() if enabled["ollama"] else []
     return jsonify({
         "models": gemini_models + codex_models + pi_models + kiro_models + ollama_models,
         "gemini": gemini_models,
@@ -4328,12 +4374,63 @@ def api_chat_models():
         "pi": pi_models,
         "kiro": kiro_models,
         "ollama": ollama_models,
+        "ollama_loaded": ollama_loaded,
         "enabled_providers": enabled,
         "codex_source": "app-server",
         "pi_source": "pi-cli",
         "kiro_source": "kiro-acp",
         "ollama_source": "ollama-local",
     })
+
+
+@chat_bp.route("/api/chat/ollama/loaded", methods=["GET"])
+def api_chat_ollama_loaded():
+    return jsonify({
+        "loaded": _list_ollama_loaded_models(),
+        "url": _ollama_base_url(),
+    })
+
+
+@chat_bp.route("/api/chat/ollama/eject", methods=["POST"])
+def api_chat_ollama_eject():
+    """Unload one Ollama model (or all loaded models) from RAM/VRAM."""
+    data = request.get_json(silent=True) or {}
+    eject_all = bool(data.get("all"))
+    raw_model = str(data.get("model") or "").strip()
+    if raw_model.lower().startswith("ollama:"):
+        raw_model = raw_model[7:].strip()
+
+    try:
+        targets: List[str] = []
+        if eject_all or raw_model.lower() == "all":
+            targets = [m["name"] for m in _list_ollama_loaded_models()]
+        elif raw_model:
+            targets = [raw_model]
+        else:
+            return jsonify({"error": "Specify an Ollama model name or set all=true."}), 400
+
+        ejected: List[str] = []
+        errors: List[str] = []
+        for target in targets:
+            try:
+                _unload_ollama_model(target)
+                ejected.append(target)
+            except Exception as exc:
+                errors.append(f"{target}: {exc}")
+
+        if errors and not ejected:
+            return jsonify({"error": "; ".join(errors), "loaded": _list_ollama_loaded_models()}), 502
+
+        return jsonify({
+            "ok": True,
+            "ejected": ejected,
+            "errors": errors,
+            "loaded": _list_ollama_loaded_models(),
+        })
+    except requests.exceptions.ConnectionError:
+        return jsonify({"error": f"Could not connect to Ollama at {_ollama_base_url()}."}), 502
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 502
 
 
 @chat_bp.route("/api/chat/tools", methods=["GET"])
