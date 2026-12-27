@@ -83,6 +83,10 @@
         })(),
         selectedEffort: 'medium',
         selectedAccessMode: 'full',
+        orchestrateEnabled: (() => {
+            try { return localStorage.getItem('tui-chat-orchestrate') === '1'; }
+            catch (_) { return false; }
+        })(),
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
         mpTab: 'fav',
         mpKbIndex: 0,
@@ -2621,6 +2625,15 @@
             usagePill.title = `Today's Gemini CLI requests (${state.usage.date})`;
         }
         const sendBtn = $('tchat-send-btn');
+        const orchBtn = $('tchat-orchestrate-btn');
+        if (orchBtn) {
+            const on = !!state.orchestrateEnabled;
+            orchBtn.classList.toggle('active', on);
+            orchBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            orchBtn.title = on
+                ? 'Orchestrate ON: Gemini Scout → Codex Implement (click to turn off)'
+                : 'Orchestrate OFF: single model per message (click to turn on)';
+        }
         const activeStreaming = isActiveChatStreaming();
         state.streaming = activeStreaming;
         if (sendBtn) {
@@ -4352,6 +4365,7 @@
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
+            orchestrate: !!state.orchestrateEnabled,
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
@@ -6096,6 +6110,11 @@
         $('tchat-model-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget); });
         $('tchat-effort-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openEffortDropdown(e.currentTarget); });
         $('tchat-mode-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openAccessDropdown(e.currentTarget); });
+        $('tchat-orchestrate-btn')?.addEventListener('click', () => {
+            state.orchestrateEnabled = !state.orchestrateEnabled;
+            try { localStorage.setItem('tui-chat-orchestrate', state.orchestrateEnabled ? '1' : '0'); } catch (_) {}
+            updateComposerMeta();
+        });
         $('tchat-tools-search')?.addEventListener('input', (e) => renderToolsModal(e.target.value));
 
         $('tchat-lightbox')?.addEventListener('click', () => $('tchat-lightbox')?.classList.remove('show'));

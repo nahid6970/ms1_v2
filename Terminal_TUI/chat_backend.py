@@ -71,6 +71,10 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
+    "orchestrate_scout_model": "",
+    "orchestrate_impl_model": "codex:gpt-6-luna",
+    "orchestrate_review_model": "",
+    "orchestrate_auto_review": False,
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -466,6 +470,10 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
+            elif k in ("orchestrate_auto_review",):
+                raw[k] = bool(v)
+            elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
+                raw[k] = str(v or "").strip()
             elif k == "default_enabled_tools" and isinstance(v, list):
                 raw[k] = [str(x) for x in v if isinstance(x, str)]
             elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
@@ -6256,6 +6264,187 @@ def api_chat_summarize(project: str, chat_id: str):
         return jsonify({"error": str(exc)}), 502
 
 
+def _pick_default_gemini_model() -> str:
+    loader = _DEPS.get("load_models_from_usage_counts")
+    if loader:
+        for m in loader():
+            val = str(m.get("val") or "").strip()
+            if val and not val.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+                return val
+    return "gemini-2.5-flash"
+
+
+def _get_workspace_git_diff(cwd: str, max_chars: int = 18000) -> str:
+    if not cwd or not os.path.isdir(cwd):
+        return ""
+    try:
+        proc = subprocess.run(
+            ["git", "diff", "--stat"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_CREATE_NO_WINDOW,
+            timeout=10,
+        )
+        stat = (proc.stdout or "").strip()
+        proc2 = subprocess.run(
+            ["git", "diff", "--unified=3"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_CREATE_NO_WINDOW,
+            timeout=15,
+        )
+        diff = (proc2.stdout or "").strip()
+        if not diff:
+            return ""
+        combined = (f"### Diff Stat\n```\n{stat}\n```\n\n" if stat else "") + f"### Diff\n```diff\n{diff[:max_chars]}\n```"
+        if len(diff) > max_chars:
+            combined += "\n\n_(diff truncated)_"
+        return combined
+    except Exception:
+        return ""
+
+
+def _run_gemini_readonly_step(
+    *,
+    proj: Dict[str, Any],
+    chat: Dict[str, Any],
+    model: str,
+    effort: str,
+    sys_inst: str,
+    user_prompt: str,
+    enabled_tools: List[str],
+    max_loops: int,
+    cancel_event: threading.Event,
+    status_event: Callable[[str], str],
+    step_label: str,
+    emit_token: Callable[[str], None],
+    on_tool_start: Callable[[Dict[str, Any]], None],
+    on_tool_result: Callable[[Dict[str, Any]], None],
+) -> Generator[str, None, str]:
+    get_proxy = _DEPS.get("get_gemini_proxy_config")
+    ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
+    load_gcli = _DEPS.get("load_gemini_cli_tools")
+    if not get_proxy:
+        raise RuntimeError("Gemini proxy configuration helper not available.")
+    proxy_url, proxy_key, proxy_enabled = get_proxy()
+    if not proxy_enabled:
+        raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
+    if ensure_proxy:
+        running, st = ensure_proxy()
+        if not running:
+            raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
+
+    read_only_tools = [t for t in enabled_tools if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS]
+    tools_decl: List[Dict[str, Any]] = []
+    gcli_mod = None
+    if read_only_tools:
+        try:
+            tools_decl = _get_gemini_tool_decls(read_only_tools, "read")
+            gcli_mod = load_gcli() if load_gcli else None
+        except Exception as exc:
+            yield status_event(f"{step_label}: tools unavailable ({exc})")
+
+    contents: List[Dict[str, Any]] = [{"role": "user", "parts": [{"text": user_prompt}]}]
+    target_cwd = Path(proj["path"]) if (proj.get("path") and os.path.isdir(proj["path"])) else BASE_DIR
+    collected_text = ""
+
+    for _loop_idx in range(max(1, min(max_loops, 8))):
+        if cancel_event.is_set():
+            break
+        gen_cfg: Dict[str, Any] = {"temperature": 0.25}
+        budget = _effort_to_thinking_budget(effort)
+        if budget:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
+        payload: Dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": sys_inst}]},
+            "contents": contents,
+            "generationConfig": gen_cfg,
+        }
+        if tools_decl:
+            payload["tools"] = tools_decl
+
+        function_calls: List[Dict[str, Any]] = []
+        model_parts_raw: List[Dict[str, Any]] = []
+        turn_text = ""
+
+        yield status_event(f"{step_label}…" if _loop_idx == 0 else f"{step_label} (reading results)…")
+        for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=180):
+            if cancel_event.is_set():
+                break
+            for cand in chunk.get("candidates") or []:
+                for part in (cand.get("content") or {}).get("parts") or []:
+                    if part.get("functionCall"):
+                        function_calls.append(part["functionCall"])
+                        model_parts_raw.append(part)
+                    elif part.get("text"):
+                        if part.get("thought"):
+                            continue
+                        txt = str(part["text"])
+                        turn_text += txt
+                        collected_text += txt
+                        emit_token(txt)
+                        yield _sse("token", {"text": txt})
+
+        if cancel_event.is_set() or not function_calls:
+            break
+
+        contents.append({"role": "model", "parts": model_parts_raw})
+        response_parts: List[Dict[str, Any]] = []
+        for fc in function_calls:
+            if cancel_event.is_set():
+                break
+            tc_id = f"tc_{uuid.uuid4().hex[:8]}"
+            t_name = str(fc.get("name") or "")
+            t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+            tc_record: Dict[str, Any] = {
+                "id": tc_id,
+                "name": t_name,
+                "args": t_args,
+                "status": "running",
+                "result": "",
+            }
+            on_tool_start(tc_record)
+            if t_name in MUTATING_OR_EXEC_TOOLS or t_name not in READ_ONLY_SAFE_TOOLS:
+                tc_record["status"] = "denied"
+                tc_record["result"] = f"Blocked in read-only orchestration step: {t_name}"
+                on_tool_result(tc_record)
+                yield _sse("tool_result", tc_record)
+                response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
+                continue
+
+            _mark_tool_start(tc_record)
+            yield _sse("tool_start", tc_record)
+            try:
+                if gcli_mod is None and load_gcli:
+                    gcli_mod = load_gcli()
+                result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                tc_record["status"] = "done"
+                tc_record["result"] = result_str[:24000]
+            except Exception as exc:
+                result_str = f"Error executing {t_name}: {exc}"
+                tc_record["status"] = "error"
+                tc_record["result"] = result_str
+            _mark_tool_end(tc_record)
+            on_tool_result(tc_record)
+            yield _sse("tool_result", tc_record)
+            response_parts.append({"functionResponse": {"name": t_name, "response": {"result": result_str[:16000]}}})
+
+        if response_parts:
+            contents.append({"role": "user", "parts": response_parts})
+            if turn_text and not collected_text.endswith("\n"):
+                collected_text += "\n\n"
+                emit_token("\n\n")
+                yield _sse("token", {"text": "\n\n"})
+
+    return collected_text.strip()
+
+
 @chat_bp.route("/api/chat/stream", methods=["POST"])
 def api_chat_stream():
     data = request.get_json(silent=True) or {}
@@ -6270,6 +6459,8 @@ def api_chat_stream():
     referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
+    orchestrate_enabled = bool(data.get("orchestrate", False))
+    orchestrate_auto_review = bool(data.get("orchestrate_auto_review", False))
 
     proj = _find_project(proj_name)
     if not proj:
@@ -6521,6 +6712,7 @@ def api_chat_stream():
         is_kiro = model.lower().startswith("kiro:")
         is_ollama = model.lower().startswith("ollama:")
         is_live = model.lower().startswith("live:")
+        use_orchestrate = bool(orchestrate_enabled and not is_live and cfg["enabled_providers"].get("gemini", True) and cfg["enabled_providers"].get("codex", True))
         provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
             "id": assistant_msg_id,
@@ -6581,9 +6773,9 @@ def api_chat_stream():
                 except Exception:
                     turn_baseline[0] = None
 
-        # For native CLI agents (Codex/Pi/Kiro), take the baseline before starting the turn.
+        # For native CLI agents (Codex/Pi/Kiro) or orchestration, take the baseline before starting the turn.
         # For Gemini/Ollama/Live, capture lazily only when a mutating tool actually executes.
-        if is_codex or is_pi or is_kiro:
+        if use_orchestrate or is_codex or is_pi or is_kiro:
             ensure_turn_baseline()
 
         try:
@@ -6599,7 +6791,129 @@ def api_chat_stream():
                 "assistant_id": assistant_msg["id"],
             })
 
-            if is_codex:
+            if use_orchestrate:
+                scout_model = str(cfg.get("orchestrate_scout_model") or "").strip()
+                if not scout_model or scout_model.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+                    scout_model = _pick_default_gemini_model()
+                impl_model = model if is_codex else str(cfg.get("orchestrate_impl_model") or "codex:gpt-6-luna").strip()
+                if not impl_model.lower().startswith("codex:"):
+                    impl_model = "codex:gpt-6-luna"
+                impl_raw_model_id = impl_model.split(":", 1)[1].strip()
+                review_model = str(cfg.get("orchestrate_review_model") or "").strip() or scout_model
+
+                assistant_msg["orchestrated"] = True
+                assistant_msg["orchestrate_models"] = {
+                    "scout": scout_model,
+                    "implement": impl_model,
+                    "review": review_model,
+                }
+
+                def _emit_orch_text(txt: str) -> None:
+                    assistant_msg["content"] += txt
+                    _append_msg_text(txt)
+                    checkpoint()
+
+                def _orch_tool_start(tc_record: Dict[str, Any]) -> None:
+                    assistant_msg["tool_calls"].append(tc_record)
+                    _append_msg_tool(tc_record["id"])
+                    checkpoint(force=True)
+
+                def _orch_tool_result(_tc_record: Dict[str, Any]) -> None:
+                    checkpoint(force=True)
+
+                # Step 1: Gemini Free Scout (read-only)
+                scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
+                _emit_orch_text(scout_header)
+                yield _sse("token", {"text": scout_header})
+
+                scout_sys = (
+                    "You are the read-only Scout in a 2-step coding pipeline (Gemini Scout -> Codex Implementer).\n"
+                    "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
+                    "Do NOT propose long rewritten files. Produce a compact, accurate handoff brief containing:\n"
+                    "- **Relevant files** (exact relative paths and line ranges if known)\n"
+                    "- **Plan** (concrete minimal edits to make)\n"
+                    "- **Risks / Edge cases**\n"
+                    "- **Verification command** (if applicable)\n"
+                    "Keep it concise and factual so the implementer saves quota."
+                )
+                scout_brief = yield from _run_gemini_readonly_step(
+                    proj=proj,
+                    chat=chat,
+                    model=scout_model,
+                    effort="low",
+                    sys_inst=scout_sys,
+                    user_prompt=f"Workspace task:\n{user_text}",
+                    enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
+                    max_loops=6,
+                    cancel_event=cancel_event,
+                    status_event=status_event,
+                    step_label=f"Orchestrate 1/2: Scout ({scout_model})",
+                    emit_token=_emit_orch_text,
+                    on_tool_start=_orch_tool_start,
+                    on_tool_result=_orch_tool_result,
+                )
+
+                if not cancel_event.is_set():
+                    impl_header = f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
+                    _emit_orch_text(impl_header)
+                    yield _sse("token", {"text": impl_header})
+                    yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
+
+                    codex_prompt = (
+                        "You are the Implementer in a Gemini Scout -> Codex Implementer pipeline.\n"
+                        "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n\n"
+                        f"## Scout Brief\n{scout_brief or '(no brief produced)'}\n\n"
+                        f"## User Task\n{user_text}"
+                    )
+                    yield from _run_codex_app_server_turn(
+                        chat=chat,
+                        assistant_msg=assistant_msg,
+                        model_id=impl_raw_model_id,
+                        effort=effort,
+                        access_mode=access_mode,
+                        cwd=proj["path"],
+                        user_text=codex_prompt,
+                        attachments=attachments,
+                        skill_blocks=skill_blocks,
+                        codex_account_id=codex_account_id,
+                        run_id=run_id,
+                        run_state=run_state,
+                        cancel_event=cancel_event,
+                        checkpoint=checkpoint,
+                        status_event=status_event,
+                        save_chat_fn=_save_chat,
+                        user_segments=user_segments or None,
+                    )
+
+                if not cancel_event.is_set() and (orchestrate_auto_review or bool(cfg.get("orchestrate_auto_review"))):
+                    diff_text = _get_workspace_git_diff(proj["path"])
+                    if diff_text:
+                        rev_header = f"\n\n---\n\n### 3. Review (`{review_model}`)\n\n"
+                        _emit_orch_text(rev_header)
+                        yield _sse("token", {"text": rev_header})
+                        rev_sys = (
+                            "You are a concise code reviewer. Review the git diff against the user task.\n"
+                            "Output: **Verdict** (PASS or NEEDS FIXES), then brief bullet points of real bugs/regressions only.\n"
+                            "Do not suggest unnecessary refactors."
+                        )
+                        rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
+                        yield from _run_gemini_readonly_step(
+                            proj=proj,
+                            chat=chat,
+                            model=review_model,
+                            effort="low",
+                            sys_inst=rev_sys,
+                            user_prompt=rev_prompt,
+                            enabled_tools=[],
+                            max_loops=1,
+                            cancel_event=cancel_event,
+                            status_event=status_event,
+                            step_label=f"Orchestrate 3/3: Review ({review_model})",
+                            emit_token=_emit_orch_text,
+                            on_tool_start=_orch_tool_start,
+                            on_tool_result=_orch_tool_result,
+                        )
+            elif is_codex:
                 raw_model_id = model.split(":", 1)[1].strip()
                 codex_prompt = user_text
                 # If history was rewritten (edit/regenerate) or we switched from Gemini without a Codex thread id,

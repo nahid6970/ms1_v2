@@ -1846,6 +1846,23 @@ body.tui-chat-open #terminal-wrapper {
     background: rgba(14, 165, 233, 0.08);
     border-color: rgba(56, 189, 248, 0.24);
 }
+.tchat-select-btn.tchat-orchestrate-btn {
+    color: #94a3b8;
+    background: rgba(148, 163, 184, 0.06);
+    border-color: rgba(148, 163, 184, 0.18);
+}
+.tchat-select-btn.tchat-orchestrate-btn:hover {
+    color: #e2e8f0;
+    background: rgba(148, 163, 184, 0.14);
+}
+.tchat-select-btn.tchat-orchestrate-btn.active {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(52, 211, 153, 0.45);
+}
+.tchat-select-btn.tchat-orchestrate-btn.active svg {
+    color: #34d399;
+}
 
 /* ChatBOX-style floating dropdown menu (effort, approval) */
 .tchat-dropdown-menu {
