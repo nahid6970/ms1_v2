@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-28] - Configure Scout, Implementer, and Review Models
+- Added a right-click Orchestrate settings popover to choose Gemini Scout and review models, the Codex implementation model, and optional automatic diff review.
+- Added an “Adapt to composer model” setting: selected Gemini can serve as Scout and selected Codex as Implementer; otherwise configured models are used. Settings save through chat config, while the on/off toggle remains in browser local storage.
+- Reworked the composer control as an icon button with an active flow preview in its tooltip.
+
 ## [2026-12-28] - Add Scout → Implementer Chat Orchestration
 - Added a persistent Orchestrate toggle to the chat composer. When enabled, eligible Gemini/Codex chat requests run a read-only Gemini Scout step followed by Codex implementation, with step headings and status streamed into the assistant response.
 - Scout tools are restricted to read-only workspace inspection; Codex implements using the selected Codex model or configured implementation model. Optional auto-review sends the resulting Git diff to a Gemini reviewer.
