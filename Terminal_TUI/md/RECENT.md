@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Inspect and Eject Loaded Ollama Models
+- Added loaded model status from Ollama's `/api/ps` endpoint, shown in the model picker with available RAM/VRAM size.
+- Added per-model and eject-all controls in the picker, plus a composer eject button for the active loaded Ollama model. Ejection uses Ollama `/api/chat` with `keep_alive: 0` and refreshes the loaded model list.
+- Added `/api/chat/ollama/loaded` and `/api/chat/ollama/eject` endpoints.
+
 ## [2026-12-27] - Add Local Ollama Models and Tool Support
 - Added Ollama model discovery from the configured local server's `/api/tags` endpoint and integrated local models into the chat model picker, provider badges, and provider selection.
 - Added streaming generation through `/api/chat`, image attachment forwarding, thinking status updates, and optional shared Gemini_CLI tool calls with Read-only blocking and Ask approval handling. Models that reject tool definitions continue without tools.
