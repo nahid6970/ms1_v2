@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Capture Browser Elements as Chat Context
+- Added hover inspection and element picking in the shared browser pane, including element selector, page URL/title, text, bounds, computed styles, HTML, and recent console errors.
+- Attach a picked element and optional screenshot to a chat message so the active AI provider can use the page context; keep a compact element descriptor with the message for later reference.
+
 ## [2026-12-27] - Add Shared Browser Interface for Chat and AI Agents
 - Added a persistent Chromium browser pane to integrated Chat, with shared tabs, cookies, console output, and network error capture available to supported AI agents and terminal shells.
 - Added the `tui_browser.py` command interface for browser actions and registered browser backend routes in the application.
