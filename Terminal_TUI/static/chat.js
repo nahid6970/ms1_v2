@@ -5024,6 +5024,8 @@
                 const elapsed = Number(r.elapsed_ms) > 0 ? formatLiveElapsed(Number(r.elapsed_ms)) : '';
                 const finClock = r.finished_at ? new Date(r.finished_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
                 const detail = st === 'error' && r.error ? r.error : finClock;
+                const hasStatusLine = st !== 'completed';
+                const timeMeta = [elapsed, !hasStatusLine ? finClock : ''].filter(Boolean).join(' · ');
                 return `
                     <div class="tchat-running-row finished ${st} ${isCurrent ? 'current' : ''}" data-recent-idx="${idx}" title="Open ${escHtml(r.project)} · ${escHtml(r.title)}">
                         <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
@@ -5035,12 +5037,13 @@
                             <div class="tchat-running-row-meta">
                                 <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
                                 <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
-                                ${elapsed ? `<span class="tchat-running-elapsed">${escHtml(elapsed)}</span>` : ''}
+                                ${timeMeta ? `<span class="tchat-running-elapsed">${escHtml(timeMeta)}</span>` : ''}
                             </div>
+                            ${hasStatusLine ? `
                             <div class="tchat-running-row-status">
                                 <span class="tchat-running-status-pill ${st}">${statusIcon(st)}<span>${pillLabel}</span></span>
                                 ${detail ? `<span class="tchat-running-fin-time" title="${escHtml(detail)}">${escHtml(detail)}</span>` : ''}
-                            </div>
+                            </div>` : ''}
                         </div>
                         <button type="button" class="tchat-running-ack-btn" data-pop-ack-id="${escHtml(r.run_id)}" title="Mark as checked &amp; remove" aria-label="Dismiss ${escHtml(r.title)}">${CHECK_ICON_SVG}</button>
                     </div>`;

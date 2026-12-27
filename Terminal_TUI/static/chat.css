@@ -4220,7 +4220,7 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-running-ack-btn {
     width: 24px;
     height: 24px;
-    margin-top: 1px;
+    align-self: center;
     padding: 0;
     border-radius: 6px;
     border: 1px solid rgba(52, 211, 153, 0.35);
