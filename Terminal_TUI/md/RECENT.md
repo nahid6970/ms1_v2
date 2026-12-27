@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Add Local Ollama Models and Tool Support
+- Added Ollama model discovery from the configured local server's `/api/tags` endpoint and integrated local models into the chat model picker, provider badges, and provider selection.
+- Added streaming generation through `/api/chat`, image attachment forwarding, thinking status updates, and optional shared Gemini_CLI tool calls with Read-only blocking and Ask approval handling. Models that reject tool definitions continue without tools.
+- Added Ollama support for chat title regeneration and conversation summaries. The host defaults to `http://127.0.0.1:11434` and can be set with `OLLAMA_HOST` or `ollama_url`; Ollama and the selected model need to be available locally.
+
 ## [2026-12-27] - Capture Browser Elements as Chat Context
 - Added hover inspection and element picking in the shared browser pane, including element selector, page URL/title, text, bounds, computed styles, HTML, and recent console errors.
 - Attach a picked element and optional screenshot to a chat message so the active AI provider can use the page context; keep a compact element descriptor with the message for later reference.
