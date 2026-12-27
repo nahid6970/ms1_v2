@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Enhance Chat and Code Merger Workflows
+- Added paginated chat thread loading with a load-more control, preserving search and project context as older threads are fetched.
+- Added Code Merger file suggestions based on task text and selectors, plus project-scoped diagnostic command execution and file discovery endpoints.
+- Improved chat startup and thread restoration to reopen the saved or most recent conversation and restore its model selection.
+
 ## [2026-12-27] - Batch Terminal Output and Cache Project Data
 - Batched PTY output before emitting it to connected browser sessions, reducing per-chunk socket overhead while keeping flushes bounded by size and a short interval.
 - Cached project disk status and added a persistent chat-thread summary index with signature-based reuse and incremental updates, reducing repeated directory scans and chat JSON parsing.
