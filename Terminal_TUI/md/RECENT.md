@@ -2298,3 +2298,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
 ## [2026-12-27] - List Active Chat Runs Across Workspaces
 - Added an API endpoint that reports active chat runs across projects, including run status, provider/model, thread identity, and pending approval count.
 - Sort runs waiting for approval first, then by start time; keep active run titles synchronized when a thread is renamed.
+
+## [2026-12-27] - Track and Dismiss Finished Chat Runs
+- Added finished-run tracking and controls to dismiss completed entries from the chat run UI.
+- Queue agent polling so status refreshes are coordinated while active and finished runs remain visible until dismissed.

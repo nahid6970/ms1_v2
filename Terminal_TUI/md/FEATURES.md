@@ -457,3 +457,5 @@ pm install before using dictation.
 - **Chat thread trash:** Deleting a thread moves it to a per-project Trash drawer, where it can be restored or permanently deleted. The drawer loads trashed threads only when opened, and offers an empty-trash action for permanent removal of all items.
 
 - **Cross-workspace active chat runs:** A runs endpoint exposes currently active chat responses across projects with their project, thread, provider/model, status, start time, and pending approval count. Runs awaiting approval are listed first, followed by other runs in start order.
+
+- **Finished chat run notifications:** Track completed runs in the chat run panel and let users dismiss them independently from active runs. Queue agent status polls to keep run state updates coordinated and avoid overlapping polling requests.
