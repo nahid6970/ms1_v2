@@ -89,6 +89,7 @@ Always state one clear outcome at the end of the response. Do not say “restart
 **Description:** Built-in Code Merger panel accessible from the status bar. Packages project files into structured AI prompts (PREP tab) and applies AI responses back to disk (MERGE tab) using the `@@FILE / @@MODE / @@END` format. Completely self-contained inside terminal_tui — no external tools required.
 **Implementation:** `app.py` (routes: `/api/project/<project>/file-overwrite`, `/api/project/<project>/merge-apply`, `/api/project/<project>/code-merger/suggest-files`, `/api/project/<project>/code-merger/run-command`, and `/api/project/<project>/code-merger/files`), `templates/index.html` (popover UI + JS)
 **Usage:** Click the `⇅` cyan button in the status bar → opens Code Merger popover.
+**File loading:** Excluded directories are pruned during recursive discovery, including hidden directories and configured directory patterns, so their contents are not traversed. Checked file contents are fetched concurrently when building the PREP prompt while preserving the user's selection order. Diagnostic commands are guided to remain read-only, non-interactive, and concise.
 **Sub-features:**
 
 ### PREP tab

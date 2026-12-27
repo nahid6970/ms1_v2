@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-27] - Prune Excluded Code Merger Directories
+- Skip hidden and pattern-matched directories during recursive Code Merger file discovery so excluded trees are not walked.
+- Fetch selected file contents concurrently when assembling PREP prompts, retaining selection order and skipping failed reads.
+- Clarified that Code Merger diagnostic commands should be read-only, non-interactive, and concise.
+
 ## [2026-12-27] - Enhance Chat and Code Merger Workflows
 - Added paginated chat thread loading with a load-more control, preserving search and project context as older threads are fetched.
 - Added Code Merger file suggestions based on task text and selectors, plus project-scoped diagnostic command execution and file discovery endpoints.
