@@ -1613,7 +1613,8 @@ def _run_live_turn(
         (
             "LIVE CODING RULES:\n"
             "- Always inspect, search, edit files, and run commands using your declared function tools.\n"
-            "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified."
+            "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified.\n"
+            "- Whenever writing mathematics, equations, expressions, variables, or numeric sequences, format them in LaTeX/KaTeX ($...$ for inline, $$...$$ for display equations) rather than spelling them out in words."
         ),
     ]).strip()
 
