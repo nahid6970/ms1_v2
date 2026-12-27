@@ -6085,6 +6085,8 @@ def api_chat_approve():
             return jsonify({"ok": False, "error": "Approval not found"}), 404
         if decision == "allow":
             entry["decision"] = "allow"
+        elif decision == "replan":
+            entry["decision"] = "replan"
         elif decision == "comment":
             entry["decision"] = "comment"
         else:
@@ -6847,11 +6849,7 @@ def api_chat_stream():
                 def _orch_tool_result(_tc_record: Dict[str, Any]) -> None:
                     checkpoint(force=True)
 
-                # Step 1: Gemini Free Scout (read-only)
-                scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
-                _emit_orch_text(scout_header)
-                yield _sse("token", {"text": scout_header})
-
+                # Step 1: Gemini Free Scout (read-only), with optional approve/replan loop
                 scout_sys = (
                     "You are the read-only Scout in a 2-step coding pipeline (Gemini Scout -> Codex Implementer).\n"
                     "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
@@ -6862,30 +6860,60 @@ def api_chat_stream():
                     "- **Verification command** (if applicable)\n"
                     "Keep it concise and factual so the implementer saves quota."
                 )
-                scout_brief = yield from _run_gemini_readonly_step(
-                    proj=proj,
-                    chat=chat,
-                    model=scout_model,
-                    effort="low",
-                    sys_inst=scout_sys,
-                    user_prompt=f"Workspace task:\n{user_text}",
-                    enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
-                    max_loops=6,
-                    cancel_event=cancel_event,
-                    status_event=status_event,
-                    step_label=f"Orchestrate 1/2: Scout ({scout_model})",
-                    emit_token=_emit_orch_text,
-                    on_tool_start=_orch_tool_start,
-                    on_tool_result=_orch_tool_result,
-                )
-
                 approve_plan = (
                     bool(orchestrate_approve_plan_req)
                     if orchestrate_approve_plan_req is not None
                     else bool(cfg.get("orchestrate_approve_plan", False))
                 )
+                scout_brief = ""
+                plan_comment = ""
+                replan_feedback = ""
+                replan_round = 0
+                max_replans = 5
                 proceed_to_impl = not cancel_event.is_set()
-                if proceed_to_impl and approve_plan:
+
+                while not cancel_event.is_set():
+                    if replan_round == 0:
+                        scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
+                        scout_prompt = f"Workspace task:\n{user_text}"
+                        step_label = f"Orchestrate 1/2: Scout ({scout_model})"
+                    else:
+                        scout_header = f"\n\n---\n\n### 1.{replan_round} Revised Scout Brief (`{scout_model}`)\n\n"
+                        scout_prompt = (
+                            f"Workspace task:\n{user_text}\n\n"
+                            f"Previous Scout Brief:\n{scout_brief or '(none)'}\n\n"
+                            f"User feedback to incorporate into the NEW revised plan:\n{replan_feedback}\n\n"
+                            "Update the plan strictly according to the user's feedback."
+                        )
+                        step_label = f"Orchestrate 1.{replan_round}: Re-planning ({scout_model})"
+
+                    _emit_orch_text(scout_header)
+                    yield _sse("token", {"text": scout_header})
+
+                    scout_brief = yield from _run_gemini_readonly_step(
+                        proj=proj,
+                        chat=chat,
+                        model=scout_model,
+                        effort="low",
+                        sys_inst=scout_sys,
+                        user_prompt=scout_prompt,
+                        enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
+                        max_loops=6,
+                        cancel_event=cancel_event,
+                        status_event=status_event,
+                        step_label=step_label,
+                        emit_token=_emit_orch_text,
+                        on_tool_start=_orch_tool_start,
+                        on_tool_result=_orch_tool_result,
+                    )
+
+                    if cancel_event.is_set():
+                        proceed_to_impl = False
+                        break
+                    if not approve_plan:
+                        proceed_to_impl = True
+                        break
+
                     approval_id = f"ap_plan_{uuid.uuid4().hex[:8]}"
                     ev_wait = threading.Event()
                     with _ACTIVE_RUNS_LOCK:
@@ -6909,25 +6937,51 @@ def api_chat_stream():
                     with _ACTIVE_RUNS_LOCK:
                         entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
                     decision = entry.get("decision")
-                    plan_comment = str(entry.get("comment") or "").strip()
-                    if decision in ("allow", "comment") and not cancel_event.is_set():
+                    feedback = str(entry.get("comment") or "").strip()
+
+                    if decision == "replan" and not cancel_event.is_set():
+                        if replan_round >= max_replans:
+                            proceed_to_impl = False
+                            plan_tc["status"] = "denied"
+                            plan_tc["result"] = f"Reached max replan limit ({max_replans})."
+                            checkpoint(force=True)
+                            yield _sse("tool_result", plan_tc)
+                            break
+                        replan_round += 1
+                        replan_feedback = feedback
+                        plan_comment = ""
                         plan_tc["status"] = "done"
-                        if decision == "comment" and plan_comment:
+                        plan_tc["result"] = (
+                            f"Re-planning based on feedback: {feedback}"
+                            if feedback
+                            else "Re-planning requested by user."
+                        )
+                        checkpoint(force=True)
+                        yield _sse("tool_result", plan_tc)
+                        continue
+
+                    if decision in ("allow", "comment") and not cancel_event.is_set():
+                        plan_comment = feedback if decision == "comment" else ""
+                        proceed_to_impl = True
+                        plan_tc["status"] = "done"
+                        if plan_comment:
                             plan_tc["result"] = f"Proceeding with user changes: {plan_comment}"
                         else:
                             plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
                         checkpoint(force=True)
                         yield _sse("tool_result", plan_tc)
-                    else:
-                        proceed_to_impl = False
-                        plan_tc["status"] = "denied"
-                        plan_tc["result"] = "Cancelled." if cancel_event.is_set() else "Plan denied by user — implementation skipped."
-                        checkpoint(force=True)
-                        yield _sse("tool_result", plan_tc)
-                        if not cancel_event.is_set():
-                            skip_note = "\n\n---\n\n_Plan was not approved — skipped implementation._\n"
-                            _emit_orch_text(skip_note)
-                            yield _sse("token", {"text": skip_note})
+                        break
+
+                    proceed_to_impl = False
+                    plan_tc["status"] = "denied"
+                    plan_tc["result"] = "Cancelled." if cancel_event.is_set() else "Plan denied by user — implementation skipped."
+                    checkpoint(force=True)
+                    yield _sse("tool_result", plan_tc)
+                    if not cancel_event.is_set():
+                        skip_note = "\n\n---\n\n_Plan was not approved — skipped implementation._\n"
+                        _emit_orch_text(skip_note)
+                        yield _sse("token", {"text": skip_note})
+                    break
 
                 if proceed_to_impl:
                     impl_header = f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"

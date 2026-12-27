@@ -3241,8 +3241,9 @@
                     <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
                 </div>
                 <div class="tchat-plan-comment-box" id="tchat-plan-comment-${escHtml(tc.approval_id)}">
-                    <input type="text" class="tchat-plan-comment-input" id="tchat-plan-comment-input-${escHtml(tc.approval_id)}" placeholder="Tell the implementer what to change…" onkeydown="if(event.key==='Enter'){event.preventDefault();window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}');}" />
-                    <button type="button" class="tchat-plan-comment-send" onclick="window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}')">Send &amp; Proceed</button>
+                    <input type="text" class="tchat-plan-comment-input" id="tchat-plan-comment-input-${escHtml(tc.approval_id)}" placeholder="Write feedback, then choose New Plan or Implement…" />
+                    <button type="button" class="tchat-plan-comment-replan" onclick="window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}','replan')">New Plan</button>
+                    <button type="button" class="tchat-plan-comment-send" onclick="window._tuiSubmitPlanComment('${escHtml(tc.approval_id)}','comment')">Implement</button>
                 </div>`
                 : `
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
@@ -4257,14 +4258,14 @@
         }
     };
 
-    window._tuiSubmitPlanComment = function (approvalId) {
+    window._tuiSubmitPlanComment = function (approvalId, decision = 'comment') {
         const inp = document.getElementById(`tchat-plan-comment-input-${approvalId}`);
         const text = (inp?.value || '').trim();
         if (!text) {
             inp?.focus();
             return;
         }
-        window._tuiChatDecide(approvalId, 'comment', text);
+        window._tuiChatDecide(approvalId, decision === 'replan' ? 'replan' : 'comment', text);
     };
 
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {

@@ -2030,6 +2030,7 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-plan-comment-box {
     display: none;
+    flex-wrap: wrap;
     gap: 6px;
     align-items: center;
     padding: 8px 10px;
@@ -2039,7 +2040,7 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-plan-comment-box.show { display: flex; }
 .tchat-plan-comment-input {
     flex: 1;
-    min-width: 0;
+    min-width: 160px;
     background: #0f131b;
     color: #e2e8f0;
     border: 1px solid #334155;
@@ -2049,6 +2050,21 @@ body.tui-chat-open #terminal-wrapper {
     outline: none;
 }
 .tchat-plan-comment-input:focus { border-color: #38bdf8; }
+.tchat-plan-comment-replan {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tchat-plan-comment-replan:hover {
+    background: rgba(56, 189, 248, 0.28);
+    color: #e0f2fe;
+}
 .tchat-plan-comment-send {
     background: rgba(16, 185, 129, 0.2);
     color: #6ee7b7;
