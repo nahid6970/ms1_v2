@@ -514,6 +514,101 @@ body.tui-chat-open #terminal-wrapper {
     padding: 12px 8px;
 }
 
+/* Side-by-side Settled + Trash bottom dock tabs */
+.tchat-dock-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+.tchat-dock-tabs .tchat-settled-bar + .tchat-settled-bar {
+    border-left: 1px solid rgba(148, 163, 184, 0.14);
+}
+.tchat-settled-bar {
+    justify-content: center;
+    padding: 0 7px;
+    gap: 5px;
+    font-size: 0.71rem;
+}
+.tchat-settled-bar.active {
+    background: rgba(16, 185, 129, 0.12);
+    color: #ecfdf5;
+}
+.tchat-settled-bar.trash:hover {
+    background: rgba(239, 68, 68, 0.09);
+    color: #fee2e2;
+}
+.tchat-settled-bar.trash.active {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fee2e2;
+}
+.tchat-settled-bar.trash .tchat-settled-bar-icon {
+    color: #f87171;
+}
+.tchat-settled-bar.trash .tchat-settled-count {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.36);
+    color: #fca5a5;
+}
+.tchat-settled-bar.trash.empty .tchat-settled-count {
+    background: rgba(148, 163, 184, 0.1);
+    border-color: rgba(148, 163, 184, 0.2);
+    color: var(--text-muted);
+}
+.tchat-trash-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 6px 5px;
+    border-bottom: 1px solid rgba(248, 113, 113, 0.18);
+    margin-bottom: 2px;
+    font-size: 0.67rem;
+    color: var(--text-secondary);
+}
+.tchat-empty-trash-btn {
+    height: 21px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(248, 113, 113, 0.42);
+    background: rgba(239, 68, 68, 0.16);
+    color: #fecaca;
+    font-family: inherit;
+    font-size: 0.65rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.13s ease;
+}
+.tchat-empty-trash-btn:hover {
+    background: #dc2626;
+    border-color: #ef4444;
+    color: #fff;
+}
+.tchat-empty-trash-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.tchat-thread-item.trashed {
+    padding: 6px 8px;
+    opacity: 0.84;
+    border-color: rgba(248, 113, 113, 0.14);
+}
+.tchat-thread-item.trashed:hover,
+.tchat-thread-item.trashed.active {
+    opacity: 1;
+    border-color: rgba(248, 113, 113, 0.42);
+}
+.tchat-trashed-icon {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    color: #f87171;
+}
+.tchat-trashed-icon svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+}
+
 /* Main chat column */
 .tchat-main {
     flex: 1;

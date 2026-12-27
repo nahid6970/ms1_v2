@@ -570,6 +570,98 @@ def _list_settled_chats(project_name: str, query: str = "") -> List[Dict[str, An
     return items
 
 
+def _trash_chat_dir(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "trash"
+
+
+def _safe_trash_chat_path(project_name: str, chat_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(chat_id or "")):
+        return None
+    base = _trash_chat_dir(project_name).resolve()
+    target = (base / f"{chat_id}.json").resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return None
+    return target
+
+
+def _trash_meta_path(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "_trash_meta.json"
+
+
+def _recount_trash_chats(project_name: str) -> int:
+    """Count trashed JSON filenames without opening or parsing any trashed chat."""
+    tdir = _trash_chat_dir(project_name)
+    count = 0
+    if tdir.is_dir():
+        try:
+            with os.scandir(tdir) as entries:
+                for entry in entries:
+                    if entry.is_file(follow_symlinks=False) and entry.name.endswith(".json") and not entry.name.startswith("_"):
+                        count += 1
+        except OSError:
+            pass
+    with _CHAT_LOCK:
+        _atomic_write_json(_trash_meta_path(project_name), {"count": count})
+    return count
+
+
+def _trash_count(project_name: str) -> int:
+    meta_path = _trash_meta_path(project_name)
+    if meta_path.is_file():
+        data = _read_json(meta_path)
+        if isinstance(data, dict) and isinstance(data.get("count"), int):
+            return max(0, data["count"])
+    return _recount_trash_chats(project_name)
+
+
+def _locate_chat_any(project_name: str, chat_id: str) -> Tuple[Optional[Path], Optional[str]]:
+    """Return (path, bucket) where bucket is 'active', 'settled', 'trash', or None."""
+    active_path = _safe_chat_path(project_name, chat_id)
+    if active_path and active_path.is_file():
+        return active_path, "active"
+    settled_path = _safe_settled_chat_path(project_name, chat_id)
+    if settled_path and settled_path.is_file():
+        return settled_path, "settled"
+    trash_path = _safe_trash_chat_path(project_name, chat_id)
+    if trash_path and trash_path.is_file():
+        return trash_path, "trash"
+    return None, None
+
+
+def _list_trash_chats(project_name: str) -> List[Dict[str, Any]]:
+    """Lazy-load trashed threads ONLY when the user explicitly opens the Trash drawer."""
+    tdir = _trash_chat_dir(project_name)
+    if not tdir.is_dir():
+        return []
+    items: List[Dict[str, Any]] = []
+    for p in tdir.glob("*.json"):
+        if p.name.startswith("_"):
+            continue
+        data = _read_json(p)
+        if not isinstance(data, dict) or not data.get("id"):
+            continue
+        msgs = data.get("messages") or []
+        model_id = str(data.get("model") or "")
+        provider = _provider_for_model(model_id)
+        items.append({
+            "id": data["id"],
+            "project": project_name,
+            "title": str(data.get("title") or "New chat"),
+            "model": model_id,
+            "provider": provider,
+            "trashed": True,
+            "trashed_at": str(data.get("trashed_at") or data.get("updated_at") or ""),
+            "created_at": str(data.get("created_at") or ""),
+            "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
+            "message_count": len(msgs),
+            "is_running": False,
+        })
+    items.sort(key=lambda x: x.get("trashed_at") or x.get("updated_at") or "", reverse=True)
+    return items
+
+
 def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
@@ -814,11 +906,13 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
 def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
     chat["updated_at"] = _now_iso()
     chat["context_tokens"] = _estimate_chat_tokens(chat)
-    if chat.get("settled"):
+    if chat.get("trashed"):
+        path = _safe_trash_chat_path(chat["project"], chat["id"])
+    elif chat.get("settled"):
         path = _safe_settled_chat_path(chat["project"], chat["id"])
     else:
-        existing_path, is_settled = _locate_chat_path(chat["project"], chat["id"])
-        path = existing_path if is_settled else _safe_chat_path(chat["project"], chat["id"])
+        existing_path, bucket = _locate_chat_any(chat["project"], chat["id"])
+        path = existing_path if bucket in ("settled", "trash") else _safe_chat_path(chat["project"], chat["id"])
     if not path:
         raise ValueError("Invalid chat id")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -826,7 +920,7 @@ def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
         if merge_external_meta and path.is_file():
             existing = _read_json(path)
             if isinstance(existing, dict):
-                for key in ("order_locked", "needs_debug", "settled", "settled_at"):
+                for key in ("order_locked", "needs_debug", "settled", "settled_at", "trashed", "trashed_at"):
                     if key in existing:
                         chat[key] = existing[key]
                 if existing.get("title") and existing.get("title") != "New chat":
@@ -835,12 +929,15 @@ def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
 
 
 def _load_chat(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
-    path, is_settled = _locate_chat_path(project_name, chat_id)
+    path, bucket = _locate_chat_any(project_name, chat_id)
     if not path:
         return None
     data = _read_json(path)
-    if isinstance(data, dict) and is_settled:
-        data["settled"] = True
+    if isinstance(data, dict):
+        if bucket == "settled":
+            data["settled"] = True
+        elif bucket == "trash":
+            data["trashed"] = True
     return data if isinstance(data, dict) else None
 
 
@@ -3730,6 +3827,75 @@ def api_chat_threads(project: str):
         "project": proj,
         "chats": _list_chats(proj["name"], query=request.args.get("q", "")),
         "settled_count": _settled_count(proj["name"]),
+        "trash_count": _trash_count(proj["name"]),
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/trash", methods=["GET"])
+def api_chat_trash_threads(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chats = _list_trash_chats(proj["name"])
+    with _CHAT_LOCK:
+        _atomic_write_json(_trash_meta_path(proj["name"]), {"count": len(chats)})
+    return jsonify({"chats": chats, "trash_count": len(chats)})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/trash/empty", methods=["DELETE"])
+def api_chat_empty_trash(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    tdir = _trash_chat_dir(proj["name"])
+    removed = 0
+    if tdir.is_dir():
+        with _CHAT_LOCK:
+            for p in list(tdir.glob("*.json")):
+                if p.name.startswith("_"):
+                    continue
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError:
+                    continue
+    count = _recount_trash_chats(proj["name"])
+    return jsonify({"ok": True, "removed": removed, "trash_count": count})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/restore", methods=["POST"])
+def api_chat_restore_trashed_thread(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    src_path = _safe_trash_chat_path(proj["name"], chat_id)
+    if not src_path or not src_path.is_file():
+        return jsonify({"error": "Trashed chat not found"}), 404
+    chat = _read_json(src_path)
+    if not isinstance(chat, dict):
+        return jsonify({"error": "Chat data is unreadable"}), 500
+    dst_path = _safe_chat_path(proj["name"], chat_id)
+    if not dst_path:
+        return jsonify({"error": "Invalid chat id"}), 400
+    chat["trashed"] = False
+    chat["settled"] = False
+    chat.pop("trashed_at", None)
+    chat.pop("settled_at", None)
+    chat["updated_at"] = _now_iso()
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    with _CHAT_LOCK:
+        _atomic_write_json(dst_path, chat)
+        try:
+            src_path.unlink()
+        except OSError:
+            pass
+    _register_new_chat_in_order(proj["name"], chat_id)
+    return jsonify({
+        "ok": True,
+        "chat": chat,
+        "trash_count": _recount_trash_chats(proj["name"]),
+        "settled_count": _settled_count(proj["name"]),
+        "chats": _list_chats(proj["name"]),
     })
 
 
@@ -3883,22 +4049,71 @@ def api_chat_thread_detail(project: str, chat_id: str):
     if not proj:
         return jsonify({"error": "Project not found"}), 404
     if request.method == "DELETE":
-        path, was_settled = _locate_chat_path(proj["name"], chat_id)
-        if path and path.is_file():
-            active = _get_active_run_state(proj["name"], chat_id)
-            if active:
-                active["cancel"].set()
-                with _ACTIVE_RUNS_LOCK:
-                    for pending in active["approvals"].values():
-                        pending["decision"] = "deny"
-                        pending["event"].set()
+        permanent = request.args.get("permanent", "").lower() in {"1", "true", "yes"}
+        path, bucket = _locate_chat_any(proj["name"], chat_id)
+        if not path or not path.is_file():
+            return jsonify({"error": "Chat not found"}), 404
+
+        active = _get_active_run_state(proj["name"], chat_id)
+        if active:
+            active["cancel"].set()
+            with _ACTIVE_RUNS_LOCK:
+                for pending in active["approvals"].values():
+                    pending["decision"] = "deny"
+                    pending["event"].set()
+
+        if permanent or bucket == "trash":
             path.unlink()
-            if was_settled:
+            if bucket == "settled":
                 settled_count = _recount_settled_chats(proj["name"])
-                return jsonify({"deleted": True, "settled": True, "settled_count": settled_count})
+                trash_count = _trash_count(proj["name"])
+            elif bucket == "trash":
+                settled_count = _settled_count(proj["name"])
+                trash_count = _recount_trash_chats(proj["name"])
+            else:
+                _remove_chat_from_order(proj["name"], chat_id)
+                settled_count = _settled_count(proj["name"])
+                trash_count = _trash_count(proj["name"])
+            return jsonify({
+                "deleted": True,
+                "permanent": True,
+                "bucket": bucket,
+                "settled_count": settled_count,
+                "trash_count": trash_count,
+            })
+
+        # Soft-delete: move immediately into chats/trash/ without blocking confirmation
+        dst_path = _safe_trash_chat_path(proj["name"], chat_id)
+        if not dst_path:
+            return jsonify({"error": "Invalid chat id"}), 400
+        chat_data = _read_json(path)
+        if not isinstance(chat_data, dict):
+            chat_data = {"id": chat_id, "project": proj["name"], "title": chat_id, "messages": []}
+        chat_data["trashed"] = True
+        chat_data["trashed_at"] = _now_iso()
+        chat_data["order_locked"] = False
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        with _CHAT_LOCK:
+            _atomic_write_json(dst_path, chat_data)
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if bucket == "settled":
+            settled_count = _recount_settled_chats(proj["name"])
+        else:
             _remove_chat_from_order(proj["name"], chat_id)
-            return jsonify({"deleted": True, "settled": False, "settled_count": _settled_count(proj["name"])})
-        return jsonify({"error": "Chat not found"}), 404
+            settled_count = _settled_count(proj["name"])
+        trash_count = _recount_trash_chats(proj["name"])
+        return jsonify({
+            "deleted": True,
+            "trashed": True,
+            "bucket": bucket,
+            "settled": bucket == "settled",
+            "title": str(chat_data.get("title") or "chat"),
+            "settled_count": settled_count,
+            "trash_count": trash_count,
+        })
 
     chat = _load_chat(proj["name"], chat_id)
     if not chat:

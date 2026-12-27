@@ -20,6 +20,10 @@
         settledOpen: false,
         settledChats: null,     // null = not loaded (lazy-loaded on click only)
         settledLoading: false,
+        trashCount: 0,
+        trashOpen: false,
+        trashChats: null,       // null = not loaded (lazy-loaded on click only)
+        trashLoading: false,
         models: [],
         geminiModels: [],
         codexModels: [],
@@ -539,6 +543,9 @@
         state.settledOpen = false;
         state.settledChats = null;
         state.settledCount = 0;
+        state.trashOpen = false;
+        state.trashChats = null;
+        state.trashCount = 0;
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
         await loadProjectThreads(projName);
@@ -566,6 +573,7 @@
             const data = await res.json();
             state.chats = data.chats || [];
             state.settledCount = Number(data.settled_count) || 0;
+            state.trashCount = Number(data.trash_count) || 0;
             renderThreadList();
             renderSettledDock();
 
@@ -643,6 +651,7 @@
             if (state.project !== requestedProject || state.threadSearch !== requestedQuery) return;
             state.chats = data.chats || [];
             if (typeof data.settled_count === 'number') state.settledCount = data.settled_count;
+            if (typeof data.trash_count === 'number') state.trashCount = data.trash_count;
             renderThreadList();
             renderSettledDock();
         } catch (_) {}
@@ -832,16 +841,7 @@
     async function deleteChatThread(chatId, ev) {
         if (ev) ev.stopPropagation();
         if (!state.project || !chatId) return;
-        
-        const confirmed = await showConfirmDialog(
-            'Delete Conversation',
-            'Are you sure you want to delete this conversation? This action cannot be undone.',
-            'Delete',
-            'Cancel'
-        );
-        
-        if (!confirmed) return;
-        
+        // Soft-delete immediately to Trash with no blocking prompt; permanent removal happens inside Trash.
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
         if (!res.ok) return;
         const delData = await res.json().catch(() => ({}));
@@ -851,23 +851,39 @@
             state.activeRuns.delete(runKeyFor(state.project, chatId));
         }
         removeComposerDraft(state.project, chatId);
-        if (typeof delData.settled_count === 'number') {
-            state.settledCount = delData.settled_count;
+        if (typeof delData.settled_count === 'number') state.settledCount = delData.settled_count;
+        if (typeof delData.trash_count === 'number') state.trashCount = delData.trash_count;
+
+        if (delData.settled) {
+            if (state.activeChat?.id === chatId) {
+                state.activeChat = null;
+                setComposerDraftContext(state.project, null);
+                clearComposerEditor();
+                renderActiveChat();
+            }
+            if (state.settledOpen) await loadSettledThreads();
+            else if (state.trashOpen) await loadTrashThreads();
+            else renderSettledDock();
+            showChatToast(`Moved "${(delData.title || 'chat').slice(0, 32)}" to Trash`);
+            return;
         }
-        if (state.activeChat && state.activeChat.id === chatId) {
+
+        const wasActive = state.activeChat && state.activeChat.id === chatId;
+        state.chats = state.chats.filter(c => c.id !== chatId);
+        renderThreadList();
+        if (wasActive) {
             state.activeChat = null;
             setComposerDraftContext(state.project, null);
             clearComposerEditor();
             persistComposerDraft();
             autoResizeInput();
+            const next = state.chats[0];
+            if (next) await openChatThread(next.id);
+            else renderActiveChat();
         }
-        if (delData.settled) {
-            if (state.settledOpen) await loadSettledThreads();
-            else renderSettledDock();
-            renderActiveChat();
-            return;
-        }
-        await loadProjectThreads(state.project);
+        if (state.trashOpen) await loadTrashThreads();
+        else renderSettledDock();
+        showChatToast(`Moved "${(delData.title || 'chat').slice(0, 32)}" to Trash`);
     }
 
     function ensureSettledDock() {
@@ -880,14 +896,21 @@
             dock.className = 'tchat-settled-dock';
             dock.innerHTML = `
                 <div class="tchat-settled-drawer" id="tchat-settled-drawer"></div>
-                <button type="button" class="tchat-settled-bar empty" id="tchat-settled-bar" title="Toggle settled threads (lazy-loaded on click)">
-                    <span class="tchat-settled-bar-icon">${SETTLE_ICON_SVG}</span>
-                    <span>Settled</span>
-                    <span class="tchat-settled-count" id="tchat-settled-count">0</span>
-                    <svg class="tchat-settled-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
-                </button>`;
+                <div class="tchat-dock-tabs">
+                    <button type="button" class="tchat-settled-bar empty" id="tchat-settled-bar" title="Toggle settled threads (lazy-loaded on click)">
+                        <span class="tchat-settled-bar-icon">${SETTLE_ICON_SVG}</span>
+                        <span>Settled</span>
+                        <span class="tchat-settled-count" id="tchat-settled-count">0</span>
+                    </button>
+                    <button type="button" class="tchat-settled-bar trash empty" id="tchat-trash-bar" title="Toggle deleted threads (lazy-loaded on click)">
+                        <span class="tchat-settled-bar-icon">${TRASH_ICON_SVG}</span>
+                        <span>Trash</span>
+                        <span class="tchat-settled-count" id="tchat-trash-count">0</span>
+                    </button>
+                </div>`;
             rail.appendChild(dock);
             dock.querySelector('#tchat-settled-bar').addEventListener('click', toggleSettledDrawer);
+            dock.querySelector('#tchat-trash-bar').addEventListener('click', toggleTrashDrawer);
         }
         return dock;
     }
@@ -897,18 +920,204 @@
         if (!dock) return;
         const bar = $('tchat-settled-bar');
         const countEl = $('tchat-settled-count');
-        const count = Number(state.settledCount) || 0;
-        if (countEl) countEl.textContent = String(count);
+        const tBar = $('tchat-trash-bar');
+        const tCountEl = $('tchat-trash-count');
+        const sCount = Number(state.settledCount) || 0;
+        const tCount = Number(state.trashCount) || 0;
+        if (countEl) countEl.textContent = String(sCount);
         if (bar) {
-            bar.classList.toggle('empty', count === 0);
-            bar.classList.toggle('has-items', count > 0);
+            bar.classList.toggle('empty', sCount === 0);
+            bar.classList.toggle('has-items', sCount > 0);
+            bar.classList.toggle('active', Boolean(state.settledOpen));
         }
-        dock.classList.toggle('open', Boolean(state.settledOpen));
+        if (tCountEl) tCountEl.textContent = String(tCount);
+        if (tBar) {
+            tBar.classList.toggle('empty', tCount === 0);
+            tBar.classList.toggle('has-items', tCount > 0);
+            tBar.classList.toggle('active', Boolean(state.trashOpen));
+        }
+        dock.classList.toggle('open', Boolean(state.settledOpen || state.trashOpen));
         if (state.settledOpen) {
             renderSettledList();
+        } else if (state.trashOpen) {
+            renderTrashList();
         } else {
             const drawer = $('tchat-settled-drawer');
             if (drawer) drawer.innerHTML = '';
+        }
+    }
+
+    function renderTrashList() {
+        const drawer = $('tchat-settled-drawer');
+        if (!drawer) return;
+        if (state.trashLoading) {
+            drawer.innerHTML = `<div class="tchat-settled-empty">Loading trash…</div>`;
+            return;
+        }
+        const items = Array.isArray(state.trashChats) ? state.trashChats : [];
+        const headHtml = `
+            <div class="tchat-trash-head">
+                <span>${items.length} in trash</span>
+                <button type="button" class="tchat-empty-trash-btn" id="tchat-empty-trash-btn" ${items.length ? '' : 'disabled'}>Empty Trash</button>
+            </div>`;
+        if (!items.length) {
+            drawer.innerHTML = headHtml + `<div class="tchat-settled-empty">Trash is empty</div>`;
+            return;
+        }
+        drawer.innerHTML = headHtml + items.map(c => {
+            const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
+            const badgeCls = c.provider || 'gemini';
+            const badgeIcon = providerIconHtml(c.provider);
+            return `
+                <div class="tchat-thread-item trashed ${active}" data-trash-chat-id="${escHtml(c.id)}" title="${escHtml(c.title)}">
+                    <div class="tchat-thread-name">
+                        <span class="tchat-trashed-icon" title="In Trash">${TRASH_ICON_SVG}</span>
+                        <span class="tchat-thread-name-text">${escHtml(c.title)}</span>
+                    </div>
+                    <div class="tchat-thread-meta">
+                        <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
+                        <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
+                        <span class="tchat-thread-meta-time">${escHtml(formatTime(c.trashed_at || c.updated_at))}</span>
+                        <div class="tchat-thread-actions">
+                            <button class="tchat-thread-act-btn restore" type="button" title="Restore thread" aria-label="Restore thread" data-trestore-id="${escHtml(c.id)}">${RESTORE_ICON_SVG}</button>
+                            <button class="tchat-thread-act-btn del" type="button" title="Delete permanently" aria-label="Delete permanently" data-tpdel-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
+                        </div>
+                    </div>
+                </div>`;
+        }).join('');
+
+        drawer.querySelector('#tchat-empty-trash-btn')?.addEventListener('click', emptyTrash);
+        drawer.querySelectorAll('.tchat-thread-item.trashed').forEach(node => {
+            node.onclick = () => openChatThread(node.dataset.trashChatId);
+            node.oncontextmenu = (e) => {
+                const obj = items.find(c => c.id === node.dataset.trashChatId);
+                if (!obj) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openThreadContextMenu(obj, e);
+            };
+        });
+        drawer.querySelectorAll('[data-trestore-id]').forEach(btn => {
+            btn.onclick = (e) => restoreTrashedChat(btn.dataset.trestoreId, e);
+        });
+        drawer.querySelectorAll('[data-tpdel-id]').forEach(btn => {
+            btn.onclick = (e) => permanentlyDeleteChat(btn.dataset.tpdelId, e);
+        });
+    }
+
+    async function loadTrashThreads() {
+        if (!state.project) return;
+        const targetProject = state.project;
+        state.trashLoading = true;
+        renderTrashList();
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(targetProject)}/threads/trash`, { cache: 'no-store' });
+            if (!res.ok) throw new Error('Could not load trash');
+            const data = await res.json();
+            if (state.project !== targetProject || !state.trashOpen) return;
+            state.trashChats = data.chats || [];
+            state.trashCount = Number(data.trash_count ?? state.trashChats.length) || 0;
+        } catch (_) {
+            if (state.project === targetProject) state.trashChats = [];
+        } finally {
+            if (state.project === targetProject) {
+                state.trashLoading = false;
+                renderSettledDock();
+            }
+        }
+    }
+
+    async function toggleTrashDrawer() {
+        state.trashOpen = !state.trashOpen;
+        if (state.trashOpen) {
+            state.settledOpen = false;
+            state.settledChats = null;
+            state.settledLoading = false;
+            renderSettledDock();
+            await loadTrashThreads();
+        } else {
+            state.trashChats = null;
+            state.trashLoading = false;
+            renderSettledDock();
+        }
+    }
+
+    async function restoreTrashedChat(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        try {
+            const res = await fetch(
+                `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/restore`,
+                { method: 'POST' }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not restore thread');
+            state.chats = data.chats || [];
+            state.trashCount = Number(data.trash_count) || 0;
+            state.settledCount = Number(data.settled_count) || state.settledCount;
+            if (state.activeChat?.id === chatId) state.activeChat.trashed = false;
+            renderThreadList();
+            if (state.trashOpen) await loadTrashThreads();
+            else renderSettledDock();
+            showChatToast(`Restored "${(data.chat?.title || 'chat').slice(0, 34)}"`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not restore thread');
+        }
+    }
+
+    async function permanentlyDeleteChat(chatId, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        const confirmed = await showConfirmDialog(
+            'Delete Permanently',
+            'Permanently delete this conversation? This cannot be undone.',
+            'Delete',
+            'Cancel'
+        );
+        if (!confirmed) return;
+        const res = await fetch(
+            `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}?permanent=1`,
+            { method: 'DELETE' }
+        );
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (typeof data.trash_count === 'number') state.trashCount = data.trash_count;
+        if (typeof data.settled_count === 'number') state.settledCount = data.settled_count;
+        removeComposerDraft(state.project, chatId);
+        if (state.activeChat?.id === chatId) {
+            state.activeChat = null;
+            renderActiveChat();
+        }
+        if (state.trashOpen) await loadTrashThreads();
+        else renderSettledDock();
+        showChatToast('Deleted permanently');
+    }
+
+    async function emptyTrash() {
+        if (!state.project) return;
+        const count = Number(state.trashCount) || (Array.isArray(state.trashChats) ? state.trashChats.length : 0);
+        if (!count) return;
+        const confirmed = await showConfirmDialog(
+            'Empty Trash',
+            `Permanently delete all ${count} trashed conversation${count === 1 ? '' : 's'}? This cannot be undone.`,
+            'Empty Trash',
+            'Cancel'
+        );
+        if (!confirmed) return;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/trash/empty`, { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not empty trash');
+            state.trashCount = 0;
+            state.trashChats = [];
+            if (state.activeChat?.trashed) {
+                state.activeChat = null;
+                renderActiveChat();
+            }
+            renderSettledDock();
+            showChatToast(`Emptied Trash (${Number(data.removed) || count} removed)`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not empty trash');
         }
     }
 
@@ -989,6 +1198,9 @@
     async function toggleSettledDrawer() {
         state.settledOpen = !state.settledOpen;
         if (state.settledOpen) {
+            state.trashOpen = false;
+            state.trashChats = null;
+            state.trashLoading = false;
             renderSettledDock();
             await loadSettledThreads();
         } else {
@@ -1348,57 +1560,78 @@
         const locked = Boolean(thread.order_locked);
         const needsDebug = Boolean(thread.needs_debug);
         const isSettled = Boolean(thread.settled);
+        const isTrashed = Boolean(thread.trashed);
         const copied = getCopiedThreadMeta();
         const canPasteCopied = Boolean(
-            copied && !(copied.project.toLowerCase() === String(state.project || '').toLowerCase() && copied.chat_id === thread.id)
+            !isTrashed && copied && !(copied.project.toLowerCase() === String(state.project || '').toLowerCase() && copied.chat_id === thread.id)
         );
         const pasteLabel = canPasteCopied
             ? `Paste "${escHtml(String(copied.title || 'thread').slice(0, 22))}"`
             : '';
 
-        menu.innerHTML = `
-            <div class="tchat-ctx-head" title="${escHtml(thread.title || '')}">${escHtml(thread.title || 'Untitled chat')}</div>
-            <button type="button" class="tchat-ctx-item accent" data-ctx-act="settle" style="color:${isSettled ? '#7dd3fc' : '#6ee7b7'};">
-                ${isSettled ? RESTORE_ICON_SVG : SETTLE_ICON_SVG}<span>${isSettled ? 'Restore thread' : 'Settle thread'}</span>
-            </button>
-            <button type="button" class="tchat-ctx-item accent" data-ctx-act="copy-ref">
-                ${THREAD_REF_ICON_SVG}<span>Copy thread ref</span><span class="tchat-ctx-hint">AI</span>
-            </button>
-            ${canPasteCopied ? `
-            <button type="button" class="tchat-ctx-item accent" data-ctx-act="paste-ref">
-                ${PASTE_ICON_SVG}<span>${pasteLabel}</span>
-            </button>` : ''}
-            <button type="button" class="tchat-ctx-item" data-ctx-act="copy-md">
-                ${COPY_ICON_SVG}<span>Copy as Markdown</span>
-            </button>
-            <div class="tchat-ctx-sep"></div>
-            ${!isSettled ? `
-            <button type="button" class="tchat-ctx-item" data-ctx-act="lock">
-                ${LOCK_ICON_SVG}<span>${locked ? 'Unlock position' : 'Lock position'}</span>
-            </button>
-            <button type="button" class="tchat-ctx-item" data-ctx-act="debug">
-                ${DEBUG_ICON_SVG}<span>${needsDebug ? 'Clear bug fix flag' : 'Mark for bug fixing'}</span>
-            </button>` : ''}
-            <button type="button" class="tchat-ctx-item" data-ctx-act="fork">
-                ${FORK_ICON_SVG}<span>Fork chat</span>
-            </button>
-            <button type="button" class="tchat-ctx-item" data-ctx-act="rename">
-                ${EDIT_ICON_SVG}<span>Rename</span>
-            </button>
-            <button type="button" class="tchat-ctx-item" data-ctx-act="regen-title">
-                ${RETRY_ICON_SVG}<span>Regenerate title</span>
-            </button>
-            <div class="tchat-ctx-sep"></div>
-            <button type="button" class="tchat-ctx-item danger" data-ctx-act="delete">
-                ${TRASH_ICON_SVG}<span>Delete chat</span>
-            </button>`;
+        if (isTrashed) {
+            menu.innerHTML = `
+                <div class="tchat-ctx-head" title="${escHtml(thread.title || '')}">${escHtml(thread.title || 'Untitled chat')}</div>
+                <button type="button" class="tchat-ctx-item accent" data-ctx-act="trash-restore" style="color:#7dd3fc;">
+                    ${RESTORE_ICON_SVG}<span>Restore thread</span>
+                </button>
+                <button type="button" class="tchat-ctx-item accent" data-ctx-act="copy-ref">
+                    ${THREAD_REF_ICON_SVG}<span>Copy thread ref</span><span class="tchat-ctx-hint">AI</span>
+                </button>
+                <button type="button" class="tchat-ctx-item" data-ctx-act="copy-md">
+                    ${COPY_ICON_SVG}<span>Copy as Markdown</span>
+                </button>
+                <div class="tchat-ctx-sep"></div>
+                <button type="button" class="tchat-ctx-item danger" data-ctx-act="trash-delete">
+                    ${TRASH_ICON_SVG}<span>Delete permanently</span>
+                </button>`;
+        } else {
+            menu.innerHTML = `
+                <div class="tchat-ctx-head" title="${escHtml(thread.title || '')}">${escHtml(thread.title || 'Untitled chat')}</div>
+                <button type="button" class="tchat-ctx-item accent" data-ctx-act="settle" style="color:${isSettled ? '#7dd3fc' : '#6ee7b7'};">
+                    ${isSettled ? RESTORE_ICON_SVG : SETTLE_ICON_SVG}<span>${isSettled ? 'Restore thread' : 'Settle thread'}</span>
+                </button>
+                <button type="button" class="tchat-ctx-item accent" data-ctx-act="copy-ref">
+                    ${THREAD_REF_ICON_SVG}<span>Copy thread ref</span><span class="tchat-ctx-hint">AI</span>
+                </button>
+                ${canPasteCopied ? `
+                <button type="button" class="tchat-ctx-item accent" data-ctx-act="paste-ref">
+                    ${PASTE_ICON_SVG}<span>${pasteLabel}</span>
+                </button>` : ''}
+                <button type="button" class="tchat-ctx-item" data-ctx-act="copy-md">
+                    ${COPY_ICON_SVG}<span>Copy as Markdown</span>
+                </button>
+                <div class="tchat-ctx-sep"></div>
+                ${!isSettled ? `
+                <button type="button" class="tchat-ctx-item" data-ctx-act="lock">
+                    ${LOCK_ICON_SVG}<span>${locked ? 'Unlock position' : 'Lock position'}</span>
+                </button>
+                <button type="button" class="tchat-ctx-item" data-ctx-act="debug">
+                    ${DEBUG_ICON_SVG}<span>${needsDebug ? 'Clear bug fix flag' : 'Mark for bug fixing'}</span>
+                </button>` : ''}
+                <button type="button" class="tchat-ctx-item" data-ctx-act="fork">
+                    ${FORK_ICON_SVG}<span>Fork chat</span>
+                </button>
+                <button type="button" class="tchat-ctx-item" data-ctx-act="rename">
+                    ${EDIT_ICON_SVG}<span>Rename</span>
+                </button>
+                <button type="button" class="tchat-ctx-item" data-ctx-act="regen-title">
+                    ${RETRY_ICON_SVG}<span>Regenerate title</span>
+                </button>
+                <div class="tchat-ctx-sep"></div>
+                <button type="button" class="tchat-ctx-item danger" data-ctx-act="delete">
+                    ${TRASH_ICON_SVG}<span>Move to Trash</span>
+                </button>`;
+        }
 
         menu.querySelectorAll('[data-ctx-act]').forEach(btn => {
             btn.onclick = async (clickEv) => {
                 clickEv.stopPropagation();
                 const act = btn.dataset.ctxAct;
                 closeThreadContextMenu();
-                if (act === 'settle') await settleChatThread(thread.id, !isSettled);
+                if (act === 'trash-restore') await restoreTrashedChat(thread.id);
+                else if (act === 'trash-delete') await permanentlyDeleteChat(thread.id);
+                else if (act === 'settle') await settleChatThread(thread.id, !isSettled);
                 else if (act === 'copy-ref') await copyThreadReference(thread);
                 else if (act === 'paste-ref') await pasteCopiedThreadInto(thread);
                 else if (act === 'copy-md') await copyThreadAsMarkdown(thread);
