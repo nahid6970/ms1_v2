@@ -481,7 +481,6 @@ body.tui-chat-open #terminal-wrapper {
     flex-direction: column;
     gap: 3px;
     background: rgba(7, 10, 16, 0.78);
-    scrollbar-width: thin;
 }
 .tchat-settled-dock.open .tchat-settled-drawer {
     display: flex;
@@ -3984,7 +3983,6 @@ body.tui-chat-open #terminal-wrapper {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    scrollbar-width: thin;
 }
 
 .tchat-running-row {
@@ -4295,6 +4293,132 @@ button.tchat-thread-running-icon.error:hover {
 
 .tchat-thread-item.is-error {
     border-color: rgba(248, 113, 113, 0.3);
+}
+
+/* Unified dark scrollbars for integrated chat panels & popovers */
+.tchat-settled-drawer::-webkit-scrollbar,
+.tchat-thread-list::-webkit-scrollbar,
+.tchat-messages::-webkit-scrollbar,
+.tchat-running-pop-list::-webkit-scrollbar,
+.tchat-mp-list::-webkit-scrollbar,
+.tchat-dropdown-menu::-webkit-scrollbar,
+.tchat-ac::-webkit-scrollbar,
+.tchat-tool-body::-webkit-scrollbar,
+.tchat-tools-grid::-webkit-scrollbar,
+.tchat-cp-filelist::-webkit-scrollbar,
+.tchat-cp-diffcode::-webkit-scrollbar,
+.tbr-errors-list::-webkit-scrollbar,
+#tchat-input::-webkit-scrollbar,
+.tchat-edit-ta::-webkit-scrollbar,
+.tchat-msg-el-code::-webkit-scrollbar,
+.tchat-el-modal-card::-webkit-scrollbar,
+#tchat-queue-list::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.tchat-settled-drawer::-webkit-scrollbar-track,
+.tchat-thread-list::-webkit-scrollbar-track,
+.tchat-messages::-webkit-scrollbar-track,
+.tchat-running-pop-list::-webkit-scrollbar-track,
+.tchat-mp-list::-webkit-scrollbar-track,
+.tchat-dropdown-menu::-webkit-scrollbar-track,
+.tchat-ac::-webkit-scrollbar-track,
+.tchat-tool-body::-webkit-scrollbar-track,
+.tchat-tools-grid::-webkit-scrollbar-track,
+.tchat-cp-filelist::-webkit-scrollbar-track,
+.tchat-cp-diffcode::-webkit-scrollbar-track,
+.tbr-errors-list::-webkit-scrollbar-track,
+#tchat-input::-webkit-scrollbar-track,
+.tchat-edit-ta::-webkit-scrollbar-track,
+.tchat-msg-el-code::-webkit-scrollbar-track,
+.tchat-el-modal-card::-webkit-scrollbar-track,
+#tchat-queue-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.tchat-settled-drawer::-webkit-scrollbar-thumb,
+.tchat-thread-list::-webkit-scrollbar-thumb,
+.tchat-messages::-webkit-scrollbar-thumb,
+.tchat-running-pop-list::-webkit-scrollbar-thumb,
+.tchat-mp-list::-webkit-scrollbar-thumb,
+.tchat-dropdown-menu::-webkit-scrollbar-thumb,
+.tchat-ac::-webkit-scrollbar-thumb,
+.tchat-tool-body::-webkit-scrollbar-thumb,
+.tchat-tools-grid::-webkit-scrollbar-thumb,
+.tchat-cp-filelist::-webkit-scrollbar-thumb,
+.tchat-cp-diffcode::-webkit-scrollbar-thumb,
+.tbr-errors-list::-webkit-scrollbar-thumb,
+#tchat-input::-webkit-scrollbar-thumb,
+.tchat-edit-ta::-webkit-scrollbar-thumb,
+.tchat-msg-el-code::-webkit-scrollbar-thumb,
+.tchat-el-modal-card::-webkit-scrollbar-thumb,
+#tchat-queue-list::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.24);
+    border-radius: 999px;
+}
+
+.tchat-settled-drawer::-webkit-scrollbar-thumb:hover,
+.tchat-thread-list::-webkit-scrollbar-thumb:hover,
+.tchat-messages::-webkit-scrollbar-thumb:hover,
+.tchat-running-pop-list::-webkit-scrollbar-thumb:hover,
+.tchat-mp-list::-webkit-scrollbar-thumb:hover,
+.tchat-dropdown-menu::-webkit-scrollbar-thumb:hover,
+.tchat-ac::-webkit-scrollbar-thumb:hover,
+.tchat-tool-body::-webkit-scrollbar-thumb:hover,
+.tchat-tools-grid::-webkit-scrollbar-thumb:hover,
+.tchat-cp-filelist::-webkit-scrollbar-thumb:hover,
+.tchat-cp-diffcode::-webkit-scrollbar-thumb:hover,
+.tbr-errors-list::-webkit-scrollbar-thumb:hover,
+#tchat-input::-webkit-scrollbar-thumb:hover,
+.tchat-edit-ta::-webkit-scrollbar-thumb:hover,
+.tchat-msg-el-code::-webkit-scrollbar-thumb:hover,
+.tchat-el-modal-card::-webkit-scrollbar-thumb:hover,
+#tchat-queue-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.45);
+}
+
+.tchat-settled-drawer::-webkit-scrollbar-corner,
+.tchat-thread-list::-webkit-scrollbar-corner,
+.tchat-messages::-webkit-scrollbar-corner,
+.tchat-running-pop-list::-webkit-scrollbar-corner,
+.tchat-mp-list::-webkit-scrollbar-corner,
+.tchat-dropdown-menu::-webkit-scrollbar-corner,
+.tchat-ac::-webkit-scrollbar-corner,
+.tchat-tool-body::-webkit-scrollbar-corner,
+.tchat-tools-grid::-webkit-scrollbar-corner,
+.tchat-cp-filelist::-webkit-scrollbar-corner,
+.tchat-cp-diffcode::-webkit-scrollbar-corner,
+.tbr-errors-list::-webkit-scrollbar-corner,
+#tchat-input::-webkit-scrollbar-corner,
+.tchat-edit-ta::-webkit-scrollbar-corner,
+.tchat-msg-el-code::-webkit-scrollbar-corner,
+.tchat-el-modal-card::-webkit-scrollbar-corner,
+#tchat-queue-list::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    .tchat-settled-drawer,
+    .tchat-thread-list,
+    .tchat-messages,
+    .tchat-running-pop-list,
+    .tchat-mp-list,
+    .tchat-dropdown-menu,
+    .tchat-ac,
+    .tchat-tool-body,
+    .tchat-tools-grid,
+    .tchat-cp-filelist,
+    .tchat-cp-diffcode,
+    .tbr-errors-list,
+    #tchat-input,
+    .tchat-edit-ta,
+    .tchat-msg-el-code,
+    .tchat-el-modal-card,
+    #tchat-queue-list {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+    }
 }
 
 .tchat-running-section-head {
