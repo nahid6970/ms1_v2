@@ -9832,14 +9832,16 @@ def api_project_code_merger_files(project):
             dir_patterns.append(pat_low)
             file_patterns.append(pat_low)
 
-    def _matches_any(rel_low, name_low, patterns):
+    def _matches_any(rel_low, name_low, patterns, is_dir=False):
         for pat in patterns:
             if fnmatch.fnmatch(name_low, pat) or fnmatch.fnmatch(rel_low, pat):
                 return True
             if '/' not in pat and f'/{pat}/' in f'/{rel_low}/':
                 return True
-            if pat in rel_low and ('*' not in pat and '?' not in pat):
-                if rel_low == pat or rel_low.startswith(pat + '/'):
+            if '*' not in pat and '?' not in pat:
+                if is_dir and (rel_low == pat or rel_low.startswith(pat + '/')):
+                    return True
+                if not is_dir and pat in rel_low:
                     return True
         return False
 
@@ -9867,15 +9869,16 @@ def api_project_code_merger_files(project):
                     except OSError:
                         continue
                     if is_dir:
-                        if name in skip_dirs or name.endswith('.egg-info'):
+                        if name_low in skip_dirs or name.startswith('.') or name_low.endswith('.egg-info'):
                             excluded_count += 1
                             continue
-                        if dir_patterns and _matches_any(rel_low, name_low, dir_patterns):
+                        if dir_patterns and _matches_any(rel_low, name_low, dir_patterns, is_dir=True):
                             excluded_count += 1
                             continue
                         stack.append((entry.path, rel_path))
+                        continue
                     else:
-                        if file_patterns and _matches_any(rel_low, name_low, file_patterns):
+                        if file_patterns and _matches_any(rel_low, name_low, file_patterns, is_dir=False):
                             excluded_count += 1
                             continue
                         _, ext = os.path.splitext(name_low)
@@ -9898,6 +9901,7 @@ def api_project_code_merger_files(project):
 
 @app.route('/api/project/<project>/paste-clipboard', methods=['POST'])
 def api_project_paste_clipboard(project):
+
     import shutil
     projects = scan_projects()
     proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)

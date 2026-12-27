@@ -21609,10 +21609,22 @@ npm run build:app</pre>
             }
             const list = document.getElementById('cm-file-list');
             list.innerHTML = '<div style="color:var(--text-muted);font-size:0.73rem;text-align:center;padding:12px 0;">Loading…</div>';
+            const reqProject = activeProject;
             try {
-                const allFiles = await cmFetchAllFiles('');
-                const files = allFiles.filter(f => !cmIsExcluded(f));
-                const excludedCount = allFiles.length - files.length;
+                // Single-request server-side scan: prunes excluded folders BEFORE recursing.
+                const res = await fetch(`/api/project/${encodeURIComponent(reqProject)}/code-merger/files`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        exclude_patterns: _cmExcludePatterns || [],
+                        text_exts: [...CM_TEXT_EXTS],
+                    }),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (activeProject !== reqProject) return;
+                const files = (data.files || []).filter(f => !cmIsExcluded(f));
+                const excludedCount = Number(data.excluded_count || 0) + ((data.files || []).length - files.length);
                 _cmVisibleFiles = files;
                 _cmExcludedCount = excludedCount;
                 const savedSelection = cmLoadSavedSelection();
@@ -21623,6 +21635,7 @@ npm run build:app</pre>
                 }
                 cmRenderFileList(files, excludedCount);
             } catch(err) {
+                if (activeProject !== reqProject) return;
                 list.innerHTML = '<div style="color:#ef4444;font-size:0.73rem;text-align:center;padding:12px 0;">Failed to load files.</div>';
             }
         }
@@ -21645,11 +21658,11 @@ npm run build:app</pre>
             const results = [];
             for (const item of (data.items || [])) {
                 if (item.is_dir) {
-                    if (cmIsSkipDir(item.name)) continue;
+                    if (cmIsSkipDir(item.name) || cmIsExcluded(item.rel_path + '/')) continue;
                     const sub = await cmFetchAllFiles(item.rel_path);
                     results.push(...sub);
                 } else {
-                    results.push(item.rel_path);
+                    if (!cmIsExcluded(item.rel_path)) results.push(item.rel_path);
                 }
             }
             return results;
@@ -21905,25 +21918,35 @@ exact block to delete
 @@END
 \`\`\`
 
-Always wrap your **entire response** in a single markdown code block.`;
+Always wrap your **entire response** in a single markdown code block.
+
+## DIAGNOSTIC COMMANDS (Code Merger → Run Tab)
+
+If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (instead of asking the user to upload the whole file or compressing commands into a one-liner):
+- Give a single copyable **single-line or multiline** command block and specify the shell (\`powershell\` default on Windows, \`cmd\`, \`python\`, or \`bash\`).
+- The user will paste it directly into **Code Merger → Run** (executes in the project root) and click **Copy Output** to send back \`STDOUT\`, \`STDERR\`, and exit code.
+- Keep diagnostic commands read-only, non-interactive, and concise.`;
 
                 const task = document.getElementById('cm-task-input').value.trim();
                 let prompt = promptGuide + '\n\n---\n\n';
                 if (task) prompt += `## TASK\n${task}\n\n---\n\n`;
 
-                // Fetch file contents (only if files are checked)
+                // Fetch checked file contents in parallel while preserving selection order.
                 if (_cmCheckedFiles.size > 0) {
                     prompt += `## NOW, HERE ARE MY FILES:\n\n`;
-                    const fileEntries = [];
-                    for (const rel of _cmCheckedFiles) {
-                        try {
-                            const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/file-content?path=${encodeURIComponent(rel)}`);
-                            if (res.ok) {
+                    const relList = [..._cmCheckedFiles];
+                    const fileEntries = (await Promise.all(
+                        relList.map(async rel => {
+                            try {
+                                const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/file-content?path=${encodeURIComponent(rel)}`);
+                                if (!res.ok) return null;
                                 const data = await res.json();
-                                fileEntries.push({ rel, content: data.content });
+                                return { rel, content: data.content };
+                            } catch(e) {
+                                return null;
                             }
-                        } catch(e) { /* skip */ }
-                    }
+                        })
+                    )).filter(Boolean);
                     fileEntries.forEach(({ rel, content }) => {
                         prompt += `### ${rel}\n\`\`\`\n${content}\n\`\`\`\n\n`;
                     });
