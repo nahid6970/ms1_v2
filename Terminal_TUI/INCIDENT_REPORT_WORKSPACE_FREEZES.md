@@ -4,6 +4,19 @@ This document tracks all workspace freeze incidents, their root causes, and reso
 
 ---
 
+## 🔴 CRITICAL FINDING: Kiro CLI Initialization Hang (2026-12-27)
+
+**The 08:20 AM freeze was caused by Kiro reader threads never logging.** Three Kiro processes spawned but zero reader logs appeared. Most likely scenario: **Kiro CLI hung during initialization**, preventing readers from ever starting their logging loop.
+
+**User Context:** Freeze occurred while actively using **Codex** (which was working perfectly). After switching workspaces and trying to start **Kiro**, the entire UI froze. User retried 3 times (spawning 3 Kiro processes), but none ever logged reader activity.
+
+**The Fix Applied Today:**
+- Added comprehensive logging to Kiro and Pi reader threads
+- Logs will now show: "reader started", "reader exception", "reader finished"
+- Next freeze will reveal whether readers start, crash, or hang
+
+---
+
 ## Incident 2026-12-26 (Original Report)
 
 **Date:** 2026-12-26  
@@ -41,28 +54,58 @@ Agent startup had no overall timeout — if the process spawned but never respon
 ## Incident 2026-12-27 08:20 AM - Kiro Agent Freeze
 
 **Date:** 2026-12-27  
-**Time:** 08:20-08:23 AM  
+**Time:** 08:20-08:26 AM  
 **Agent:** Kiro (claude-sonnet-4.5)  
 **Status:** UI completely frozen after starting Kiro agent  
-**Root Cause:** Kiro stdout/stderr readers had no exception logging
+**Root Cause:** Kiro stdout/stderr readers had no exception logging  
+**User Context:** Freeze occurred **while using Codex** (user was actively chatting with Codex when switching to Kiro)
 
 ### Symptoms
 - UI froze at 8:20 AM after user switched to Terminal TUI workspace
-- Two Kiro agent processes spawned (pid=14612 at 08:21:57, pid=17748 at 08:23:21)
-- **No stdout or stderr reader log entries for either Kiro process**
+- **User was actively using Codex** when they started Kiro agent
+- **THREE Kiro agent processes spawned:**
+  - pid=14612 at 08:21:57 (run_id=r_858637b203)
+  - pid=17748 at 08:23:21 (run_id=r_69acd77319)
+  - pid=18480 at 08:26:25 (run_id=r_583313bb10)
+- **Zero stdout or stderr reader log entries for ANY of the three Kiro processes**
 - Complete UI unresponsiveness — could not switch chats or workspaces
 - Had to force-restart the app
 
 ### Log Evidence from `incident.log`
 
+**Before the freeze - Codex was working normally:**
 ```
-2026-12-27 08:21:42,535 INFO Starting terminal session: project=Terminal TUI, pane=main, path=C:/Users/nahid/delta/ms1/Terminal_TUI
+2026-12-27 08:01:49 INFO Starting Codex app-server: model=gpt-6-luna, cwd=C:\Users\nahid\delta\ms1\Terminal_TUI
+2026-12-27 08:01:49 INFO Codex app-server process spawned: pid=3604, run_id=r_81ed52a20b
+2026-12-27 08:01:49 INFO Codex stdout reader started for run_id=r_81ed52a20b, pid=3604
+2026-12-27 08:02:09 INFO Codex stdout reader finished for run_id=r_81ed52a20b
+
+2026-12-27 08:03:17 INFO Starting Codex app-server: model=gpt-6-luna
+2026-12-27 08:03:17 INFO Codex app-server process spawned: pid=19012, run_id=r_76d24375a1
+2026-12-27 08:03:17 INFO Codex stdout reader started for run_id=r_76d24375a1, pid=19012
+2026-12-27 08:03:33 INFO Codex stdout reader finished for run_id=r_76d24375a1
+
+[More Codex sessions at 08:14:02, 08:18:58, 08:19:16 - all with complete reader logs]
+```
+
+**Then user switched workspaces and the freeze began:**
+```
+2026-12-27 08:21:42,535 INFO Starting terminal session: project=Terminal TUI, pane=main
 2026-12-27 08:21:42,550 INFO terminal_shell_started workspace='Terminal TUI' pane='main' pid=14912
 2026-12-27 08:21:42,551 INFO Terminal session started successfully: project=Terminal TUI, pane=main, pid=14912
-2026-12-27 08:21:57,439 INFO Starting Kiro ACP: model=claude-sonnet-4.5, cwd=C:\Users\nahid\delta\ms1\Terminal_TUI
+
+2026-12-27 08:21:57,439 INFO Starting Kiro ACP: model=claude-sonnet-4.5
 2026-12-27 08:21:57,441 INFO Kiro ACP process spawned: pid=14612, run_id=r_858637b203
-2026-12-27 08:23:21,900 INFO Starting Kiro ACP: model=claude-sonnet-4.5, cwd=C:\Users\nahid\delta\ms1\Terminal_TUI
+❌ NO READER LOGS
+
+2026-12-27 08:23:21,900 INFO Starting Kiro ACP: model=claude-sonnet-4.5
 2026-12-27 08:23:21,904 INFO Kiro ACP process spawned: pid=17748, run_id=r_69acd77319
+❌ NO READER LOGS
+
+2026-12-27 08:26:25,334 INFO Starting Kiro ACP: model=claude-sonnet-4.5
+2026-12-27 08:26:25,338 INFO Kiro ACP process spawned: pid=18480, run_id=r_583313bb10
+❌ NO READER LOGS
+
 [NO MORE LOG ENTRIES - APP FROZE HERE]
 ```
 
@@ -75,20 +118,57 @@ Unlike Codex (which had comprehensive logging after the 2026-12-26 fix), Kiro's 
 - Could not see when readers finished or hung
 
 #### Diagnosis from Logs
-1. ✅ Terminal session started successfully (3 log entries confirm this)
-2. ✅ First Kiro process spawned successfully (pid=14612, run_id=r_858637b203)
-3. ❌ **No "stdout reader started" or "stderr reader started" log** — unlike Codex/Pi
-4. ⏱️ 1 minute 24 seconds later, second Kiro spawned (pid=17748)
-5. ❌ **Still no reader logs**
-6. 🔴 App froze completely — no further log entries
+
+**Key Observations:**
+
+1. ✅ **Codex was working perfectly** - Multiple Codex sessions between 08:01-08:19, all with complete reader logs
+2. ✅ **Terminal session started successfully** (3 log entries confirm this at 08:21:42)
+3. ✅ **Three Kiro processes spawned** (08:21:57, 08:23:21, 08:26:25)
+4. ❌ **Zero reader logs for ANY Kiro process** — unlike Codex which always logged readers
+5. ⏱️ **User retried Kiro 3 times** - 1m24s gap, then 3m4s gap between spawns
+6. 🔴 **App froze completely** — no further log entries after third Kiro spawn
+
+**Critical Pattern: Multiple Kiro Spawns**
+
+The fact that **three Kiro processes spawned** with no reader logs suggests:
+- User tried to start Kiro (first spawn at 08:21:57)
+- UI froze or was unresponsive
+- User clicked/retried (second spawn at 08:23:21)
+- Still frozen, tried again (third spawn at 08:26:25)
+- Complete freeze after third attempt
+
+This is consistent with the UI being partially responsive (could click to start Kiro) but completely hung (Kiro never actually started).
 
 #### Why This Matters
-The absence of reader logs for Kiro meant one of these likely happened:
-- **Scenario A:** Readers crashed immediately after spawn (before they could log "started")
-- **Scenario B:** Readers hung while waiting for Kiro CLI to output the first JSON line
-- **Scenario C:** Kiro CLI process failed to initialize but didn't exit (zombie process)
 
-Without reader exception logging, we cannot distinguish between these.
+The absence of reader logs for **all three Kiro processes** means one of these scenarios happened:
+
+**Scenario A: Reader Thread Spawn Failure**
+- `threading.Thread(target=read_stdout, daemon=True).start()` failed silently
+- Threads never started, so no log entry
+- Process is spawned but output is never consumed → pipes fill → process hangs
+
+**Scenario B: Immediate Reader Crash (Before First Log)**
+- Readers started but crashed **before** they could log "started"
+- Exception in thread initialization (e.g., `assert proc.stdout` failed)
+- No exception logged because no try/except wrapper yet
+
+**Scenario C: Kiro CLI Process Zombie**
+- Kiro CLI spawned but failed to initialize (never output anything)
+- Readers started and are hung waiting for first line from `proc.stdout`
+- No "started" log because logger call was **after** the blocking `for line in proc.stdout` loop
+
+**Most Likely: Scenario C** because:
+- Codex (same code pattern) worked fine just minutes before
+- Thread spawn infrastructure is working (Codex uses it)
+- Three separate Kiro processes all had the same behavior
+- Kiro CLI has different initialization path than Codex CLI
+
+**Why Codex Worked but Kiro Didn't:**
+- Different CLI tools (`codex` vs `kiro-cli acp`)
+- Different initialization requirements
+- Different authentication/config paths
+- Kiro might be waiting for auth or config that never completes
 
 ### The Fix (2026-12-27)
 
