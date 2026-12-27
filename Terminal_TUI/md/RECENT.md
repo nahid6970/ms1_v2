@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-27] - Open External Chat Links in the Default Browser
+- Rendered external HTTP and HTTPS links in chat as safe new-tab links and route clicks through a new `/api/chat/open-url` endpoint to open them in the host's default browser.
+- LAN clients open links in their own browser; only HTTP and HTTPS URLs are accepted. Existing project-scoped `file://` link handling remains in place.
+
 ## [2026-12-27] - Prefill Codex OAuth with the Profile Email
 - The Codex login action sends the loaded account email to `/api/codex/login`; when the request does not include one, the backend reads it from that profile's Codex account data.
 - The OAuth authorization URL now includes an encoded `login_hint` when an email is available, and the response reports the applied hint.
