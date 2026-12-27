@@ -12,6 +12,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import datetime as dt
+import difflib
 import hashlib
 import json
 import mimetypes
@@ -3101,6 +3102,421 @@ def _hydrate_thread_attachments(
 # Routes (mounted under /api/chat/*)
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Per-Turn Workspace Checkpoints (content-addressed blobs + unified diff)
+# ---------------------------------------------------------------------------
+
+_CP_LOCK = threading.Lock()
+_CP_STAT_CACHE: Dict[str, Tuple[int, int, str, bool]] = {}  # abs_path -> (mtime_ns, size, sha256, is_binary)
+_CP_MAX_FILES = 6000
+_CP_MAX_FILE_BYTES = 1024 * 1024  # 1 MB per file
+_CP_TIME_BUDGET_SEC = 1.6
+_CP_MAX_DIFF_CHARS = 60000
+_CP_SKIP_NAMES = {
+    "agent_session_index_cache.json",
+    "tui_runtime_state.json",
+    "app.log",
+    "incident.log",
+    "gemini_proxy.log",
+    "ai_usage.json",
+    "chat_config.json",
+    "hidden_models.json",
+    "thumbs.db",
+    ".ds_store",
+}
+
+
+def _cp_root(project_name: str) -> Path:
+    d = _project_chat_dir(project_name) / "checkpoints"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _cp_blob_path(project_name: str, digest: str) -> Path:
+    return _cp_root(project_name) / "_blobs" / digest[:2] / digest
+
+
+def _cp_turn_path(project_name: str, chat_id: str, turn_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(chat_id or "")):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(turn_id or "")):
+        return None
+    base = _cp_root(project_name).resolve()
+    target = (base / chat_id / f"{turn_id}.json").resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return None
+    return target
+
+
+def _cp_store_blob(project_name: str, digest: str, data: bytes) -> None:
+    path = _cp_blob_path(project_name, digest)
+    if path.is_file():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{digest}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _cp_read_blob(project_name: str, digest: Optional[str]) -> Optional[bytes]:
+    if not digest or not re.fullmatch(r"[a-f0-9]{40,64}", str(digest)):
+        return None
+    path = _cp_blob_path(project_name, digest)
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _cp_scan_manifest(
+    project_name: str,
+    project_path: str,
+    store_blobs: bool = True,
+) -> Optional[Dict[str, Dict[str, Any]]]:
+    """Scan workspace files into {rel_path: {hash, size, binary}} within strict safety budgets.
+
+    Returns None if the folder is missing or exceeds the scan time/file budget (e.g. a user home dir).
+    """
+    if not project_path or not os.path.isdir(project_path):
+        return None
+    root = Path(project_path).resolve()
+    is_tui_root = (root == BASE_DIR.resolve())
+    manifest: Dict[str, Dict[str, Any]] = {}
+    deadline = time.monotonic() + _CP_TIME_BUDGET_SEC
+    scanned = 0
+
+    for dirpath, dirnames, filenames in os.walk(root):
+        if time.monotonic() > deadline:
+            return None
+        cur = Path(dirpath)
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in SKIP_DIRS
+            and not (is_tui_root and cur == root and d in {"Project_data", "chat_uploads"})
+        ]
+        for fname in filenames:
+            if fname.lower() in _CP_SKIP_NAMES or fname.endswith(".tmp"):
+                continue
+            scanned += 1
+            if scanned > _CP_MAX_FILES or (scanned % 128 == 0 and time.monotonic() > deadline):
+                return None
+            full = cur / fname
+            try:
+                st = full.stat()
+            except OSError:
+                continue
+            if st.st_size > _CP_MAX_FILE_BYTES:
+                continue
+            abs_key = str(full)
+            try:
+                rel = full.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            cached = _CP_STAT_CACHE.get(abs_key)
+            if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                digest, is_bin = cached[2], cached[3]
+                if store_blobs and not _cp_blob_path(project_name, digest).is_file():
+                    try:
+                        data = full.read_bytes()
+                    except OSError:
+                        continue
+                    _cp_store_blob(project_name, digest, data)
+            else:
+                try:
+                    data = full.read_bytes()
+                except OSError:
+                    continue
+                is_bin = b"\x00" in data[:4096]
+                digest = hashlib.sha256(data).hexdigest()
+                with _CP_LOCK:
+                    if len(_CP_STAT_CACHE) > 40000:
+                        _CP_STAT_CACHE.clear()
+                    _CP_STAT_CACHE[abs_key] = (st.st_mtime_ns, st.st_size, digest, is_bin)
+                if store_blobs:
+                    _cp_store_blob(project_name, digest, data)
+            manifest[rel] = {"hash": digest, "size": st.st_size, "binary": is_bin}
+    return manifest
+
+
+def _cp_line_stats(before_bytes: Optional[bytes], after_bytes: Optional[bytes], is_bin: bool) -> Tuple[int, int]:
+    if is_bin:
+        return 0, 0
+    b_lines = before_bytes.decode("utf-8", errors="replace").splitlines() if before_bytes is not None else []
+    a_lines = after_bytes.decode("utf-8", errors="replace").splitlines() if after_bytes is not None else []
+    if before_bytes is None:
+        return len(a_lines), 0
+    if after_bytes is None:
+        return 0, len(b_lines)
+    ins = 0
+    dels = 0
+    for line in difflib.unified_diff(b_lines, a_lines, n=0):
+        if line.startswith("+++") or line.startswith("---"):
+            continue
+        if line.startswith("+"):
+            ins += 1
+        elif line.startswith("-"):
+            dels += 1
+    return ins, dels
+
+
+def _cp_finalize_turn(
+    project_name: str,
+    project_path: str,
+    chat_id: str,
+    turn_id: str,
+    before_manifest: Optional[Dict[str, Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """Diff post-turn workspace against baseline; persist turn.json if files changed."""
+    if before_manifest is None:
+        return None
+    after_manifest = _cp_scan_manifest(project_name, project_path, store_blobs=True)
+    if after_manifest is None:
+        return None
+
+    all_paths = sorted(set(before_manifest.keys()) | set(after_manifest.keys()))
+    changed_files: List[Dict[str, Any]] = []
+    total_ins = 0
+    total_dels = 0
+
+    for rel in all_paths:
+        b = before_manifest.get(rel)
+        a = after_manifest.get(rel)
+        if b and a and b["hash"] == a["hash"]:
+            continue
+        if b is None and a is not None:
+            status = "added"
+            is_bin = bool(a["binary"])
+            b_bytes = None
+            a_bytes = _cp_read_blob(project_name, a["hash"])
+            b_hash, a_hash = None, a["hash"]
+        elif b is not None and a is None:
+            status = "deleted"
+            is_bin = bool(b["binary"])
+            b_bytes = _cp_read_blob(project_name, b["hash"])
+            a_bytes = None
+            b_hash, a_hash = b["hash"], None
+        else:
+            status = "modified"
+            is_bin = bool((b and b["binary"]) or (a and a["binary"]))
+            b_bytes = _cp_read_blob(project_name, b["hash"]) if b else None
+            a_bytes = _cp_read_blob(project_name, a["hash"]) if a else None
+            b_hash, a_hash = (b["hash"] if b else None), (a["hash"] if a else None)
+
+        ins, dels = _cp_line_stats(b_bytes, a_bytes, is_bin)
+        total_ins += ins
+        total_dels += dels
+        changed_files.append({
+            "path": rel,
+            "status": status,
+            "before_hash": b_hash,
+            "after_hash": a_hash,
+            "insertions": ins,
+            "deletions": dels,
+            "binary": is_bin,
+            "reverted": False,
+        })
+
+    if not changed_files:
+        return None
+
+    record = {
+        "turn_id": turn_id,
+        "project": project_name,
+        "chat_id": chat_id,
+        "created_at": _now_iso(),
+        "reverted": False,
+        "total_insertions": total_ins,
+        "total_deletions": total_dels,
+        "files": changed_files,
+    }
+    turn_path = _cp_turn_path(project_name, chat_id, turn_id)
+    if turn_path:
+        with _CP_LOCK:
+            _atomic_write_json(turn_path, record)
+    return _cp_summary(record)
+
+
+def _cp_summary(record: Dict[str, Any]) -> Dict[str, Any]:
+    files = record.get("files") or []
+    return {
+        "turn_id": str(record.get("turn_id") or ""),
+        "file_count": len(files),
+        "insertions": int(record.get("total_insertions") or 0),
+        "deletions": int(record.get("total_deletions") or 0),
+        "reverted": bool(record.get("reverted", False)),
+        "files": [
+            {
+                "path": str(f.get("path") or ""),
+                "status": str(f.get("status") or "modified"),
+                "insertions": int(f.get("insertions") or 0),
+                "deletions": int(f.get("deletions") or 0),
+                "binary": bool(f.get("binary", False)),
+                "reverted": bool(f.get("reverted", False)),
+            }
+            for f in files
+        ],
+    }
+
+
+def _cp_apply_state(
+    project_name: str,
+    project_path: str,
+    chat_id: str,
+    turn_id: str,
+    mode: str,
+    only_files: Optional[List[str]] = None,
+) -> Tuple[Optional[Dict[str, Any]], List[str], List[str], List[str]]:
+    """Undo ('undo') or redo ('redo') saved files for a turn without touching unrelated edits."""
+    turn_path = _cp_turn_path(project_name, chat_id, turn_id)
+    if not turn_path or not turn_path.is_file():
+        return None, [], [], []
+    record = _read_json(turn_path)
+    if not isinstance(record, dict):
+        return None, [], [], []
+
+    root = Path(project_path).resolve()
+    only_set = {str(p).replace("\\", "/") for p in only_files} if only_files else None
+    restored: List[str] = []
+    removed: List[str] = []
+    skipped: List[str] = []
+
+    for f in (record.get("files") or []):
+        rel = str(f.get("path") or "").replace("\\", "/")
+        if only_set is not None and rel not in only_set:
+            continue
+        target = (root / rel).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            skipped.append(rel)
+            continue
+
+        status = str(f.get("status") or "modified")
+        target_hash = f.get("before_hash") if mode == "undo" else f.get("after_hash")
+        should_delete = (mode == "undo" and status == "added") or (mode == "redo" and status == "deleted")
+
+        try:
+            if should_delete:
+                if target.is_file() or target.is_symlink():
+                    target.unlink()
+                removed.append(rel)
+                f["reverted"] = (mode == "undo")
+            else:
+                blob = _cp_read_blob(project_name, target_hash)
+                if blob is None:
+                    skipped.append(rel)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(blob)
+                restored.append(rel)
+                f["reverted"] = (mode == "undo")
+            with _CP_LOCK:
+                _CP_STAT_CACHE.pop(str(target), None)
+        except OSError:
+            skipped.append(rel)
+
+    all_files = record.get("files") or []
+    record["reverted"] = bool(all_files) and all(bool(f.get("reverted")) for f in all_files)
+    with _CP_LOCK:
+        _atomic_write_json(turn_path, record)
+
+    summary = _cp_summary(record)
+    chat = _load_chat(project_name, chat_id)
+    if chat:
+        for m in (chat.get("messages") or []):
+            if m.get("id") == turn_id:
+                m["checkpoint"] = summary
+                _save_chat(chat, merge_external_meta=True)
+                break
+    return summary, restored, removed, skipped
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/turns/<turn_id>/diff", methods=["GET"])
+def api_chat_turn_diff(project: str, chat_id: str, turn_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    turn_path = _cp_turn_path(proj["name"], chat_id, turn_id)
+    if not turn_path or not turn_path.is_file():
+        return jsonify({"error": "Checkpoint not found"}), 404
+    record = _read_json(turn_path)
+    if not isinstance(record, dict):
+        return jsonify({"error": "Checkpoint data is unreadable"}), 500
+
+    wanted_file = str(request.args.get("file") or "").replace("\\", "/").strip()
+    out_files = []
+    for f in (record.get("files") or []):
+        rel = str(f.get("path") or "")
+        if wanted_file and rel != wanted_file:
+            continue
+        is_bin = bool(f.get("binary"))
+        diff_text = ""
+        if not is_bin:
+            b_bytes = _cp_read_blob(proj["name"], f.get("before_hash"))
+            a_bytes = _cp_read_blob(proj["name"], f.get("after_hash"))
+            b_lines = b_bytes.decode("utf-8", errors="replace").splitlines() if b_bytes is not None else []
+            a_lines = a_bytes.decode("utf-8", errors="replace").splitlines() if a_bytes is not None else []
+            from_lbl = "/dev/null" if f.get("status") == "added" else f"a/{rel}"
+            to_lbl = "/dev/null" if f.get("status") == "deleted" else f"b/{rel}"
+            diff_text = "\n".join(difflib.unified_diff(b_lines, a_lines, fromfile=from_lbl, tofile=to_lbl, lineterm="", n=3))
+            if len(diff_text) > _CP_MAX_DIFF_CHARS:
+                diff_text = diff_text[:_CP_MAX_DIFF_CHARS] + "\n... (diff truncated)"
+        out_files.append({
+            "path": rel,
+            "status": str(f.get("status") or "modified"),
+            "insertions": int(f.get("insertions") or 0),
+            "deletions": int(f.get("deletions") or 0),
+            "binary": is_bin,
+            "reverted": bool(f.get("reverted", False)),
+            "diff": diff_text,
+        })
+    return jsonify({
+        "turn_id": turn_id,
+        "reverted": bool(record.get("reverted", False)),
+        "total_insertions": int(record.get("total_insertions") or 0),
+        "total_deletions": int(record.get("total_deletions") or 0),
+        "files": out_files,
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/turns/<turn_id>/undo", methods=["POST"])
+def api_chat_turn_undo(project: str, chat_id: str, turn_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    only_files = data.get("files") if isinstance(data.get("files"), list) else None
+    summary, restored, removed, skipped = _cp_apply_state(
+        proj["name"], proj["path"], chat_id, turn_id, "undo", only_files=only_files
+    )
+    if summary is None:
+        return jsonify({"error": "Checkpoint not found"}), 404
+    return jsonify({"ok": True, "checkpoint": summary, "restored": restored, "removed": removed, "skipped": skipped})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/turns/<turn_id>/redo", methods=["POST"])
+def api_chat_turn_redo(project: str, chat_id: str, turn_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    only_files = data.get("files") if isinstance(data.get("files"), list) else None
+    summary, restored, removed, skipped = _cp_apply_state(
+        proj["name"], proj["path"], chat_id, turn_id, "redo", only_files=only_files
+    )
+    if summary is None:
+        return jsonify({"error": "Checkpoint not found"}), 404
+    return jsonify({"ok": True, "checkpoint": summary, "restored": restored, "removed": removed, "skipped": skipped})
+
 @chat_bp.route("/api/chat/config", methods=["GET", "POST"])
 def api_chat_config():
     if request.method == "POST":
@@ -4107,6 +4523,13 @@ def api_chat_stream():
             checkpoint(force=True)
             return _sse("status", {"text": text})
 
+        turn_baseline = None
+        if access_mode != "read" and proj.get("path") and os.path.isdir(proj["path"]):
+            try:
+                turn_baseline = _cp_scan_manifest(proj["name"], proj["path"], store_blobs=True)
+            except Exception:
+                turn_baseline = None
+
         try:
             checkpoint(force=True)
             yield _sse("meta", {
@@ -4376,7 +4799,16 @@ def api_chat_stream():
             if cancel_event.is_set():
                 assistant_msg["stopped"] = True
             _finalize_open_tools(assistant_msg)
-            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+            if turn_baseline is not None:
+                try:
+                    cp_summary = _cp_finalize_turn(
+                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
+                    )
+                    if cp_summary:
+                        assistant_msg["checkpoint"] = cp_summary
+                except Exception:
+                    pass
+            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint"):
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
                 checkpoint(force=True)
@@ -4400,7 +4832,16 @@ def api_chat_stream():
             assistant_msg["finished_at"] = _now_iso()
             assistant_msg["error"] = str(exc)
             _finalize_open_tools(assistant_msg)
-            if assistant_msg["content"] or assistant_msg["tool_calls"]:
+            if turn_baseline is not None:
+                try:
+                    cp_summary = _cp_finalize_turn(
+                        proj["name"], proj["path"], chat["id"], assistant_msg["id"], turn_baseline
+                    )
+                    if cp_summary:
+                        assistant_msg["checkpoint"] = cp_summary
+                except Exception:
+                    pass
+            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint"):
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
                 checkpoint(force=True)

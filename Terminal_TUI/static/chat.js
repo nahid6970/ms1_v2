@@ -1830,6 +1830,192 @@
         return `${(ms / 1000).toFixed(1)}s`;
     }
 
+    const CP_FILE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6M9 11h3"/></svg>`;
+
+    function renderCheckpointBar(m) {
+        const cp = m?.checkpoint;
+        if (!cp || !cp.turn_id || !cp.file_count) return '';
+        const reverted = Boolean(cp.reverted);
+        const count = Number(cp.file_count) || 0;
+        const ins = Number(cp.insertions) || 0;
+        const dels = Number(cp.deletions) || 0;
+        const tid = escHtml(cp.turn_id);
+        return `
+            <div class="tchat-cp-bar ${reverted ? 'reverted' : ''}" data-cp-turn="${tid}">
+                <span class="tchat-cp-summary">
+                    ${CP_FILE_ICON_SVG}
+                    <span>${count} file${count === 1 ? '' : 's'} changed</span>
+                    <span class="tchat-cp-ins">+${ins}</span>
+                    <span class="tchat-cp-del">−${dels}</span>
+                    ${reverted ? '<span class="tchat-cp-reverted-pill">Undone</span>' : ''}
+                </span>
+                <span class="tchat-cp-actions">
+                    <button type="button" class="tchat-cp-btn" data-cp-review="${tid}" title="Review exact changes from this turn">Review</button>
+                    ${reverted
+                        ? `<button type="button" class="tchat-cp-btn redo" data-cp-redo="${tid}" title="Re-apply this turn's file changes">Redo</button>`
+                        : `<button type="button" class="tchat-cp-btn undo" data-cp-undo="${tid}" title="Undo only this turn's file changes">Undo</button>`}
+                </span>
+            </div>`;
+    }
+
+    async function mutateTurnCheckpoint(turnId, action, onlyFiles = null) {
+        if (!state.project || !state.activeChat || !turnId) return null;
+        if (!onlyFiles && action === 'undo') {
+            const msg = (state.activeChat.messages || []).find(m => m.id === turnId);
+            const count = Number(msg?.checkpoint?.file_count || 0);
+            const preview = (msg?.checkpoint?.files || []).slice(0, 6).map(f => `• ${f.status === 'added' ? 'Delete' : 'Restore'} ${f.path}`).join('\n');
+            const more = count > 6 ? `\n…and ${count - 6} more file(s)` : '';
+            const ok = await showConfirmDialog(
+                'Undo Turn Changes',
+                `Revert ${count} file${count === 1 ? '' : 's'} from this turn?\n\n${preview}${more}`,
+                'Undo',
+                'Cancel'
+            );
+            if (!ok) return null;
+        }
+        try {
+            const res = await fetch(
+                `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/turns/${encodeURIComponent(turnId)}/${action}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(onlyFiles ? { files: onlyFiles } : {}),
+                }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `Could not ${action} changes`);
+            const msg = (state.activeChat.messages || []).find(m => m.id === turnId);
+            if (msg && data.checkpoint) msg.checkpoint = data.checkpoint;
+            renderActiveChat(false);
+            const touched = (data.restored?.length || 0) + (data.removed?.length || 0);
+            const skipNote = data.skipped?.length ? ` (${data.skipped.length} skipped)` : '';
+            showChatToast(`${action === 'undo' ? 'Undid' : 'Re-applied'} ${touched} file${touched === 1 ? '' : 's'}${skipNote}`);
+            return data;
+        } catch (err) {
+            showChatToast(err.message || `Could not ${action} changes`);
+            return null;
+        }
+    }
+
+    function renderUnifiedDiffLines(diffText, binary, status) {
+        if (binary) return `<div class="tchat-dline meta" style="padding:14px;">Binary file (${escHtml(status)}) — inline preview unavailable. Undo/Redo still restores it.</div>`;
+        if (!diffText) return `<div class="tchat-dline meta" style="padding:14px;">No textual diff available.</div>`;
+        return diffText.split('\n').map(line => {
+            let cls = '';
+            if (line.startsWith('+++') || line.startsWith('---')) cls = 'meta';
+            else if (line.startsWith('@@')) cls = 'hunk';
+            else if (line.startsWith('+')) cls = 'add';
+            else if (line.startsWith('-')) cls = 'del';
+            return `<div class="tchat-dline ${cls}">${escHtml(line || ' ')}</div>`;
+        }).join('');
+    }
+
+    async function openTurnDiffModal(turnId) {
+        if (!state.project || !state.activeChat || !turnId) return;
+        let modal = $('tchat-cp-diff-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-cp-diff-modal';
+            modal.className = 'tchat-cp-modal';
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('show'); });
+            document.body.appendChild(modal);
+        }
+        modal.innerHTML = `<div class="tchat-cp-dialog"><div class="tchat-cp-modal-head"><div class="tchat-cp-modal-title">Loading turn diff…</div><button type="button" class="tbr-icon-btn" id="tchat-cp-close">×</button></div></div>`;
+        modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+        modal.classList.add('show');
+
+        try {
+            const res = await fetch(
+                `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/turns/${encodeURIComponent(turnId)}/diff`,
+                { cache: 'no-store' }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not load turn diff');
+
+            let selectedIdx = 0;
+            const paint = () => {
+                const files = data.files || [];
+                const active = files[selectedIdx] || null;
+                const allReverted = Boolean(data.reverted);
+                modal.innerHTML = `
+                    <div class="tchat-cp-dialog">
+                        <div class="tchat-cp-modal-head">
+                            <div class="tchat-cp-modal-title">
+                                <span>Turn Changes · ${files.length} file${files.length === 1 ? '' : 's'}</span>
+                                <span class="tchat-cp-ins">+${Number(data.total_insertions) || 0}</span>
+                                <span class="tchat-cp-del">−${Number(data.total_deletions) || 0}</span>
+                                ${allReverted ? '<span class="tchat-cp-reverted-pill">Undone</span>' : ''}
+                            </div>
+                            <div class="tchat-cp-actions">
+                                ${allReverted
+                                    ? `<button type="button" class="tchat-cp-btn redo" id="tchat-cp-all-btn">Redo all</button>`
+                                    : `<button type="button" class="tchat-cp-btn undo" id="tchat-cp-all-btn">Undo all</button>`}
+                                <button type="button" class="tbr-icon-btn" id="tchat-cp-close" aria-label="Close">×</button>
+                            </div>
+                        </div>
+                        <div class="tchat-cp-modal-body">
+                            <div class="tchat-cp-filelist">
+                                ${files.map((f, i) => {
+                                    const badge = f.status === 'added' ? 'A' : (f.status === 'deleted' ? 'D' : 'M');
+                                    return `
+                                        <button type="button" class="tchat-cp-file ${i === selectedIdx ? 'active' : ''} ${f.reverted ? 'reverted' : ''}" data-cp-fidx="${i}" title="${escHtml(f.path)}">
+                                            <span class="tchat-cp-status ${escHtml(f.status)}">${badge}</span>
+                                            <span class="tchat-cp-fpath">${escHtml(f.path)}</span>
+                                            <span class="tchat-cp-fstats">
+                                                ${f.insertions ? `<span class="tchat-cp-ins">+${f.insertions}</span>` : ''}
+                                                ${f.deletions ? `<span class="tchat-cp-del">−${f.deletions}</span>` : ''}
+                                            </span>
+                                        </button>`;
+                                }).join('')}
+                            </div>
+                            <div class="tchat-cp-diffview">
+                                ${active ? `
+                                    <div class="tchat-cp-diffhead">
+                                        <span>${escHtml(active.path)}</span>
+                                        <div class="tchat-cp-actions">
+                                            ${active.reverted
+                                                ? `<button type="button" class="tchat-cp-btn redo" id="tchat-cp-one-btn">Redo file</button>`
+                                                : `<button type="button" class="tchat-cp-btn undo" id="tchat-cp-one-btn">Undo file</button>`}
+                                        </div>
+                                    </div>
+                                    <div class="tchat-cp-diffcode">${renderUnifiedDiffLines(active.diff, active.binary, active.status)}</div>
+                                ` : '<div class="tchat-dline meta" style="padding:16px;">No files changed.</div>'}
+                            </div>
+                        </div>
+                    </div>`;
+                modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+                modal.querySelectorAll('[data-cp-fidx]').forEach(btn => {
+                    btn.onclick = () => { selectedIdx = Number(btn.dataset.cpFidx); paint(); };
+                });
+                modal.querySelector('#tchat-cp-all-btn')?.addEventListener('click', async () => {
+                    const nextAct = allReverted ? 'redo' : 'undo';
+                    const resMut = await mutateTurnCheckpoint(turnId, nextAct);
+                    if (resMut?.checkpoint) {
+                        data.reverted = resMut.checkpoint.reverted;
+                        const statusMap = new Map((resMut.checkpoint.files || []).map(x => [x.path, x.reverted]));
+                        files.forEach(x => { if (statusMap.has(x.path)) x.reverted = statusMap.get(x.path); });
+                        paint();
+                    }
+                });
+                modal.querySelector('#tchat-cp-one-btn')?.addEventListener('click', async () => {
+                    if (!active) return;
+                    const nextAct = active.reverted ? 'redo' : 'undo';
+                    const resMut = await mutateTurnCheckpoint(turnId, nextAct, [active.path]);
+                    if (resMut?.checkpoint) {
+                        data.reverted = resMut.checkpoint.reverted;
+                        const statusMap = new Map((resMut.checkpoint.files || []).map(x => [x.path, x.reverted]));
+                        files.forEach(x => { if (statusMap.has(x.path)) x.reverted = statusMap.get(x.path); });
+                        paint();
+                    }
+                });
+            };
+            paint();
+        } catch (err) {
+            modal.innerHTML = `<div class="tchat-cp-dialog" style="height:auto;max-width:440px;padding:18px;"><div style="color:#fca5a5;margin-bottom:12px;">${escHtml(err.message || 'Could not load diff')}</div><button type="button" class="tchat-cp-btn" id="tchat-cp-close">Close</button></div>`;
+            modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+        }
+    }
+
     let _liveTimerId = null;
     function ensureLiveElapsedTimer() {
         if (_liveTimerId) return;
@@ -2164,6 +2350,7 @@
                 <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response" aria-label="Delete response">${TRASH_ICON_SVG}</button>
             </div>` : '';
+        const cpBarHtml = (!isMsgRunning && m.checkpoint?.file_count) ? renderCheckpointBar(m) : '';
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
                 <div class="tchat-msg-bubble tchat-timeline">
@@ -2171,6 +2358,7 @@
                     ${statusHtml}
                     ${errHtml}
                 </div>
+                ${cpBarHtml}
                 <div class="tchat-msg-meta">
                     ${metaSpinHtml}
                     <span class="tchat-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
@@ -4197,6 +4385,21 @@
                 });
                 return;
             }
+            const cpReviewBtn = e.target.closest('[data-cp-review]');
+            if (cpReviewBtn) {
+                await openTurnDiffModal(cpReviewBtn.dataset.cpReview);
+                return;
+            }
+            const cpUndoBtn = e.target.closest('[data-cp-undo]');
+            if (cpUndoBtn) {
+                await mutateTurnCheckpoint(cpUndoBtn.dataset.cpUndo, 'undo');
+                return;
+            }
+            const cpRedoBtn = e.target.closest('[data-cp-redo]');
+            if (cpRedoBtn) {
+                await mutateTurnCheckpoint(cpRedoBtn.dataset.cpRedo, 'redo');
+                return;
+            }
             const forkBtn = e.target.closest('[data-msg-fork]');
             if (forkBtn && state.activeChat) {
                 await forkChatThread(state.activeChat.id, forkBtn.dataset.msgFork, e);
@@ -4228,6 +4431,10 @@
         window.addEventListener('resize', closeThreadContextMenu);
         window.addEventListener('blur', closeThreadContextMenu);
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && $('tchat-cp-diff-modal')?.classList.contains('show')) {
+                $('tchat-cp-diff-modal').classList.remove('show');
+                return;
+            }
             if (e.key === 'Escape' && $('tchat-el-preview-modal')?.classList.contains('show')) {
                 $('tchat-el-preview-modal').classList.remove('show');
                 return;
