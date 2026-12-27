@@ -466,6 +466,110 @@ def _safe_chat_path(project_name: str, chat_id: str) -> Optional[Path]:
     return target
 
 
+def _settled_chat_dir(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "settled"
+
+
+def _safe_settled_chat_path(project_name: str, chat_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(chat_id or "")):
+        return None
+    base = _settled_chat_dir(project_name).resolve()
+    target = (base / f"{chat_id}.json").resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return None
+    return target
+
+
+def _settled_meta_path(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "_settled_meta.json"
+
+
+def _recount_settled_chats(project_name: str) -> int:
+    """Count settled JSON filenames without opening or parsing any settled chat."""
+    sdir = _settled_chat_dir(project_name)
+    count = 0
+    if sdir.is_dir():
+        try:
+            with os.scandir(sdir) as entries:
+                for entry in entries:
+                    if entry.is_file(follow_symlinks=False) and entry.name.endswith(".json") and not entry.name.startswith("_"):
+                        count += 1
+        except OSError:
+            pass
+    with _CHAT_LOCK:
+        _atomic_write_json(_settled_meta_path(project_name), {"count": count})
+    return count
+
+
+def _settled_count(project_name: str) -> int:
+    meta_path = _settled_meta_path(project_name)
+    if meta_path.is_file():
+        data = _read_json(meta_path)
+        if isinstance(data, dict) and isinstance(data.get("count"), int):
+            return max(0, data["count"])
+    return _recount_settled_chats(project_name)
+
+
+def _locate_chat_path(project_name: str, chat_id: str) -> Tuple[Optional[Path], bool]:
+    """Return (path, is_settled) for an existing chat, checking active then settled."""
+    active_path = _safe_chat_path(project_name, chat_id)
+    if active_path and active_path.is_file():
+        return active_path, False
+    settled_path = _safe_settled_chat_path(project_name, chat_id)
+    if settled_path and settled_path.is_file():
+        return settled_path, True
+    return None, False
+
+
+def _list_settled_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
+    """Lazy-load settled threads ONLY when the user explicitly opens the Settled drawer."""
+    sdir = _settled_chat_dir(project_name)
+    if not sdir.is_dir():
+        return []
+    query_low = str(query or "").strip().lower()
+    items: List[Dict[str, Any]] = []
+    for p in sdir.glob("*.json"):
+        if p.name.startswith("_"):
+            continue
+        data = _read_json(p)
+        if not isinstance(data, dict) or not data.get("id"):
+            continue
+        msgs = data.get("messages") or []
+        last_preview = ""
+        for m in reversed(msgs):
+            body = str(m.get("content") or "").strip()
+            if body:
+                last_preview = body.replace("\n", " ")[:120]
+                break
+        model_id = str(data.get("model") or "")
+        provider = _provider_for_model(model_id)
+        if query_low and not _chat_matches_query(data, query_low, last_preview, model_id, provider):
+            continue
+        items.append({
+            "id": data["id"],
+            "project": project_name,
+            "title": str(data.get("title") or "New chat"),
+            "model": model_id,
+            "provider": provider,
+            "effort": str(data.get("effort") or "medium"),
+            "access_mode": str(data.get("access_mode") or "full"),
+            "order_locked": False,
+            "needs_debug": bool(data.get("needs_debug", False)),
+            "settled": True,
+            "settled_at": str(data.get("settled_at") or data.get("updated_at") or ""),
+            "created_at": str(data.get("created_at") or ""),
+            "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
+            "message_count": len(msgs),
+            "context_tokens": int(data.get("context_tokens") or 0),
+            "preview": last_preview,
+            "is_running": False,
+        })
+    items.sort(key=lambda x: x.get("settled_at") or x.get("updated_at") or "", reverse=True)
+    return items
+
+
 def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
@@ -710,14 +814,19 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
 def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
     chat["updated_at"] = _now_iso()
     chat["context_tokens"] = _estimate_chat_tokens(chat)
-    path = _safe_chat_path(chat["project"], chat["id"])
+    if chat.get("settled"):
+        path = _safe_settled_chat_path(chat["project"], chat["id"])
+    else:
+        existing_path, is_settled = _locate_chat_path(chat["project"], chat["id"])
+        path = existing_path if is_settled else _safe_chat_path(chat["project"], chat["id"])
     if not path:
         raise ValueError("Invalid chat id")
+    path.parent.mkdir(parents=True, exist_ok=True)
     with _CHAT_LOCK:
         if merge_external_meta and path.is_file():
             existing = _read_json(path)
             if isinstance(existing, dict):
-                for key in ("order_locked", "needs_debug"):
+                for key in ("order_locked", "needs_debug", "settled", "settled_at"):
                     if key in existing:
                         chat[key] = existing[key]
                 if existing.get("title") and existing.get("title") != "New chat":
@@ -726,10 +835,12 @@ def _save_chat(chat: Dict[str, Any], merge_external_meta: bool = False) -> None:
 
 
 def _load_chat(project_name: str, chat_id: str) -> Optional[Dict[str, Any]]:
-    path = _safe_chat_path(project_name, chat_id)
-    if not path or not path.is_file():
+    path, is_settled = _locate_chat_path(project_name, chat_id)
+    if not path:
         return None
     data = _read_json(path)
+    if isinstance(data, dict) and is_settled:
+        data["settled"] = True
     return data if isinstance(data, dict) else None
 
 
@@ -3618,6 +3729,81 @@ def api_chat_threads(project: str):
     return jsonify({
         "project": proj,
         "chats": _list_chats(proj["name"], query=request.args.get("q", "")),
+        "settled_count": _settled_count(proj["name"]),
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/settled", methods=["GET"])
+def api_chat_settled_threads(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chats = _list_settled_chats(proj["name"], query=request.args.get("q", ""))
+    if not request.args.get("q", "").strip():
+        with _CHAT_LOCK:
+            _atomic_write_json(_settled_meta_path(proj["name"]), {"count": len(chats)})
+    return jsonify({"chats": chats, "settled_count": len(chats)})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/settle", methods=["POST"])
+def api_chat_thread_settle(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    want_settled = bool(data.get("settled", True))
+
+    src_path, currently_settled = _locate_chat_path(proj["name"], chat_id)
+    if not src_path:
+        return jsonify({"error": "Chat not found"}), 404
+
+    if want_settled and _get_active_run_state(proj["name"], chat_id):
+        return jsonify({"error": "Stop the active response before settling this chat."}), 409
+
+    chat = _read_json(src_path)
+    if not isinstance(chat, dict):
+        return jsonify({"error": "Chat data is unreadable"}), 500
+
+    if want_settled:
+        dst_path = _safe_settled_chat_path(proj["name"], chat_id)
+        if not dst_path:
+            return jsonify({"error": "Invalid chat id"}), 400
+        chat["settled"] = True
+        chat["settled_at"] = _now_iso()
+        chat["order_locked"] = False
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        with _CHAT_LOCK:
+            _atomic_write_json(dst_path, chat)
+            if not currently_settled and src_path.is_file() and src_path != dst_path:
+                try:
+                    src_path.unlink()
+                except OSError:
+                    pass
+        _remove_chat_from_order(proj["name"], chat_id)
+    else:
+        dst_path = _safe_chat_path(proj["name"], chat_id)
+        if not dst_path:
+            return jsonify({"error": "Invalid chat id"}), 400
+        chat["settled"] = False
+        chat.pop("settled_at", None)
+        chat["updated_at"] = _now_iso()
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        with _CHAT_LOCK:
+            _atomic_write_json(dst_path, chat)
+            if currently_settled and src_path.is_file() and src_path != dst_path:
+                try:
+                    src_path.unlink()
+                except OSError:
+                    pass
+        _register_new_chat_in_order(proj["name"], chat_id)
+
+    count = _recount_settled_chats(proj["name"])
+    return jsonify({
+        "ok": True,
+        "chat": chat,
+        "settled": want_settled,
+        "settled_count": count,
+        "chats": _list_chats(proj["name"]),
     })
 
 
@@ -3697,7 +3883,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
     if not proj:
         return jsonify({"error": "Project not found"}), 404
     if request.method == "DELETE":
-        path = _safe_chat_path(proj["name"], chat_id)
+        path, was_settled = _locate_chat_path(proj["name"], chat_id)
         if path and path.is_file():
             active = _get_active_run_state(proj["name"], chat_id)
             if active:
@@ -3707,8 +3893,11 @@ def api_chat_thread_detail(project: str, chat_id: str):
                         pending["decision"] = "deny"
                         pending["event"].set()
             path.unlink()
+            if was_settled:
+                settled_count = _recount_settled_chats(proj["name"])
+                return jsonify({"deleted": True, "settled": True, "settled_count": settled_count})
             _remove_chat_from_order(proj["name"], chat_id)
-            return jsonify({"deleted": True})
+            return jsonify({"deleted": True, "settled": False, "settled_count": _settled_count(proj["name"])})
         return jsonify({"error": "Chat not found"}), 404
 
     chat = _load_chat(proj["name"], chat_id)

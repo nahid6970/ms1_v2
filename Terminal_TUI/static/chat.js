@@ -16,6 +16,10 @@
         threadSearch: '',
         threadSearchTimer: null,
         threadDragSuppressClickUntil: 0,
+        settledCount: 0,
+        settledOpen: false,
+        settledChats: null,     // null = not loaded (lazy-loaded on click only)
+        settledLoading: false,
         models: [],
         geminiModels: [],
         codexModels: [],
@@ -86,6 +90,8 @@
     const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
     const FORK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>`;
     const LOCK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`;
+    const SETTLE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.4 2.4 4.8-5.1"/></svg>`;
+    const RESTORE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
     const DEBUG_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 8 7 5M15 8l2-3M8 13H4m16 0h-4M9 17l-2 3m8-3 2 3M12 8v12"/><rect x="8" y="7" width="8" height="11" rx="4"/><path d="M10 4h4"/></svg>`;
     const TRASH_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
     const THREAD_REF_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
@@ -530,6 +536,9 @@
     async function syncChatProject(projName) {
         persistComposerDraft();
         state.project = projName;
+        state.settledOpen = false;
+        state.settledChats = null;
+        state.settledCount = 0;
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
         await loadProjectThreads(projName);
@@ -556,7 +565,9 @@
             if (!res.ok) return;
             const data = await res.json();
             state.chats = data.chats || [];
+            state.settledCount = Number(data.settled_count) || 0;
             renderThreadList();
+            renderSettledDock();
 
             const savedId = localStorage.getItem('tui-chat-last-' + projName);
             const pick = state.chats.find(c => c.id === savedId) || state.chats[0];
@@ -631,7 +642,9 @@
             const data = await res.json();
             if (state.project !== requestedProject || state.threadSearch !== requestedQuery) return;
             state.chats = data.chats || [];
+            if (typeof data.settled_count === 'number') state.settledCount = data.settled_count;
             renderThreadList();
+            renderSettledDock();
         } catch (_) {}
     }
 
@@ -831,12 +844,16 @@
         
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
         if (!res.ok) return;
+        const delData = await res.json().catch(() => ({}));
         const deletedRun = getActiveRun(state.project, chatId);
         if (deletedRun) {
             stopActiveRun(state.project, chatId);
             state.activeRuns.delete(runKeyFor(state.project, chatId));
         }
         removeComposerDraft(state.project, chatId);
+        if (typeof delData.settled_count === 'number') {
+            state.settledCount = delData.settled_count;
+        }
         if (state.activeChat && state.activeChat.id === chatId) {
             state.activeChat = null;
             setComposerDraftContext(state.project, null);
@@ -844,7 +861,189 @@
             persistComposerDraft();
             autoResizeInput();
         }
+        if (delData.settled) {
+            if (state.settledOpen) await loadSettledThreads();
+            else renderSettledDock();
+            renderActiveChat();
+            return;
+        }
         await loadProjectThreads(state.project);
+    }
+
+    function ensureSettledDock() {
+        const rail = $('tchat-threads');
+        if (!rail) return null;
+        let dock = $('tchat-settled-dock');
+        if (!dock) {
+            dock = document.createElement('div');
+            dock.id = 'tchat-settled-dock';
+            dock.className = 'tchat-settled-dock';
+            dock.innerHTML = `
+                <div class="tchat-settled-drawer" id="tchat-settled-drawer"></div>
+                <button type="button" class="tchat-settled-bar empty" id="tchat-settled-bar" title="Toggle settled threads (lazy-loaded on click)">
+                    <span class="tchat-settled-bar-icon">${SETTLE_ICON_SVG}</span>
+                    <span>Settled</span>
+                    <span class="tchat-settled-count" id="tchat-settled-count">0</span>
+                    <svg class="tchat-settled-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+                </button>`;
+            rail.appendChild(dock);
+            dock.querySelector('#tchat-settled-bar').addEventListener('click', toggleSettledDrawer);
+        }
+        return dock;
+    }
+
+    function renderSettledDock() {
+        const dock = ensureSettledDock();
+        if (!dock) return;
+        const bar = $('tchat-settled-bar');
+        const countEl = $('tchat-settled-count');
+        const count = Number(state.settledCount) || 0;
+        if (countEl) countEl.textContent = String(count);
+        if (bar) {
+            bar.classList.toggle('empty', count === 0);
+            bar.classList.toggle('has-items', count > 0);
+        }
+        dock.classList.toggle('open', Boolean(state.settledOpen));
+        if (state.settledOpen) {
+            renderSettledList();
+        } else {
+            const drawer = $('tchat-settled-drawer');
+            if (drawer) drawer.innerHTML = '';
+        }
+    }
+
+    function renderSettledList() {
+        const drawer = $('tchat-settled-drawer');
+        if (!drawer) return;
+        if (state.settledLoading) {
+            drawer.innerHTML = `<div class="tchat-settled-empty">Loading settled threads…</div>`;
+            return;
+        }
+        const items = Array.isArray(state.settledChats) ? state.settledChats : [];
+        if (!items.length) {
+            drawer.innerHTML = `<div class="tchat-settled-empty">No settled threads yet</div>`;
+            return;
+        }
+        drawer.innerHTML = items.map(c => {
+            const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
+            const badgeCls = c.provider || 'gemini';
+            const badgeIcon = providerIconHtml(c.provider);
+            return `
+                <div class="tchat-thread-item settled ${active}" data-settled-chat-id="${escHtml(c.id)}" title="${escHtml(c.title)}">
+                    <div class="tchat-thread-name">
+                        <span class="tchat-settled-check-icon" title="Settled">${SETTLE_ICON_SVG}</span>
+                        <span class="tchat-thread-name-text">${escHtml(c.title)}</span>
+                    </div>
+                    <div class="tchat-thread-meta">
+                        <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
+                        <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
+                        <span class="tchat-thread-meta-time">${escHtml(formatTime(c.settled_at || c.updated_at))}</span>
+                        <div class="tchat-thread-actions">
+                            <button class="tchat-thread-act-btn restore" type="button" title="Restore to active threads" aria-label="Restore thread" data-restore-id="${escHtml(c.id)}">${RESTORE_ICON_SVG}</button>
+                            <button class="tchat-thread-act-btn del" type="button" title="Delete settled chat" aria-label="Delete settled chat" data-sdel-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
+                        </div>
+                    </div>
+                </div>`;
+        }).join('');
+
+        drawer.querySelectorAll('.tchat-thread-item.settled').forEach(node => {
+            node.onclick = () => openChatThread(node.dataset.settledChatId);
+            node.oncontextmenu = (e) => {
+                const obj = items.find(c => c.id === node.dataset.settledChatId);
+                if (!obj) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openThreadContextMenu(obj, e);
+            };
+        });
+        drawer.querySelectorAll('[data-restore-id]').forEach(btn => {
+            btn.onclick = (e) => settleChatThread(btn.dataset.restoreId, false, e);
+        });
+        drawer.querySelectorAll('[data-sdel-id]').forEach(btn => {
+            btn.onclick = (e) => deleteChatThread(btn.dataset.sdelId, e);
+        });
+    }
+
+    async function loadSettledThreads() {
+        if (!state.project) return;
+        const targetProject = state.project;
+        state.settledLoading = true;
+        renderSettledList();
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(targetProject)}/threads/settled`, { cache: 'no-store' });
+            if (!res.ok) throw new Error('Could not load settled threads');
+            const data = await res.json();
+            if (state.project !== targetProject || !state.settledOpen) return;
+            state.settledChats = data.chats || [];
+            state.settledCount = Number(data.settled_count ?? state.settledChats.length) || 0;
+        } catch (_) {
+            if (state.project === targetProject) state.settledChats = [];
+        } finally {
+            if (state.project === targetProject) {
+                state.settledLoading = false;
+                renderSettledDock();
+            }
+        }
+    }
+
+    async function toggleSettledDrawer() {
+        state.settledOpen = !state.settledOpen;
+        if (state.settledOpen) {
+            renderSettledDock();
+            await loadSettledThreads();
+        } else {
+            // Release loaded settled list from memory & DOM immediately when collapsed
+            state.settledChats = null;
+            state.settledLoading = false;
+            renderSettledDock();
+        }
+    }
+
+    async function settleChatThread(chatId, settled, ev) {
+        if (ev) ev.stopPropagation();
+        if (!state.project || !chatId) return;
+        try {
+            const res = await fetch(
+                `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(chatId)}/settle`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ settled: Boolean(settled) }),
+                }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not update thread status');
+            state.settledCount = Number(data.settled_count) || 0;
+            state.chats = data.chats || [];
+            renderThreadList();
+
+            if (settled) {
+                removeComposerDraft(state.project, chatId);
+                if (state.activeChat?.id === chatId) {
+                    state.activeChat = null;
+                    const next = state.chats[0];
+                    if (next) {
+                        await openChatThread(next.id);
+                    } else {
+                        setComposerDraftContext(state.project, null);
+                        clearComposerEditor();
+                        renderActiveChat();
+                    }
+                }
+                showChatToast(`Settled "${(data.chat?.title || 'chat').slice(0, 34)}"`);
+            } else {
+                if (state.activeChat?.id === chatId) state.activeChat.settled = false;
+                showChatToast(`Restored "${(data.chat?.title || 'chat').slice(0, 34)}"`);
+            }
+
+            if (state.settledOpen) {
+                await loadSettledThreads();
+            } else {
+                renderSettledDock();
+            }
+        } catch (err) {
+            showChatToast(err.message || 'Could not settle thread');
+        }
     }
 
     async function patchActiveChat(updates) {
@@ -1148,6 +1347,7 @@
         }
         const locked = Boolean(thread.order_locked);
         const needsDebug = Boolean(thread.needs_debug);
+        const isSettled = Boolean(thread.settled);
         const copied = getCopiedThreadMeta();
         const canPasteCopied = Boolean(
             copied && !(copied.project.toLowerCase() === String(state.project || '').toLowerCase() && copied.chat_id === thread.id)
@@ -1158,6 +1358,9 @@
 
         menu.innerHTML = `
             <div class="tchat-ctx-head" title="${escHtml(thread.title || '')}">${escHtml(thread.title || 'Untitled chat')}</div>
+            <button type="button" class="tchat-ctx-item accent" data-ctx-act="settle" style="color:${isSettled ? '#7dd3fc' : '#6ee7b7'};">
+                ${isSettled ? RESTORE_ICON_SVG : SETTLE_ICON_SVG}<span>${isSettled ? 'Restore thread' : 'Settle thread'}</span>
+            </button>
             <button type="button" class="tchat-ctx-item accent" data-ctx-act="copy-ref">
                 ${THREAD_REF_ICON_SVG}<span>Copy thread ref</span><span class="tchat-ctx-hint">AI</span>
             </button>
@@ -1169,12 +1372,13 @@
                 ${COPY_ICON_SVG}<span>Copy as Markdown</span>
             </button>
             <div class="tchat-ctx-sep"></div>
+            ${!isSettled ? `
             <button type="button" class="tchat-ctx-item" data-ctx-act="lock">
                 ${LOCK_ICON_SVG}<span>${locked ? 'Unlock position' : 'Lock position'}</span>
             </button>
             <button type="button" class="tchat-ctx-item" data-ctx-act="debug">
                 ${DEBUG_ICON_SVG}<span>${needsDebug ? 'Clear bug fix flag' : 'Mark for bug fixing'}</span>
-            </button>
+            </button>` : ''}
             <button type="button" class="tchat-ctx-item" data-ctx-act="fork">
                 ${FORK_ICON_SVG}<span>Fork chat</span>
             </button>
@@ -1194,7 +1398,8 @@
                 clickEv.stopPropagation();
                 const act = btn.dataset.ctxAct;
                 closeThreadContextMenu();
-                if (act === 'copy-ref') await copyThreadReference(thread);
+                if (act === 'settle') await settleChatThread(thread.id, !isSettled);
+                else if (act === 'copy-ref') await copyThreadReference(thread);
                 else if (act === 'paste-ref') await pasteCopiedThreadInto(thread);
                 else if (act === 'copy-md') await copyThreadAsMarkdown(thread);
                 else if (act === 'lock') await toggleThreadOrderLock(thread.id);
@@ -1280,6 +1485,7 @@
                         <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
                         <span class="tchat-thread-meta-time">${escHtml(formatTime(c.updated_at))}</span>
                         <div class="tchat-thread-actions">
+                            <button class="tchat-thread-act-btn settle" type="button" title="Settle thread (move to archive)" aria-label="Settle thread" data-settle-id="${escHtml(c.id)}">${SETTLE_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn ${locked ? 'locked' : ''}" type="button" title="${locked ? 'Unlock position' : 'Lock position'}" aria-label="${locked ? 'Unlock position' : 'Lock position'}" data-lock-id="${escHtml(c.id)}">${LOCK_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn ${needsDebug ? 'debug-flagged' : ''}" type="button" title="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" aria-label="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" data-debug-id="${escHtml(c.id)}">${DEBUG_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
@@ -1318,9 +1524,13 @@
                 };
             }
         });
+        el.querySelectorAll('[data-settle-id]').forEach(btn => {
+            btn.onclick = (e) => settleChatThread(btn.dataset.settleId, true, e);
+        });
         el.querySelectorAll('[data-lock-id]').forEach(btn => {
             btn.onclick = (e) => toggleThreadOrderLock(btn.dataset.lockId, e);
         });
+        renderSettledDock();
         el.querySelectorAll('[data-debug-id]').forEach(btn => {
             btn.onclick = (e) => toggleThreadDebugFlag(btn.dataset.debugId, e);
         });
