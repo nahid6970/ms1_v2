@@ -10884,6 +10884,29 @@ def api_open_explorer():
     return jsonify({"status": "ok"})
 
 
+@app.route('/api/open-external-command', methods=['POST'])
+def api_open_external_command():
+    """Execute a shell command (primarily for opening URLs in browsers)."""
+    data = request.json or {}
+    command = data.get('command')
+    if not command:
+        return jsonify({"status": "error", "error": "No command provided"}), 400
+    
+    if os.name != 'nt':
+        return jsonify({"status": "error", "error": "This feature is only available on Windows"}), 400
+    
+    try:
+        # Execute the command in a hidden window
+        subprocess.Popen(
+            command,
+            shell=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+        )
+        return jsonify({"status": "ok"})
+    except Exception as exc:
+        return jsonify({"status": "error", "error": str(exc)}), 500
+
+
 def _lookup_registered_exe(protocol_name):
     if os.name != 'nt':
         return None

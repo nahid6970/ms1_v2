@@ -9526,7 +9526,44 @@ npm run build:app</pre>
                             closeCodexUsageComparison();
                         };
                     }
-                    useCell.appendChild(useBtn);
+                    
+                    // AI Studio button (opens Google AI Studio in incognito with email if available)
+                    const studioBtn = document.createElement('button');
+                    studioBtn.type = 'button';
+                    studioBtn.id = `codex-comparison-studio-${account.id || 'default'}`;
+                    studioBtn.dataset.testid = 'codex-comparison-studio';
+                    studioBtn.title = email ? `Open AI Studio with ${email}` : 'Open AI Studio';
+                    studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio with ${email}` : 'Open Google AI Studio');
+                    studioBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>';
+                    studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;';
+                    studioBtn.onmouseenter = () => { studioBtn.style.borderColor = '#a855f7'; studioBtn.style.color = '#a855f7'; };
+                    studioBtn.onmouseleave = () => { studioBtn.style.borderColor = 'var(--border-color)'; studioBtn.style.color = 'var(--text-secondary)'; };
+                    studioBtn.onclick = async () => {
+                        const aiStudioUrl = 'https://aistudio.google.com/';
+                        const incognitoCmd = email
+                            ? `start chrome --incognito "${aiStudioUrl}" --profile-directory="Default" --user-data-dir="%TEMP%\\chrome_temp_${Date.now()}"`
+                            : `start chrome --incognito "${aiStudioUrl}"`;
+                        
+                        try {
+                            const response = await fetch('/api/open-external-command', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ command: incognitoCmd })
+                            });
+                            const result = await response.json();
+                            if (!response.ok) {
+                                console.warn('Could not open AI Studio:', result.error);
+                            }
+                        } catch (error) {
+                            console.error('Error opening AI Studio:', error);
+                        }
+                    };
+                    
+                    const buttonContainer = document.createElement('div');
+                    buttonContainer.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;';
+                    buttonContainer.appendChild(useBtn);
+                    buttonContainer.appendChild(studioBtn);
+                    useCell.appendChild(buttonContainer);
 
                     row.append(accountCell, quotaCell, useCell);
                     rows.appendChild(row);

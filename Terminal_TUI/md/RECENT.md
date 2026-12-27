@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-27] - Add AI Studio Button to Codex Usage Comparison Modal
+- Added a globe icon button beside each "Use" button in the Codex usage comparison modal.
+- The button opens Google AI Studio (https://aistudio.google.com/) in a new Chrome incognito window.
+- When an account has an associated email, the button attempts to open Chrome with that user profile context.
+- Added backend route `/api/open-external-command` to safely execute shell commands for opening external URLs.
+
 ## [2026-12-27] - Allow Reordering Locked Workspaces
 - Workspace bar drag-and-drop now applies manual order changes to locked workspaces as well as unlocked ones.
 - Kept the lock behavior for automatic ordering changes; it no longer blocks the user's explicit drag reorder.
