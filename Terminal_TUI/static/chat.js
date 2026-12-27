@@ -93,6 +93,7 @@
             orchestrate_review_model: '',
             orchestrate_auto_review: false,
             orchestrate_impl_use_selected: true,
+            orchestrate_approve_plan: false,
         },
         orchestrateConfigLoaded: false,
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
@@ -2570,6 +2571,7 @@
                         orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
                         orchestrate_auto_review: !!cfg.orchestrate_auto_review,
                         orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
+                        orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
                     };
                     state.orchestrateConfigLoaded = true;
                     updateComposerMeta();
@@ -2597,6 +2599,7 @@
                         orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
                         orchestrate_auto_review: !!cfg.orchestrate_auto_review,
                         orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
+                        orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
                     };
                 }
                 return state.orchestrateConfig;
@@ -2712,6 +2715,12 @@
                     </span>
                 </label>
                 <label class="tchat-orch-check">
+                    <input type="checkbox" id="tchat-orch-approveplan"${cfg.orchestrate_approve_plan ? ' checked' : ''} />
+                    <span>Review plan before implementing
+                        <small>Pause after Scout Brief and wait for Allow / Deny</small>
+                    </span>
+                </label>
+                <label class="tchat-orch-check">
                     <input type="checkbox" id="tchat-orch-autoreview"${cfg.orchestrate_auto_review ? ' checked' : ''} />
                     <span>Auto-review git diff after edits
                         <small>Runs Step 3 automatically when files change</small>
@@ -2759,6 +2768,10 @@
             });
             orchPopoverEl.querySelector('#tchat-orch-adapt')?.addEventListener('change', (ev) => {
                 saveOrchestrateConfig({ orchestrate_impl_use_selected: ev.target.checked }).then(() => flashSaved('Saved ✓'));
+                flashSaved('Saving…');
+            });
+            orchPopoverEl.querySelector('#tchat-orch-approveplan')?.addEventListener('change', (ev) => {
+                saveOrchestrateConfig({ orchestrate_approve_plan: ev.target.checked }).then(() => flashSaved('Saved ✓'));
                 flashSaved('Saving…');
             });
             orchPopoverEl.querySelector('#tchat-orch-autoreview')?.addEventListener('change', (ev) => {
@@ -3220,7 +3233,15 @@
         }
         let approvalHtml = '';
         if (status === 'waiting_approval' && tc.approval_id) {
-            approvalHtml = `
+            const isPlanGate = tc.name === 'plan_approval';
+            approvalHtml = isPlanGate
+                ? `
+                <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
+                    <span style="color:#fcd34d;font-weight:600;margin-right:auto;">Proceed with implementation?</span>
+                    <button type="button" class="tchat-approve-allow" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','allow')">Allow</button>
+                    <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
+                </div>`
+                : `
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
                     <span style="color:#fcd34d;font-weight:600;margin-right:auto;">Approval required</span>
                     <button type="button" class="tchat-approve-allow" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','allow')">Allow</button>
@@ -4625,6 +4646,7 @@
             codexAccountId: getSelectedCodexAccount(),
             orchestrate: !!state.orchestrateEnabled,
             orchestrate_auto_review: !!state.orchestrateConfig?.orchestrate_auto_review,
+            orchestrate_approve_plan: !!state.orchestrateConfig?.orchestrate_approve_plan,
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;

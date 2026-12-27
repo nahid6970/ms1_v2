@@ -76,6 +76,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_review_model": "",
     "orchestrate_auto_review": False,
     "orchestrate_impl_use_selected": True,
+    "orchestrate_approve_plan": False,
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -471,7 +472,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected"):
+            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected", "orchestrate_approve_plan"):
                 raw[k] = bool(v)
             elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
                 raw[k] = str(v or "").strip()
@@ -6462,6 +6463,7 @@ def api_chat_stream():
     replace_from_id = str(data.get("replace_from_id") or "").strip()
     orchestrate_enabled = bool(data.get("orchestrate", False))
     orchestrate_auto_review = bool(data.get("orchestrate_auto_review", False))
+    orchestrate_approve_plan_req = data.get("orchestrate_approve_plan")
 
     proj = _find_project(proj_name)
     if not proj:
@@ -6867,7 +6869,52 @@ def api_chat_stream():
                     on_tool_result=_orch_tool_result,
                 )
 
-                if not cancel_event.is_set():
+                approve_plan = (
+                    bool(orchestrate_approve_plan_req)
+                    if orchestrate_approve_plan_req is not None
+                    else bool(cfg.get("orchestrate_approve_plan", False))
+                )
+                proceed_to_impl = not cancel_event.is_set()
+                if proceed_to_impl and approve_plan:
+                    approval_id = f"ap_plan_{uuid.uuid4().hex[:8]}"
+                    ev_wait = threading.Event()
+                    with _ACTIVE_RUNS_LOCK:
+                        run_state["approvals"][approval_id] = {"event": ev_wait, "decision": "deny"}
+                    plan_tc: Dict[str, Any] = {
+                        "id": f"tc_plan_{uuid.uuid4().hex[:8]}",
+                        "name": "plan_approval",
+                        "args": {"scout_model": scout_model, "implement_model": impl_model},
+                        "status": "waiting_approval",
+                        "approval_id": approval_id,
+                        "result": "",
+                    }
+                    _orch_tool_start(plan_tc)
+                    yield status_event("Waiting for plan approval…")
+                    yield _sse("approval_required", {
+                        "run_id": run_id,
+                        "approval_id": approval_id,
+                        "tool_call": plan_tc,
+                    })
+                    ev_wait.wait(timeout=600)
+                    with _ACTIVE_RUNS_LOCK:
+                        entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                    if entry.get("decision") == "allow" and not cancel_event.is_set():
+                        plan_tc["status"] = "done"
+                        plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
+                        checkpoint(force=True)
+                        yield _sse("tool_result", plan_tc)
+                    else:
+                        proceed_to_impl = False
+                        plan_tc["status"] = "denied"
+                        plan_tc["result"] = "Cancelled." if cancel_event.is_set() else "Plan denied by user — implementation skipped."
+                        checkpoint(force=True)
+                        yield _sse("tool_result", plan_tc)
+                        if not cancel_event.is_set():
+                            skip_note = "\n\n---\n\n_Plan was not approved — skipped implementation._\n"
+                            _emit_orch_text(skip_note)
+                            yield _sse("token", {"text": skip_note})
+
+                if proceed_to_impl:
                     impl_header = f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
                     _emit_orch_text(impl_header)
                     yield _sse("token", {"text": impl_header})
@@ -6899,7 +6946,7 @@ def api_chat_stream():
                         user_segments=user_segments or None,
                     )
 
-                if not cancel_event.is_set() and (orchestrate_auto_review or bool(cfg.get("orchestrate_auto_review"))):
+                if proceed_to_impl and not cancel_event.is_set() and (orchestrate_auto_review or bool(cfg.get("orchestrate_auto_review"))):
                     diff_text = _get_workspace_git_diff(proj["path"])
                     if diff_text:
                         rev_header = f"\n\n---\n\n### 3. Review (`{review_model}`)\n\n"
