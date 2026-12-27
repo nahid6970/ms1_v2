@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Require Approval Before Orchestrated Implementation
+- Added a “Review plan before implementing” setting to the Orchestrate popover. When enabled, the pipeline pauses after the Gemini Scout Brief and shows Allow / Deny controls before starting Codex.
+- Denying or timing out the approval skips implementation and automatic review; cancellation marks the plan gate cancelled. The setting is saved in chat config and is enabled in the current local config.
+
 ## [2026-12-28] - Configure Scout, Implementer, and Review Models
 - Added a right-click Orchestrate settings popover to choose Gemini Scout and review models, the Codex implementation model, and optional automatic diff review.
 - Added an “Adapt to composer model” setting: selected Gemini can serve as Scout and selected Codex as Implementer; otherwise configured models are used. Settings save through chat config, while the on/off toggle remains in browser local storage.
