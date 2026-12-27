@@ -15,5 +15,6 @@
   "chat_notify_enabled": true,
   "chat_notify_inapp": false,
   "chat_notify_browser": true,
-  "chat_notify_approval": true
+  "chat_notify_approval": true,
+  "orchestrate_scout_model": "gemini-3.5-flash-lite"
 }
