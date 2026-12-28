@@ -16,9 +16,37 @@
   "chat_notify_inapp": false,
   "chat_notify_browser": true,
   "chat_notify_approval": true,
-  "orchestrate_scout_model": "gemini-3.5-flash-lite",
+  "orchestrate_scout_model": "kiro:claude-sonnet-4.5",
   "orchestrate_approve_plan": true,
   "orchestrate_impl_use_selected": false,
   "orchestrate_starred_only": true,
-  "orchestrate_impl_model": "live:gemini-4-live"
+  "orchestrate_impl_model": "codex:gpt-6-luna",
+  "orchestrate_review_model": "",
+  "orchestrate_scout_fallback_model": "codex:gpt-6-luna",
+  "orchestrate_review_fallback_model": "",
+  "orchestrate_scout_effort": "medium",
+  "orchestrate_impl_effort": "high",
+  "orchestrate_review_effort": "medium",
+  "orchestrate_auto_review": true,
+  "orchestrate_auto_fix": true,
+  "orchestrate_attach_browser_errors": false,
+  "orchestrate_presets": [
+    {
+      "id": "p_my6q8iuv",
+      "name": "K/O",
+      "scout_model": "kiro:claude-sonnet-4.5",
+      "impl_model": "pi:google-failover/gemini-3.5-flash-lite",
+      "review_model": "codex:gpt-6-luna",
+      "scout_fallback_model": "codex:gpt-6-luna",
+      "review_fallback_model": "",
+      "scout_effort": "medium",
+      "impl_effort": "high",
+      "review_effort": "medium",
+      "approve_plan": true,
+      "auto_review": true,
+      "auto_fix": true,
+      "adapt_selected": false,
+      "attach_browser_errors": false
+    }
+  ]
 }

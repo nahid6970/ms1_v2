@@ -115,6 +115,8 @@
         favModels: [],
         editingMsgId: null,
         editingDraft: null,
+        planOptionSelections: new Map(),
+        parsedPlanCache: new Map(),
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -3876,6 +3878,213 @@
         return raw.length > 90 ? raw.slice(0, 87) + '…' : raw;
     }
 
+    function parsePlanOptions(rawText) {
+        const text = String(rawText || '');
+        if (!text) return [];
+        const questions = [];
+        let currentQ = null;
+        let inCodeFence = false;
+
+        const stripMd = (s) => String(s || '')
+            .replace(/\*\*/g, '')
+            .replace(/__/g, '')
+            .replace(/`([^`]*)`/g, '$1')
+            .trim();
+
+        const flushQuestion = () => {
+            if (currentQ && currentQ.options.length >= 2) {
+                questions.push(currentQ);
+            }
+            currentQ = null;
+        };
+
+        for (const rawLine of text.split(/\r?\n/)) {
+            const trimmed = rawLine.trim();
+            if (/^```/.test(trimmed)) {
+                inCodeFence = !inCodeFence;
+                continue;
+            }
+            if (inCodeFence) continue;
+            if (!trimmed) continue;
+
+            const clean = stripMd(trimmed.replace(/^#{1,6}\s+/, ''));
+            if (!clean) continue;
+
+            // Check option line first when inside a question (handles sequential a, b, c...)
+            if (currentQ) {
+                const expectedLetter = String.fromCharCode(97 + currentQ.options.length);
+                const optClean = clean.replace(/^[-*]\s+/, '').trim();
+                const optMatch = optClean.match(/^(?:\(([a-hA-H])\)|\[([a-hA-H])\]|([a-hA-H])[.):])\s+(.+)$/);
+                if (optMatch) {
+                    const letter = String(optMatch[1] || optMatch[2] || optMatch[3] || '').toLowerCase();
+                    if (letter === expectedLetter) {
+                        const rest = optMatch[4].trim();
+                        const sep = rest.match(/^(.*?)\s+(?:-|—|–)\s+(.+)$/) || rest.match(/^([^:]{2,55}):\s+(.+)$/);
+                        const title = (sep ? sep[1] : rest).trim();
+                        const desc = (sep ? sep[2] : '').trim();
+                        currentQ.options.push({
+                            key: letter,
+                            title,
+                            desc,
+                            isOther: /^(?:other|custom|specify)\b/i.test(title),
+                        });
+                        continue;
+                    }
+                }
+            }
+
+            // Check question header: [1]: ..., Q1: ..., 1. ...? / 1. ...:
+            const qBracket = clean.match(/^\[(\d{1,2})\]:?\s+(.+)$/);
+            const qPrefix = clean.match(/^Q(\d{1,2})[.:)]\s+(.+)$/i);
+            const qNum = clean.match(/^(\d{1,2})[.)]\s+(.+)$/);
+            if (qBracket || qPrefix || qNum) {
+                flushQuestion();
+                const m = qBracket || qPrefix || qNum;
+                currentQ = {
+                    id: m[1],
+                    question: m[2].trim(),
+                    options: [],
+                };
+                continue;
+            }
+
+            // Non-option prose ends the current question block
+            if (currentQ) {
+                flushQuestion();
+            }
+        }
+        flushQuestion();
+        return questions;
+    }
+
+    function getPlanSelectionState(key) {
+        let entry = state.planOptionSelections.get(key);
+        if (!entry) {
+            entry = { answers: {}, otherText: {}, extraNote: '' };
+            state.planOptionSelections.set(key, entry);
+        }
+        return entry;
+    }
+
+    function buildPlanAnswersSummary(key, questions) {
+        const sel = state.planOptionSelections.get(key);
+        if (!sel) return { codeList: [], lines: [], extra: '' };
+        const codeList = [];
+        const lines = [];
+        for (const q of questions) {
+            const pickedKey = sel.answers[q.id];
+            if (!pickedKey) continue;
+            const opt = q.options.find(o => o.key === pickedKey);
+            if (!opt) continue;
+            const custom = opt.isOther ? String(sel.otherText[q.id] || '').trim() : '';
+            codeList.push(`${q.id}=${opt.key}`);
+            const label = custom ? `${opt.title}: ${custom}` : opt.title;
+            lines.push(`- [${q.id}] ${q.question} -> ${opt.key}. ${label}`);
+        }
+        const extra = String(sel.extraNote || '').trim();
+        return { codeList, lines, extra };
+    }
+
+    function buildPlanAnswersText(key, questions) {
+        const { codeList, lines, extra } = buildPlanAnswersSummary(key, questions);
+        const parts = [];
+        if (codeList.length) {
+            parts.push(`Selected answers: ${codeList.join(', ')}`);
+            parts.push(lines.join('\n'));
+        }
+        if (extra) {
+            parts.push(`Additional notes: ${extra}`);
+        }
+        return parts.join('\n\n').trim();
+    }
+
+    function renderPlanOptionsInner(key, questions, mode, approvalId) {
+        const sel = getPlanSelectionState(key);
+        const { codeList, extra } = buildPlanAnswersSummary(key, questions);
+        const hasAny = codeList.length > 0 || Boolean(extra);
+        const pillText = codeList.length ? codeList.join(', ') : `0/${questions.length} selected`;
+
+        const qHtml = questions.map(q => {
+            const pickedKey = sel.answers[q.id] || '';
+            const pickedOpt = q.options.find(o => o.key === pickedKey) || null;
+            const optsHtml = q.options.map(opt => {
+                const isSel = pickedKey === opt.key;
+                return `
+                    <button type="button" class="tchat-plan-opt-btn ${isSel ? 'selected' : ''}" data-plan-key="${escHtml(key)}" data-plan-qid="${escHtml(q.id)}" data-plan-opt="${escHtml(opt.key)}">
+                        <span class="tchat-plan-opt-key">${escHtml(opt.key)}</span>
+                        <span class="tchat-plan-opt-text">
+                            <span class="tchat-plan-opt-title">${escHtml(opt.title)}</span>${opt.desc ? `<span class="tchat-plan-opt-desc">— ${escHtml(opt.desc)}</span>` : ''}
+                        </span>
+                        ${isSel ? `<span class="tchat-plan-opt-check">${CHECK_ICON_SVG}</span>` : ''}
+                    </button>`;
+            }).join('');
+
+            const otherHtml = pickedOpt?.isOther ? `
+                <div class="tchat-plan-other-wrap">
+                    <input type="text" class="tchat-plan-other-input" data-plan-other="${escHtml(key)}" data-plan-qid="${escHtml(q.id)}" value="${escHtml(sel.otherText[q.id] || '')}" placeholder="Specify your preference for [${escHtml(q.id)}]…" />
+                </div>` : '';
+
+            return `
+                <div class="tchat-plan-q">
+                    <div class="tchat-plan-q-title">
+                        <span class="tchat-plan-q-num">[${escHtml(q.id)}]</span>
+                        <span>${escHtml(q.question)}</span>
+                    </div>
+                    <div class="tchat-plan-opt-list">${optsHtml}</div>
+                    ${otherHtml}
+                </div>`;
+        }).join('');
+
+        const footHtml = mode === 'approval'
+            ? `
+                <input type="text" class="tchat-plan-extra-input" data-plan-extra="${escHtml(key)}" value="${escHtml(sel.extraNote || '')}" placeholder="Optional extra details…" />
+                <button type="button" class="tchat-plan-comment-replan" data-plan-submit="replan" data-plan-key="${escHtml(key)}" data-approval-id="${escHtml(approvalId)}" ${hasAny ? '' : 'disabled'}>New Plan</button>
+                <button type="button" class="tchat-plan-comment-send" data-plan-submit="comment" data-plan-key="${escHtml(key)}" data-approval-id="${escHtml(approvalId)}" ${hasAny ? '' : 'disabled'}>Implement</button>`
+            : `
+                <input type="text" class="tchat-plan-extra-input" data-plan-extra="${escHtml(key)}" value="${escHtml(sel.extraNote || '')}" placeholder="Optional extra details…" />
+                <button type="button" class="tchat-plan-comment-send" data-plan-submit="send" data-plan-key="${escHtml(key)}" ${hasAny ? '' : 'disabled'}>Send Answers</button>`;
+
+        return `
+            <div class="tchat-plan-opt-head">
+                <span class="tchat-plan-opt-head-left">
+                    <span>Select Options</span>
+                    <span class="tchat-plan-opt-pill">${escHtml(pillText)}</span>
+                </span>
+                ${hasAny ? `<button type="button" class="tchat-plan-opt-clear" data-plan-clear="${escHtml(key)}">Clear</button>` : ''}
+            </div>
+            ${qHtml}
+            <div class="tchat-plan-opt-foot">${footHtml}</div>`;
+    }
+
+    function renderPlanOptionsPanel(key, rawText, mode, approvalId) {
+        const questions = parsePlanOptions(rawText);
+        if (!questions.length) return '';
+        state.parsedPlanCache.set(key, { questions, mode, approvalId });
+        return `<div class="tchat-plan-options" data-plan-panel="${escHtml(key)}">${renderPlanOptionsInner(key, questions, mode, approvalId)}</div>`;
+    }
+
+    function refreshPlanOptionsDom(key, focusOtherQid = '') {
+        const meta = state.parsedPlanCache.get(key);
+        const panel = document.querySelector(`.tchat-plan-options[data-plan-panel="${CSS.escape(key)}"]`);
+        if (!meta || !panel) return;
+        panel.innerHTML = renderPlanOptionsInner(key, meta.questions, meta.mode, meta.approvalId);
+        if (focusOtherQid) {
+            const inp = panel.querySelector(`.tchat-plan-other-input[data-plan-qid="${CSS.escape(focusOtherQid)}"]`);
+            if (inp) setTimeout(() => inp.focus(), 0);
+        }
+    }
+
+    function syncPlanOptionsFooterState(key) {
+        const meta = state.parsedPlanCache.get(key);
+        const panel = document.querySelector(`.tchat-plan-options[data-plan-panel="${CSS.escape(key)}"]`);
+        if (!meta || !panel) return;
+        const { codeList, extra } = buildPlanAnswersSummary(key, meta.questions);
+        const hasAny = codeList.length > 0 || Boolean(extra);
+        const pill = panel.querySelector('.tchat-plan-opt-pill');
+        if (pill) pill.textContent = codeList.length ? codeList.join(', ') : `0/${meta.questions.length} selected`;
+        panel.querySelectorAll('[data-plan-submit]').forEach(b => { b.disabled = !hasAny; });
+    }
+
     function renderToolCard(tc, segKey) {
         const status = tc.status || 'running';
         const argsPretty = tc.args && Object.keys(tc.args).length ? JSON.stringify(tc.args, null, 2) : '';
@@ -3891,6 +4100,7 @@
         if (status === 'waiting_approval' && tc.approval_id) {
             const isPlanGate = tc.name === 'plan_approval';
             const briefVal = isPlanGate ? String(tc.args?.brief || '') : '';
+            const optionsHtml = isPlanGate ? renderPlanOptionsPanel(tc.approval_id, briefVal, 'approval', tc.approval_id) : '';
             approvalHtml = isPlanGate
                 ? `
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
@@ -3900,6 +4110,7 @@
                     <button type="button" class="tchat-approve-comment" onclick="window._tuiTogglePlanComment('${escHtml(tc.approval_id)}')">Comment</button>
                     <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
                 </div>
+                ${optionsHtml}
                 <div class="tchat-plan-edit-box" id="tchat-plan-edit-${escHtml(tc.approval_id)}">
                     <textarea class="tchat-plan-edit-ta" id="tchat-plan-edit-ta-${escHtml(tc.approval_id)}" placeholder="Edit the Scout Brief before implementing…">${escHtml(briefVal)}</textarea>
                     <div class="tchat-plan-edit-actions">
@@ -4301,11 +4512,18 @@
                 <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response" aria-label="Delete response">${TRASH_ICON_SVG}</button>
             </div>` : '';
+        const msgs = state.activeChat?.messages || [];
+        const isLastMsg = Boolean(m.id && msgs.length && msgs[msgs.length - 1]?.id === m.id);
+        const hasPlanApproval = (m.tool_calls || []).some(tc => tc && tc.name === 'plan_approval');
+        const standaloneOptsHtml = (!chatIsRunning && !m.in_progress && isLastMsg && !hasPlanApproval && m.content)
+            ? renderPlanOptionsPanel(`msg:${m.id}`, m.content, 'chat', '')
+            : '';
         const cpBarHtml = (!isMsgRunning && m.checkpoint?.file_count) ? renderCheckpointBar(m) : '';
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
                 <div class="tchat-msg-bubble tchat-timeline">
                     ${innerHtml}
+                    ${standaloneOptsHtml}
                     ${statusHtml}
                     ${errHtml}
                 </div>
@@ -7687,6 +7905,57 @@
                 await forkChatThread(state.activeChat.id, forkBtn.dataset.msgFork, e);
                 return;
             }
+            const planOptBtn = e.target.closest('[data-plan-opt]');
+            if (planOptBtn) {
+                const key = planOptBtn.dataset.planKey;
+                const qid = planOptBtn.dataset.planQid;
+                const optKey = planOptBtn.dataset.planOpt;
+                const sel = getPlanSelectionState(key);
+                if (sel.answers[qid] === optKey) {
+                    delete sel.answers[qid];
+                    refreshPlanOptionsDom(key);
+                } else {
+                    sel.answers[qid] = optKey;
+                    const meta = state.parsedPlanCache.get(key);
+                    const qObj = meta?.questions?.find(q => q.id === qid);
+                    const optObj = qObj?.options?.find(o => o.key === optKey);
+                    refreshPlanOptionsDom(key, optObj?.isOther ? qid : '');
+                }
+                return;
+            }
+            const planClearBtn = e.target.closest('[data-plan-clear]');
+            if (planClearBtn) {
+                const key = planClearBtn.dataset.planClear;
+                state.planOptionSelections.set(key, { answers: {}, otherText: {}, extraNote: '' });
+                refreshPlanOptionsDom(key);
+                return;
+            }
+            const planSubmitBtn = e.target.closest('[data-plan-submit]');
+            if (planSubmitBtn) {
+                const key = planSubmitBtn.dataset.planKey;
+                const action = planSubmitBtn.dataset.planSubmit;
+                const approvalId = planSubmitBtn.dataset.approvalId || '';
+                const meta = state.parsedPlanCache.get(key);
+                if (!meta) return;
+                const text = buildPlanAnswersText(key, meta.questions);
+                if (!text) return;
+                state.planOptionSelections.delete(key);
+                if ((action === 'replan' || action === 'comment') && approvalId) {
+                    await window._tuiChatDecide(approvalId, action, text);
+                } else if (action === 'send' && !isActiveChatStreaming()) {
+                    await sendMessage({
+                        queuedSend: true,
+                        text,
+                        segments: [],
+                        attachments: [],
+                        referencedFiles: [],
+                        skills: [],
+                        referencedThreads: [],
+                        referencedElements: [],
+                    });
+                }
+                return;
+            }
             const delBtn = e.target.closest('[data-msg-del]');
             if (delBtn && state.activeChat) {
                 const id = delBtn.dataset.msgDel;
@@ -7694,6 +7963,25 @@
                 state.activeChat.messages = (state.activeChat.messages || []).filter(m => m.id !== id);
                 renderActiveChat(false);
                 await patchActiveChat({ delete_message_id: id });
+            }
+        });
+
+        $('tchat-messages')?.addEventListener('input', (e) => {
+            const otherInp = e.target.closest('[data-plan-other]');
+            if (otherInp) {
+                const key = otherInp.dataset.planOther;
+                const qid = otherInp.dataset.planQid;
+                const sel = getPlanSelectionState(key);
+                sel.otherText[qid] = otherInp.value;
+                syncPlanOptionsFooterState(key);
+                return;
+            }
+            const extraInp = e.target.closest('[data-plan-extra]');
+            if (extraInp) {
+                const key = extraInp.dataset.planExtra;
+                const sel = getPlanSelectionState(key);
+                sel.extraNote = extraInp.value;
+                syncPlanOptionsFooterState(key);
             }
         });
 
