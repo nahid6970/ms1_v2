@@ -1376,6 +1376,17 @@
         }
     }
 
+    function closeSettledAndTrashDrawers() {
+        if (!state.settledOpen && !state.trashOpen) return;
+        state.settledOpen = false;
+        state.trashOpen = false;
+        state.settledChats = null;
+        state.settledLoading = false;
+        state.trashChats = null;
+        state.trashLoading = false;
+        renderSettledDock();
+    }
+
     async function toggleSettledDrawer() {
         state.settledOpen = !state.settledOpen;
         if (state.settledOpen) {
@@ -6977,6 +6988,15 @@
             if (state.runningPopoverOpen && runPop && !runPop.contains(e.target) && !e.target.closest('#tchat-running-btn, #tchat-running-float-btn')) {
                 closeRunningAgentsPopover();
             }
+            if (state.settledOpen || state.trashOpen) {
+                const dock = $('tchat-settled-dock');
+                const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+                const insideDock = dock && (dock.contains(e.target) || path.includes(dock));
+                const inOverlay = e.target?.closest?.('#tchat-thread-ctx-menu, #confirm-dialog');
+                if (dock && e.target?.isConnected && !insideDock && !inOverlay) {
+                    closeSettledAndTrashDrawers();
+                }
+            }
             if (!state.openDropdown) return;
             const dm = $('tchat-dropdown-menu');
             const mp = $('tchat-model-picker-menu');
@@ -7017,6 +7037,10 @@
             }
             if (e.key === 'Escape' && state.openDropdown) {
                 closeDropdown();
+                return;
+            }
+            if (e.key === 'Escape' && (state.settledOpen || state.trashOpen)) {
+                closeSettledAndTrashDrawers();
                 return;
             }
             if ((e.ctrlKey || e.metaKey) && state.openDropdown === 'model' && e.key >= '1' && e.key <= '9') {
