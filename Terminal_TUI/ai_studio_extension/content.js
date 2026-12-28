@@ -82,7 +82,6 @@
     building: false,
     lastPromptChars: 0,
     responseText: '',
-    backup: true,
     previewBlocks: null,
     applyResults: null,
     applying: false,
@@ -1163,7 +1162,6 @@
     try {
       const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/merge-apply`, 'POST', {
         response: cm.responseText,
-        backup: Boolean(cm.backup),
       });
       const results = Array.isArray(data.results) ? data.results : [];
       cm.applyResults = results;
@@ -2094,7 +2092,6 @@
       </div>
       <textarea id="cm-resp" rows="6" placeholder="Click 'Grab Latest Reply' or paste AI response here…">${escHtml(cm.responseText)}</textarea>
       <div class="row" style="justify-content:space-between;">
-        <label class="chk-lbl"><input type="checkbox" id="cm-bak-chk" ${cm.backup ? 'checked' : ''} />Backup (.bak)</label>
         <div class="btns">
           <button type="button" class="btn" id="cm-preview-btn">Preview</button>
           <button type="button" class="btn primary" id="cm-apply-btn" ${cm.applying ? 'disabled' : ''}>${cm.applying ? 'Applying…' : 'Apply Changes'}</button>
@@ -2522,7 +2519,6 @@
           render();
         };
         container.querySelector('#cm-resp').oninput = (e) => { cm.responseText = e.target.value; };
-        container.querySelector('#cm-bak-chk').onchange = (e) => { cm.backup = e.target.checked; };
         container.querySelector('#cm-preview-btn').onclick = () => {
           cm.applyResults = null;
           cm.previewBlocks = cmParsePreviewBlocks(cm.responseText);
