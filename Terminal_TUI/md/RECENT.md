@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-28] - Expand Orchestration Providers and Controls
+- Expanded orchestration to configure multiple agent steps and provider/model choices, with starred-only filtering for agent selection and a refreshed settings menu.
+- Added orchestration support for Gemini, Codex, Kiro, and Live provider flows, including provider-aware default model selection and implementation/review configuration.
+- Updated workspace change tracking so read-only calls and plan approval records do not count as file mutations; orchestrated turns use the implementation provider when deciding whether to capture changes.
+
 ## [2026-12-28] - Add Iterative Plan Revision to Orchestration
 - Plan approval feedback now offers two choices: **New Plan** sends feedback back to the read-only Gemini Scout for a revised brief, while **Implement** forwards feedback to Codex and proceeds.
 - Replanning can repeat up to five times; denying approval or reaching the limit skips implementation and automatic review.
