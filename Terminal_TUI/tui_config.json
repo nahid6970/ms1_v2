@@ -23,7 +23,7 @@
       "orderLocked": false,
       "androidPath": "",
       "gitRemote": "",
-      "hideGitInit": false
+      "hideGitInit": true
     },
     {
       "name": "Terminal TUI",
