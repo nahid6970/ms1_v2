@@ -39,6 +39,9 @@
     projPickerOpen: false,
     projSearch: '',
     projKbIdx: 0,
+    syncActiveProject: false,
+    syncTimer: null,
+    syncInFlight: false,
     accessMode: 'ask',
     autoWatch: false,
     allowAllSession: false,
@@ -61,6 +64,8 @@
     excludesOpen: false,
     excludePatterns: [...DEFAULT_EXCLUDES],
     excludedCount: 0,
+    skipGiantFiles: true,
+    maxFileTokensK: 100,
     loadingFiles: false,
     task: '',
     models: [],
@@ -129,14 +134,22 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get(
-          ['tui_ais_enabled', 'tui_ais_project', 'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab', 'tui_ais_cm_model', 'tui_ais_cm_excludes'],
+          [
+            'tui_ais_enabled', 'tui_ais_project', 'tui_ais_sync_proj',
+            'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab',
+            'tui_ais_cm_model', 'tui_ais_cm_excludes',
+            'tui_ais_skip_giant', 'tui_ais_max_tok_k',
+          ],
           (res) => {
             st.enabled = res?.tui_ais_enabled !== false;
+            st.syncActiveProject = Boolean(res?.tui_ais_sync_proj);
             if (res?.tui_ais_project) st.project = String(res.tui_ais_project);
             if (res?.tui_ais_mode && ['ask', 'full', 'read'].includes(res.tui_ais_mode)) st.accessMode = res.tui_ais_mode;
             if (res?.tui_ais_tab && ['merger', 'bridge'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
             if (res?.tui_ais_cm_model) cm.selectedModel = String(res.tui_ais_cm_model);
             if (Array.isArray(res?.tui_ais_cm_excludes)) cm.excludePatterns = res.tui_ais_cm_excludes.map(String);
+            if (typeof res?.tui_ais_skip_giant === 'boolean') cm.skipGiantFiles = res.tui_ais_skip_giant;
+            if (Number(res?.tui_ais_max_tok_k) >= 1) cm.maxFileTokensK = Math.max(1, Math.min(5000, Number(res.tui_ais_max_tok_k)));
             if (res?.tui_ais_pos && typeof res.tui_ais_pos.left === 'number' && typeof res.tui_ais_pos.top === 'number') {
               st.pos = res.tui_ais_pos;
             }
@@ -154,10 +167,13 @@
       chrome.storage.local.set({
         tui_ais_enabled: st.enabled,
         tui_ais_project: st.project,
+        tui_ais_sync_proj: st.syncActiveProject,
         tui_ais_mode: st.accessMode,
         tui_ais_tab: st.tab,
         tui_ais_cm_model: cm.selectedModel,
         tui_ais_cm_excludes: cm.excludePatterns,
+        tui_ais_skip_giant: cm.skipGiantFiles,
+        tui_ais_max_tok_k: cm.maxFileTokensK,
         ...(st.pos ? { tui_ais_pos: st.pos } : {}),
       });
     } catch (_) {}
@@ -169,11 +185,14 @@
       st.autoWatch = false;
       clearTimeout(st.pollTimer);
       st.pollTimer = null;
+      clearTimeout(st.syncTimer);
+      st.syncTimer = null;
       st.projPickerOpen = false;
       host.style.display = 'none';
     } else {
       host.style.display = '';
       if (!st.projects.length) loadProjects();
+      if (st.syncActiveProject) scheduleSyncPoll(400);
       render();
     }
   }
@@ -373,7 +392,41 @@
     }, 150);
   }
 
-  // ---- Shared project loading & searchable picker ----
+  // ---- Shared project loading, active-project sync & searchable picker ----
+  function scheduleSyncPoll(delay = 2500) {
+    clearTimeout(st.syncTimer);
+    if (!st.enabled || !st.syncActiveProject) return;
+    st.syncTimer = setTimeout(() => syncActiveProjectOnce(false), delay);
+  }
+
+  async function syncActiveProjectOnce(manual = false) {
+    if (!st.enabled || (!manual && (!st.syncActiveProject || st.projPickerOpen)) || st.syncInFlight) {
+      if (!manual) scheduleSyncPoll(2500);
+      return;
+    }
+    st.syncInFlight = true;
+    try {
+      const data = await tuiApi('/api/browser/aistudio/active-project');
+      const activeName = String(data?.project || '').trim();
+      if (!activeName) {
+        if (manual) setStatus('No active project reported by Terminal TUI yet');
+        return;
+      }
+      const match = st.projects.find((p) => p.name.toLowerCase() === activeName.toLowerCase());
+      if (!match) return;
+      if (match.name !== st.project) {
+        selectProjectByName(match.name, { fromSync: true });
+        setStatus(`Synced project: ${match.name}`, 'ok');
+      } else if (manual) {
+        setStatus(`Already synced: ${match.name}`, 'ok');
+      }
+    } catch (_) {
+    } finally {
+      st.syncInFlight = false;
+      scheduleSyncPoll(2500);
+    }
+  }
+
   async function loadProjects() {
     try {
       const data = await tuiApi('/api/browser/aistudio/projects');
@@ -382,6 +435,9 @@
       if (st.projects.length && !st.projects.some((p) => p.name === st.project)) {
         st.project = st.projects[0].name;
         savePrefs();
+      }
+      if (st.syncActiveProject) {
+        await syncActiveProjectOnce(false);
       }
       render();
       if (st.enabled && st.expanded && st.tab === 'merger' && st.project && !cm.files.length) {
@@ -402,10 +458,15 @@
     );
   }
 
-  function selectProjectByName(name) {
+  function selectProjectByName(name, { fromSync = false } = {}) {
     if (!name) return;
     st.projPickerOpen = false;
     st.projSearch = '';
+    if (!fromSync && st.syncActiveProject && name !== st.project) {
+      st.syncActiveProject = false;
+      clearTimeout(st.syncTimer);
+      st.syncTimer = null;
+    }
     if (name === st.project) { render(); return; }
     st.project = name;
     cm.files = [];
@@ -415,7 +476,10 @@
     cm.applyResults = null;
     savePrefs();
     render();
-    if (st.tab === 'merger') cmLoadFiles();
+    if (st.tab === 'merger' && st.expanded) cmLoadFiles();
+    if (!fromSync && !st.syncActiveProject) {
+      setStatus(`Switched to ${name}`, 'ok');
+    }
   }
 
   function updateProjPickerListDom() {
@@ -566,15 +630,46 @@
     } catch (_) {}
   }
 
+  function cmMaxFileTokens() {
+    const k = Math.max(1, Math.min(5000, Number(cm.maxFileTokensK) || 100));
+    return Math.round(k * 1000);
+  }
+
+  function cmIsGiantFile(rel) {
+    if (!Object.prototype.hasOwnProperty.call(cm.fileSizes, rel)) return false;
+    return estTokens(cm.fileSizes[rel]) > cmMaxFileTokens();
+  }
+
+  function cmPruneGiantSelections() {
+    if (!cm.skipGiantFiles) return 0;
+    let removed = 0;
+    for (const f of [...cm.selected]) {
+      if (cmIsGiantFile(f)) {
+        cm.selected.delete(f);
+        removed += 1;
+      }
+    }
+    if (removed > 0) saveCmSelection();
+    return removed;
+  }
+
   function cmGetSortedFilteredFiles() {
     const q = cm.search.trim().toLowerCase();
     const list = q ? cm.files.filter((f) => f.toLowerCase().includes(q)) : cm.files;
+    const byTokensDesc = (a, b) => {
+      const ta = estTokens(cm.fileSizes[a] || 0);
+      const tb = estTokens(cm.fileSizes[b] || 0);
+      if (tb !== ta) return tb - ta;
+      return a.localeCompare(b);
+    };
     const checked = [];
     const unchecked = [];
     for (const f of list) {
       if (cm.selected.has(f)) checked.push(f);
       else unchecked.push(f);
     }
+    // Selected files appear first, ordered highest token count -> lowest
+    checked.sort(byTokensDesc);
     return checked.concat(unchecked);
   }
 
@@ -599,6 +694,7 @@
     const tokEl = container.querySelector('#cm-tok-total');
     const loadBtn = container.querySelector('#cm-load-btn');
     const clearBtn = container.querySelector('#cm-search-clear');
+    const giantCountEl = container.querySelector('#cm-giant-skipped');
     if (loadBtn) {
       loadBtn.textContent = cm.loadingFiles ? 'Loading…' : 'Load';
       loadBtn.disabled = cm.loadingFiles;
@@ -609,6 +705,11 @@
     if (countEl) {
       const exTxt = cm.excludedCount ? ` · ⊘ ${cm.excludedCount}` : '';
       countEl.textContent = `${cm.selected.size}/${cm.files.length}${exTxt}`;
+    }
+    if (giantCountEl) {
+      const gCount = cm.skipGiantFiles ? cm.files.filter((f) => cmIsGiantFile(f)).length : 0;
+      giantCountEl.hidden = gCount === 0;
+      giantCountEl.textContent = `${gCount} skipped`;
     }
     if (tokEl) {
       const tot = cmGetSelectedTotals();
@@ -633,18 +734,22 @@
     }
     const hasAnySize = Object.keys(cm.fileSizes).length > 0;
     listEl.innerHTML = items.map((f) => {
-      const isChecked = cm.selected.has(f);
+      const isGiant = hasAnySize && cmIsGiantFile(f);
+      const isSkipped = cm.skipGiantFiles && isGiant;
+      const isChecked = !isSkipped && cm.selected.has(f);
       const dotIdx = f.lastIndexOf('.');
       const ext = dotIdx > f.lastIndexOf('/') ? f.slice(dotIdx + 1).toLowerCase() : '';
       const sz = hasAnySize ? (Number(cm.fileSizes[f]) || 0) : -1;
       const tok = sz >= 0 ? estTokens(sz) : 0;
       const tokBadge = sz >= 0
-        ? `<span class="cm-file-tok${tok >= 15000 ? ' high' : (tok >= 5000 ? ' mid' : '')}" title="${escHtml(`${fmtBytes(sz)} · ~${tok.toLocaleString()} tokens`)}">~${escHtml(fmtTokens(tok))}</span>`
+        ? `<span class="cm-file-tok${isGiant || tok >= 15000 ? ' high' : (tok >= 5000 ? ' mid' : '')}" title="${escHtml(`${fmtBytes(sz)} · ~${tok.toLocaleString()} tokens`)}">~${escHtml(fmtTokens(tok))}</span>`
         : '';
+      const skipBadge = isSkipped ? `<span class="cm-skip-tag" title="Exceeds ${escHtml(cm.maxFileTokensK)}k max token limit">SKIP</span>` : '';
       return `
-        <label class="cm-file-row ${isChecked ? 'checked' : ''}" title="${escHtml(f)}${sz >= 0 ? ` (${fmtBytes(sz)}, ~${tok.toLocaleString()} tokens)` : ''}">
-          <input type="checkbox" data-cm-file="${escHtml(f)}" ${isChecked ? 'checked' : ''} />
+        <label class="cm-file-row ${isChecked ? 'checked' : ''} ${isSkipped ? 'giant-skipped' : ''}" title="${escHtml(f)}${sz >= 0 ? ` (${fmtBytes(sz)}, ~${tok.toLocaleString()} tokens)` : ''}${isSkipped ? ` — skipped (>${cm.maxFileTokensK}k tokens)` : ''}">
+          <input type="checkbox" data-cm-file="${escHtml(f)}" ${isChecked ? 'checked' : ''} ${isSkipped ? 'disabled' : ''} />
           <span class="cm-file-path">${escHtml(f)}</span>
+          ${skipBadge}
           ${tokBadge}
           ${ext ? `<span class="cm-file-ext">${escHtml(ext.slice(0, 6))}</span>` : ''}
         </label>`;
@@ -652,6 +757,10 @@
     listEl.querySelectorAll('[data-cm-file]').forEach((cb) => {
       cb.onchange = () => {
         const fp = cb.dataset.cmFile;
+        if (cm.skipGiantFiles && cmIsGiantFile(fp)) {
+          cb.checked = false;
+          return;
+        }
         if (cb.checked) cm.selected.add(fp);
         else cm.selected.delete(fp);
         saveCmSelection();
@@ -679,7 +788,9 @@
       } else {
         cm.selected = new Set();
       }
-      setStatus(`Loaded ${cm.files.length} files (${data.elapsed_ms || 0}ms)${data.truncated ? ' · truncated' : ''}`, 'ok');
+      const pruned = cmPruneGiantSelections();
+      const skipNote = pruned ? ` · skipped ${pruned} >${cm.maxFileTokensK}k` : '';
+      setStatus(`Loaded ${cm.files.length} files (${data.elapsed_ms || 0}ms)${skipNote}${data.truncated ? ' · truncated' : ''}`, 'ok');
     } catch (err) {
       setStatus(err.message || 'Could not list files', 'err');
     } finally {
@@ -695,17 +806,26 @@
     if (!cm.models.length) await cmLoadModels();
     if (!cm.selectedModel) { setStatus('No AI suggest model available', 'err'); return; }
 
+    const candidates = cm.skipGiantFiles
+      ? cm.files.filter((f) => !cmIsGiantFile(f))
+      : cm.files;
+    if (!candidates.length) {
+      setStatus(`All files exceed ${cm.maxFileTokensK}k token limit`, 'err');
+      return;
+    }
+
     cm.suggesting = true;
     render();
     try {
       const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/suggest-files`, 'POST', {
         api_key: '',
         model: cm.selectedModel,
-        files: cm.files,
+        files: candidates,
         task: cm.task.trim(),
         include_md: cm.includeMd,
       });
-      const picked = Array.isArray(data.selected) ? data.selected : [];
+      const picked = (Array.isArray(data.selected) ? data.selected : [])
+        .filter((f) => !(cm.skipGiantFiles && cmIsGiantFile(f)));
       cm.selected = new Set(picked);
       saveCmSelection();
       setStatus(`AI selected ${picked.length} file${picked.length === 1 ? '' : 's'}${data.md_files_read ? ` (${data.md_files_read} md read)` : ''}`, 'ok');
@@ -775,8 +895,10 @@
 
   async function cmBuildPromptText() {
     if (!st.project) throw new Error('Select a workspace first');
-    const selectedFiles = cm.files.filter((f) => cm.selected.has(f));
-    if (!selectedFiles.length) throw new Error('Check at least one file first');
+    const selectedFiles = cm.files
+      .filter((f) => cm.selected.has(f) && !(cm.skipGiantFiles && cmIsGiantFile(f)))
+      .sort((a, b) => estTokens(cm.fileSizes[b] || 0) - estTokens(cm.fileSizes[a] || 0));
+    if (!selectedFiles.length) throw new Error('Check at least one file within the token limit first');
 
     const contents = new Array(selectedFiles.length);
     const batchSize = 12;
@@ -1261,6 +1383,95 @@
       height: 28px;
       justify-content: center;
     }
+    .sync-pill {
+      height: 27px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(148,163,184,.24);
+      background: #090d14;
+      color: #64748b;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .03em;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: all .12s ease;
+    }
+    .sync-pill:hover { color: #cbd5e1; border-color: rgba(148,163,184,.45); }
+    .sync-pill.active {
+      color: #7dd3fc;
+      background: rgba(14,165,233,.16);
+      border-color: rgba(56,189,248,.58);
+      box-shadow: inset 0 0 0 1px rgba(56,189,248,.16);
+    }
+    .cm-giant-row {
+      gap: 6px;
+      font-size: 10.5px;
+    }
+    .giant-pill {
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(148,163,184,.24);
+      background: rgba(255,255,255,.03);
+      color: #94a3b8;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all .12s ease;
+    }
+    .giant-pill:hover { color: #e2e8f0; border-color: rgba(148,163,184,.45); }
+    .giant-pill.active {
+      color: #a7f3d0;
+      background: rgba(16,185,129,.16);
+      border-color: rgba(52,211,153,.52);
+    }
+    .cm-max-tok-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 6px;
+      background: #070b12;
+      border: 1px solid rgba(148,163,184,.22);
+      color: #64748b;
+      font-size: 10px;
+    }
+    .cm-max-tok-wrap:focus-within { border-color: rgba(56,189,248,.6); }
+    .cm-max-tok-wrap input {
+      width: 44px;
+      height: 100%;
+      padding: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: #f1f5f9;
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      text-align: right;
+    }
+    .cm-giant-skipped {
+      color: #fbbf24;
+      font-weight: 600;
+      margin-left: auto;
+    }
+    .cm-file-row.giant-skipped {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+    .cm-skip-tag {
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 0 4px;
+      border-radius: 3px;
+      color: #fde68a;
+      background: rgba(245,158,11,.18);
+      border: 1px solid rgba(251,191,36,.35);
+      flex-shrink: 0;
+    }
     .pill {
       display: inline-flex; align-items: center; gap: 7px;
       height: 32px; padding: 0 11px; border-radius: 999px;
@@ -1682,6 +1893,14 @@
           <button type="button" class="btn" id="cm-none-btn">None</button>
           <button type="button" class="btn" id="cm-excl-toggle">⊘ Excludes</button>
         </div>
+        <div class="row cm-giant-row">
+          <button type="button" class="giant-pill ${cm.skipGiantFiles ? 'active' : ''}" id="cm-skip-giant-btn" aria-pressed="${cm.skipGiantFiles ? 'true' : 'false'}" title="Automatically skip files larger than max token size">Skip Giant</button>
+          <div class="cm-max-tok-wrap" title="Maximum tokens per file in thousands (e.g. 100 = 100k tokens)">
+            <input type="number" id="cm-max-tok-input" min="1" max="5000" step="10" value="${escHtml(cm.maxFileTokensK)}" />
+            <span>k tok</span>
+          </div>
+          <span class="cm-meta cm-giant-skipped" id="cm-giant-skipped" hidden></span>
+        </div>
         ${exclHtml}
         <div class="cm-files" id="cm-file-list"></div>
         <textarea id="cm-task" rows="2" placeholder="Task / instructions (optional)…">${escHtml(cm.task)}</textarea>
@@ -1899,6 +2118,7 @@
               </button>
               ${projDropdownHtml}
             </div>
+            <button type="button" class="sync-pill ${st.syncActiveProject ? 'active' : ''}" id="sync-proj-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
             <button type="button" class="icon-btn" id="ref-btn" title="Refresh workspaces">↻</button>
           </div>
           ${st.tab === 'merger' ? renderMergerBodyHtml() : renderBridgeBodyHtml()}
@@ -1913,6 +2133,18 @@
       savePrefs();
     };
     container.querySelector('#ref-btn').onclick = () => loadProjects();
+    container.querySelector('#sync-proj-btn').onclick = () => {
+      st.syncActiveProject = !st.syncActiveProject;
+      savePrefs();
+      if (st.syncActiveProject) {
+        syncActiveProjectOnce(true);
+      } else {
+        clearTimeout(st.syncTimer);
+        st.syncTimer = null;
+        setStatus('Project sync turned off');
+      }
+      render();
+    };
     container.querySelector('#proj-btn').onclick = (e) => {
       e.stopPropagation();
       st.projPickerOpen = !st.projPickerOpen;
@@ -1982,13 +2214,37 @@
         });
         container.querySelector('#cm-load-btn').onclick = () => cmLoadFiles();
         container.querySelector('#cm-all-btn').onclick = () => {
-          cmGetSortedFilteredFiles().forEach((f) => cm.selected.add(f));
+          let skipped = 0;
+          cmGetSortedFilteredFiles().forEach((f) => {
+            if (cm.skipGiantFiles && cmIsGiantFile(f)) { skipped += 1; return; }
+            cm.selected.add(f);
+          });
           saveCmSelection();
           cmUpdateFileListDom();
+          if (skipped > 0) setStatus(`Skipped ${skipped} giant file${skipped === 1 ? '' : 's'} (>${cm.maxFileTokensK}k tok)`, 'ok');
         };
         container.querySelector('#cm-none-btn').onclick = () => {
           cm.selected.clear();
           saveCmSelection();
+          cmUpdateFileListDom();
+        };
+        container.querySelector('#cm-skip-giant-btn').onclick = (e) => {
+          cm.skipGiantFiles = !cm.skipGiantFiles;
+          savePrefs();
+          e.currentTarget.classList.toggle('active', cm.skipGiantFiles);
+          e.currentTarget.setAttribute('aria-pressed', cm.skipGiantFiles ? 'true' : 'false');
+          const removed = cmPruneGiantSelections();
+          cmUpdateFileListDom();
+          if (removed > 0) {
+            setStatus(`Skipped ${removed} file${removed === 1 ? '' : 's'} over ${cm.maxFileTokensK}k tokens`, 'ok');
+          }
+        };
+        container.querySelector('#cm-max-tok-input').oninput = (e) => {
+          const val = parseInt(e.target.value, 10);
+          if (!Number.isFinite(val) || val < 1) return;
+          cm.maxFileTokensK = Math.min(5000, val);
+          savePrefs();
+          cmPruneGiantSelections();
           cmUpdateFileListDom();
         };
         container.querySelector('#cm-excl-toggle').onclick = () => { cm.excludesOpen = !cm.excludesOpen; render(); };

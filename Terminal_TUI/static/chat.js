@@ -480,6 +480,16 @@
         }
     };
 
+    function reportActiveProjectToBridge(projName) {
+        const name = String(projName || '').trim();
+        if (!name) return;
+        fetch('/api/browser/aistudio/active-project', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project: name }),
+        }).catch(() => {});
+    }
+
     window.onTUIChatProjectChanged = async function (projName) {
         suppressRendersBriefly(500); // pause renders during workspace switch
         if (!projName) {
@@ -493,6 +503,7 @@
             }
             return;
         }
+        reportActiveProjectToBridge(projName);
         if (state.open) {
             applyViewVisibility();
             ensureBootstrapLoaded();
@@ -8386,6 +8397,7 @@
                 if (chatWasOpen) applyViewVisibility();
                 const res = await origRestore.call(this, projectName, ...args);
                 try {
+                    if (projectName) reportActiveProjectToBridge(projectName);
                     if (state.open) {
                         await window.onTUIChatProjectChanged(projectName);
                     } else {

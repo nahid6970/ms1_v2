@@ -1791,6 +1791,25 @@ def api_browser_aistudio_projects():
     return jsonify({"projects": items})
 
 
+_AISTUDIO_ACTIVE_PROJECT: Dict[str, Any] = {"name": "", "updated_at": 0.0}
+
+
+@browser_bp.route("/api/browser/aistudio/active-project", methods=["GET", "POST", "OPTIONS"])
+def api_browser_aistudio_active_project():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        name = str(data.get("project") or "").strip()
+        _AISTUDIO_ACTIVE_PROJECT["name"] = name
+        _AISTUDIO_ACTIVE_PROJECT["updated_at"] = time.time()
+        return jsonify({"ok": True, "project": name, "updated_at": _AISTUDIO_ACTIVE_PROJECT["updated_at"]})
+    return jsonify({
+        "project": _AISTUDIO_ACTIVE_PROJECT["name"],
+        "updated_at": _AISTUDIO_ACTIVE_PROJECT["updated_at"],
+    })
+
+
 @browser_bp.route("/api/browser/aistudio/protocol", methods=["GET", "OPTIONS"])
 def api_browser_aistudio_protocol():
     if request.method == "OPTIONS":
