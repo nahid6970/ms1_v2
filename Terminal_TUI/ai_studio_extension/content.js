@@ -71,7 +71,6 @@
     task: '',
     models: [],
     bookmarkedModels: [],
-    bookmarkedOnly: true,
     selectedProvider: '',
     selectedModel: '',
     provPickerOpen: false,
@@ -141,7 +140,7 @@
           [
             'tui_ais_enabled', 'tui_ais_project', 'tui_ais_sync_proj',
             'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab', 'tui_ais_theme',
-            'tui_ais_cm_provider', 'tui_ais_cm_model', 'tui_ais_cm_bookmarked', 'tui_ais_cm_excludes',
+            'tui_ais_cm_provider', 'tui_ais_cm_model', 'tui_ais_cm_excludes',
             'tui_ais_skip_giant', 'tui_ais_max_tok_k',
           ],
           (res) => {
@@ -153,7 +152,6 @@
             if (res?.tui_ais_tab && ['merger', 'bridge'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
             if (res?.tui_ais_cm_provider) cm.selectedProvider = String(res.tui_ais_cm_provider);
             if (res?.tui_ais_cm_model) cm.selectedModel = String(res.tui_ais_cm_model);
-            if (typeof res?.tui_ais_cm_bookmarked === 'boolean') cm.bookmarkedOnly = res.tui_ais_cm_bookmarked;
             if (Array.isArray(res?.tui_ais_cm_excludes)) cm.excludePatterns = res.tui_ais_cm_excludes.map(String);
             if (typeof res?.tui_ais_skip_giant === 'boolean') cm.skipGiantFiles = res.tui_ais_skip_giant;
             if (Number(res?.tui_ais_max_tok_k) >= 1) cm.maxFileTokensK = Math.max(1, Math.min(5000, Number(res.tui_ais_max_tok_k)));
@@ -180,7 +178,6 @@
         tui_ais_tab: st.tab,
         tui_ais_cm_provider: cm.selectedProvider,
         tui_ais_cm_model: cm.selectedModel,
-        tui_ais_cm_bookmarked: cm.bookmarkedOnly,
         tui_ais_cm_excludes: cm.excludePatterns,
         tui_ais_skip_giant: cm.skipGiantFiles,
         tui_ais_max_tok_k: cm.maxFileTokensK,
@@ -553,12 +550,15 @@
   }
 
   function cmProviderLabel(p) {
-    const map = { all: 'All', gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama', live: 'Live' };
+    const map = { fav: 'Starred', all: 'All', gemini: 'Gemini', codex: 'Codex', pi: 'Pi', kiro: 'Kiro', ollama: 'Ollama', live: 'Live' };
     return map[p] || (p ? p.charAt(0).toUpperCase() + p.slice(1) : 'Model');
   }
 
   function cmProviderIcon(p) {
     const key = String(p || 'gemini').toLowerCase();
+    if (key === 'fav') {
+      return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`;
+    }
     if (key === 'codex') {
       return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m8 9 3 3-3 3"/><path d="M13 15h3"/></svg>`;
     }
@@ -580,18 +580,11 @@
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>`;
   }
 
-  function cmEffectiveModels() {
-    if (!cm.bookmarkedOnly || !cm.bookmarkedModels.length) return cm.models;
-    const favSet = new Set(cm.bookmarkedModels);
-    const filtered = cm.models.filter((m) => favSet.has(m.val));
-    return filtered.length ? filtered : cm.models;
-  }
-
   function cmGetModelProviders() {
     const order = ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'];
     const seen = new Set();
     const out = [];
-    for (const m of cmEffectiveModels()) {
+    for (const m of cm.models) {
       const p = cmModelProvider(m);
       if (!seen.has(p)) { seen.add(p); out.push(p); }
     }
@@ -600,26 +593,27 @@
       const ib = order.indexOf(b);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
-    return out;
+    return ['fav', ...out];
   }
 
   function cmModelsForProvider(prov) {
-    const pool = cmEffectiveModels().filter((m) => cmModelProvider(m) === prov);
-    if (!cm.bookmarkedModels.length) return pool;
-    const rank = new Map(cm.bookmarkedModels.map((id, idx) => [id, idx]));
-    return [...pool].sort((a, b) => {
-      const ra = rank.has(a.val) ? rank.get(a.val) : Number.MAX_SAFE_INTEGER;
-      const rb = rank.has(b.val) ? rank.get(b.val) : Number.MAX_SAFE_INTEGER;
-      return ra - rb;
-    });
+    if (prov === 'fav') {
+      const byId = new Map(cm.models.map((m) => [m.val, m]));
+      return cm.bookmarkedModels.map((id) => byId.get(id)).filter(Boolean);
+    }
+    return cm.models.filter((m) => cmModelProvider(m) === prov);
   }
 
   function cmSyncProviderAndModelSelection() {
     const providers = cmGetModelProviders();
     if (!providers.length) return;
     if (!cm.selectedProvider || !providers.includes(cm.selectedProvider)) {
-      const fromModel = cm.selectedModel ? cmModelProvider(cm.selectedModel) : '';
-      cm.selectedProvider = providers.includes(fromModel) ? fromModel : providers[0];
+      if (cm.bookmarkedModels.length && cmModelsForProvider('fav').length) {
+        cm.selectedProvider = 'fav';
+      } else {
+        const fromModel = cm.selectedModel ? cmModelProvider(cm.selectedModel) : '';
+        cm.selectedProvider = providers.includes(fromModel) ? fromModel : (providers.find((p) => p !== 'fav') || providers[0]);
+      }
     }
     const provModels = cmModelsForProvider(cm.selectedProvider);
     if (provModels.length && !provModels.some((m) => m.val === cm.selectedModel)) {
@@ -629,11 +623,12 @@
 
   function cmGetFilteredModels() {
     const q = cm.modelSearch.trim().toLowerCase();
-    const pool = cm.selectedProvider ? cmModelsForProvider(cm.selectedProvider) : cmEffectiveModels();
+    const pool = cm.selectedProvider ? cmModelsForProvider(cm.selectedProvider) : cm.models;
     if (!q) return pool;
     return pool.filter((m) =>
       String(m.label || '').toLowerCase().includes(q) ||
-      String(m.val || '').toLowerCase().includes(q)
+      String(m.val || '').toLowerCase().includes(q) ||
+      cmModelProvider(m).includes(q)
     );
   }
 
@@ -643,9 +638,14 @@
     const items = cmGetFilteredModels();
     if (cm.modelKbIdx >= items.length) cm.modelKbIdx = items.length - 1;
     if (!items.length) {
-      listEl.innerHTML = `<div class="cm-empty">${cm.models.length ? 'No matching models' : 'No models available'}</div>`;
+      if (cm.selectedProvider === 'fav' && !cm.modelSearch.trim()) {
+        listEl.innerHTML = `<div class="cm-empty">No starred models synced yet.<br/>Restart &amp; refresh Terminal TUI tab once.</div>`;
+      } else {
+        listEl.innerHTML = `<div class="cm-empty">${cm.models.length ? 'No matching models' : 'No models available'}</div>`;
+      }
       return;
     }
+    const isFavTab = cm.selectedProvider === 'fav';
     const favSet = new Set(cm.bookmarkedModels);
     listEl.innerHTML = items.map((m, idx) => {
       const p = cmModelProvider(m);
@@ -657,7 +657,7 @@
         <button type="button" class="mp-item ${isCur ? 'active' : ''} ${isKb ? 'kb' : ''}" data-pick-model="${escHtml(m.val)}" title="${escHtml(m.val)}">
           <span class="mp-ico ${escHtml(p)}">${cmProviderIcon(p)}</span>
           <span class="mp-name">${escHtml(cleanLabel)}</span>
-          ${isFav ? '<span class="star" style="margin-right:0;font-size:10px;">★</span>' : ''}
+          ${isFavTab ? `<span class="mp-prov-tag">${escHtml(cmProviderLabel(p))}</span>` : (isFav ? '<span class="star" style="margin-right:0;font-size:10px;">★</span>' : '')}
           ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
         </button>`;
     }).join('');
@@ -665,7 +665,9 @@
       b.onclick = (e) => {
         e.stopPropagation();
         cm.selectedModel = b.dataset.pickModel;
-        cm.selectedProvider = cmModelProvider(cm.selectedModel);
+        if (cm.selectedProvider !== 'fav') {
+          cm.selectedProvider = cmModelProvider(cm.selectedModel);
+        }
         cm.modelPickerOpen = false;
         cm.modelSearch = '';
         savePrefs();
@@ -1714,6 +1716,7 @@
     .mp-btn-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mp-ico { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
     .mp-ico svg { width: 13px; height: 13px; display: block; }
+    .mp-ico.fav { color: #f59e0b; }
     .mp-ico.gemini { color: #7c3aed; }
     .mp-ico.codex { color: #0891b2; }
     .mp-ico.pi { color: #c026d3; }
@@ -1724,8 +1727,9 @@
       position: absolute; left: 0; bottom: calc(100% + 5px); z-index: 26;
       background: var(--bg-surface); border: 1px solid var(--border);
       border-radius: 9px; padding: 4px; box-shadow: var(--dd-shadow);
-      display: flex; flex-direction: column; gap: 2px; min-width: 150px;
+      display: flex; flex-direction: column; gap: 2px; min-width: 158px;
     }
+    .prov-sep { height: 1px; background: var(--border-soft); margin: 2px 4px; }
     .mp-dd {
       position: absolute; left: 0; right: 0; width: auto; bottom: calc(100% + 5px); z-index: 25;
       background: var(--bg-surface); border: 1px solid var(--border);
@@ -1742,6 +1746,10 @@
     .mp-item.active { background: var(--bg-active); color: var(--accent-text); font-weight: 600; }
     .mp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mp-count { font-size: 9.5px; color: var(--text-muted); margin-left: auto; flex-shrink: 0; }
+    .mp-prov-tag {
+      font-size: 9.5px; color: var(--text-muted); background: var(--bg-subtle);
+      border: 1px solid var(--border-soft); padding: 0 5px; border-radius: 4px; flex-shrink: 0;
+    }
 
     .chk-lbl { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-sec); cursor: pointer; white-space: nowrap; user-select: none; }
     .chk-lbl input { margin: 0; accent-color: var(--accent); }
@@ -1897,31 +1905,30 @@
       const providers = cmGetModelProviders();
       if (providers.length && (!cm.selectedProvider || !providers.includes(cm.selectedProvider))) {
         const fromModel = cm.selectedModel ? cmModelProvider(cm.selectedModel) : '';
-        cm.selectedProvider = providers.includes(fromModel) ? fromModel : providers[0];
+        cm.selectedProvider = providers.includes(fromModel) ? fromModel : (providers.find((p) => p !== 'fav') || providers[0]);
       }
       const activeProv = cm.selectedProvider || 'gemini';
       const provModels = cmModelsForProvider(activeProv);
       const curModelObj = provModels.find((m) => m.val === cm.selectedModel) || provModels[0] || null;
       const curModelLabel = curModelObj
         ? String(curModelObj.label || curModelObj.val).replace(/\s*\(Codex\)\s*$/i, '').trim()
-        : (cm.models.length ? 'Select model…' : 'Loading…');
+        : (activeProv === 'fav' ? 'No starred yet' : (cm.models.length ? 'Select model…' : 'Loading…'));
 
       const searchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
       const provDdHtml = cm.provPickerOpen ? `
         <div class="prov-dd" id="cm-prov-dd">
-          ${providers.length
-            ? providers.map((p) => {
-                const cnt = cmModelsForProvider(p).length;
-                const isCur = p === activeProv;
-                return `
-                  <button type="button" class="mp-item ${isCur ? 'active' : ''}" data-pick-prov="${escHtml(p)}">
-                    <span class="mp-ico ${escHtml(p)}">${cmProviderIcon(p)}</span>
-                    <span class="mp-name">${escHtml(cmProviderLabel(p))}</span>
-                    <span class="mp-count">${cnt}</span>
-                    ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
-                  </button>`;
-              }).join('')
-            : `<div class="cm-empty">No providers</div>`}
+          ${providers.map((p, idx) => {
+            const cnt = cmModelsForProvider(p).length;
+            const isCur = p === activeProv;
+            const sep = (idx === 0 && p === 'fav' && providers.length > 1) ? `<div class="prov-sep"></div>` : '';
+            return `
+              <button type="button" class="mp-item ${isCur ? 'active' : ''}" data-pick-prov="${escHtml(p)}">
+                <span class="mp-ico ${escHtml(p)}">${cmProviderIcon(p)}</span>
+                <span class="mp-name">${escHtml(cmProviderLabel(p))}</span>
+                <span class="mp-count">${cnt}</span>
+                ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
+              </button>${sep}`;
+          }).join('')}
         </div>` : '';
 
       const modelDdHtml = cm.modelPickerOpen ? `
@@ -1967,7 +1974,7 @@
         <textarea id="cm-task" rows="2" placeholder="Task / instructions (optional)…">${escHtml(cm.task)}</textarea>
         <div class="row cm-suggest-row">
           <div class="prov-wrap" id="cm-prov-wrap">
-            <button type="button" class="mp-btn ${cm.provPickerOpen ? 'open' : ''}" id="cm-prov-btn" title="Select AI provider">
+            <button type="button" class="mp-btn ${cm.provPickerOpen ? 'open' : ''}" id="cm-prov-btn" title="Select AI provider or Starred models">
               <span class="mp-ico ${escHtml(activeProv)}">${cmProviderIcon(activeProv)}</span>
               <span class="mp-btn-lbl">${escHtml(cmProviderLabel(activeProv))}</span>
               <span class="proj-btn-chev">▾</span>
@@ -1981,9 +1988,8 @@
             </button>
             ${modelDdHtml}
           </div>
-          <button type="button" class="star-pill ${cm.bookmarkedOnly ? 'active' : ''}" id="cm-bm-only-btn" aria-pressed="${cm.bookmarkedOnly ? 'true' : 'false'}" title="${cm.bookmarkedOnly ? 'Showing bookmarked models only (click to show all)' : 'Showing all models (click for bookmarked only)'}">★</button>
           <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">MD</button>
-          <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 7px;flex-shrink:0;">${cm.suggesting ? '…' : '✨ Suggest'}</button>
+          <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 8px;flex-shrink:0;">${cm.suggesting ? '…' : '✨ Suggest'}</button>
         </div>
         <div class="btns cm-prep-actions">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
@@ -2434,7 +2440,9 @@
                 const pick = items[cm.modelKbIdx >= 0 ? cm.modelKbIdx : 0];
                 if (pick) {
                   cm.selectedModel = pick.val;
-                  cm.selectedProvider = cmModelProvider(cm.selectedModel);
+                  if (cm.selectedProvider !== 'fav') {
+                    cm.selectedProvider = cmModelProvider(cm.selectedModel);
+                  }
                   cm.modelPickerOpen = false;
                   cm.modelSearch = '';
                   savePrefs();
@@ -2448,18 +2456,6 @@
             };
           }
         }
-        container.querySelector('#cm-bm-only-btn').onclick = async () => {
-          cm.bookmarkedOnly = !cm.bookmarkedOnly;
-          savePrefs();
-          if (cm.bookmarkedOnly && !cm.bookmarkedModels.length) {
-            await cmRefreshBookmarks();
-          }
-          cmSyncProviderAndModelSelection();
-          render();
-          if (cm.bookmarkedOnly && !cm.bookmarkedModels.length) {
-            setStatus('Restart Terminal TUI & refresh its tab once to sync bookmarks');
-          }
-        };
         container.querySelector('#cm-inc-md').onclick = (e) => {
           cm.includeMd = !cm.includeMd;
           e.currentTarget.classList.toggle('active', cm.includeMd);
