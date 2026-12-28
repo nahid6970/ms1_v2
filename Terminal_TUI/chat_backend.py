@@ -6327,6 +6327,18 @@ def _get_workspace_git_diff(cwd: str, max_chars: int = 18000) -> str:
     if not cwd or not os.path.isdir(cwd):
         return ""
     try:
+        status_proc = subprocess.run(
+            ["git", "status", "--short"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_CREATE_NO_WINDOW,
+            timeout=10,
+        )
+        status_text = (status_proc.stdout or "").strip() if status_proc.returncode == 0 else ""
+
         proc = subprocess.run(
             ["git", "diff", "--stat"],
             cwd=cwd,
@@ -6337,7 +6349,8 @@ def _get_workspace_git_diff(cwd: str, max_chars: int = 18000) -> str:
             creationflags=_CREATE_NO_WINDOW,
             timeout=10,
         )
-        stat = (proc.stdout or "").strip()
+        stat = (proc.stdout or "").strip() if proc.returncode == 0 else ""
+
         proc2 = subprocess.run(
             ["git", "diff", "--unified=3"],
             cwd=cwd,
@@ -6348,13 +6361,73 @@ def _get_workspace_git_diff(cwd: str, max_chars: int = 18000) -> str:
             creationflags=_CREATE_NO_WINDOW,
             timeout=15,
         )
-        diff = (proc2.stdout or "").strip()
-        if not diff:
+        diff = (proc2.stdout or "").strip() if proc2.returncode == 0 else ""
+
+        untracked_sections: List[str] = []
+        ls_proc = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+            cwd=cwd,
+            capture_output=True,
+            creationflags=_CREATE_NO_WINDOW,
+            timeout=10,
+        )
+        if ls_proc.returncode == 0 and ls_proc.stdout:
+            root = Path(cwd).resolve()
+            untracked_paths = [
+                p.decode("utf-8", errors="replace")
+                for p in ls_proc.stdout.split(b"\x00")
+                if p
+            ]
+            max_files = 12
+            remaining_chars = 6000
+            for rel in untracked_paths[:max_files]:
+                rel_norm = rel.replace("\\", "/")
+                target = (root / rel).resolve()
+                try:
+                    target.relative_to(root)
+                except ValueError:
+                    continue
+                if not target.is_file():
+                    continue
+                try:
+                    size = target.stat().st_size
+                    if size > 64 * 1024:
+                        untracked_sections.append(f"#### `{rel_norm}`\n_(new file, {size} bytes — preview skipped)_")
+                        continue
+                    raw = target.read_bytes()
+                    if b"\x00" in raw[:4096]:
+                        untracked_sections.append(f"#### `{rel_norm}`\n_(new binary file, {size} bytes — preview skipped)_")
+                        continue
+                    if remaining_chars <= 0:
+                        untracked_sections.append(f"#### `{rel_norm}`\n_(new file, {size} bytes — preview budget reached)_")
+                        continue
+                    limit = min(2500, remaining_chars)
+                    text = raw.decode("utf-8", errors="replace")
+                    snippet = text[:limit]
+                    remaining_chars -= len(snippet)
+                    truncated_note = "\n...(truncated)" if len(text) > limit else ""
+                    untracked_sections.append(f"#### `{rel_norm}` (new)\n```\n{snippet}{truncated_note}\n```")
+                except OSError:
+                    continue
+            if len(untracked_paths) > max_files:
+                untracked_sections.append(f"_(+{len(untracked_paths) - max_files} more untracked files omitted)_")
+
+        if not diff and not untracked_sections:
             return ""
-        combined = (f"### Diff Stat\n```\n{stat}\n```\n\n" if stat else "") + f"### Diff\n```diff\n{diff[:max_chars]}\n```"
-        if len(diff) > max_chars:
-            combined += "\n\n_(diff truncated)_"
-        return combined
+
+        parts: List[str] = []
+        if status_text:
+            parts.append(f"### Status\n```\n{status_text[:4000]}\n```")
+        if stat:
+            parts.append(f"### Diff Stat\n```\n{stat[:4000]}\n```")
+        if diff:
+            diff_block = f"### Diff\n```diff\n{diff[:max_chars]}\n```"
+            if len(diff) > max_chars:
+                diff_block += "\n\n_(diff truncated)_"
+            parts.append(diff_block)
+        if untracked_sections:
+            parts.append("### New Untracked Files\n" + "\n\n".join(untracked_sections))
+        return "\n\n".join(parts)
     except Exception:
         return ""
 
@@ -6375,6 +6448,8 @@ def _run_gemini_readonly_step(
     emit_token: Callable[[str], None],
     on_tool_start: Callable[[Dict[str, Any]], None],
     on_tool_result: Callable[[Dict[str, Any]], None],
+    attachments: Optional[List[Dict[str, Any]]] = None,
+    user_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> Generator[str, None, str]:
     get_proxy = _DEPS.get("get_gemini_proxy_config")
     ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
@@ -6399,7 +6474,13 @@ def _run_gemini_readonly_step(
         except Exception as exc:
             yield status_event(f"{step_label}: tools unavailable ({exc})")
 
-    contents: List[Dict[str, Any]] = [{"role": "user", "parts": [{"text": user_prompt}]}]
+    if attachments:
+        init_msg: Dict[str, Any] = {"role": "user", "content": user_prompt, "attachments": attachments}
+        if user_segments:
+            init_msg["segments"] = user_segments
+        contents = _messages_to_gemini_contents([init_msg])
+    else:
+        contents = [{"role": "user", "parts": [{"text": user_prompt}]}]
     target_cwd = Path(proj["path"]) if (proj.get("path") and os.path.isdir(proj["path"])) else BASE_DIR
     collected_text = ""
 
@@ -6720,16 +6801,30 @@ def _run_orch_readonly_step(
     emit_token: Callable[[str], None],
     on_tool_start: Callable[[Dict[str, Any]], None],
     on_tool_result: Callable[[Dict[str, Any]], None],
+    attachments: Optional[List[Dict[str, Any]]] = None,
+    skill_blocks: Optional[List[Dict[str, str]]] = None,
+    user_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> Generator[str, None, str]:
-    """Run an orchestration Scout or Review step across Gemini, Codex, Kiro, or Live."""
+    """Run an orchestration Scout or Review step across Gemini, Codex, Pi, Kiro, or Live."""
     step_provider = _provider_for_model(model)
+    step_attachments = list(attachments or [])
+    step_skills = list(skill_blocks or [])
+    effective_sys_inst = sys_inst
+    if step_skills and step_provider in ("gemini", "pi", "live"):
+        skill_text = "\n\n".join(
+            f"--- Active Skill: ${sk['name']} ---\n{sk['content']}"
+            for sk in step_skills if isinstance(sk, dict) and sk.get("name")
+        )
+        if skill_text:
+            effective_sys_inst = f"{sys_inst}\n\n{skill_text}"
+
     if step_provider == "gemini":
         return (yield from _run_gemini_readonly_step(
             proj=proj,
             chat=chat,
             model=model,
             effort="low",
-            sys_inst=sys_inst,
+            sys_inst=effective_sys_inst,
             user_prompt=user_prompt,
             enabled_tools=enabled_tools,
             max_loops=max_loops,
@@ -6739,6 +6834,8 @@ def _run_orch_readonly_step(
             emit_token=emit_token,
             on_tool_start=on_tool_start,
             on_tool_result=on_tool_result,
+            attachments=step_attachments,
+            user_segments=user_segments,
         ))
 
     before_len = len(assistant_msg["content"])
@@ -6763,8 +6860,8 @@ def _run_orch_readonly_step(
             access_mode="read",
             cwd=proj["path"],
             user_text=combined_prompt,
-            attachments=[],
-            skill_blocks=[],
+            attachments=step_attachments,
+            skill_blocks=step_skills,
             codex_account_id=codex_account_id,
             run_id=run_id,
             run_state=run_state,
@@ -6772,6 +6869,7 @@ def _run_orch_readonly_step(
             checkpoint=checkpoint,
             status_event=status_event,
             save_chat_fn=lambda _c: None,
+            user_segments=user_segments,
         )
     elif step_provider == "pi":
         yield from _run_pi_rpc_turn(
@@ -6782,8 +6880,8 @@ def _run_orch_readonly_step(
             access_mode="read",
             cwd=proj["path"],
             user_text=user_prompt,
-            attachments=[],
-            system_instruction=sys_inst,
+            attachments=step_attachments,
+            system_instruction=effective_sys_inst,
             auto_continue_truncated=False,
             auto_continue_overload=False,
             run_id=run_id,
@@ -6791,6 +6889,7 @@ def _run_orch_readonly_step(
             cancel_event=cancel_event,
             checkpoint=checkpoint,
             status_event=status_event,
+            user_segments=user_segments,
         )
     elif step_provider == "kiro":
         yield from _run_kiro_acp_turn(
@@ -6801,17 +6900,21 @@ def _run_orch_readonly_step(
             access_mode="read",
             cwd=proj["path"],
             user_text=combined_prompt,
-            attachments=[],
-            skill_blocks=[],
+            attachments=step_attachments,
+            skill_blocks=step_skills,
             run_id=run_id,
             run_state=run_state,
             cancel_event=cancel_event,
             checkpoint=checkpoint,
             status_event=status_event,
             save_chat_fn=lambda _c: None,
+            user_segments=user_segments,
         )
     elif step_provider == "live":
         read_only_tools = [t for t in enabled_tools if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS]
+        live_msg: Dict[str, Any] = {"role": "user", "content": user_prompt, "attachments": step_attachments}
+        if user_segments:
+            live_msg["segments"] = user_segments
         yield from _run_live_turn(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
@@ -6819,8 +6922,8 @@ def _run_orch_readonly_step(
             effort="off",
             access_mode="read",
             cwd=proj["path"],
-            sys_inst=sys_inst,
-            history_messages=[{"role": "user", "content": user_prompt}],
+            sys_inst=effective_sys_inst,
+            history_messages=[live_msg],
             enabled_tools=read_only_tools,
             run_id=run_id,
             run_state=run_state,
@@ -7046,10 +7149,11 @@ def api_chat_stream():
     chat["effort"] = effort
     chat["access_mode"] = access_mode
     chat["enabled_tools"] = enabled_tools
-    if _provider_for_model(model) != "pi":
-        chat["pi_session_id"] = ""
-    if _provider_for_model(model) != "kiro":
-        chat["kiro_session_id"] = ""
+    if not orchestrate_enabled:
+        if _provider_for_model(model) != "pi":
+            chat["pi_session_id"] = ""
+        if _provider_for_model(model) != "kiro":
+            chat["kiro_session_id"] = ""
 
     attachments: List[Dict[str, Any]] = []
     for att in attachments_in:
@@ -7365,6 +7469,12 @@ def api_chat_stream():
                     if not cfg["enabled_providers"].get(rp, True):
                         raise RuntimeError(f"Orchestration {role_name} provider ({rp.title()}) is disabled in Chat Providers settings.")
 
+                impl_provider = _provider_for_model(impl_model)
+                if impl_provider != "pi":
+                    chat["pi_session_id"] = ""
+                if impl_provider != "kiro":
+                    chat["kiro_session_id"] = ""
+
                 assistant_msg["orchestrated"] = True
                 assistant_msg["orchestrate_models"] = {
                     "scout": scout_model,
@@ -7445,6 +7555,9 @@ def api_chat_stream():
                         emit_token=_emit_orch_text,
                         on_tool_start=_orch_tool_start,
                         on_tool_result=_orch_tool_result,
+                        attachments=attachments,
+                        skill_blocks=skill_blocks,
+                        user_segments=user_segments or None,
                     )
 
                     if cancel_event.is_set():

@@ -2116,9 +2116,33 @@ body.tui-chat-open #terminal-wrapper {
     opacity: 0.85;
 }
 .tchat-orch-override-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     font-size: 0.63rem;
     color: #fcd34d;
     line-height: 1.3;
+}
+.tchat-orch-lock-btn {
+    flex-shrink: 0;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    background: rgba(245, 158, 11, 0.16);
+    color: #fde68a;
+    font-family: inherit;
+    font-size: 0.62rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+.tchat-orch-lock-btn:hover {
+    background: rgba(245, 158, 11, 0.3);
+    border-color: rgba(253, 224, 71, 0.8);
+    color: #fffbeb;
 }
 
 .tchat-orch-steps {

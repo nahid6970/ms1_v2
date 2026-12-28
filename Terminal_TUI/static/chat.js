@@ -2792,7 +2792,10 @@
             const chip = (prov, label, extraCls = '') =>
                 `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}">${escHtml(label)}</span></span>`;
             const note = p.implAdapted
-                ? `<div class="tchat-orch-override-note">Step 2 adapts to composer model (${escHtml(p.impl)}) — uncheck "Adapt" to lock your pick.</div>`
+                ? `<div class="tchat-orch-override-note">
+                    <span>Composer overrides Step 2 (${escHtml(p.impl)}).</span>
+                    <button type="button" class="tchat-orch-lock-btn" data-orch-lock-picks title="Turn off 'Adapt to composer model' so your exact step picks always run">Lock picks</button>
+                </div>`
                 : '';
             return `
                 <div class="tchat-orch-flow">
@@ -3110,6 +3113,14 @@
             orchPopoverEl.querySelector('#tchat-orch-autoreview')?.addEventListener('change', (ev) => {
                 commitPatch({ orchestrate_auto_review: ev.target.checked }, false);
             });
+            if (!orchPopoverEl.dataset.lockDelegated) {
+                orchPopoverEl.dataset.lockDelegated = '1';
+                orchPopoverEl.addEventListener('click', (ev) => {
+                    if (!ev.target.closest('[data-orch-lock-picks]')) return;
+                    ev.stopPropagation();
+                    commitPatch({ orchestrate_impl_use_selected: false }, true);
+                });
+            }
         };
 
         render();
