@@ -1,0 +1,33 @@
+### 1. One-Time Setup
+
+1. **Restart Terminal TUI (`app.py`)** so the new `/api/browser/aistudio/projects` route, CORS headers, and ephemeral-port filter load.
+2. Open **`chrome://extensions`** in your regular Chrome.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and select:
+   `C:\Users\nahid\delta\ms1\Terminal_TUI\ai_studio_extension`
+5. Click **Details** on **Terminal TUI — AI Studio Bridge** and turn on **Allow in Incognito** (so it works with your `#codex-usage-comparison-modal` AI Studio button).
+
+---
+
+### 2. Using It With AI Studio
+
+1. Open Google AI Studio (from your `#codex-usage-comparison-modal` button or any Chrome tab) and sign in with **Bitwarden / passkey** like normal.
+2. Click the floating **`TUI`** pill in the top-right corner of AI Studio *(drag its header to move it anywhere)*.
+   - A **green dot** means it's connected to Terminal TUI (`127.0.0.1:5577`).
+3. Pick your **workspace** from the dropdown (pinned workspaces appear first with `★`).
+4. Pick your safety mode:
+   - **Ask** *(default)*: read/search runs automatically; edits & shell commands pause with **Allow / Allow all / Deny**.
+   - **Full**: runs reads, edits, and shell commands automatically.
+   - **Read**: read/search only; blocks writes and shell commands.
+5. Click **Inject System** once at the start of a new AI Studio chat *(inserts your workspace path + `[[TUI_TOOL]]` instructions into System Instructions — falls back to the prompt box if System Instructions isn't available; or click **Copy** to paste manually)*.
+6. Flip **`Auto: OFF` → `Auto: ON`** *(or leave it OFF and click **Run Pending** manually whenever you want)*.
+7. Chat normally — you can keep **Grounding with Google Search** and **URL context** enabled. Whenever AI Studio emits a `[[TUI_TOOL]] ... [[/TUI_TOOL]]` block and finishes generating:
+   - The extension runs the tool locally against your selected workspace,
+   - Pastes `[Workspace Tool Results]` back into AI Studio and clicks **Run** automatically.
+
+**Quick notes:**
+- **Schemas** copies the raw JSON tool declarations if you ever want to paste them into AI Studio's native **Function calling** dialog.
+- **Multiple accounts:** You can keep different Google accounts open in separate incognito/profile windows at once; each window picks its own workspace and mode.
+- **Troubleshooting:** If the dot is red, make sure Terminal TUI is running on port `5577`, then click `↻` in the panel.
+
+*(App restart required for `browser_backend.py`; load the unpacked extension in `chrome://extensions`, and refresh the Terminal TUI tab if you want the cleaned-up local ports list in the embedded browser pane.)*
