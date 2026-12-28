@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Remember the Last AI Studio Account
+- The Codex usage comparison modal now highlights the profile whose AI Studio login was opened most recently and marks it in the button tooltip.
+- The last-opened profile key is stored in browser local storage and restored when the comparison modal is reopened.
+
 ## [2026-12-28] - Expand Orchestration Providers and Controls
 - Expanded orchestration to configure multiple agent steps and provider/model choices, with starred-only filtering for agent selection and a refreshed settings menu.
 - Added orchestration support for Gemini, Codex, Kiro, and Live provider flows, including provider-aware default model selection and implementation/review configuration.

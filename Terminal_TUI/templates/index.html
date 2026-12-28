@@ -9340,6 +9340,25 @@ npm run build:app</pre>
             }
         }
 
+        const CODEX_LAST_STUDIO_KEY = 'codex-comparison-last-studio-account';
+        function getLastCodexStudioAccount() {
+            try { return localStorage.getItem(CODEX_LAST_STUDIO_KEY) || ''; } catch (_) { return ''; }
+        }
+        function applyCodexStudioBtnState(btn, isLast, isHovered = false) {
+            if (!btn) return;
+            btn.dataset.lastClicked = isLast ? 'true' : 'false';
+            btn.style.borderColor = isHovered ? '#c084fc' : (isLast ? '#a855f7' : 'var(--border-color)');
+            btn.style.background = isLast ? 'rgba(168, 85, 247, 0.22)' : 'transparent';
+            btn.style.color = isHovered ? '#c084fc' : (isLast ? '#e9d5ff' : 'var(--text-secondary)');
+            btn.style.boxShadow = isLast ? '0 0 0 1px rgba(168, 85, 247, 0.35), 0 0 8px rgba(168, 85, 247, 0.25)' : 'none';
+        }
+        function updateCodexStudioBtnTooltip(btn, email) {
+            if (!btn) return;
+            const suffix = btn.dataset.lastClicked === 'true' ? ' (last opened)' : '';
+            btn.title = (email ? `Open AI Studio login with ${email}` : 'Open AI Studio') + suffix;
+            btn.setAttribute('aria-label', (email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio') + suffix);
+        }
+
         let codexUsageComparisonGeneration = 0;
         function closeCodexUsageComparison() {
             codexUsageComparisonGeneration++;
@@ -9532,10 +9551,20 @@ npm run build:app</pre>
                     studioBtn.title = 'Open AI Studio';
                     studioBtn.setAttribute('aria-label', 'Open Google AI Studio');
                     studioBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 938 757"><defs><linearGradient id="upper" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#08b96b"/><stop offset="34%" stop-color="#08b96b"/><stop offset="57%" stop-color="#168ed9"/><stop offset="100%" stop-color="#3182f6"/></linearGradient><radialGradient id="upperGlow" cx="59%" cy="95%" r="48%"><stop offset="0%" stop-color="#b8d938" stop-opacity=".72"/><stop offset="55%" stop-color="#15b994" stop-opacity=".25"/><stop offset="100%" stop-color="#15b994" stop-opacity="0"/></radialGradient><linearGradient id="lower" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#3282f6"/><stop offset="43%" stop-color="#3282f6"/><stop offset="68%" stop-color="#f4bc12"/><stop offset="100%" stop-color="#f0444b"/></linearGradient><radialGradient id="lowerGlow" cx="61%" cy="60%" r="47%"><stop offset="0%" stop-color="#ffc20c" stop-opacity=".75"/><stop offset="56%" stop-color="#a3a94d" stop-opacity=".26"/><stop offset="100%" stop-color="#3282f6" stop-opacity="0"/></radialGradient><clipPath id="upperClip"><path d="M315 58H727C772 58 807 93 807 138c0 31-18 57-44 71L379 401c-20 12-42 19-64 19-99 0-179-80-179-179S216 58 315 58Z"/></clipPath><clipPath id="lowerClip"><path d="M217 723c-45 0-80-35-80-80 0-32 18-58 46-73l367-193c24-12 49-16 73-16 101 0 184 82 184 183S724 723 623 723H217Z"/></clipPath></defs><g clip-path="url(#upperClip)"><rect x="130" y="50" width="700" height="390" fill="url(#upper)"/><rect x="130" y="50" width="700" height="390" fill="url(#upperGlow)"/></g><g clip-path="url(#lowerClip)"><rect x="125" y="350" width="700" height="390" fill="url(#lower)"/><rect x="125" y="350" width="700" height="390" fill="url(#lowerGlow)"/></g></svg>';
-                    studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;';
-                    studioBtn.onmouseenter = () => { studioBtn.style.borderColor = '#a855f7'; studioBtn.style.color = '#a855f7'; };
-                    studioBtn.onmouseleave = () => { studioBtn.style.borderColor = 'var(--border-color)'; studioBtn.style.color = 'var(--text-secondary)'; };
+                    const studioKey = account.id || 'default';
+                    studioBtn.dataset.studioKey = studioKey;
+                    studioBtn.dataset.email = '';
+                    studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.7rem;cursor:pointer;transition:border-color .14s,background .14s,color .14s,box-shadow .14s;';
+                    applyCodexStudioBtnState(studioBtn, getLastCodexStudioAccount() === studioKey, false);
+                    updateCodexStudioBtnTooltip(studioBtn, '');
+                    studioBtn.onmouseenter = () => applyCodexStudioBtnState(studioBtn, studioBtn.dataset.lastClicked === 'true', true);
+                    studioBtn.onmouseleave = () => applyCodexStudioBtnState(studioBtn, studioBtn.dataset.lastClicked === 'true', false);
                     studioBtn.onclick = async () => {
+                        try { localStorage.setItem(CODEX_LAST_STUDIO_KEY, studioKey); } catch (_) {}
+                        rows.querySelectorAll('[data-testid="codex-comparison-studio"]').forEach(btn => {
+                            applyCodexStudioBtnState(btn, btn.dataset.studioKey === studioKey, btn === studioBtn);
+                            updateCodexStudioBtnTooltip(btn, btn.dataset.email || '');
+                        });
                         const continueUrl = encodeURIComponent('https://aistudio.google.com/');
                         const loginUrl = currentEmail
                             ? `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(currentEmail)}&continue=${continueUrl}`
@@ -9601,9 +9630,9 @@ npm run build:app</pre>
                         applyResult(data, error) {
                             const email = data?.accountEmail || '';
                             currentEmail = email;
+                            studioBtn.dataset.email = email;
                             nameEl.textContent = email ? `${accountLabel} · ${email}` : accountLabel;
-                            studioBtn.title = email ? `Open AI Studio login with ${email}` : 'Open AI Studio';
-                            studioBtn.setAttribute('aria-label', email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio');
+                            updateCodexStudioBtnTooltip(studioBtn, email);
                             quotaCell.replaceChildren();
                             if (error) {
                                 accountCell.title = error;

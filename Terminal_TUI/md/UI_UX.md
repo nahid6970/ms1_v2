@@ -67,7 +67,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Anchored to bottom
 - Left: Git info badge (clickable → git modal)
 - Right: Screenshot, mobile keyboard, schedule, quick tools, snippets, project name, auto-scroll toggle
-- The Codex usage comparison modal places a Google AI Studio logo button and a green arrow Codex login button beside each profile's Use control. Profile rows appear with quota loading indicators and update independently as requests finish, with aggregate progress in the status line. The AI Studio button opens its account chooser in Chrome incognito and pre-fills the profile email when available. The Codex login button starts OAuth for the selected profile and adds the profile email as an encoded `login_hint` when available; status text reports startup and sign-in errors.
+- The Codex usage comparison modal places a Google AI Studio logo button and a green arrow Codex login button beside each profile's Use control. Profile rows appear with quota loading indicators and update independently as requests finish, with aggregate progress in the status line. The AI Studio button opens its account chooser in Chrome incognito and pre-fills the profile email when available; the most recently opened profile stays highlighted and is marked in its tooltip across modal opens. The Codex login button starts OAuth for the selected profile and adds the profile email as an encoded `login_hint` when available; status text reports startup and sign-in errors.
 
 ### Terminal Tabs
 - Default terminal view shows a tab strip even for one terminal.
