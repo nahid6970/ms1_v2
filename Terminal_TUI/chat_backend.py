@@ -5664,6 +5664,26 @@ def api_chat_thread_detail(project: str, chat_id: str):
             for m in (chat.get("messages") or []):
                 if m.get("id") == em_id:
                     m["content"] = em_text
+                    if "attachments" in em and isinstance(em["attachments"], list):
+                        saved_atts = []
+                        for att in em["attachments"]:
+                            if not isinstance(att, dict):
+                                continue
+                            atype = att.get("type")
+                            if atype == "image":
+                                saved_atts.append({k: v for k, v in att.items() if k != "data"} if att.get("url") else att)
+                            elif atype == "element":
+                                saved_atts.append(_normalize_element_descriptor(att))
+                            elif atype in ("text", "thread"):
+                                saved_atts.append(att)
+                        m["attachments"] = saved_atts
+                    if "skills" in em and isinstance(em["skills"], list):
+                        m["skills"] = [str(s) for s in em["skills"] if isinstance(s, str)]
+                    if "segments" in em:
+                        if isinstance(em["segments"], list) and em["segments"]:
+                            m["segments"] = [s for s in em["segments"] if isinstance(s, dict)]
+                        else:
+                            m.pop("segments", None)
                     m["edited_at"] = _now_iso()
                     m.pop("_tokens", None)
                     chat["codex_thread_id"] = ""
@@ -6971,6 +6991,7 @@ def api_chat_stream():
     referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
+    replace_attachments = bool(data.get("replace_attachments", False))
     orchestrate_enabled = bool(data.get("orchestrate", False))
     orchestrate_auto_review = bool(data.get("orchestrate_auto_review", False))
     orchestrate_approve_plan_req = data.get("orchestrate_approve_plan")
@@ -6994,7 +7015,7 @@ def api_chat_stream():
         idx = next((i for i, m in enumerate(msgs) if m.get("id") == replace_from_id), -1)
         if idx >= 0:
             old_msg = msgs[idx]
-            if old_msg.get("role") == "user" and not attachments_in:
+            if old_msg.get("role") == "user" and not replace_attachments and not attachments_in:
                 preserved_attachments = [a for a in (old_msg.get("attachments") or []) if isinstance(a, dict)]
                 if not segments_in and isinstance(old_msg.get("segments"), list):
                     preserved_segments = [s for s in old_msg["segments"] if isinstance(s, dict)]

@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Edit Chat Messages with Attachments
+- Inline editing of user messages now supports adding images/files by picker, paste, or drag-and-drop, and removing image, file, element, thread, and skill attachments before saving or resending.
+- Save-only persists edited text and attachment metadata; Save & resend replaces the original user turn with the edited content and explicitly applies attachment removals.
+
 ## [2026-12-28] - Remember the Last AI Studio Account
 - The Codex usage comparison modal now highlights the profile whose AI Studio login was opened most recently and marks it in the button tooltip.
 - The last-opened profile key is stored in browser local storage and restored when the comparison modal is reopened.

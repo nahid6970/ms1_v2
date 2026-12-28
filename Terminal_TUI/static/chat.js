@@ -103,6 +103,7 @@
         modelsLoadError: false,
         favModels: [],
         editingMsgId: null,
+        editingDraft: null,
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -995,6 +996,7 @@
             if (!data.chat) return;
             state.activeChat = data.chat;
             state.editingMsgId = null;
+        state.editingDraft = null;
             setComposerDraftContext(state.project, data.chat.id);
             clearComposerEditor();
             persistComposerDraft();
@@ -3713,18 +3715,164 @@
         modal.classList.add('show');
     }
 
+    function renderEditAttachmentsHtml(draft) {
+        if (!draft) return '';
+        const parts = [];
+        (draft.attachments || []).forEach((a, i) => {
+            if (!a) return;
+            if (a.type === 'image') {
+                const src = imageSrcFromAtt(a);
+                if (!src) return;
+                parts.push(`
+                    <div class="tchat-img-tile tchat-edit-img-tile" title="${escHtml(a.name || 'image')}">
+                        <img src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" />
+                        <span class="tchat-img-tile-name">${escHtml(a.name || 'image')}</span>
+                        <button type="button" class="tchat-img-tile-rm" data-edit-rm-att="${i}" aria-label="Remove image" title="Remove image">×</button>
+                    </div>`);
+            } else if (a.type === 'element') {
+                const tag = String(a.tag || 'element');
+                const sel = String(a.selector || tag);
+                parts.push(`
+                    <span class="tchat-edit-chip element" title="${escHtml(sel)}">
+                        <span class="tchat-edit-chip-label">&lt;${escHtml(tag)}&gt; ${escHtml(sel)}</span>
+                        <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove element" title="Remove element">×</button>
+                    </span>`);
+            } else if (a.type === 'thread') {
+                const lbl = a.title || a.name || a.chat_id || 'thread';
+                parts.push(`
+                    <span class="tchat-edit-chip thread" title="${escHtml(lbl)}">
+                        <span class="tchat-edit-chip-label">${escHtml(lbl)}</span>
+                        <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove thread" title="Remove thread">×</button>
+                    </span>`);
+            } else {
+                const lbl = a.name || 'file';
+                parts.push(`
+                    <span class="tchat-edit-chip file" title="${escHtml(lbl)}">
+                        <span class="tchat-edit-chip-label">${escHtml(lbl)}</span>
+                        <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove attachment" title="Remove attachment">×</button>
+                    </span>`);
+            }
+        });
+        (draft.skills || []).forEach((s, i) => {
+            parts.push(`
+                <span class="tchat-edit-chip skill" title="$${escHtml(s)}">
+                    <span class="tchat-edit-chip-label">$${escHtml(s)}</span>
+                    <button type="button" class="tchat-edit-chip-rm" data-edit-rm-skill="${i}" aria-label="Remove skill" title="Remove skill">×</button>
+                </span>`);
+        });
+        return parts.join('');
+    }
+
+    function refreshEditAttachmentsDom() {
+        const draft = state.editingDraft;
+        if (!draft) return;
+        const wrap = document.querySelector(`[data-edit-atts="${CSS.escape(draft.id)}"]`);
+        if (wrap) wrap.innerHTML = renderEditAttachmentsHtml(draft);
+    }
+
+    function beginEditMessage(msg) {
+        if (!msg || !msg.id) return;
+        state.editingMsgId = msg.id;
+        state.editingDraft = msg.role === 'user' ? {
+            id: msg.id,
+            origContent: String(msg.content || ''),
+            attachments: Array.isArray(msg.attachments) ? msg.attachments.map(a => ({ ...a })) : [],
+            skills: Array.isArray(msg.skills) ? [...msg.skills] : [],
+            segments: Array.isArray(msg.segments) ? msg.segments.map(s => ({ ...s })) : [],
+            attsChanged: false,
+            addedAtts: false,
+        } : null;
+        renderActiveChat(false);
+        const ta = document.querySelector(`[data-edit-ta="${CSS.escape(msg.id)}"]`);
+        if (ta) {
+            const fitEditor = () => {
+                ta.style.height = 'auto';
+                ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.7)}px`;
+            };
+            ta.addEventListener('input', fitEditor);
+            fitEditor();
+            ta.focus();
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+    }
+
+    function finalizeEditPayload(draft, newText) {
+        const attsForPayload = (draft?.attachments || []).map(a => {
+            if (a && a.type === 'image' && a.url) {
+                const copy = { ...a };
+                delete copy.data;
+                return copy;
+            }
+            return a;
+        });
+        const textChanged = newText !== (draft?.origContent || '');
+        const keepSegs = !textChanged && !draft?.addedAtts && Array.isArray(draft?.segments) && draft.segments.some(s => s && s.type === 'image');
+        return {
+            attachments: attsForPayload,
+            skills: [...(draft?.skills || [])],
+            segments: keepSegs ? draft.segments : [],
+        };
+    }
+
+    async function uploadEditFileObj(file) {
+        if (!file || !state.editingDraft) return;
+        const targetId = state.editingDraft.id;
+        const statusEl = document.querySelector(`.tchat-msg[data-msg-id="${CSS.escape(targetId)}"] .tchat-edit-box [data-edit-upload-status]`);
+        if (statusEl) {
+            statusEl.textContent = `Uploading ${file.name || 'file'}…`;
+            statusEl.hidden = false;
+        }
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const res = await fetch('/api/chat/uploads', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!res.ok || !data.attachment) {
+                throw new Error(data.error || 'Upload failed');
+            }
+            if (!state.editingDraft || state.editingDraft.id !== targetId) return;
+            state.editingDraft.attachments.push(data.attachment);
+            state.editingDraft.attsChanged = true;
+            state.editingDraft.addedAtts = true;
+            refreshEditAttachmentsDom();
+        } catch (err) {
+            showChatToast(err.message || 'Upload failed');
+        } finally {
+            const s = document.querySelector(`.tchat-msg[data-msg-id="${CSS.escape(targetId)}"] .tchat-edit-box [data-edit-upload-status]`);
+            if (s) {
+                s.textContent = '';
+                s.hidden = true;
+            }
+        }
+    }
+
     function renderMessageHtml(m) {
         const isEditing = state.editingMsgId && state.editingMsgId === m.id;
         if (isEditing) {
             const isUser = m.role === 'user';
+            const draft = (isUser && state.editingDraft?.id === m.id) ? state.editingDraft : null;
+            const attsHtml = isUser ? `<div class="tchat-edit-attachments" data-edit-atts="${escHtml(m.id)}">${renderEditAttachmentsHtml(draft)}</div>` : '';
+            const attachBtnHtml = isUser ? `
+                <div class="tchat-edit-actions-left">
+                    <button type="button" class="tchat-edit-attach-btn" data-edit-attach-btn="${escHtml(m.id)}" title="Attach images or files">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                        <span>Attach</span>
+                    </button>
+                    <input type="file" multiple hidden data-edit-file-input="${escHtml(m.id)}" />
+                    <span class="tchat-edit-upload-status" data-edit-upload-status hidden></span>
+                </div>` : '<div></div>';
             return `
                 <div class="tchat-msg ${isUser ? 'user' : 'assistant'}" data-msg-id="${escHtml(m.id || '')}">
-                    <div class="tchat-edit-box">
-                        <textarea class="tchat-edit-ta" data-edit-ta="${escHtml(m.id)}">${escHtml(m.content || '')}</textarea>
+                    <div class="tchat-edit-box" data-edit-box="${escHtml(m.id)}">
+                        ${attsHtml}
+                        <textarea class="tchat-edit-ta" data-edit-ta="${escHtml(m.id)}" placeholder="${isUser ? 'Edit message… (paste or drop images/files)' : ''}">${escHtml(m.content || '')}</textarea>
                         <div class="tchat-edit-actions">
-                            <button type="button" class="tchat-edit-btn" data-edit-cancel>Cancel</button>
-                            <button type="button" class="tchat-edit-btn" data-edit-save="${escHtml(m.id)}">Save only</button>
-                            ${isUser ? `<button type="button" class="tchat-edit-btn primary" data-edit-resend="${escHtml(m.id)}">Save &amp; resend</button>` : ''}
+                            ${attachBtnHtml}
+                            <div class="tchat-edit-actions-right">
+                                <button type="button" class="tchat-edit-btn" data-edit-cancel>Cancel</button>
+                                <button type="button" class="tchat-edit-btn" data-edit-save="${escHtml(m.id)}">Save only</button>
+                                ${isUser ? `<button type="button" class="tchat-edit-btn primary" data-edit-resend="${escHtml(m.id)}">Save &amp; resend</button>` : ''}
+                            </div>
                         </div>
                     </div>
                 </div>`;
@@ -5049,6 +5197,7 @@
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
+            if (overrideOpts.replaceAttachments) payload.replace_attachments = true;
             const idx = (state.activeChat.messages || []).findIndex(m => m.id === overrideOpts.replaceFromId);
             if (idx >= 0) {
                 state.activeChat.messages = state.activeChat.messages.slice(0, idx);
@@ -6868,25 +7017,56 @@
                 if (msg) copyMessageWithAttachments(msg, copyMsgBtn);
                 return;
             }
-            const editBtn = e.target.closest('[data-msg-edit]');
-            if (editBtn) {
-                state.editingMsgId = editBtn.dataset.msgEdit;
-                renderActiveChat(false);
-                const ta = document.querySelector(`[data-edit-ta="${CSS.escape(state.editingMsgId)}"]`);
-                if (ta) {
-                    const fitEditor = () => {
-                        ta.style.height = 'auto';
-                        ta.style.height = `${Math.min(ta.scrollHeight, window.innerHeight * 0.7)}px`;
-                    };
-                    ta.addEventListener('input', fitEditor);
-                    fitEditor();
-                    ta.focus();
-                    ta.setSelectionRange(ta.value.length, ta.value.length);
+            const editRmAttBtn = e.target.closest('[data-edit-rm-att]');
+            if (editRmAttBtn && state.editingDraft) {
+                e.stopPropagation();
+                const rmIdx = Number(editRmAttBtn.dataset.editRmAtt);
+                if (Number.isFinite(rmIdx) && rmIdx >= 0 && rmIdx < state.editingDraft.attachments.length) {
+                    state.editingDraft.attachments.splice(rmIdx, 1);
+                    if (Array.isArray(state.editingDraft.segments) && state.editingDraft.segments.length) {
+                        const remapped = [];
+                        for (const seg of state.editingDraft.segments) {
+                            if (!seg) continue;
+                            if (seg.type === 'image') {
+                                if (seg.index === rmIdx) continue;
+                                remapped.push({ ...seg, index: seg.index > rmIdx ? seg.index - 1 : seg.index });
+                            } else {
+                                remapped.push(seg);
+                            }
+                        }
+                        state.editingDraft.segments = remapped.some(s => s.type === 'image') ? remapped : [];
+                    }
+                    state.editingDraft.attsChanged = true;
+                    refreshEditAttachmentsDom();
                 }
+                return;
+            }
+            const editRmSkillBtn = e.target.closest('[data-edit-rm-skill]');
+            if (editRmSkillBtn && state.editingDraft) {
+                e.stopPropagation();
+                const rmIdx = Number(editRmSkillBtn.dataset.editRmSkill);
+                if (Number.isFinite(rmIdx) && rmIdx >= 0 && rmIdx < state.editingDraft.skills.length) {
+                    state.editingDraft.skills.splice(rmIdx, 1);
+                    state.editingDraft.attsChanged = true;
+                    refreshEditAttachmentsDom();
+                }
+                return;
+            }
+            const editAttachBtn = e.target.closest('[data-edit-attach-btn]');
+            if (editAttachBtn) {
+                const fileInput = document.querySelector(`[data-edit-file-input="${CSS.escape(editAttachBtn.dataset.editAttachBtn)}"]`);
+                fileInput?.click();
+                return;
+            }
+            const editBtn = e.target.closest('[data-msg-edit]');
+            if (editBtn && state.activeChat) {
+                const msg = (state.activeChat.messages || []).find(m => m.id === editBtn.dataset.msgEdit);
+                if (msg) beginEditMessage(msg);
                 return;
             }
             if (e.target.closest('[data-edit-cancel]')) {
                 state.editingMsgId = null;
+                state.editingDraft = null;
                 renderActiveChat(false);
                 return;
             }
@@ -6896,10 +7076,26 @@
                 const ta = document.querySelector(`[data-edit-ta="${CSS.escape(id)}"]`);
                 const newText = ta ? ta.value : '';
                 const msg = (state.activeChat.messages || []).find(m => m.id === id);
-                if (msg) { msg.content = newText; msg.edited_at = new Date().toISOString(); }
+                const draft = (state.editingDraft?.id === id) ? state.editingDraft : null;
+                const patchPayload = { id, content: newText };
+                if (msg) {
+                    msg.content = newText;
+                    if (draft) {
+                        const fin = finalizeEditPayload(draft, newText);
+                        msg.attachments = fin.attachments;
+                        msg.skills = fin.skills;
+                        if (fin.segments.length) msg.segments = fin.segments;
+                        else delete msg.segments;
+                        patchPayload.attachments = fin.attachments;
+                        patchPayload.skills = fin.skills;
+                        patchPayload.segments = fin.segments;
+                    }
+                    msg.edited_at = new Date().toISOString();
+                }
                 state.editingMsgId = null;
+                state.editingDraft = null;
                 renderActiveChat(false);
-                await patchActiveChat({ edit_message: { id, content: newText } });
+                await patchActiveChat({ edit_message: patchPayload });
                 return;
             }
             const resendBtn = e.target.closest('[data-edit-resend]');
@@ -6909,11 +7105,21 @@
                 const newText = ta ? ta.value : '';
                 const msg = (state.activeChat.messages || []).find(m => m.id === id);
                 if (!msg) return;
+                const draft = (state.editingDraft?.id === id) ? state.editingDraft : null;
+                const fin = draft
+                    ? finalizeEditPayload(draft, newText)
+                    : { attachments: msg.attachments || [], skills: msg.skills || [], segments: [] };
+                if (!newText.trim() && !fin.attachments.length) {
+                    showChatToast('Add text or an attachment before resending');
+                    return;
+                }
                 await sendMessage({
                     replaceFromId: id,
+                    replaceAttachments: true,
                     text: newText,
-                    attachments: msg.attachments || [],
-                    skills: msg.skills || [],
+                    attachments: fin.attachments,
+                    skills: fin.skills,
+                    segments: fin.segments,
                 });
                 return;
             }
@@ -6976,6 +7182,51 @@
                 renderActiveChat(false);
                 await patchActiveChat({ delete_message_id: id });
             }
+        });
+
+        // Support attach, paste, and drag-and-drop inside inline message editor
+        $('tchat-messages')?.addEventListener('change', (e) => {
+            const fileInput = e.target.closest('[data-edit-file-input]');
+            if (!fileInput || !state.editingDraft) return;
+            for (const f of fileInput.files || []) uploadEditFileObj(f);
+            fileInput.value = '';
+        });
+        $('tchat-messages')?.addEventListener('paste', (e) => {
+            const ta = e.target.closest('[data-edit-ta]');
+            if (!ta || !state.editingDraft) return;
+            const items = e.clipboardData?.items || [];
+            let handled = false;
+            for (const it of items) {
+                if (it.kind === 'file') {
+                    const f = it.getAsFile();
+                    if (f) {
+                        handled = true;
+                        uploadEditFileObj(f);
+                    }
+                }
+            }
+            if (handled) e.preventDefault();
+        });
+        $('tchat-messages')?.addEventListener('dragover', (e) => {
+            const box = e.target.closest('[data-edit-box]');
+            if (!box || !state.editingDraft) return;
+            if (!e.dataTransfer?.types?.includes('Files')) return;
+            e.preventDefault();
+            box.classList.add('drag-over');
+        });
+        $('tchat-messages')?.addEventListener('dragleave', (e) => {
+            const box = e.target.closest('[data-edit-box]');
+            if (!box || box.contains(e.relatedTarget)) return;
+            box.classList.remove('drag-over');
+        });
+        $('tchat-messages')?.addEventListener('drop', (e) => {
+            const box = e.target.closest('[data-edit-box]');
+            if (!box || !state.editingDraft) return;
+            box.classList.remove('drag-over');
+            const files = e.dataTransfer?.files;
+            if (!files || !files.length) return;
+            e.preventDefault();
+            for (const f of files) uploadEditFileObj(f);
         });
 
         // Close ChatBOX-style dropdowns & thread context menu on outside click / Escape

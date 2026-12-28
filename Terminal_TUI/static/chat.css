@@ -1364,11 +1364,109 @@ body.tui-chat-open #terminal-wrapper {
     box-sizing: border-box;
 }
 .tchat-edit-ta:focus { border-color: var(--accent-color); }
+.tchat-edit-box.drag-over {
+    border-style: dashed;
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+.tchat-edit-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.tchat-edit-attachments:empty {
+    display: none;
+}
+.tchat-edit-img-tile {
+    width: 60px;
+    height: 60px;
+}
+.tchat-edit-img-tile .tchat-img-tile-rm {
+    opacity: 0.92;
+}
+.tchat-edit-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 260px;
+    padding: 3px 6px 3px 8px;
+    border-radius: 6px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    font-size: 0.71rem;
+    color: #cbd5e1;
+}
+.tchat-edit-chip.file { border-color: rgba(56, 189, 248, 0.42); color: #bae6fd; }
+.tchat-edit-chip.element { border-color: rgba(56, 189, 248, 0.5); color: #e0f2fe; font-family: 'Fira Code', monospace; }
+.tchat-edit-chip.thread { border-color: rgba(45, 212, 191, 0.45); background: rgba(20, 184, 166, 0.12); color: #99f6e4; }
+.tchat-edit-chip.skill { border-color: rgba(167, 139, 250, 0.45); color: #ddd6fe; }
+.tchat-edit-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-edit-chip-rm {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 0.9rem;
+    line-height: 1;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+.tchat-edit-chip-rm:hover {
+    color: #fecaca;
+    background: rgba(239, 68, 68, 0.2);
+}
 .tchat-edit-actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.tchat-edit-actions-left,
+.tchat-edit-actions-right {
+    display: flex;
+    align-items: center;
     gap: 6px;
+}
+.tchat-edit-attach-btn {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.71rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+.tchat-edit-attach-btn svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+    flex-shrink: 0;
+}
+.tchat-edit-attach-btn:hover {
+    color: var(--text-primary);
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(56, 189, 248, 0.12);
+}
+.tchat-edit-upload-status {
+    font-size: 0.69rem;
+    color: #7dd3fc;
+}
+.tchat-edit-upload-status[hidden] {
+    display: none;
 }
 .tchat-edit-btn {
     height: 26px;
