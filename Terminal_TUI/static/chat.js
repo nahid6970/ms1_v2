@@ -3699,7 +3699,15 @@
             modeLabel.textContent = selectedMode === 'ask' ? 'Ask approval' : (selectedMode === 'read' ? 'Read-only' : 'Full access');
         }
         if (toolsCount) {
-            toolsCount.textContent = selectedProvider === 'codex' ? 'Codex' : (selectedProvider === 'pi' ? 'Pi' : (selectedProvider === 'kiro' ? 'Kiro' : String((chat?.enabled_tools || []).length)));
+            const isNativeProvider = selectedProvider === 'codex' || selectedProvider === 'pi' || selectedProvider === 'kiro';
+            toolsCount.classList.toggle('is-provider-icon', isNativeProvider);
+            if (isNativeProvider) {
+                toolsCount.innerHTML = providerIconHtml(selectedProvider);
+                toolsCount.title = `${providerBadgeText(selectedProvider)} native tools`;
+            } else {
+                toolsCount.textContent = String((chat?.enabled_tools || []).length);
+                toolsCount.removeAttribute('title');
+            }
         }
         if (toolsBtn) {
             toolsBtn.title = isCodex
