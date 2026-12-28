@@ -113,6 +113,7 @@
         modelsLoading: false,
         modelsLoadError: false,
         favModels: [],
+        providerOrder: [],
         editingMsgId: null,
         editingDraft: null,
         planOptionSelections: new Map(),
@@ -127,6 +128,10 @@
     try {
         const savedFavs = JSON.parse(localStorage.getItem('tui-chat-fav-models') || '[]');
         if (Array.isArray(savedFavs)) state.favModels = savedFavs.filter(x => typeof x === 'string');
+    } catch (_) {}
+    try {
+        const savedProviders = JSON.parse(localStorage.getItem('tui-chat-provider-order') || '[]');
+        if (Array.isArray(savedProviders)) state.providerOrder = savedProviders.filter(x => typeof x === 'string');
     } catch (_) {}
 
     const PROVIDER_ICONS = {
@@ -400,6 +405,20 @@
 
     function saveFavModels() {
         try { localStorage.setItem('tui-chat-fav-models', JSON.stringify(state.favModels)); } catch (_) {}
+    }
+
+    function saveProviderOrder() {
+        try { localStorage.setItem('tui-chat-provider-order', JSON.stringify(state.providerOrder)); } catch (_) {}
+    }
+
+    function sortProvidersByOrder(list) {
+        if (!Array.isArray(state.providerOrder) || !state.providerOrder.length) return list;
+        const rank = new Map(state.providerOrder.map((p, i) => [p, i]));
+        return [...list].sort((a, b) => {
+            const ra = rank.has(a) ? rank.get(a) : Number.MAX_SAFE_INTEGER;
+            const rb = rank.has(b) ? rank.get(b) : Number.MAX_SAFE_INTEGER;
+            return ra - rb;
+        });
     }
 
     function toggleFavModel(id) {
@@ -2261,28 +2280,35 @@
         const selEnd = wasInputFocused ? prevInput.selectionEnd : null;
         menu.innerHTML = '';
 
-        const providers = [];
-        if (state.models.some(m => m.provider === 'codex')) providers.push('codex');
-        if (state.models.some(m => m.provider === 'gemini')) providers.push('gemini');
-        if (state.models.some(m => m.provider === 'pi')) providers.push('pi');
-        if (state.models.some(m => m.provider === 'kiro')) providers.push('kiro');
-        if (state.enabledProviders?.ollama !== false || state.models.some(m => m.provider === 'ollama')) providers.push('ollama');
-        if (state.models.some(m => m.provider === 'live')) providers.push('live');
+        const baseProviders = [];
+        if (state.models.some(m => m.provider === 'codex')) baseProviders.push('codex');
+        if (state.models.some(m => m.provider === 'gemini')) baseProviders.push('gemini');
+        if (state.models.some(m => m.provider === 'pi')) baseProviders.push('pi');
+        if (state.models.some(m => m.provider === 'kiro')) baseProviders.push('kiro');
+        if (state.enabledProviders?.ollama !== false || state.models.some(m => m.provider === 'ollama')) baseProviders.push('ollama');
+        if (state.models.some(m => m.provider === 'live')) baseProviders.push('live');
         state.models.forEach(m => {
             const p = String(m.provider || 'gemini').toLowerCase();
-            if (!providers.includes(p)) providers.push(p);
+            if (!baseProviders.includes(p)) baseProviders.push(p);
         });
+        const providers = sortProvidersByOrder(baseProviders);
         if (state.mpTab !== 'fav' && !providers.includes(state.mpTab)) {
             state.mpTab = 'fav';
         }
 
         const rail = document.createElement('div');
         rail.className = 'tchat-mp-rail';
-        const makeRailBtn = (tabId, title, iconHtml) => {
+        let draggingProvider = null;
+        const clearRailDragMarks = () => {
+            rail.querySelectorAll('.tchat-mp-rail-btn').forEach(b => {
+                b.classList.remove('drag-over-top', 'drag-over-bottom');
+            });
+        };
+        const makeRailBtn = (tabId, title, iconHtml, reorderable = false) => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'tchat-mp-rail-btn' + (state.mpTab === tabId ? ' active' : '');
-            btn.title = title;
+            btn.title = reorderable ? `${title} (drag to reorder)` : title;
             btn.innerHTML = iconHtml;
             btn.addEventListener('click', () => {
                 state.mpTab = tabId;
@@ -2292,16 +2318,58 @@
                 renderList();
                 searchInput.focus();
             });
+            if (reorderable) {
+                btn.draggable = true;
+                btn.dataset.providerId = tabId;
+                btn.addEventListener('dragstart', (e) => {
+                    draggingProvider = tabId;
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', tabId);
+                    btn.classList.add('dragging');
+                });
+                btn.addEventListener('dragend', () => {
+                    draggingProvider = null;
+                    btn.classList.remove('dragging');
+                    clearRailDragMarks();
+                });
+                btn.addEventListener('dragover', (e) => {
+                    if (!draggingProvider || draggingProvider === tabId) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    clearRailDragMarks();
+                    const rect = btn.getBoundingClientRect();
+                    btn.classList.add(e.clientY < rect.top + rect.height / 2 ? 'drag-over-top' : 'drag-over-bottom');
+                });
+                btn.addEventListener('dragleave', () => {
+                    btn.classList.remove('drag-over-top', 'drag-over-bottom');
+                });
+                btn.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const fromId = draggingProvider || e.dataTransfer.getData('text/plain');
+                    clearRailDragMarks();
+                    if (!fromId || fromId === tabId || fromId === 'fav') return;
+                    const rect = btn.getBoundingClientRect();
+                    const insertAfter = e.clientY >= rect.top + rect.height / 2;
+                    const ordered = providers.filter(id => id !== fromId);
+                    const targetIdx = ordered.indexOf(tabId);
+                    if (targetIdx < 0) return;
+                    ordered.splice(targetIdx + (insertAfter ? 1 : 0), 0, fromId);
+                    const missingSaved = state.providerOrder.filter(id => !ordered.includes(id));
+                    state.providerOrder = [...ordered, ...missingSaved];
+                    saveProviderOrder();
+                    renderModelPickerMenu(anchor, { preserveFocus: true });
+                });
+            }
             return btn;
         };
 
-        rail.appendChild(makeRailBtn('fav', 'Favorites', PROVIDER_ICONS.fav));
+        rail.appendChild(makeRailBtn('fav', 'Favorites', PROVIDER_ICONS.fav, false));
         const sep = document.createElement('div');
         sep.className = 'tchat-mp-rail-sep';
         rail.appendChild(sep);
         providers.forEach(p => {
             const title = p === 'codex' ? 'Codex (app-server)' : (p === 'gemini' ? 'Gemini (CLI proxy)' : (p === 'pi' ? 'Pi AI agent' : (p === 'kiro' ? 'Kiro CLI (ACP v3)' : (p === 'ollama' ? 'Ollama (local)' : (p === 'live' ? 'Gemini Live (Voice + Coding)' : cap(p))))));
-            rail.appendChild(makeRailBtn(p, title, providerIconHtml(p)));
+            rail.appendChild(makeRailBtn(p, title, providerIconHtml(p), true));
         });
 
         const main = document.createElement('div');
@@ -2972,7 +3040,8 @@
 
             const currentAgent = stepAgentMap[stepKey];
             const starredOnly = !!state.orchestrateConfig?.orchestrate_starred_only;
-            const opts = allowNone ? ['none', ...ORCH_AGENTS] : (allowAuto ? ['auto', ...ORCH_AGENTS] : [...ORCH_AGENTS]);
+            const orderedOrchAgents = sortProvidersByOrder(ORCH_AGENTS);
+            const opts = allowNone ? ['none', ...orderedOrchAgents] : (allowAuto ? ['auto', ...orderedOrchAgents] : orderedOrchAgents);
 
             orchDdMenuEl.innerHTML = `<div class="tchat-orch-dd-list"></div>`;
             const listEl = orchDdMenuEl.querySelector('.tchat-orch-dd-list');
