@@ -7,6 +7,52 @@
     box-shadow: 0 0 12px rgba(56,189,248,.22);
 }
 
+#git-modal-ai-suggest-commit-btn {
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid rgba(52, 211, 153, 0.45) !important;
+    border-radius: 7px;
+    background: rgba(16, 185, 129, 0.12) !important;
+    color: #34d399 !important;
+    cursor: pointer;
+    outline: none;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+#git-modal-ai-suggest-commit-btn:hover:not(:disabled) {
+    background: rgba(16, 185, 129, 0.24) !important;
+    border-color: rgba(52, 211, 153, 0.78) !important;
+    color: #6ee7b7 !important;
+}
+
+#git-modal-ai-suggest-commit-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+#git-modal-ai-suggest-commit-btn .tui-gsc-icon {
+    width: 16px;
+    height: 16px;
+    display: block;
+    flex-shrink: 0;
+}
+
+@keyframes tui-gsc-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.88); }
+}
+
+#git-modal-ai-suggest-commit-btn.busy .tui-gsc-icon {
+    animation: tui-gsc-pulse 0.9s ease-in-out infinite;
+}
+
 #tui-chat-panel {
     display: none;
     flex: 1;

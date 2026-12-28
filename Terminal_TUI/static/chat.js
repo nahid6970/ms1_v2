@@ -7800,7 +7800,175 @@
         return input;
     }
 
+    function findGitCommitInput(modal, commitBtn) {
+        if (!modal) return null;
+        let scope = commitBtn?.parentElement;
+        for (let depth = 0; depth < 3 && scope && modal.contains(scope); depth++) {
+            const candidate = scope.querySelector(
+                'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]), textarea'
+            );
+            if (candidate) return candidate;
+            scope = scope.parentElement;
+        }
+        const prioritySelectors = [
+            '#git-commit-msg',
+            '#git-commit-message',
+            '#git-msg-input',
+            'input[placeholder*="commit" i]:not([type="checkbox"])',
+            'textarea[placeholder*="commit" i]',
+            'input[id*="commit" i]:not([type="checkbox"])',
+            'textarea[id*="commit" i]',
+        ];
+        for (const sel of prioritySelectors) {
+            const el = modal.querySelector(sel);
+            if (el) return el;
+        }
+        return null;
+    }
+
+    async function triggerGitSuggestAndCommit() {
+        const modal = $('git-modal');
+        const suggestBtn = $('git-modal-ai-suggest-btn');
+        const commitBtn = $('git-commit-btn');
+        const comboBtn = $('git-modal-ai-suggest-commit-btn');
+        if (!modal || !suggestBtn || !commitBtn || !comboBtn) return;
+        if (comboBtn.disabled || suggestBtn.disabled) return;
+
+        comboBtn.disabled = true;
+        comboBtn.classList.add('busy');
+
+        let suggestFetchPromise = null;
+        let suggestResOk = null;
+        let suggestText = '';
+        const origFetch = window.fetch;
+        window.fetch = function (resource) {
+            const url = typeof resource === 'string' ? resource : (resource?.url || '');
+            const p = origFetch.apply(this, arguments);
+            if (String(url).includes('/git/suggest-commit') && !suggestFetchPromise) {
+                suggestFetchPromise = p.then(
+                    async (res) => {
+                        suggestResOk = res.ok;
+                        try {
+                            const data = await res.clone().json();
+                            suggestText = String(data?.suggestion || '').trim();
+                        } catch (_) {}
+                        return res;
+                    },
+                    (err) => { suggestResOk = false; throw err; }
+                );
+            }
+            return p;
+        };
+
+        try {
+            suggestBtn.click();
+            const startDeadline = Date.now() + 300;
+            while (Date.now() < startDeadline && !suggestFetchPromise && !suggestBtn.disabled) {
+                await new Promise((r) => setTimeout(r, 25));
+            }
+
+            if (suggestFetchPromise) {
+                window.fetch = origFetch;
+                try {
+                    await suggestFetchPromise;
+                } catch (_) {
+                    return;
+                }
+                const deadline = Date.now() + 4000;
+                while (Date.now() < deadline && suggestBtn.disabled) {
+                    await new Promise((r) => setTimeout(r, 40));
+                }
+                await new Promise((r) => setTimeout(r, 80));
+            } else if (suggestBtn.disabled) {
+                const deadline = Date.now() + 125000;
+                while (Date.now() < deadline && suggestBtn.disabled) {
+                    await new Promise((r) => setTimeout(r, 80));
+                }
+                await new Promise((r) => setTimeout(r, 80));
+            } else {
+                return;
+            }
+
+            if (suggestResOk === false) return;
+            const msgEl = findGitCommitInput(modal, commitBtn);
+            if (msgEl && !String(msgEl.value || '').trim() && suggestText) {
+                msgEl.value = suggestText;
+                msgEl.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            const finalVal = msgEl ? String(msgEl.value || '').trim() : suggestText;
+            if (!finalVal) return;
+            if (commitBtn.disabled && msgEl) {
+                msgEl.dispatchEvent(new Event('input', { bubbles: true }));
+                await new Promise((r) => setTimeout(r, 30));
+            }
+            if (!commitBtn.disabled) {
+                commitBtn.click();
+            }
+        } finally {
+            if (window.fetch !== origFetch) {
+                window.fetch = origFetch;
+            }
+            comboBtn.disabled = false;
+            comboBtn.classList.remove('busy');
+        }
+    }
+
+    function syncGitSuggestCommitSize() {
+        const suggestBtn = $('git-modal-ai-suggest-btn');
+        const comboBtn = $('git-modal-ai-suggest-commit-btn');
+        if (!suggestBtn || !comboBtn) return;
+        const rect = suggestBtn.getBoundingClientRect();
+        if (rect.width >= 20 && rect.height >= 20) {
+            comboBtn.style.width = Math.round(rect.width) + 'px';
+            comboBtn.style.height = Math.round(rect.height) + 'px';
+        }
+        const cs = getComputedStyle(suggestBtn);
+        if (cs.borderRadius && cs.borderRadius !== '0px') {
+            comboBtn.style.borderRadius = cs.borderRadius;
+        }
+        const refSvg = suggestBtn.querySelector('svg');
+        const mySvg = comboBtn.querySelector('svg');
+        if (refSvg && mySvg) {
+            const sr = refSvg.getBoundingClientRect();
+            const w = sr.width >= 12 ? Math.round(sr.width) : 16;
+            const h = sr.height >= 12 ? Math.round(sr.height) : 16;
+            mySvg.setAttribute('width', String(w));
+            mySvg.setAttribute('height', String(h));
+            mySvg.style.width = w + 'px';
+            mySvg.style.height = h + 'px';
+        }
+    }
+
+    function ensureGitSuggestAndCommitBtn() {
+        const suggestBtn = $('git-modal-ai-suggest-btn');
+        if (!suggestBtn) return;
+        let comboBtn = $('git-modal-ai-suggest-commit-btn');
+        if (!comboBtn) {
+            comboBtn = document.createElement('button');
+            comboBtn.type = 'button';
+            comboBtn.id = 'git-modal-ai-suggest-commit-btn';
+            if (suggestBtn.className) comboBtn.className = suggestBtn.className;
+            comboBtn.title = 'AI Suggest commit message and commit immediately';
+            comboBtn.setAttribute('aria-label', 'AI Suggest and Commit');
+            comboBtn.innerHTML = '<svg class="tui-gsc-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 9.6 6.4 13.5 8 9.6 9.6 8 13.5 6.4 9.6 2.5 8 6.4 6.4 8 2.5z" fill="currentColor" stroke="none"/><path d="M11 16.5l3.5 3.5 7-7.5"/></svg>';
+            comboBtn.addEventListener('click', triggerGitSuggestAndCommit);
+            suggestBtn.insertAdjacentElement('afterend', comboBtn);
+        }
+        syncGitSuggestCommitSize();
+    }
+
+    function initGitSuggestAndCommitBtn() {
+        ensureGitSuggestAndCommitBtn();
+        const modal = $('git-modal');
+        if (modal && !modal.dataset.gscBound && typeof MutationObserver === 'function') {
+            modal.dataset.gscBound = '1';
+            const mo = new MutationObserver(() => ensureGitSuggestAndCommitBtn());
+            mo.observe(modal, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        }
+    }
+
     function bindEvents() {
+        initGitSuggestAndCommitBtn();
         syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();

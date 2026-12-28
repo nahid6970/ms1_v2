@@ -44,6 +44,9 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 
 ## Layout Structure
 
+### Git Modal
+- The AI Suggest action is paired with an AI Suggest and Commit button. The combined button shows a busy spinner while generating, then submits through the existing Commit button when a message is available.
+
 ### Main Layout
 ```
 ┌──────────────────────────────────────────────┐
