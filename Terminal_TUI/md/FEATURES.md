@@ -19,6 +19,7 @@ The Merger model picker includes a **Starred** provider tab that combines models
 
 ## Kiro Profile Login from Usage Comparison
 The Codex usage comparison modal provides a Kiro login action for the displayed account email. On Windows it can log out the current Kiro CLI session, launch `kiro-cli login`, and route the CLI auth portal to the real Kiro sign-in page in Chrome Incognito. The `ai_studio_extension/kiro_login_helper.js` content script assists with Google account selection and email entry. If the installed CLI does not support portal interception, the UI reports that sign-in may have opened in the default browser.
+The comparison modal also opens an **Extra accounts** manager for Google emails that do not have Codex profiles. Saved entries can be added or removed and provide AI Studio and Kiro login actions. They are stored in `tui_config.json` as `kiro_studio_accounts` and do not create Codex usage profiles.
 
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.

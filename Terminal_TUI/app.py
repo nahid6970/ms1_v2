@@ -5215,6 +5215,48 @@ def api_kiro_login():
     return jsonify(resp_payload)
 
 
+def _kiro_studio_accounts():
+    accounts = get_config_val('kiro_studio_accounts', list)
+    out = []
+    for item in accounts:
+        if not isinstance(item, dict):
+            continue
+        acc_id = str(item.get('id') or '').strip()
+        email = str(item.get('email') or '').strip()
+        name = str(item.get('name') or '').strip()[:40]
+        if re.fullmatch(r'[a-f0-9]{32}', acc_id) and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+            out.append({'id': acc_id, 'name': name, 'email': email})
+    return out
+
+
+@app.route('/api/kiro-studio/accounts', methods=['GET', 'POST', 'DELETE'])
+def api_kiro_studio_accounts():
+    """Manage extra Google email accounts for Kiro and Google AI Studio quick login."""
+    accounts = _kiro_studio_accounts()
+    if request.method == 'GET':
+        return jsonify({'accounts': accounts})
+
+    payload = request.get_json(silent=True) or {}
+    if request.method == 'POST':
+        name = str(payload.get('name') or '').strip()[:40]
+        email = str(payload.get('email') or '').strip()
+        if not email or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+            return jsonify({'error': 'Enter a valid email address.'}), 400
+        if any(item['email'].casefold() == email.casefold() for item in accounts):
+            return jsonify({'error': 'That email address is already added.'}), 409
+        account = {'id': uuid.uuid4().hex, 'name': name, 'email': email}
+        accounts.append(account)
+        set_config_val('kiro_studio_accounts', accounts)
+        return jsonify({'account': account, 'accounts': accounts}), 201
+
+    account_id = str(payload.get('id') or '').strip()
+    kept = [item for item in accounts if item['id'] != account_id]
+    if len(kept) == len(accounts):
+        return jsonify({'error': 'Account not found.'}), 404
+    set_config_val('kiro_studio_accounts', kept)
+    return jsonify({'success': True, 'id': account_id, 'accounts': kept})
+
+
 def _antigravity_cli_executable():
     """Find the installed Antigravity CLI (agy) without starting an authenticated session."""
     candidates = []

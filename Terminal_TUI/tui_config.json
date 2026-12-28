@@ -2290,5 +2290,12 @@
   "orphaned_bookmarks": [],
   "gemini_proxy": {
     "auto_start": false
-  }
+  },
+  "kiro_studio_accounts": [
+    {
+      "id": "d77fd9492eef43f68461f8a78e248728",
+      "name": "09",
+      "email": "nahid69709@gmail.com"
+    }
+  ]
 }

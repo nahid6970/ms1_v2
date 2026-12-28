@@ -6321,6 +6321,48 @@ kiro-cli whoami --format json</code></pre>
                     <tbody id="codex-usage-comparison-rows"><tr><td colspan="3" style="padding:12px 4px;color:var(--text-muted);">Loading…</td></tr></tbody>
                 </table>
             </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid var(--border-color);background:rgba(255,255,255,.015);">
+                <span style="font-size:.67rem;color:var(--text-muted);">Extra accounts (without Codex)</span>
+                <button type="button" id="codex-open-kiro-studio-accounts-btn" onclick="openKiroStudioAccountsModal()"
+                        style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);font-size:.71rem;font-weight:550;cursor:pointer;"
+                        onmouseenter="this.style.borderColor='#9046FF';this.style.color='var(--text-primary)'"
+                        onmouseleave="this.style.borderColor='var(--border-color)';this.style.color='var(--text-secondary)'">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="13" height="13" aria-hidden="true"><path d="M18.8 0H5.2A5.2 5.2 0 000 5.2v13.6A5.2 5.2 0 005.2 24h13.6a5.2 5.2 0 005.2-5.2V5.2A5.2 5.2 0 0018.8 0z" fill="#9046FF"/><path d="M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001z" fill="#fff"/><path d="M12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z" fill="#000"/></svg>
+                    <span>Kiro &amp; AI Studio accounts</span>
+                    <span id="codex-extra-accounts-count" style="padding:0 5px;border-radius:999px;background:rgba(144,70,255,.18);color:#d8b4fe;font-size:.64rem;display:none;">0</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="kiro-studio-accounts-modal" role="dialog" aria-modal="true" aria-labelledby="kiro-studio-accounts-title" onclick="if(event.target===this)closeKiroStudioAccountsModal()" style="z-index:1320;">
+        <div class="modal-content" style="width:580px;max-width:94vw;max-height:88vh;padding:0;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;">
+            <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-color);">
+                <div style="min-width:0;flex:1;">
+                    <div id="kiro-studio-accounts-title" style="font-size:.92rem;font-weight:650;color:var(--text-primary);">Kiro &amp; Google AI Studio accounts</div>
+                    <div id="kiro-studio-accounts-status" role="status" style="font-size:.68rem;color:var(--text-muted);margin-top:2px;">Add Google email addresses to open AI Studio or Kiro CLI in Chrome incognito.</div>
+                </div>
+                <button type="button" onclick="closeKiroStudioAccountsModal()" aria-label="Close Kiro and AI Studio accounts" style="width:28px;height:28px;border:0;background:transparent;color:var(--text-secondary);border-radius:6px;cursor:pointer;font-size:1.2rem;">×</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid var(--border-color);flex-wrap:wrap;">
+                <input id="kiro-studio-add-name" type="text" maxlength="40" autocomplete="off" placeholder="Label (optional)"
+                       style="width:130px;height:28px;padding:3px 8px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:.73rem;outline:none;"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();addKiroStudioAccount();}">
+                <input id="kiro-studio-add-email" type="email" autocomplete="off" placeholder="Email address (e.g. name@gmail.com)"
+                       style="flex:1;min-width:190px;height:28px;padding:3px 8px;background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:.73rem;outline:none;"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();addKiroStudioAccount();}">
+                <button type="button" id="kiro-studio-add-btn" onclick="addKiroStudioAccount()"
+                        style="height:28px;padding:0 11px;border:1px solid rgba(144,70,255,.55);border-radius:6px;background:rgba(144,70,255,.16);color:#e9d5ff;font-size:.72rem;font-weight:600;cursor:pointer;">+ Add</button>
+            </div>
+            <div style="overflow:auto;padding:6px 12px 10px;">
+                <table style="width:100%;border-collapse:collapse;font-size:.72rem;text-align:left;">
+                    <thead><tr style="color:var(--text-secondary);border-bottom:1px solid var(--border-color);">
+                        <th style="padding:5px 8px 6px 4px;">Account</th>
+                        <th style="padding:5px 4px 6px 8px;width:110px;text-align:center;">Open / Login</th>
+                    </tr></thead>
+                    <tbody id="kiro-studio-accounts-rows"><tr><td colspan="2" style="padding:12px 4px;color:var(--text-muted);">Loading…</td></tr></tbody>
+                </table>
+            </div>
         </div>
     </div>
 
@@ -9359,6 +9401,247 @@ npm run build:app</pre>
             btn.setAttribute('aria-label', (email ? `Open Google AI Studio login with ${email}` : 'Open Google AI Studio') + suffix);
         }
 
+        function buildAiStudioIconSvg(uid) {
+            const s = String(uid || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+            return `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 938 757"><defs><linearGradient id="ais-u-${s}" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#08b96b"/><stop offset="34%" stop-color="#08b96b"/><stop offset="57%" stop-color="#168ed9"/><stop offset="100%" stop-color="#3182f6"/></linearGradient><radialGradient id="ais-ug-${s}" cx="59%" cy="95%" r="48%"><stop offset="0%" stop-color="#b8d938" stop-opacity=".72"/><stop offset="55%" stop-color="#15b994" stop-opacity=".25"/><stop offset="100%" stop-color="#15b994" stop-opacity="0"/></radialGradient><linearGradient id="ais-l-${s}" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#3282f6"/><stop offset="43%" stop-color="#3282f6"/><stop offset="68%" stop-color="#f4bc12"/><stop offset="100%" stop-color="#f0444b"/></linearGradient><radialGradient id="ais-lg-${s}" cx="61%" cy="60%" r="47%"><stop offset="0%" stop-color="#ffc20c" stop-opacity=".75"/><stop offset="56%" stop-color="#a3a94d" stop-opacity=".26"/><stop offset="100%" stop-color="#3282f6" stop-opacity="0"/></radialGradient><clipPath id="ais-uc-${s}"><path d="M315 58H727C772 58 807 93 807 138c0 31-18 57-44 71L379 401c-20 12-42 19-64 19-99 0-179-80-179-179S216 58 315 58Z"/></clipPath><clipPath id="ais-lc-${s}"><path d="M217 723c-45 0-80-35-80-80 0-32 18-58 46-73l367-193c24-12 49-16 73-16 101 0 184 82 184 183S724 723 623 723H217Z"/></clipPath></defs><g clip-path="url(#ais-uc-${s})"><rect x="130" y="50" width="700" height="390" fill="url(#ais-u-${s})"/><rect x="130" y="50" width="700" height="390" fill="url(#ais-ug-${s})"/></g><g clip-path="url(#ais-lc-${s})"><rect x="125" y="350" width="700" height="390" fill="url(#ais-l-${s})"/><rect x="125" y="350" width="700" height="390" fill="url(#ais-lg-${s})"/></g></svg>`;
+        }
+
+        async function refreshCodexExtraAccountsCount() {
+            const badge = document.getElementById('codex-extra-accounts-count');
+            if (!badge) return;
+            try {
+                const response = await fetch('/api/kiro-studio/accounts', { cache: 'no-store' });
+                if (!response.ok) return;
+                const data = await response.json();
+                const count = Array.isArray(data.accounts) ? data.accounts.length : 0;
+                badge.textContent = String(count);
+                badge.style.display = count > 0 ? 'inline-block' : 'none';
+            } catch (_) {}
+        }
+
+        function closeKiroStudioAccountsModal() {
+            document.getElementById('kiro-studio-accounts-modal')?.classList.remove('show');
+        }
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && document.getElementById('kiro-studio-accounts-modal')?.classList.contains('show')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                closeKiroStudioAccountsModal();
+            }
+        }, true);
+
+        function renderKiroStudioAccountsRows(accounts) {
+            const rows = document.getElementById('kiro-studio-accounts-rows');
+            if (!rows) return;
+            rows.replaceChildren();
+            if (!accounts.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 2;
+                td.textContent = 'No extra accounts added yet.';
+                td.style.cssText = 'padding:14px 4px;color:var(--text-muted);';
+                tr.appendChild(td);
+                rows.appendChild(tr);
+                return;
+            }
+            const kiroSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true" focusable="false" style="display:block;"><path d="M18.8 0H5.2A5.2 5.2 0 000 5.2v13.6A5.2 5.2 0 005.2 24h13.6a5.2 5.2 0 005.2-5.2V5.2A5.2 5.2 0 0018.8 0z" fill="#9046FF"/><path d="M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001z" fill="#fff"/><path d="M12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z" fill="#000"/></svg>';
+            const status = document.getElementById('kiro-studio-accounts-status');
+
+            for (const acc of accounts) {
+                const tr = document.createElement('tr');
+                tr.style.borderBottom = '1px solid rgba(255,255,255,.06)';
+
+                const accountCell = document.createElement('td');
+                accountCell.style.cssText = 'padding:7px 8px 7px 4px;vertical-align:middle;';
+                const nameEl = document.createElement('div');
+                nameEl.style.cssText = 'font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:410px;';
+                nameEl.textContent = acc.name ? `${acc.name} · ${acc.email}` : acc.email;
+                accountCell.appendChild(nameEl);
+
+                const actionCell = document.createElement('td');
+                actionCell.style.cssText = 'padding:7px 4px 7px 8px;text-align:center;vertical-align:middle;white-space:nowrap;';
+                const box = document.createElement('div');
+                box.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:0;';
+
+                const studioKey = `extra:${acc.id}`;
+                const studioBtn = document.createElement('button');
+                studioBtn.type = 'button';
+                studioBtn.dataset.testid = 'kiro-studio-extra-ais';
+                studioBtn.dataset.studioKey = studioKey;
+                studioBtn.dataset.email = acc.email;
+                studioBtn.innerHTML = buildAiStudioIconSvg(studioKey);
+                studioBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);cursor:pointer;transition:border-color .14s,background .14s,color .14s,box-shadow .14s;';
+                applyCodexStudioBtnState(studioBtn, getLastCodexStudioAccount() === studioKey, false);
+                updateCodexStudioBtnTooltip(studioBtn, acc.email);
+                studioBtn.onmouseenter = () => applyCodexStudioBtnState(studioBtn, studioBtn.dataset.lastClicked === 'true', true);
+                studioBtn.onmouseleave = () => applyCodexStudioBtnState(studioBtn, studioBtn.dataset.lastClicked === 'true', false);
+                studioBtn.onclick = async () => {
+                    try { localStorage.setItem(CODEX_LAST_STUDIO_KEY, studioKey); } catch (_) {}
+                    rows.querySelectorAll('[data-testid="kiro-studio-extra-ais"]').forEach(btn => {
+                        applyCodexStudioBtnState(btn, btn.dataset.studioKey === studioKey, btn === studioBtn);
+                        updateCodexStudioBtnTooltip(btn, btn.dataset.email || '');
+                    });
+                    const continueUrl = encodeURIComponent('https://aistudio.google.com/');
+                    const loginUrl = `https://accounts.google.com/AccountChooser?Email=${encodeURIComponent(acc.email)}&continue=${continueUrl}`;
+                    const incognitoCmd = `start chrome --incognito "${loginUrl}"`;
+                    try {
+                        const response = await fetch('/api/open-external-command', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ command: incognitoCmd })
+                        });
+                        const result = await response.json().catch(() => ({}));
+                        if (!response.ok && status) status.textContent = `Could not open AI Studio: ${result.error || response.statusText}`;
+                        else if (status) status.textContent = `Opened Google AI Studio in Chrome incognito (${acc.email}).`;
+                    } catch (error) {
+                        if (status) status.textContent = `Error opening AI Studio: ${error.message || error}`;
+                    }
+                };
+
+                const kiroBtn = document.createElement('button');
+                kiroBtn.type = 'button';
+                kiroBtn.title = `Logout Kiro CLI & login with Google in incognito (${acc.email})`;
+                kiroBtn.setAttribute('aria-label', kiroBtn.title);
+                kiroBtn.innerHTML = kiroSvg;
+                kiroBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-secondary);cursor:pointer;';
+                kiroBtn.onmouseenter = () => { kiroBtn.style.borderColor = '#9046FF'; };
+                kiroBtn.onmouseleave = () => { kiroBtn.style.borderColor = 'var(--border-color)'; };
+                kiroBtn.onclick = async () => {
+                    if (kiroBtn.disabled) return;
+                    kiroBtn.disabled = true;
+                    kiroBtn.style.opacity = '0.55';
+                    if (status) status.textContent = `Logging out Kiro CLI and starting Google login (${acc.email})...`;
+                    try {
+                        const response = await fetch('/api/kiro/login', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email: acc.email })
+                        });
+                        const result = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            if (status) status.textContent = `Could not start Kiro login: ${result.error || response.statusText}`;
+                        } else if (result.incognito) {
+                            if (status) status.textContent = `Opened Kiro Google login in Chrome incognito for ${acc.email}${result.loggedOut ? ' (logged out previous session)' : ''}.`;
+                        } else if (status) {
+                            status.textContent = result.note || `Started Kiro login for ${acc.email}.`;
+                        }
+                    } catch (error) {
+                        if (status) status.textContent = `Error starting Kiro login: ${error.message || error}`;
+                    } finally {
+                        kiroBtn.disabled = false;
+                        kiroBtn.style.opacity = '';
+                    }
+                };
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.title = `Remove ${acc.email}`;
+                delBtn.setAttribute('aria-label', `Remove ${acc.email}`);
+                delBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+                delBtn.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;margin-left:4px;border:1px solid var(--border-color);border-radius:6px;background:transparent;color:var(--text-muted);cursor:pointer;';
+                delBtn.onmouseenter = () => { delBtn.style.borderColor = '#ef4444'; delBtn.style.color = '#f87171'; };
+                delBtn.onmouseleave = () => { delBtn.style.borderColor = 'var(--border-color)'; delBtn.style.color = 'var(--text-muted)'; };
+                delBtn.onclick = () => deleteKiroStudioAccount(acc.id);
+
+                box.append(studioBtn, kiroBtn, delBtn);
+                actionCell.appendChild(box);
+                tr.append(accountCell, actionCell);
+                rows.appendChild(tr);
+            }
+        }
+
+        async function loadKiroStudioAccounts() {
+            const status = document.getElementById('kiro-studio-accounts-status');
+            try {
+                const response = await fetch('/api/kiro-studio/accounts', { cache: 'no-store' });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Failed to load accounts');
+                const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+                renderKiroStudioAccountsRows(accounts);
+                const badge = document.getElementById('codex-extra-accounts-count');
+                if (badge) {
+                    badge.textContent = String(accounts.length);
+                    badge.style.display = accounts.length > 0 ? 'inline-block' : 'none';
+                }
+                if (status) status.textContent = `${accounts.length} saved account${accounts.length === 1 ? '' : 's'}.`;
+            } catch (error) {
+                if (status) status.textContent = error.message || 'Could not load extra accounts.';
+            }
+        }
+
+        async function addKiroStudioAccount() {
+            const nameInput = document.getElementById('kiro-studio-add-name');
+            const emailInput = document.getElementById('kiro-studio-add-email');
+            const addBtn = document.getElementById('kiro-studio-add-btn');
+            const status = document.getElementById('kiro-studio-accounts-status');
+            const name = (nameInput?.value || '').trim();
+            const email = (emailInput?.value || '').trim();
+            if (!email) { emailInput?.focus(); return; }
+            if (addBtn) addBtn.disabled = true;
+            try {
+                const response = await fetch('/api/kiro-studio/accounts', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, email })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    if (status) status.textContent = data.error || 'Could not add account.';
+                    return;
+                }
+                if (nameInput) nameInput.value = '';
+                if (emailInput) emailInput.value = '';
+                const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+                renderKiroStudioAccountsRows(accounts);
+                const badge = document.getElementById('codex-extra-accounts-count');
+                if (badge) {
+                    badge.textContent = String(accounts.length);
+                    badge.style.display = accounts.length > 0 ? 'inline-block' : 'none';
+                }
+                if (status) status.textContent = `Added ${email}.`;
+                emailInput?.focus();
+            } catch (error) {
+                if (status) status.textContent = error.message || 'Could not add account.';
+            } finally {
+                if (addBtn) addBtn.disabled = false;
+            }
+        }
+
+        async function deleteKiroStudioAccount(accountId) {
+            const status = document.getElementById('kiro-studio-accounts-status');
+            try {
+                const response = await fetch('/api/kiro-studio/accounts', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: accountId })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    if (status) status.textContent = data.error || 'Could not remove account.';
+                    return;
+                }
+                const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+                renderKiroStudioAccountsRows(accounts);
+                const badge = document.getElementById('codex-extra-accounts-count');
+                if (badge) {
+                    badge.textContent = String(accounts.length);
+                    badge.style.display = accounts.length > 0 ? 'inline-block' : 'none';
+                }
+                if (status) status.textContent = `Removed account (${accounts.length} remaining).`;
+            } catch (error) {
+                if (status) status.textContent = error.message || 'Could not remove account.';
+            }
+        }
+
+        async function openKiroStudioAccountsModal() {
+            const modal = document.getElementById('kiro-studio-accounts-modal');
+            if (!modal) return;
+            modal.classList.add('show');
+            await loadKiroStudioAccounts();
+            setTimeout(() => document.getElementById('kiro-studio-add-email')?.focus(), 40);
+        }
+
         let codexUsageComparisonGeneration = 0;
         function closeCodexUsageComparison() {
             codexUsageComparisonGeneration++;
@@ -9375,6 +9658,7 @@ npm run build:app</pre>
             if (modal.classList.contains('show')) return;
             const generation = ++codexUsageComparisonGeneration;
             modal.classList.add('show');
+            refreshCodexExtraAccountsCount();
             status.textContent = 'Loading usage for all Codex profiles…';
             rows.replaceChildren();
 
