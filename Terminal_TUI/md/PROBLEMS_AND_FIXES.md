@@ -443,3 +443,9 @@ Chat backend Codex, Pi, and Kiro startup logging also now uses a module-level in
 - **Ask approval** → `approvalPolicy: "on-request"`, `sandboxPolicy: {"type": "readOnly", "networkAccess": False}` (must ask for all operations)
 - **Read-only** → `approvalPolicy: "never"`, `sandboxPolicy: {"type": "readOnly", "networkAccess": False}` (deny all write operations)
 **Files Modified:** `chat_backend.py`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`
+
+## [2026-12-29] - Integrated Chat Toggle Broken After Restart
+**Problem:** The integrated Chat section could not be opened after restarting the PC; clicking its toolbar button did nothing or raised an undefined-function error.
+**Root Cause:** Commit `9ff73b2` deleted `static/chat.js`, which defines `toggleTUIChatView()` and initializes the chat UI. `templates/index.html` still rendered the chat toggle and panel and still referenced `/static/chat.js`, so the page had no chat behavior after reload.
+**Solution:** Restored `static/chat.js` byte-for-byte from the parent of the deletion commit, preserving the existing chat features and matching the current template.
+**Files Modified:** `static/chat.js`, `md/PROBLEMS_AND_FIXES.md`, `md/RECENT.md`

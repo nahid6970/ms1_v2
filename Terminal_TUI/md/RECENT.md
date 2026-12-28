@@ -2451,3 +2451,7 @@ Text paste behavior is unchanged. The global `document` paste handler remains as
   - **Ask approval** → `approvalPolicy: "on-request"`, `sandboxPolicy: readOnly` (must ask for all operations)
   - **Read-only** → `approvalPolicy: "never"`, `sandboxPolicy: readOnly` (deny all write operations)
 **Files Modified:** `chat_backend.py`, `md/RECENT.md`, `md/PROBLEMS_AND_FIXES.md`
+
+## [2026-12-29] - Restore Integrated Chat After Restart
+- Restored the deleted `static/chat.js` from the parent of commit `9ff73b2`; the template still contained the chat panel and script reference, but had lost the toggle and initialization logic.
+- Documented the regression and root cause in `md/PROBLEMS_AND_FIXES.md`.
