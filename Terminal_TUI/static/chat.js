@@ -2559,7 +2559,7 @@
         positionMenu(menu, anchor);
     }
 
-    const ORCH_AGENTS = ['gemini', 'codex', 'kiro', 'live'];
+    const ORCH_AGENTS = ['gemini', 'codex', 'pi', 'kiro', 'live'];
     const ORCH_CHEVRON_SVG = `<svg class="tchat-orch-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
     const ORCH_AUTO_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>`;
 
@@ -2618,6 +2618,7 @@
         if (agent === 'auto') return 'Auto';
         if (agent === 'gemini') return 'Gemini';
         if (agent === 'codex') return 'Codex';
+        if (agent === 'pi') return 'Pi';
         if (agent === 'kiro') return 'Kiro';
         if (agent === 'live') return 'Live';
         return cap(agent);
@@ -2637,7 +2638,7 @@
         const selectedProvider = providerForModelId(selectedModel);
         const adapt = cfg.orchestrate_impl_use_selected !== false;
         const isGeminiSel = selectedProvider === 'gemini';
-        const isImplAdaptSel = selectedProvider === 'codex' || selectedProvider === 'kiro' || selectedProvider === 'live';
+        const isImplAdaptSel = selectedProvider === 'codex' || selectedProvider === 'pi' || selectedProvider === 'kiro' || selectedProvider === 'live';
 
         const configuredScout = String(cfg.orchestrate_scout_model || '').trim();
         const configuredImpl = String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim();
@@ -3012,7 +3013,7 @@
                     <label class="tchat-orch-check">
                         <input type="checkbox" id="tchat-orch-adapt"${cfg.orchestrate_impl_use_selected !== false ? ' checked' : ''} />
                         <span>Adapt to composer model
-                            <small>Uses selected Gemini to scout, or Codex/Kiro/Live to implement</small>
+                            <small>Uses selected Gemini to scout, or Codex/Pi/Kiro/Live to implement</small>
                         </span>
                     </label>
                     <label class="tchat-orch-check">

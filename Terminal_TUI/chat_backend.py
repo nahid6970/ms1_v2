@@ -6458,7 +6458,7 @@ def _run_gemini_readonly_step(
     return collected_text.strip()
 
 
-ORCH_ALLOWED_PROVIDERS = ("gemini", "codex", "kiro", "live")
+ORCH_ALLOWED_PROVIDERS = ("gemini", "codex", "pi", "kiro", "live")
 
 
 def _pick_default_model_for_provider(provider: str, fallback: str = "") -> str:
@@ -6468,6 +6468,9 @@ def _pick_default_model_for_provider(provider: str, fallback: str = "") -> str:
     if p == "codex":
         models = _list_codex_app_server_models(force=False)
         return str(models[0]["val"]) if models else (fallback or "codex:gpt-6-luna")
+    if p == "pi":
+        models = _list_pi_models(force=False)
+        return str(models[0]["val"]) if models else fallback
     if p == "kiro":
         models = _list_kiro_models(force=False)
         return str(models[0]["val"]) if models else (fallback or "kiro:auto")
@@ -6708,6 +6711,7 @@ def _run_orch_readonly_step(
         "id": f"orch_{uuid.uuid4().hex[:8]}",
         "project": proj["name"],
         "codex_thread_id": "",
+        "pi_session_id": "",
         "kiro_session_id": "",
         "messages": [],
     }
@@ -6732,6 +6736,25 @@ def _run_orch_readonly_step(
             checkpoint=checkpoint,
             status_event=status_event,
             save_chat_fn=lambda _c: None,
+        )
+    elif step_provider == "pi":
+        yield from _run_pi_rpc_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_ref=raw_model_id,
+            effort="low",
+            access_mode="read",
+            cwd=proj["path"],
+            user_text=user_prompt,
+            attachments=[],
+            system_instruction=sys_inst,
+            auto_continue_truncated=False,
+            auto_continue_overload=False,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
         )
     elif step_provider == "kiro":
         yield from _run_kiro_acp_turn(
@@ -6797,8 +6820,10 @@ def _run_orch_impl_step(
     save_chat_fn: Callable[[Dict[str, Any]], None],
     user_segments: Optional[List[Dict[str, Any]]] = None,
     on_before_mutating_tool: Optional[Callable[[], None]] = None,
+    auto_continue_truncated: bool = False,
+    auto_continue_overload: bool = False,
 ) -> Generator[str, None, None]:
-    """Run an orchestration Implement step across Codex, Kiro, Gemini, or Live."""
+    """Run an orchestration Implement step across Codex, Pi, Kiro, Gemini, or Live."""
     impl_provider = _provider_for_model(model)
     raw_model_id = model.split(":", 1)[1].strip() if ":" in model else model
 
@@ -6820,6 +6845,32 @@ def _run_orch_impl_step(
             checkpoint=checkpoint,
             status_event=status_event,
             save_chat_fn=save_chat_fn,
+            user_segments=user_segments,
+        )
+    elif impl_provider == "pi":
+        pi_instruction = _build_system_instruction(proj, chat, skill_blocks)
+        if access_mode == "ask":
+            pi_instruction += (
+                "\n\nAccess mode: Ask approval. The host will ask the user before every Pi tool call; "
+                "run a tool only after the host confirms it."
+            )
+        yield from _run_pi_rpc_turn(
+            chat=chat,
+            assistant_msg=assistant_msg,
+            model_ref=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=impl_prompt,
+            attachments=attachments,
+            system_instruction=pi_instruction,
+            auto_continue_truncated=auto_continue_truncated,
+            auto_continue_overload=auto_continue_overload,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
             user_segments=user_segments,
         )
     elif impl_provider == "kiro":
@@ -7254,12 +7305,12 @@ def api_chat_stream():
                     fallback_p = next((p for p in ORCH_ALLOWED_PROVIDERS if cfg["enabled_providers"].get(p, True)), "gemini")
                     scout_model = _pick_default_model_for_provider(fallback_p)
 
-                if adapt_selected and selected_provider in ("codex", "kiro", "live") and model:
+                if adapt_selected and selected_provider in ("codex", "pi", "kiro", "live") and model:
                     impl_model = model
                 elif configured_impl and _provider_for_model(configured_impl) in ORCH_ALLOWED_PROVIDERS:
                     impl_model = configured_impl
                 else:
-                    fallback_p = next((p for p in ("codex", "kiro", "live", "gemini") if cfg["enabled_providers"].get(p, True)), "codex")
+                    fallback_p = next((p for p in ("codex", "pi", "kiro", "live", "gemini") if cfg["enabled_providers"].get(p, True)), "codex")
                     impl_model = _pick_default_model_for_provider(fallback_p, "codex:gpt-6-luna")
 
                 if configured_review and _provider_for_model(configured_review) in ORCH_ALLOWED_PROVIDERS:
@@ -7475,6 +7526,8 @@ def api_chat_stream():
                         save_chat_fn=_save_chat,
                         user_segments=user_segments or None,
                         on_before_mutating_tool=ensure_turn_baseline,
+                        auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                        auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
                     )
 
                 if proceed_to_impl and not cancel_event.is_set() and do_auto_review:
