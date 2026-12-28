@@ -23,7 +23,7 @@ The Git modal adds a **Commit** action next to AI Suggest. It runs the existing 
 ## Kiro Profile Login from Usage Comparison
 The Codex usage comparison modal provides a Kiro login action for the displayed account email. On Windows it can log out the current Kiro CLI session, launch `kiro-cli login`, and route the CLI auth portal to the real Kiro sign-in page in Chrome Incognito. The `ai_studio_extension/kiro_login_helper.js` content script assists with Google account selection and email entry. If the installed CLI does not support portal interception, the UI reports that sign-in may have opened in the default browser.
 The comparison modal also opens an **Extra accounts** manager for Google emails that do not have Codex profiles. Saved entries can be added or removed and provide AI Studio and Kiro login actions. They are stored in `tui_config.json` as `kiro_studio_accounts` and do not create Codex usage profiles.
-The most recently opened Kiro login button is highlighted across the usage comparison and extra-account modals. The extra-account modal also remembers the last AI Studio action separately. These preferences use browser local storage and match by account ID or email when available.
+The most recently opened Kiro login and AI Studio buttons are each highlighted across both the usage comparison and extra-account modals, so one remembered account per action is shown consistently in either view. Preferences use browser local storage and match by email across modals, with account ID/label fallbacks within the originating modal while profile data loads.
 
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.

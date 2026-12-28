@@ -48,7 +48,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - The AI Suggest action is paired with an AI Suggest and Commit button. The combined button shows a busy spinner while generating, then submits through the existing Commit button when a message is available.
 
 ### Account Login Controls
-- The most recently used Kiro login button is highlighted across account modals; the extra Kiro/AI Studio accounts modal separately highlights the last AI Studio action. Tooltips mark the last-opened action.
+- The most recently used Kiro login and AI Studio buttons are highlighted consistently across both account modals. Tooltips mark the last-opened action, including while profile details are still loading.
 
 ### Main Layout
 ```
