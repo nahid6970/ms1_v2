@@ -1919,7 +1919,11 @@ def api_browser_aistudio_execute():
             out_str = f"Unknown or unavailable tool: {t_name}"
         else:
             try:
-                out_str = str(gcli.execute_tool(t_name, dict(t_args), cwd=target_cwd, tavily_accounts=tavily_accounts or None))
+                norm_args = dict(t_args)
+                if t_name in ("run_powershell", "run_shell_command", "shell", "exec"):
+                    if not norm_args.get("cmd") and (norm_args.get("command") or norm_args.get("script") or norm_args.get("query")):
+                        norm_args["cmd"] = str(norm_args.get("command") or norm_args.get("script") or norm_args.get("query"))
+                out_str = str(gcli.execute_tool(t_name, norm_args, cwd=target_cwd, tavily_accounts=tavily_accounts or None))
                 status = "done"
             except Exception as exc:
                 status = "error"
