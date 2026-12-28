@@ -10063,6 +10063,7 @@ def api_project_code_merger_files(project):
     started_at = time.monotonic()
     deadline = started_at + 4.0
     files = []
+    file_sizes = {}
     excluded_count = 0
     truncated = False
     stack = [(base_path, '')]
@@ -10099,6 +10100,10 @@ def api_project_code_merger_files(project):
                         _, ext = os.path.splitext(name_low)
                         if ext in text_exts or name_low in text_exts:
                             files.append(rel_path)
+                            try:
+                                file_sizes[rel_path] = entry.stat(follow_symlinks=False).st_size
+                            except OSError:
+                                file_sizes[rel_path] = 0
                             if len(files) >= max_files:
                                 truncated = True
                                 break
@@ -10108,6 +10113,7 @@ def api_project_code_merger_files(project):
     files.sort(key=str.lower)
     return jsonify({
         'files': files,
+        'file_sizes': file_sizes,
         'excluded_count': excluded_count,
         'truncated': truncated,
         'elapsed_ms': int((time.monotonic() - started_at) * 1000),
