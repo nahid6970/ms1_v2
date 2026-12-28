@@ -736,18 +736,20 @@
         }
     }
 
-    async function createNewChat() {
+    async function createNewChat(rawOpts) {
         if (!state.project) return;
+        const opts = (rawOpts && typeof rawOpts === 'object' && !(rawOpts instanceof Event)) ? rawOpts : {};
+        const preserveComposer = Boolean(opts.preserveComposer);
         const seq = ++state.openChatSeq;
         persistComposerDraft();
         resetPromptHistory();
-        const input = $('tchat-input');
         const carriedDraft = getComposerDraftRaw();
-        
-        // Only inherit model from active chat if the setting is enabled
+
+        const explicitModel = (typeof opts.model === 'string' && opts.model.trim()) ? opts.model.trim() : '';
+        // Only inherit model from active chat if the setting is enabled (unless caller explicitly provides one)
         const inheritModel = state.inheritModelFromActiveChat === true;
-        const model = inheritModel ? (state.activeChat?.model || state.selectedModel || undefined) : undefined;
-        
+        const model = explicitModel || (inheritModel ? (state.activeChat?.model || state.selectedModel || undefined) : undefined);
+
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -757,32 +759,61 @@
         const data = await res.json();
         if (seq !== state.openChatSeq) return;
         state.activeChat = data.chat;
-        state.orchestrateEnabled = false;
-        if (state.activeChat) state.activeChat.orchestrate_enabled = false;
-        const hasNewChatDraft = readComposerDraft(state.project, data.chat?.id) !== null;
-        if (hasNewChatDraft) {
-            restoreComposerDraft(data.chat?.id);
+        if (!preserveComposer) {
+            state.orchestrateEnabled = false;
+            if (state.activeChat) state.activeChat.orchestrate_enabled = false;
+            const hasNewChatDraft = readComposerDraft(state.project, data.chat?.id) !== null;
+            if (hasNewChatDraft) {
+                restoreComposerDraft(data.chat?.id);
+            } else {
+                setComposerDraftContext(state.project, data.chat?.id);
+                applyComposerDraftRaw(carriedDraft);
+                persistComposerDraft();
+                autoResizeInput();
+                updateAC();
+            }
+            state.attachments = [];
+            state.referencedFiles = [];
+            state.referencedSkills = [];
+            state.referencedThreads = [];
+            state.referencedElements = [];
         } else {
+            removeComposerDraft(state.project, null);
             setComposerDraftContext(state.project, data.chat?.id);
-            applyComposerDraftRaw(carriedDraft);
-            persistComposerDraft();
-            autoResizeInput();
-            updateAC();
+            if (state.activeChat) state.activeChat.orchestrate_enabled = !!state.orchestrateEnabled;
         }
         if (data.chat?.model) {
             state.selectedModel = data.chat.model;
             try { localStorage.setItem('tui-chat-last-model', data.chat.model); } catch (_) {}
         }
-        state.attachments = [];
-        state.referencedFiles = [];
-        state.referencedSkills = [];
-        state.referencedThreads = [];
-        state.referencedElements = [];
         try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
-        await refreshThreadListOnly();
-        renderActiveChat();
-        renderAttachmentChips();
-        $('tchat-input')?.focus();
+        if (data.chat && !state.chats.some(c => c.id === data.chat.id)) {
+            state.chats.unshift({
+                id: data.chat.id,
+                project: state.project,
+                title: data.chat.title || 'New chat',
+                model: data.chat.model || '',
+                provider: providerForModelId(data.chat.model),
+                effort: data.chat.effort || 'medium',
+                access_mode: data.chat.access_mode || 'full',
+                order_locked: false,
+                needs_debug: false,
+                created_at: data.chat.created_at || '',
+                updated_at: data.chat.updated_at || '',
+                message_count: 0,
+                context_tokens: 0,
+                preview: '',
+                is_running: false,
+            });
+            state.chatsTotal = Math.max(state.chatsTotal + 1, state.chats.length);
+        }
+        renderThreadList();
+        if (!preserveComposer) {
+            renderActiveChat();
+            renderAttachmentChips();
+            $('tchat-input')?.focus();
+        }
+        refreshThreadListOnly();
     }
 
     async function refreshThreadListOnly() {
@@ -4964,8 +4995,19 @@
         }
 
         if (!state.activeChat) {
-            await createNewChat();
+            const preModel = state.selectedModel;
+            const preEffort = state.selectedEffort;
+            const preAccessMode = state.selectedAccessMode;
+            const preOrchestrate = state.orchestrateEnabled;
+            await createNewChat({
+                model: preModel,
+                preserveComposer: true,
+            });
             if (!state.activeChat) return;
+            if (preModel) state.activeChat.model = preModel;
+            if (preEffort) state.activeChat.effort = preEffort;
+            if (preAccessMode) state.activeChat.access_mode = preAccessMode;
+            state.activeChat.orchestrate_enabled = !!preOrchestrate;
         }
 
         const model = state.activeChat.model || state.selectedModel;

@@ -1099,15 +1099,23 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
     now = _now_iso()
     chat_id = f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}"
     
-    # Determine the model to use
-    selected_model = model
+    # Determine the model to use without blocking on CLI subprocesses
+    selected_model = str(model or "").strip() or None
     if not selected_model:
-        # No explicit model provided, use provider's first available model
         default_provider = str(cfg.get("default_provider") or "gemini").lower()
         enabled = cfg["enabled_providers"]
-        
-        # Try to get a model from the preferred provider
-        if enabled.get(default_provider):
+        configured_default = str(cfg.get("default_model") or "").strip()
+
+        # Fast path: use configured default_model directly when it matches default_provider
+        if (
+            configured_default
+            and enabled.get(_provider_for_model(configured_default), True)
+            and _provider_for_model(configured_default) == default_provider
+        ):
+            selected_model = configured_default
+        elif enabled.get(default_provider):
+            # Read warm in-memory/disk caches only so creating a thread never stalls 1-2s on CLI model/list
+            _seed_models_from_disk_cache()
             try:
                 if default_provider == "gemini":
                     loader = _DEPS.get("load_models_from_usage_counts")
@@ -1118,27 +1126,35 @@ def _create_chat(project_name: str, model: Optional[str] = None, title: str = "N
                                 selected_model = val
                                 break
                 elif default_provider == "codex":
-                    codex_models = _list_codex_app_server_models(force=False)
+                    with _CODEX_MODELS_LOCK:
+                        codex_models = list(_CODEX_MODELS_CACHE["models"])
                     if codex_models:
                         selected_model = codex_models[0].get("val", "")
                 elif default_provider == "pi":
-                    pi_models = _list_pi_models(force=False)
+                    with _PI_MODELS_LOCK:
+                        pi_models = list(_PI_MODELS_CACHE["models"])
                     if pi_models:
                         selected_model = pi_models[0].get("val", "")
                 elif default_provider == "kiro":
-                    kiro_models = _list_kiro_models(force=False)
+                    with _KIRO_MODELS_LOCK:
+                        kiro_models = list(_KIRO_MODELS_CACHE["models"])
                     if kiro_models:
                         selected_model = kiro_models[0].get("val", "")
                 elif default_provider == "ollama":
-                    ollama_models = _list_ollama_models(force=False)
+                    with _OLLAMA_MODELS_LOCK:
+                        ollama_models = list(_OLLAMA_MODELS_CACHE["models"])
                     if ollama_models:
                         selected_model = ollama_models[0].get("val", "")
+                elif default_provider == "live":
+                    live_models = _list_live_models()
+                    if live_models:
+                        selected_model = live_models[0].get("val", "")
             except Exception:
                 pass
-        
-        # Fallback to config default if provider lookup failed
+
+        # Fallback to config default if cache was empty
         if not selected_model:
-            selected_model = cfg["default_model"]
+            selected_model = configured_default or cfg["default_model"]
     
     chat = {
         "id": chat_id,
