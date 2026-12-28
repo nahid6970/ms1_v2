@@ -68,6 +68,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Contains: workspace selector, toolbar buttons, workspace cards
 - Toolbar: explorer button (left-click toggles the panel; right-click opens the active project folder in Windows Explorer), workspace selector, branch info, bookmarks, split, search, scratchpad, settings, reset
 - Agent Session Picker trigger (`#agent-session-picker-btn`): 34×34px icon button with a subtle violet→cyan gradient tint, purple-tinted border, glow/lift hover state, and a robot SVG (`fill="currentColor"`).
+- The active workspace selector displays its configured custom workspace icon when available, replacing the default leading icon; it restores the default if the custom icon cannot load.
 
 ### Status Bar
 - Anchored to bottom

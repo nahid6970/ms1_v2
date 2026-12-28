@@ -7,6 +7,20 @@
     box-shadow: 0 0 12px rgba(56,189,248,.22);
 }
 
+.tui-ws-active-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    display: inline-block;
+    flex-shrink: 0;
+    border-radius: 3px;
+    vertical-align: middle;
+}
+
+.tui-ws-orig-icon-hidden {
+    display: none !important;
+}
+
 #codex-usage-comparison-modal button.tui-kiro-last-clicked,
 #kiro-studio-accounts-modal button.tui-kiro-last-clicked {
     border-color: rgba(192, 132, 252, 0.95) !important;

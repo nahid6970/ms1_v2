@@ -522,6 +522,7 @@
             return;
         }
         reportActiveProjectToBridge(projName);
+        syncWorkspaceSelectorIcon(projName, true);
         if (state.open) {
             applyViewVisibility();
             ensureBootstrapLoaded();
@@ -8184,9 +8185,170 @@
         syncAllModalAccountHighlights();
     }
 
+    let _wsIconMap = new Map();
+    let _wsIconMapFetchedAt = 0;
+    let _wsIconFetchPromise = null;
+    let _wsIconSyncing = false;
+    let _wsIconObservedBtn = null;
+
+    function loadWorkspaceIconMap(force = false) {
+        if (!force && _wsIconMap.size && (Date.now() - _wsIconMapFetchedAt) < 15000) {
+            return Promise.resolve(_wsIconMap);
+        }
+        if (_wsIconFetchPromise) return _wsIconFetchPromise;
+        _wsIconFetchPromise = fetch('/api/projects', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((list) => {
+                if (Array.isArray(list)) {
+                    const next = new Map();
+                    for (const p of list) {
+                        if (p && p.name) {
+                            next.set(String(p.name).toLowerCase(), {
+                                name: String(p.name),
+                                iconPath: String(p.iconPath || '').trim(),
+                            });
+                        }
+                    }
+                    _wsIconMap = next;
+                    _wsIconMapFetchedAt = Date.now();
+                }
+                return _wsIconMap;
+            })
+            .catch(() => _wsIconMap)
+            .finally(() => { _wsIconFetchPromise = null; });
+        return _wsIconFetchPromise;
+    }
+
+    function findWorkspaceSelectorBtn(projName) {
+        const explicitIds = [
+            'workspace-dropdown-btn',
+            'project-dropdown-btn',
+            'workspace-selector-btn',
+            'project-selector-btn',
+            'active-project-btn',
+            'workspace-picker-btn',
+        ];
+        for (const id of explicitIds) {
+            const el = $(id);
+            if (el) return el;
+        }
+        const robotBtn = $('agent-session-picker-btn');
+        if (!robotBtn) return null;
+
+        const target = String(projName || '').trim().toLowerCase();
+        let sib = robotBtn.previousElementSibling;
+        while (sib) {
+            const btn = sib.tagName === 'BUTTON' ? sib : sib.querySelector('button');
+            if (btn && !btn.closest('.dropdown-menu')) {
+                const txt = String(btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                if (txt && (!target || txt === target || txt.includes(target))) {
+                    return btn;
+                }
+            }
+            sib = sib.previousElementSibling;
+        }
+        if (target && robotBtn.parentElement) {
+            return [...robotBtn.parentElement.querySelectorAll('button')].find((b) => {
+                if (b.id === 'agent-session-picker-btn' || b.id === 'tui-chat-toggle-btn') return false;
+                return String(b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === target;
+            }) || null;
+        }
+        return null;
+    }
+
+    function findLeadingWorkspaceIcon(btn) {
+        if (!btn) return null;
+        const candidates = [...btn.querySelectorAll('svg, img')].filter((el) => !el.classList.contains('tui-ws-active-icon'));
+        if (!candidates.length) return null;
+        if (candidates.length === 1) {
+            const firstText = [...btn.childNodes].find((n) => (n.textContent || '').trim().length > 0);
+            if (firstText && (candidates[0].compareDocumentPosition(firstText) & Node.DOCUMENT_POSITION_PRECEDING)) {
+                return null;
+            }
+        }
+        return candidates[0];
+    }
+
+    function applyWorkspaceSelectorIcon(projName) {
+        if (_wsIconSyncing) return;
+        const activeName = String(projName || activeProjectName() || '').trim();
+        const btn = findWorkspaceSelectorBtn(activeName);
+        if (!btn) return;
+
+        if (btn !== _wsIconObservedBtn && typeof MutationObserver === 'function') {
+            _wsIconObservedBtn = btn;
+            const mo = new MutationObserver(() => {
+                if (!_wsIconSyncing) applyWorkspaceSelectorIcon();
+            });
+            mo.observe(btn, { childList: true, subtree: true, characterData: true });
+            btn.addEventListener('click', () => syncWorkspaceSelectorIcon(undefined, true));
+        }
+
+        _wsIconSyncing = true;
+        try {
+            const entry = activeName ? _wsIconMap.get(activeName.toLowerCase()) : null;
+            const origIcon = findLeadingWorkspaceIcon(btn);
+            let customImg = btn.querySelector('img.tui-ws-active-icon');
+
+            if (entry && entry.iconPath) {
+                const iconUrl = `/api/project/${encodeURIComponent(entry.name)}/icon?path=${encodeURIComponent(entry.iconPath)}`;
+                if (!customImg) {
+                    customImg = document.createElement('img');
+                    customImg.className = 'tui-ws-active-icon';
+                    customImg.alt = entry.name;
+                    customImg.onerror = () => {
+                        customImg.remove();
+                        if (origIcon) origIcon.classList.remove('tui-ws-orig-icon-hidden');
+                    };
+                    if (origIcon && origIcon.parentNode) {
+                        origIcon.parentNode.insertBefore(customImg, origIcon);
+                    } else {
+                        btn.prepend(customImg);
+                    }
+                }
+                if (customImg.getAttribute('src') !== iconUrl) {
+                    customImg.src = iconUrl;
+                }
+                customImg.alt = entry.name;
+                if (origIcon) {
+                    const rect = origIcon.getBoundingClientRect();
+                    const size = rect.width >= 12 && rect.width <= 24 ? Math.round(rect.width) : 16;
+                    customImg.style.width = size + 'px';
+                    customImg.style.height = size + 'px';
+                    origIcon.classList.add('tui-ws-orig-icon-hidden');
+                }
+            } else {
+                if (customImg) customImg.remove();
+                if (origIcon) origIcon.classList.remove('tui-ws-orig-icon-hidden');
+            }
+        } finally {
+            _wsIconSyncing = false;
+        }
+    }
+
+    async function syncWorkspaceSelectorIcon(projName, forceRefresh = false) {
+        await loadWorkspaceIconMap(forceRefresh);
+        applyWorkspaceSelectorIcon(projName);
+    }
+
+    function initWorkspaceSelectorIconSync() {
+        syncWorkspaceSelectorIcon(undefined, true);
+        let tries = 0;
+        const t = setInterval(() => {
+            tries += 1;
+            const name = activeProjectName();
+            if (name) {
+                applyWorkspaceSelectorIcon(name);
+                if (_wsIconObservedBtn) clearInterval(t);
+            }
+            if (tries >= 30) clearInterval(t);
+        }, 250);
+    }
+
     function bindEvents() {
         initGitSuggestAndCommitBtn();
         initAccountModalHighlights();
+        initWorkspaceSelectorIconSync();
         syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();
@@ -8986,7 +9148,10 @@
                 if (chatWasOpen) applyViewVisibility();
                 const res = await origRestore.call(this, projectName, ...args);
                 try {
-                    if (projectName) reportActiveProjectToBridge(projectName);
+                    if (projectName) {
+                        reportActiveProjectToBridge(projectName);
+                        syncWorkspaceSelectorIcon(projectName, true);
+                    }
                     if (state.open) {
                         await window.onTUIChatProjectChanged(projectName);
                     } else {
