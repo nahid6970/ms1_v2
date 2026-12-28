@@ -7968,31 +7968,52 @@
     }
 
     const KIRO_LAST_CLICKED_KEY = 'tui-kiro-last-clicked';
+    const AISTUDIO_EXTRA_LAST_CLICKED_KEY = 'tui-aistudio-extra-last-clicked';
 
-    function findKiroButtonsInComparisonModal(modal) {
-        if (!modal) return [];
-        return [...modal.querySelectorAll('button')].filter((btn) => {
-            if (btn.closest('#codex-usage-extra-accounts-modal')) return false;
-            const sig = [
-                btn.id,
-                btn.className,
-                btn.dataset?.tuiOrigTitle || btn.getAttribute('title'),
-                btn.getAttribute('aria-label'),
-                btn.getAttribute('onclick'),
-                btn.dataset?.action,
-                btn.dataset?.provider,
-                btn.textContent?.trim(),
-                btn.querySelector('svg title')?.textContent,
-                btn.querySelector('img')?.getAttribute('alt'),
-            ].filter(Boolean).join(' ').toLowerCase();
-            if (!sig.includes('kiro')) return false;
-            if (/\b(manage|extra|add|remove|delete|close)\b/.test(sig)) return false;
-            return true;
+    function buttonActionSignature(btn) {
+        if (!btn) return '';
+        return [
+            btn.id,
+            btn.className,
+            btn.dataset?.tuiOrigTitle || btn.getAttribute('title'),
+            btn.getAttribute('aria-label'),
+            btn.getAttribute('onclick'),
+            btn.dataset?.action,
+            btn.dataset?.provider,
+            btn.dataset?.kind,
+            btn.textContent?.trim(),
+            btn.querySelector('svg title')?.textContent,
+            btn.querySelector('img')?.getAttribute('alt'),
+            btn.querySelector('img')?.getAttribute('src'),
+        ].filter(Boolean).join(' ').toLowerCase();
+    }
+
+    function findModalActionButtons(root, kind) {
+        if (!root) return [];
+        return [...root.querySelectorAll('button')].filter((btn) => {
+            if (btn.type === 'submit') return false;
+            if (btn.closest('.modal-header')) return false;
+            const sig = buttonActionSignature(btn);
+            if (/\b(manage|extra|add|create|save|remove|delete|close|cancel|refresh)\b/.test(sig)) return false;
+            if (kind === 'kiro') return sig.includes('kiro');
+            if (kind === 'aistudio') return /(ai[\s_-]*studio|aistudio|\bstudio\b)/.test(sig);
+            return false;
         });
     }
 
-    function getKiroButtonIdentity(btn, allButtons) {
-        const row = btn.closest('[data-account-id], [data-id], [data-email], tr') || btn.parentElement?.parentElement || btn.parentElement;
+    function findAccountRowForButton(btn, modal, kind) {
+        let cur = btn.parentElement;
+        for (let i = 0; i < 5 && cur && cur !== modal; i++) {
+            if (findModalActionButtons(cur, kind).length > 1) break;
+            if (cur.dataset?.accountId || cur.dataset?.id || cur.dataset?.email) return cur;
+            if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(cur.textContent || '')) return cur;
+            cur = cur.parentElement;
+        }
+        return btn.parentElement?.parentElement || btn.parentElement;
+    }
+
+    function getAccountButtonIdentity(btn, modal, allButtons, kind) {
+        const row = findAccountRowForButton(btn, modal, kind);
         const ds = btn.dataset || {};
         const rds = row?.dataset || {};
         const onclick = String(btn.getAttribute('onclick') || '').trim();
@@ -8007,22 +8028,29 @@
         ).trim().toLowerCase();
         const accountId = String(ds.accountId || rds.accountId || ds.id || rds.id || '').trim();
         const index = Array.isArray(allButtons) ? allButtons.indexOf(btn) : -1;
-        return { email, accountId, onclick, index };
+        return {
+            modalId: modal?.id || '',
+            email,
+            accountId,
+            onclick,
+            index,
+        };
     }
 
-    function syncLastClickedKiroBtn() {
-        const modal = $('codex-usage-comparison-modal');
+    let _syncingAccountButtons = false;
+
+    function syncButtonMemoryInModal(modal, kind, storageKey, activeCls, fallbackLabel) {
         if (!modal) return;
-        const buttons = findKiroButtonsInComparisonModal(modal);
+        const buttons = findModalActionButtons(modal, kind);
         if (!buttons.length) return;
 
         let saved = null;
         try {
-            const raw = localStorage.getItem(KIRO_LAST_CLICKED_KEY);
+            const raw = localStorage.getItem(storageKey);
             if (raw) saved = JSON.parse(raw);
         } catch (_) {}
 
-        const identities = buttons.map((btn) => getKiroButtonIdentity(btn, buttons));
+        const identities = buttons.map((btn) => getAccountButtonIdentity(btn, modal, buttons, kind));
         let matchedBtn = null;
         if (saved && typeof saved === 'object') {
             if (saved.accountId) {
@@ -8037,7 +8065,13 @@
                 const idx = identities.findIndex((id) => id.onclick && id.onclick === saved.onclick);
                 if (idx >= 0) matchedBtn = buttons[idx];
             }
-            if (!matchedBtn && typeof saved.index === 'number' && saved.index >= 0 && saved.index < buttons.length) {
+            if (
+                !matchedBtn &&
+                (!saved.modalId || saved.modalId === modal.id) &&
+                typeof saved.index === 'number' &&
+                saved.index >= 0 &&
+                saved.index < buttons.length
+            ) {
                 const anyEmailsLoaded = identities.some((id) => Boolean(id.email));
                 if (!saved.email || !anyEmailsLoaded) {
                     matchedBtn = buttons[saved.index];
@@ -8050,45 +8084,104 @@
                 btn.dataset.tuiOrigTitle = btn.getAttribute('title') || '';
             }
             const isMatch = btn === matchedBtn;
-            btn.classList.toggle('tui-kiro-last-clicked', isMatch);
+            btn.classList.toggle(activeCls, isMatch);
             const baseTitle = btn.dataset.tuiOrigTitle;
-            if (isMatch) {
-                btn.title = baseTitle ? `${baseTitle} (Last opened)` : 'Kiro login (Last opened)';
-            } else if (baseTitle) {
-                btn.title = baseTitle;
-            } else {
+            const nextTitle = isMatch
+                ? (baseTitle ? `${baseTitle} (Last opened)` : `${fallbackLabel} (Last opened)`)
+                : baseTitle;
+            if (nextTitle) {
+                if (btn.getAttribute('title') !== nextTitle) btn.title = nextTitle;
+            } else if (btn.hasAttribute('title')) {
                 btn.removeAttribute('title');
             }
         });
     }
 
-    function initKiroComparisonHighlight() {
-        const modal = $('codex-usage-comparison-modal');
-        if (!modal || modal.dataset.kiroLastBound) return;
-        modal.dataset.kiroLastBound = '1';
+    function syncAllModalAccountHighlights() {
+        if (_syncingAccountButtons) return;
+        _syncingAccountButtons = true;
+        try {
+            syncButtonMemoryInModal(
+                $('codex-usage-comparison-modal'),
+                'kiro',
+                KIRO_LAST_CLICKED_KEY,
+                'tui-kiro-last-clicked',
+                'Kiro login'
+            );
+            const extraModal = $('kiro-studio-accounts-modal');
+            syncButtonMemoryInModal(
+                extraModal,
+                'kiro',
+                KIRO_LAST_CLICKED_KEY,
+                'tui-kiro-last-clicked',
+                'Kiro login'
+            );
+            syncButtonMemoryInModal(
+                extraModal,
+                'aistudio',
+                AISTUDIO_EXTRA_LAST_CLICKED_KEY,
+                'tui-aistudio-last-clicked',
+                'AI Studio'
+            );
+        } finally {
+            _syncingAccountButtons = false;
+        }
+    }
 
-        modal.addEventListener('click', (e) => {
-            const btn = e.target.closest('button');
-            if (!btn) return;
-            const buttons = findKiroButtonsInComparisonModal(modal);
-            if (!buttons.includes(btn)) return;
-            const identity = getKiroButtonIdentity(btn, buttons);
-            try {
-                localStorage.setItem(KIRO_LAST_CLICKED_KEY, JSON.stringify({ ...identity, ts: Date.now() }));
-            } catch (_) {}
-            syncLastClickedKiroBtn();
-        }, true);
-
+    function observeAccountModal(modalId) {
+        const modal = $(modalId);
+        if (!modal || modal.dataset.tuiAcctObs) return;
+        modal.dataset.tuiAcctObs = '1';
         if (typeof MutationObserver === 'function') {
-            const mo = new MutationObserver(() => syncLastClickedKiroBtn());
+            const mo = new MutationObserver(() => {
+                if (!_syncingAccountButtons) syncAllModalAccountHighlights();
+            });
             mo.observe(modal, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
         }
-        syncLastClickedKiroBtn();
+    }
+
+    function initAccountModalHighlights() {
+        observeAccountModal('codex-usage-comparison-modal');
+        observeAccountModal('kiro-studio-accounts-modal');
+
+        if (!document.body.dataset.tuiAcctClickBound) {
+            document.body.dataset.tuiAcctClickBound = '1';
+            document.addEventListener('click', (e) => {
+                observeAccountModal('codex-usage-comparison-modal');
+                observeAccountModal('kiro-studio-accounts-modal');
+                const modal = e.target.closest('#codex-usage-comparison-modal, #kiro-studio-accounts-modal');
+                if (!modal) return;
+                const btn = e.target.closest('button');
+                if (!btn) return;
+
+                const kiroButtons = findModalActionButtons(modal, 'kiro');
+                if (kiroButtons.includes(btn)) {
+                    const identity = getAccountButtonIdentity(btn, modal, kiroButtons, 'kiro');
+                    try {
+                        localStorage.setItem(KIRO_LAST_CLICKED_KEY, JSON.stringify({ ...identity, ts: Date.now() }));
+                    } catch (_) {}
+                    syncAllModalAccountHighlights();
+                    return;
+                }
+
+                if (modal.id === 'kiro-studio-accounts-modal') {
+                    const aiButtons = findModalActionButtons(modal, 'aistudio');
+                    if (aiButtons.includes(btn)) {
+                        const identity = getAccountButtonIdentity(btn, modal, aiButtons, 'aistudio');
+                        try {
+                            localStorage.setItem(AISTUDIO_EXTRA_LAST_CLICKED_KEY, JSON.stringify({ ...identity, ts: Date.now() }));
+                        } catch (_) {}
+                        syncAllModalAccountHighlights();
+                    }
+                }
+            }, true);
+        }
+        syncAllModalAccountHighlights();
     }
 
     function bindEvents() {
         initGitSuggestAndCommitBtn();
-        initKiroComparisonHighlight();
+        initAccountModalHighlights();
         syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();
