@@ -649,12 +649,50 @@ body.tui-chat-open #terminal-wrapper {
 
 /* Main chat column */
 .tchat-main {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 340px;
+    min-width: 300px;
     min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--bg-main);
+    overflow: hidden;
+}
+
+.tchat-main.compact .tchat-topbar {
+    padding: 0 8px;
+    gap: 6px;
+}
+.tchat-main.compact .tchat-topbar-actions {
+    gap: 4px;
+}
+.tchat-main.compact #tchat-compare-toggle-btn span {
+    display: none;
+}
+.tchat-main.compact .tchat-messages {
+    padding: 12px 12px 18px;
+}
+.tchat-main.compact .tchat-composer-wrap {
+    padding: 8px 10px 10px;
+}
+.tchat-main.compact .tchat-composer {
+    padding: 8px 10px 7px;
+}
+.tchat-main.compact .tchat-composer-footer {
+    gap: 5px;
+}
+.tchat-main.compact .tchat-footer-left,
+.tchat-main.compact .tchat-footer-right {
+    gap: 4px;
+}
+.tchat-main.compact .tchat-select-btn {
+    padding: 0 6px;
+    font-size: 0.72rem;
+    gap: 4px;
+    max-width: 125px;
+}
+.tchat-main.compact-compare .tcmp-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
 }
 
 .tchat-topbar {
@@ -1914,6 +1952,8 @@ body.tui-chat-open #terminal-wrapper {
     gap: 6px;
     height: 29px;
     padding: 0 9px;
+    max-width: 175px;
+    overflow: hidden;
     border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
@@ -1923,6 +1963,12 @@ body.tui-chat-open #terminal-wrapper {
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.tchat-select-btn > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
 }
 .tchat-select-btn:hover { background: #1c2027; color: #fff; }
 .tchat-select-btn svg { width: 14px; height: 14px; opacity: 0.9; flex-shrink: 0; }
@@ -4336,9 +4382,9 @@ body.tui-chat-open #terminal-wrapper {
 
 #tchat-browser-pane {
     display: none;
-    flex: 0 0 460px;
-    min-width: 300px;
-    max-width: 72%;
+    flex: 0 1 460px;
+    min-width: 280px;
+    max-width: calc(100% - 310px);
     min-height: 0;
     flex-direction: column;
     background: #0b0e14;

@@ -7800,7 +7800,9 @@
         });
         $('tchat-toggle-threads-btn')?.addEventListener('click', () => {
             state.threadsVisible = !state.threadsVisible;
+            br.autoCollapsedThreads = false;
             $('tchat-threads')?.classList.toggle('collapsed', !state.threadsVisible);
+            brClampWidth();
         });
         $('tchat-back-terminal-btn')?.addEventListener('click', () => window.toggleTUIChatView(false));
         $('tchat-active-title')?.addEventListener('click', () => {
@@ -8987,6 +8989,7 @@
 
     const br = {
         open: false,
+        autoCollapsedThreads: false,
         running: false,
         headless: true,
         mobile: false,
@@ -8999,8 +9002,8 @@
         streamAbort: null,
         frameImg: new Image(),
         width: (() => {
-            try { return Math.max(320, Math.min(960, Number(localStorage.getItem('tui-browser-width')) || 480)); }
-            catch (_) { return 480; }
+            try { return Math.max(280, Math.min(960, Number(localStorage.getItem('tui-browser-width')) || 440)); }
+            catch (_) { return 440; }
         })(),
         devPorts: [],
         aiStudio: {
@@ -9114,17 +9117,24 @@
         panel.appendChild(resizer);
         panel.appendChild(pane);
 
-        // Resizer drag logic
+        // Resizer drag logic (always keep enough width for .tchat-main)
         resizer.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             resizer.classList.add('dragging');
             const startX = e.clientX;
             const startW = pane.getBoundingClientRect().width || br.width;
             const onMove = (mv) => {
-                const maxW = Math.max(360, panel.getBoundingClientRect().width * 0.72);
-                const nextW = Math.max(300, Math.min(maxW, startW + (startX - mv.clientX)));
+                const panelW = panel.getBoundingClientRect().width || window.innerWidth;
+                const threadsEl = $('tchat-threads');
+                const threadsW = (threadsEl && !threadsEl.classList.contains('collapsed'))
+                    ? threadsEl.getBoundingClientRect().width
+                    : 0;
+                const minChatW = 340;
+                const maxW = Math.max(280, panelW - threadsW - minChatW);
+                const nextW = Math.max(280, Math.min(maxW, startW + (startX - mv.clientX)));
                 br.width = Math.round(nextW);
                 pane.style.flexBasis = br.width + 'px';
+                brSyncCompactLayout();
             };
             const onUp = () => {
                 resizer.classList.remove('dragging');
@@ -9134,6 +9144,11 @@
             };
             window.addEventListener('pointermove', onMove);
             window.addEventListener('pointerup', onUp);
+        });
+
+        window.addEventListener('resize', () => {
+            if (br.open) brClampWidth();
+            else brSyncCompactLayout();
         });
 
         // Wire controls
@@ -9180,13 +9195,60 @@
         } catch (_) {}
     }
 
+    function brSyncCompactLayout() {
+        const mainEl = document.querySelector('.tchat-main');
+        if (!mainEl) return;
+        const mainW = mainEl.getBoundingClientRect().width || 0;
+        mainEl.classList.toggle('compact', Boolean(br.open && mainW > 0 && mainW < 500));
+        mainEl.classList.toggle('compact-compare', Boolean(br.open && mainW > 0 && mainW < 580));
+    }
+
+    function brClampWidth() {
+        const panel = $('tui-chat-panel');
+        const pane = $('tchat-browser-pane');
+        if (!panel || !pane) return;
+        if (!br.open) {
+            brSyncCompactLayout();
+            return;
+        }
+        const panelW = panel.getBoundingClientRect().width || window.innerWidth;
+        const threadsEl = $('tchat-threads');
+        const threadsW = (threadsEl && !threadsEl.classList.contains('collapsed'))
+            ? threadsEl.getBoundingClientRect().width
+            : 0;
+        const minChatW = 340;
+        const maxW = Math.max(280, panelW - threadsW - minChatW);
+        const applied = Math.max(280, Math.min(maxW, br.width));
+        pane.style.flexBasis = Math.round(applied) + 'px';
+        requestAnimationFrame(brSyncCompactLayout);
+    }
+
     async function toggleBrowserPane(force) {
         const next = typeof force === 'boolean' ? force : !br.open;
         br.open = next;
         try { localStorage.setItem('tui-browser-open', next ? '1' : '0'); } catch (_) {}
+
+        const panel = $('tui-chat-panel');
+        const threadsEl = $('tchat-threads');
+        if (next && panel && threadsEl && !threadsEl.classList.contains('collapsed')) {
+            const panelW = panel.getBoundingClientRect().width || window.innerWidth;
+            const threadsW = threadsEl.getBoundingClientRect().width || 248;
+            // Auto-collapse thread sidebar on narrower viewports so chat + browser split cleanly.
+            if (panelW - threadsW < 720) {
+                state.threadsVisible = false;
+                br.autoCollapsedThreads = true;
+                threadsEl.classList.add('collapsed');
+            }
+        } else if (!next && br.autoCollapsedThreads && threadsEl) {
+            br.autoCollapsedThreads = false;
+            state.threadsVisible = true;
+            threadsEl.classList.remove('collapsed');
+        }
+
         $('tchat-browser-pane')?.classList.toggle('open', next);
         $('tchat-browser-resizer')?.classList.toggle('open', next);
         $('tchat-browser-toggle-btn')?.classList.toggle('active', next);
+        brClampWidth();
         if (next) {
             await brLoadDevPorts();
             await brRefreshStatus();
