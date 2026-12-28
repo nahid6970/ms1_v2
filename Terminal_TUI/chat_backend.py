@@ -8774,3 +8774,882 @@ def api_chat_stream():
     )
 
 
+# ---------------------------------------------------------------------------
+# Side-by-Side Model Compare / Arena Mode (/api/chat/compare/*)
+# ---------------------------------------------------------------------------
+
+_COMPARE_LOCK = threading.RLock()
+_COMPARE_SESSIONS: Dict[str, Dict[str, Any]] = {}
+_ACTIVE_COMPARE_RUNS: Dict[str, Dict[str, Any]] = {}
+
+_ARENA_MAX_FILES = 4500
+_ARENA_MAX_BYTES = 100 * 1024 * 1024
+_ARENA_MAX_FILE_BYTES = 4 * 1024 * 1024
+_ARENA_COPY_TIMEOUT_SEC = 6.0
+
+
+def _parse_sse_chunk(chunk: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+    if not chunk or chunk.startswith(":"):
+        return None
+    evt = "message"
+    data_lines: List[str] = []
+    for line in chunk.splitlines():
+        if line.startswith("event:"):
+            evt = line[6:].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].strip())
+    if not data_lines:
+        return None
+    try:
+        parsed = json.loads("\n".join(data_lines))
+        return evt, parsed if isinstance(parsed, dict) else {"value": parsed}
+    except json.JSONDecodeError:
+        return None
+
+
+def _arena_root(project_name: str, compare_id: str) -> Optional[Path]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", str(compare_id or "")):
+        return None
+    base = (_project_chat_dir(project_name) / "arena").resolve()
+    target = (base / compare_id).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return None
+    return target
+
+
+def _arena_cleanup_stale(project_name: str, max_age_sec: float = 86400.0) -> None:
+    arena_dir = _project_chat_dir(project_name) / "arena"
+    if not arena_dir.is_dir():
+        return
+    now = time.time()
+    active_ids = set(_COMPARE_SESSIONS.keys())
+    try:
+        with os.scandir(arena_dir) as entries:
+            for entry in entries:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                if entry.name in active_ids:
+                    continue
+                try:
+                    if now - entry.stat(follow_symlinks=False).st_mtime > max_age_sec:
+                        shutil.rmtree(entry.path, ignore_errors=True)
+                except OSError:
+                    continue
+    except OSError:
+        pass
+
+
+def _arena_prepare_sandboxes(project_name: str, project_path: str, arena_root: Path) -> None:
+    """Clone workspace text/asset files into _baseline, a, and b sandboxes."""
+    if not project_path or not os.path.isdir(project_path):
+        raise RuntimeError("Workspace folder does not exist.")
+    src_root = Path(project_path).resolve()
+    is_tui_root = src_root == BASE_DIR.resolve()
+    tui_skip = {"Project_data", "chat_uploads"}
+
+    baseline_dir = arena_root / "_baseline"
+    slot_a_dir = arena_root / "a"
+    slot_b_dir = arena_root / "b"
+    if baseline_dir.is_dir() and slot_a_dir.is_dir() and slot_b_dir.is_dir():
+        return
+
+    if arena_root.exists():
+        shutil.rmtree(arena_root, ignore_errors=True)
+    baseline_dir.mkdir(parents=True, exist_ok=True)
+
+    deadline = time.monotonic() + _ARENA_COPY_TIMEOUT_SEC
+    copied_files = 0
+    copied_bytes = 0
+    stack: List[Tuple[str, str]] = [(str(src_root), "")]
+
+    try:
+        while stack:
+            if time.monotonic() > deadline:
+                raise RuntimeError("Workspace took too long to copy for Sandbox mode; try Read-Only mode instead.")
+            cur_dir, rel_prefix = stack.pop()
+            is_root = cur_dir == str(src_root)
+            try:
+                with os.scandir(cur_dir) as entries:
+                    for entry in entries:
+                        name = entry.name
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if name in SKIP_DIRS or name.startswith(".git"):
+                                    continue
+                                if is_tui_root and is_root and name in tui_skip:
+                                    continue
+                                child_rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                                stack.append((entry.path, child_rel))
+                                continue
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                        except OSError:
+                            continue
+                        if name.lower() in _CP_SKIP_NAMES or name.endswith((".tmp", ".bak")):
+                            continue
+                        try:
+                            st_info = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if st_info.st_size > _ARENA_MAX_FILE_BYTES:
+                            continue
+                        copied_files += 1
+                        copied_bytes += st_info.st_size
+                        if copied_files > _ARENA_MAX_FILES or copied_bytes > _ARENA_MAX_BYTES:
+                            raise RuntimeError(
+                                "Workspace exceeds Sandbox copy limits (4,500 files / 100 MB); use Read-Only mode instead."
+                            )
+                        if copied_files % 64 == 0 and time.monotonic() > deadline:
+                            raise RuntimeError("Workspace copy timed out for Sandbox mode; try Read-Only mode instead.")
+                        rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                        dst_file = baseline_dir / rel
+                        dst_file.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(entry.path, dst_file)
+            except OSError:
+                continue
+
+        shutil.copytree(baseline_dir, slot_a_dir, dirs_exist_ok=True)
+        shutil.copytree(baseline_dir, slot_b_dir, dirs_exist_ok=True)
+    except Exception:
+        shutil.rmtree(arena_root, ignore_errors=True)
+        raise
+
+
+def _arena_scan_dir(root_dir: Path) -> Dict[str, Tuple[str, int, bool]]:
+    out: Dict[str, Tuple[str, int, bool]] = {}
+    if not root_dir.is_dir():
+        return out
+    root_str = str(root_dir.resolve())
+    stack: List[Tuple[str, str]] = [(root_str, "")]
+    while stack:
+        cur_dir, rel_prefix = stack.pop()
+        try:
+            with os.scandir(cur_dir) as entries:
+                for entry in entries:
+                    name = entry.name
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if name in SKIP_DIRS:
+                                continue
+                            child_rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                            stack.append((entry.path, child_rel))
+                            continue
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                    except OSError:
+                        continue
+                    if name.lower() in _CP_SKIP_NAMES or name.endswith(".tmp"):
+                        continue
+                    try:
+                        raw = Path(entry.path).read_bytes()
+                    except OSError:
+                        continue
+                    rel = f"{rel_prefix}/{name}" if rel_prefix else name
+                    digest = hashlib.sha256(raw).hexdigest()
+                    is_bin = b"\x00" in raw[:4096]
+                    out[rel] = (digest, len(raw), is_bin)
+        except OSError:
+            continue
+    return out
+
+
+def _arena_compute_diff(
+    baseline_dir: Path,
+    slot_dir: Path,
+    include_patch: bool = False,
+    wanted_file: str = "",
+) -> Dict[str, Any]:
+    base_map = _arena_scan_dir(baseline_dir)
+    slot_map = _arena_scan_dir(slot_dir)
+    all_paths = sorted(set(base_map.keys()) | set(slot_map.keys()))
+
+    files: List[Dict[str, Any]] = []
+    total_ins = 0
+    total_dels = 0
+    wanted_norm = wanted_file.replace("\\", "/").strip()
+
+    for rel in all_paths:
+        b = base_map.get(rel)
+        s = slot_map.get(rel)
+        if b and s and b[0] == s[0]:
+            continue
+        if b is None and s is not None:
+            status = "added"
+            is_bin = s[2]
+        elif b is not None and s is None:
+            status = "deleted"
+            is_bin = b[2]
+        else:
+            status = "modified"
+            is_bin = bool((b and b[2]) or (s and s[2]))
+
+        b_bytes = (baseline_dir / rel).read_bytes() if (b is not None and (baseline_dir / rel).is_file()) else None
+        s_bytes = (slot_dir / rel).read_bytes() if (s is not None and (slot_dir / rel).is_file()) else None
+        ins, dels = _cp_line_stats(b_bytes, s_bytes, is_bin)
+        total_ins += ins
+        total_dels += dels
+
+        if wanted_norm and rel != wanted_norm:
+            continue
+
+        item: Dict[str, Any] = {
+            "path": rel,
+            "status": status,
+            "insertions": ins,
+            "deletions": dels,
+            "binary": is_bin,
+        }
+        if include_patch and not is_bin:
+            b_lines = b_bytes.decode("utf-8", errors="replace").splitlines() if b_bytes is not None else []
+            s_lines = s_bytes.decode("utf-8", errors="replace").splitlines() if s_bytes is not None else []
+            from_lbl = "/dev/null" if status == "added" else f"a/{rel}"
+            to_lbl = "/dev/null" if status == "deleted" else f"b/{rel}"
+            diff_text = "\n".join(difflib.unified_diff(b_lines, s_lines, fromfile=from_lbl, tofile=to_lbl, lineterm="", n=3))
+            if len(diff_text) > _CP_MAX_DIFF_CHARS:
+                diff_text = diff_text[:_CP_MAX_DIFF_CHARS] + "\n... (diff truncated)"
+            item["diff"] = diff_text
+        files.append(item)
+
+    return {
+        "file_count": len(files) if not wanted_norm else None,
+        "total_insertions": total_ins,
+        "total_deletions": total_dels,
+        "files": files,
+    }
+
+
+def _build_compare_slot_generator(
+    *,
+    slot: str,
+    proj: Dict[str, Any],
+    slot_chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model: str,
+    effort: str,
+    mode: str,
+    user_text: str,
+    attachments: List[Dict[str, Any]],
+    skill_blocks: List[Dict[str, str]],
+    enabled_tools: List[str],
+    codex_account_id: str,
+    run_id: str,
+    slot_run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    status_event: Callable[[str], str],
+    cfg: Dict[str, Any],
+) -> Generator[str, None, None]:
+    provider = _provider_for_model(model)
+    access_mode = "full" if mode == "sandbox" else "read"
+    noop_cp = lambda force=False: None
+    noop_save = lambda _c: None
+
+    if mode == "sandbox":
+        sandbox_note = (
+            f"Working directory (isolated sandbox copy): {proj['path']}\n"
+            "Make all file reads, edits, and commands inside this current working directory using relative paths."
+        )
+    else:
+        sandbox_note = ""
+
+    if provider == "codex":
+        raw_model_id = model.split(":", 1)[1].strip()
+        codex_prompt = f"{sandbox_note}\n\n{user_text}".strip() if sandbox_note else user_text
+        yield from _run_codex_app_server_turn(
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=codex_prompt,
+            attachments=attachments,
+            skill_blocks=skill_blocks,
+            codex_account_id=codex_account_id,
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+            save_chat_fn=noop_save,
+        )
+    elif provider == "kiro":
+        raw_model_id = model.split(":", 1)[1].strip()
+        kiro_prompt = f"{sandbox_note}\n\n{user_text}".strip() if sandbox_note else user_text
+        yield from _run_kiro_acp_turn(
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=kiro_prompt,
+            attachments=attachments,
+            skill_blocks=skill_blocks,
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+            save_chat_fn=noop_save,
+        )
+    elif provider == "pi":
+        pi_ref = model.split(":", 1)[1].strip()
+        pi_inst = _build_system_instruction(proj, slot_chat, skill_blocks)
+        if sandbox_note:
+            pi_inst = f"{pi_inst}\n\n{sandbox_note}"
+        yield from _run_pi_rpc_turn(
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model_ref=pi_ref,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=user_text,
+            attachments=attachments,
+            system_instruction=pi_inst,
+            auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+            auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    elif provider == "ollama":
+        ollama_id = model.split(":", 1)[1].strip()
+        sys_inst = _build_system_instruction(proj, slot_chat, skill_blocks)
+        if sandbox_note:
+            sys_inst = f"{sys_inst}\n\n{sandbox_note}"
+        history_copy = list(slot_chat.get("messages") or [])[:-1]
+        yield from _run_ollama_turn(
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model_id=ollama_id,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            sys_inst=sys_inst,
+            history_messages=history_copy,
+            enabled_tools=enabled_tools,
+            max_tool_loops=int(cfg.get("max_tool_loops") or 15),
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    elif provider == "live":
+        live_id = model.split(":", 1)[1].strip()
+        sys_inst = _build_system_instruction(proj, slot_chat, skill_blocks)
+        if sandbox_note:
+            sys_inst = f"{sys_inst}\n\n{sandbox_note}"
+        history_copy = list(slot_chat.get("messages") or [])[:-1]
+        yield from _run_live_turn(
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model_id=live_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            sys_inst=sys_inst,
+            history_messages=history_copy,
+            enabled_tools=enabled_tools,
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    else:
+        sys_inst = _build_system_instruction(proj, slot_chat, skill_blocks)
+        if sandbox_note:
+            sys_inst = f"{sys_inst}\n\n{sandbox_note}"
+        history_copy = list(slot_chat.get("messages") or [])[:-1]
+        yield from _run_gemini_turn(
+            proj=proj,
+            chat=slot_chat,
+            assistant_msg=assistant_msg,
+            model=model,
+            effort=effort,
+            access_mode=access_mode,
+            sys_inst=sys_inst,
+            history_messages=history_copy,
+            enabled_tools=enabled_tools,
+            max_loops=int(cfg.get("max_tool_loops") or 15),
+            run_id=f"{run_id}_{slot}",
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+
+
+@chat_bp.route("/api/chat/compare/stream", methods=["POST"])
+def api_chat_compare_stream():
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "")
+    compare_id = str(data.get("compare_id") or "").strip() or f"cmp_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    user_text = str(data.get("message") or "").strip()
+    model_a = str(data.get("model_a") or "").strip()
+    model_b = str(data.get("model_b") or "").strip()
+    mode = str(data.get("mode") or "read").strip().lower()
+    if mode not in ("read", "sandbox"):
+        mode = "read"
+    effort = str(data.get("effort") or "medium").strip().lower()
+    if effort not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
+        effort = "medium"
+    codex_account_id = str(data.get("codexAccountId") or "").strip()
+    attachments_in = data.get("attachments") or []
+    referenced_files = data.get("referenced_files") or []
+    referenced_skills = data.get("referenced_skills") or []
+
+    proj = _find_project(proj_name)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    if not model_a or not model_b:
+        return jsonify({"error": "Select both Model A and Model B."}), 400
+    if not user_text and not attachments_in and not referenced_files:
+        return jsonify({"error": "Message is empty."}), 400
+
+    cfg = _load_chat_config()
+    for lbl, mdl in (("Model A", model_a), ("Model B", model_b)):
+        prov = _provider_for_model(mdl)
+        if not cfg["enabled_providers"].get(prov, True):
+            return jsonify({"error": f"{lbl} provider ({prov.title()}) is disabled in Chat Providers settings."}), 400
+
+    arena_root = _arena_root(proj["name"], compare_id)
+    if not arena_root:
+        return jsonify({"error": "Invalid compare id."}), 400
+
+    with _COMPARE_LOCK:
+        _arena_cleanup_stale(proj["name"])
+        session = _COMPARE_SESSIONS.get(compare_id)
+        if session and session.get("project") != proj["name"]:
+            session = None
+        if session and session.get("mode") != mode and (session["slots"]["a"]["messages"] or session["slots"]["b"]["messages"]):
+            return jsonify({"error": "Start a New Round before switching between Read-Only and Sandbox modes."}), 409
+        if not session:
+            def _make_slot_chat(slot_name: str, mdl: str, cwd_path: str) -> Dict[str, Any]:
+                return {
+                    "id": f"{compare_id}_{slot_name}",
+                    "project": proj["name"],
+                    "title": f"Compare {slot_name.upper()}",
+                    "model": mdl,
+                    "effort": effort,
+                    "access_mode": "full" if mode == "sandbox" else "read",
+                    "enabled_tools": list(cfg["default_enabled_tools"]),
+                    "codex_thread_id": "",
+                    "pi_session_id": "",
+                    "kiro_session_id": "",
+                    "summary": "",
+                    "cwd": cwd_path,
+                    "messages": [],
+                }
+
+            session = {
+                "id": compare_id,
+                "project": proj["name"],
+                "mode": mode,
+                "arena_root": str(arena_root),
+                "slots": {
+                    "a": _make_slot_chat("a", model_a, str(arena_root / "a") if mode == "sandbox" else proj["path"]),
+                    "b": _make_slot_chat("b", model_b, str(arena_root / "b") if mode == "sandbox" else proj["path"]),
+                },
+            }
+            _COMPARE_SESSIONS[compare_id] = session
+
+    if mode == "sandbox":
+        try:
+            _arena_prepare_sandboxes(proj["name"], proj["path"], arena_root)
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    attachments: List[Dict[str, Any]] = []
+    for att in attachments_in:
+        if isinstance(att, dict) and att.get("type") in ("text", "image"):
+            if att.get("type") == "image" and not att.get("data") and att.get("path") and os.path.isfile(str(att["path"])):
+                try:
+                    raw_b = Path(str(att["path"])).read_bytes()
+                    attachments.append({**att, "data": base64.b64encode(raw_b).decode("ascii")})
+                    continue
+                except Exception:
+                    pass
+            attachments.append(att)
+
+    for rel in referenced_files[:15]:
+        fp = _resolve_safe_project_file(proj["path"], str(rel))
+        if fp:
+            built = _build_file_attachment(fp, display_name=f"@{rel}")
+            if built:
+                attachments.append(built)
+
+    all_skills = {s["name"].lower(): s for s in _load_skills()}
+    skill_blocks: List[Dict[str, str]] = []
+    for sk_name in referenced_skills[:6]:
+        sk = all_skills.get(str(sk_name).strip().lstrip("$").lower())
+        if sk:
+            skill_blocks.append({"name": sk["name"], "content": sk["content"]})
+
+    all_tools = list(cfg.get("default_enabled_tools") or [])
+    slot_tools = (
+        all_tools
+        if mode == "sandbox"
+        else [t for t in all_tools if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS]
+    )
+
+    run_id = f"cmpr_{uuid.uuid4().hex[:10]}"
+    cond = threading.Condition()
+    slot_cancels = {"a": threading.Event(), "b": threading.Event()}
+    compare_run_state: Dict[str, Any] = {
+        "run_id": run_id,
+        "compare_id": compare_id,
+        "project": proj["name"],
+        "cancels": slot_cancels,
+        "events": [],
+        "cond": cond,
+        "done": False,
+    }
+    with _ACTIVE_RUNS_LOCK:
+        _ACTIVE_COMPARE_RUNS[run_id] = compare_run_state
+
+    def _emit_compare(evt: str, payload: Dict[str, Any]) -> None:
+        chunk = _sse(evt, payload)
+        with cond:
+            compare_run_state["events"].append(chunk)
+            cond.notify_all()
+
+    def _run_slot(slot: str, mdl: str) -> None:
+        started = time.time()
+        cancel_ev = slot_cancels[slot]
+        slot_chat = session["slots"][slot]
+        prev_model = str(slot_chat.get("model") or "")
+        if prev_model and _provider_for_model(prev_model) != _provider_for_model(mdl):
+            slot_chat["codex_thread_id"] = ""
+            slot_chat["pi_session_id"] = ""
+            slot_chat["kiro_session_id"] = ""
+        slot_chat["model"] = mdl
+        slot_chat["effort"] = effort
+        slot_chat["access_mode"] = "full" if mode == "sandbox" else "read"
+
+        slot_cwd = str(arena_root / slot) if mode == "sandbox" else proj["path"]
+        slot_proj = {**proj, "path": slot_cwd}
+
+        user_msg = {
+            "id": f"cu_{slot}_{uuid.uuid4().hex[:8]}",
+            "role": "user",
+            "content": user_text,
+            "attachments": attachments,
+            "skills": [s["name"] for s in skill_blocks],
+            "created_at": _now_iso(),
+        }
+        assistant_msg: Dict[str, Any] = {
+            "id": f"ca_{slot}_{uuid.uuid4().hex[:8]}",
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [],
+            "segments": [],
+            "model": mdl,
+            "provider": _provider_for_model(mdl),
+            "effort": effort,
+            "created_at": _now_iso(),
+            "elapsed_ms": 0,
+            "in_progress": True,
+            "status_text": "Starting…",
+        }
+        slot_chat["messages"].append(user_msg)
+        slot_chat["messages"].append(assistant_msg)
+
+        slot_run_state: Dict[str, Any] = {
+            "run_id": f"{run_id}_{slot}",
+            "cancel": cancel_ev,
+            "approvals": {},
+            "allow_all": True,
+            "status_text": "Starting…",
+        }
+
+        def status_event(text: str) -> str:
+            assistant_msg["status_text"] = text
+            slot_run_state["status_text"] = text
+            return _sse("status", {"text": text})
+
+        try:
+            gen = _build_compare_slot_generator(
+                slot=slot,
+                proj=slot_proj,
+                slot_chat=slot_chat,
+                assistant_msg=assistant_msg,
+                model=mdl,
+                effort=effort,
+                mode=mode,
+                user_text=user_text,
+                attachments=attachments,
+                skill_blocks=skill_blocks,
+                enabled_tools=slot_tools,
+                codex_account_id=codex_account_id,
+                run_id=run_id,
+                slot_run_state=slot_run_state,
+                cancel_event=cancel_ev,
+                status_event=status_event,
+                cfg=cfg,
+            )
+            for raw_chunk in gen:
+                parsed = _parse_sse_chunk(raw_chunk)
+                if not parsed:
+                    continue
+                evt_name, evt_data = parsed
+                if evt_name == "status":
+                    _emit_compare("slot_status", {"slot": slot, "text": evt_data.get("text", "")})
+                elif evt_name == "token":
+                    _emit_compare("slot_token", {"slot": slot, "text": evt_data.get("text", "")})
+                elif evt_name == "tool_start":
+                    _emit_compare("slot_tool_start", {"slot": slot, "tool_call": evt_data})
+                elif evt_name == "tool_result":
+                    _emit_compare("slot_tool_result", {"slot": slot, "tool_call": evt_data})
+                elif evt_name == "error":
+                    raise RuntimeError(str(evt_data.get("message") or "Model error"))
+
+            assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            assistant_msg["finished_at"] = _now_iso()
+            assistant_msg.pop("in_progress", None)
+            assistant_msg.pop("status_text", None)
+            if cancel_ev.is_set():
+                assistant_msg["stopped"] = True
+            _finalize_open_tools(assistant_msg)
+
+            diff_summary = None
+            if mode == "sandbox":
+                try:
+                    diff_summary = _arena_compute_diff(arena_root / "_baseline", arena_root / slot, include_patch=False)
+                except Exception:
+                    diff_summary = None
+
+            _emit_compare("slot_done", {
+                "slot": slot,
+                "assistant": assistant_msg,
+                "elapsed_ms": assistant_msg["elapsed_ms"],
+                "stopped": cancel_ev.is_set(),
+                "diff": diff_summary,
+            })
+        except Exception as exc:
+            assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
+            assistant_msg["finished_at"] = _now_iso()
+            assistant_msg["error"] = str(exc)
+            assistant_msg.pop("in_progress", None)
+            assistant_msg.pop("status_text", None)
+            _finalize_open_tools(assistant_msg)
+            _emit_compare("slot_error", {
+                "slot": slot,
+                "message": str(exc),
+                "elapsed_ms": assistant_msg["elapsed_ms"],
+            })
+
+    def _arena_coordinator() -> None:
+        _emit_compare("compare_meta", {
+            "run_id": run_id,
+            "compare_id": compare_id,
+            "mode": mode,
+            "model_a": model_a,
+            "model_b": model_b,
+            "effort": effort,
+        })
+        t_a = threading.Thread(target=_run_slot, args=("a", model_a), daemon=True, name=f"arena-a-{run_id}")
+        t_b = threading.Thread(target=_run_slot, args=("b", model_b), daemon=True, name=f"arena-b-{run_id}")
+        t_a.start()
+        t_b.start()
+        t_a.join()
+        t_b.join()
+        _emit_compare("compare_done", {"run_id": run_id, "compare_id": compare_id})
+        with cond:
+            compare_run_state["done"] = True
+            cond.notify_all()
+        with _ACTIVE_RUNS_LOCK:
+            _ACTIVE_COMPARE_RUNS.pop(run_id, None)
+
+    threading.Thread(target=_arena_coordinator, daemon=True, name=f"arena-coord-{run_id}").start()
+
+    return Response(
+        stream_with_context(_subscribe_run(compare_run_state)),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@chat_bp.route("/api/chat/compare/stop", methods=["POST"])
+def api_chat_compare_stop():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "").strip()
+    slot = str(data.get("slot") or "").strip().lower()
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_COMPARE_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Compare run not active"}), 404
+        cancels = st.get("cancels") or {}
+        if slot in ("a", "b") and slot in cancels:
+            cancels[slot].set()
+        else:
+            for ev in cancels.values():
+                ev.set()
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/compare/<compare_id>/diff", methods=["GET"])
+def api_chat_compare_diff(compare_id: str):
+    proj_name = str(request.args.get("project") or "")
+    slot = str(request.args.get("slot") or "a").strip().lower()
+    wanted_file = str(request.args.get("file") or "")
+    if slot not in ("a", "b"):
+        return jsonify({"error": "Invalid slot"}), 400
+    proj = _find_project(proj_name)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    arena_root = _arena_root(proj["name"], compare_id)
+    if not arena_root or not (arena_root / "_baseline").is_dir() or not (arena_root / slot).is_dir():
+        return jsonify({"error": "Compare sandbox not found"}), 404
+    diff_data = _arena_compute_diff(arena_root / "_baseline", arena_root / slot, include_patch=True, wanted_file=wanted_file)
+    return jsonify({"compare_id": compare_id, "slot": slot, **diff_data})
+
+
+@chat_bp.route("/api/chat/compare/<compare_id>/apply", methods=["POST"])
+def api_chat_compare_apply(compare_id: str):
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "")
+    slot = str(data.get("slot") or "").strip().lower()
+    if slot not in ("a", "b"):
+        return jsonify({"error": "Invalid slot"}), 400
+    proj = _find_project(proj_name)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    arena_root = _arena_root(proj["name"], compare_id)
+    if not arena_root or not (arena_root / "_baseline").is_dir() or not (arena_root / slot).is_dir():
+        return jsonify({"error": "Compare sandbox not found"}), 404
+
+    baseline_dir = arena_root / "_baseline"
+    slot_dir = arena_root / slot
+    pre_apply_dir = arena_root / "_pre_apply"
+    ws_root = Path(proj["path"]).resolve()
+
+    diff_data = _arena_compute_diff(baseline_dir, slot_dir, include_patch=False)
+    changes = diff_data.get("files") or []
+    if not changes:
+        return jsonify({"ok": True, "applied": 0, "removed": 0, "files": []})
+
+    if pre_apply_dir.exists():
+        shutil.rmtree(pre_apply_dir, ignore_errors=True)
+    pre_apply_dir.mkdir(parents=True, exist_ok=True)
+    added_paths: List[str] = []
+    backed_up_paths: List[str] = []
+    applied_files: List[str] = []
+    removed_files: List[str] = []
+
+    for item in changes:
+        rel = str(item.get("path") or "").replace("\\", "/")
+        status = str(item.get("status") or "modified")
+        ws_file = (ws_root / rel).resolve()
+        try:
+            ws_file.relative_to(ws_root)
+        except ValueError:
+            continue
+
+        if ws_file.is_file():
+            bak_target = pre_apply_dir / "files" / rel
+            bak_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ws_file, bak_target)
+            backed_up_paths.append(rel)
+        else:
+            added_paths.append(rel)
+
+        if status == "deleted":
+            if ws_file.is_file():
+                ws_file.unlink()
+                removed_files.append(rel)
+        else:
+            src_file = slot_dir / rel
+            if src_file.is_file():
+                ws_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, ws_file)
+                applied_files.append(rel)
+        with _CP_LOCK:
+            _CP_STAT_CACHE.pop(str(ws_file), None)
+
+    _atomic_write_json(
+        pre_apply_dir / "_manifest.json",
+        {"slot": slot, "backed_up": backed_up_paths, "added": added_paths},
+        compact=True,
+    )
+    return jsonify({
+        "ok": True,
+        "slot": slot,
+        "applied": len(applied_files),
+        "removed": len(removed_files),
+        "files": applied_files + removed_files,
+        "can_undo": True,
+    })
+
+
+@chat_bp.route("/api/chat/compare/<compare_id>/undo-apply", methods=["POST"])
+def api_chat_compare_undo_apply(compare_id: str):
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "")
+    proj = _find_project(proj_name)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    arena_root = _arena_root(proj["name"], compare_id)
+    if not arena_root:
+        return jsonify({"error": "Compare sandbox not found"}), 404
+    pre_apply_dir = arena_root / "_pre_apply"
+    manifest = _read_json(pre_apply_dir / "_manifest.json")
+    if not isinstance(manifest, dict):
+        return jsonify({"error": "No applied compare changes to undo."}), 404
+
+    ws_root = Path(proj["path"]).resolve()
+    restored = 0
+    removed = 0
+    for rel in manifest.get("backed_up") or []:
+        src = pre_apply_dir / "files" / rel
+        dst = (ws_root / rel).resolve()
+        try:
+            dst.relative_to(ws_root)
+        except ValueError:
+            continue
+        if src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            restored += 1
+        with _CP_LOCK:
+            _CP_STAT_CACHE.pop(str(dst), None)
+
+    for rel in manifest.get("added") or []:
+        dst = (ws_root / rel).resolve()
+        try:
+            dst.relative_to(ws_root)
+        except ValueError:
+            continue
+        if dst.is_file():
+            dst.unlink()
+            removed += 1
+        with _CP_LOCK:
+            _CP_STAT_CACHE.pop(str(dst), None)
+
+    shutil.rmtree(pre_apply_dir, ignore_errors=True)
+    return jsonify({"ok": True, "restored": restored, "removed": removed})
+
+
+@chat_bp.route("/api/chat/compare/<compare_id>/cleanup", methods=["POST"])
+def api_chat_compare_cleanup(compare_id: str):
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "")
+    proj = _find_project(proj_name)
+    with _COMPARE_LOCK:
+        _COMPARE_SESSIONS.pop(compare_id, None)
+    if proj:
+        arena_root = _arena_root(proj["name"], compare_id)
+        if arena_root and arena_root.is_dir():
+            shutil.rmtree(arena_root, ignore_errors=True)
+    return jsonify({"ok": True})
+
+

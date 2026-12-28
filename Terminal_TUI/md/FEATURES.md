@@ -495,3 +495,8 @@ pm install before using dictation.
 - **Finished chat run notifications:** Track completed runs in the chat run panel and let users dismiss them independently from active runs. Queue agent status polls to keep run state updates coordinated and avoid overlapping polling requests.
 
 - **Recent run list clarity:** Keep at most one recent finished-run entry per project and chat, replacing older entries when that chat runs again. Mark the currently open chat with a dot in the run list.
+
+## Side-by-Side Model Compare (Arena)
+**Status:** ✅ Implemented
+**Description:** Toggle **Compare** (`#tchat-compare-toggle-btn`) in the Integrated Chat topbar to run any two models (Gemini, Codex, Pi, Kiro, Ollama, or Live) simultaneously on the same prompt and compare their live streaming responses, tool calls, speed, and code edits side-by-side. Supports **Read-Only** mode (parallel non-destructive inspection against the live workspace) and **Sandbox** mode (clones workspace files into two isolated sandboxes `A` and `B` so both models can edit files and run commands in parallel, then computes unified diffs and lets you inspect and **Apply A/B** to the real workspace with one-click **Undo Apply**). Includes model swap, shared effort setting, multi-turn follow-ups, per-pane winner voting, and `@file` / attachment support.
+**Implementation:** `chat_backend.py` (`/api/chat/compare/stream`, `/api/chat/compare/stop`, `/api/chat/compare/<compare_id>/diff`, `/api/chat/compare/<compare_id>/apply`, `/api/chat/compare/<compare_id>/undo-apply`, `/api/chat/compare/<compare_id>/cleanup`), `static/chat.js` (`initComparePanel()`, `sendComparePrompt()`, `openCompareDiffModal()`, `applyCompareWinner()`), `static/chat.css` (`.tcmp-*` split layout).

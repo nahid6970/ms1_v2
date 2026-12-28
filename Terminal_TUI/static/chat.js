@@ -113,6 +113,7 @@
         autoCollapsedOrchSteps: new Set(),
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
         mpTab: 'fav',
+        mpTarget: 'chat',       // 'chat' | 'compareA' | 'compareB'
         mpKbIndex: 0,
         mpVisibleItems: [],
         mpAnchor: null,
@@ -124,6 +125,7 @@
         editingDraft: null,
         planOptionSelections: new Map(),
         parsedPlanCache: new Map(),
+        compareOpen: false,
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -684,6 +686,7 @@
         state.trashOpen = false;
         state.trashChats = null;
         state.trashCount = 0;
+        onCompareProjectChanged(projName);
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
         if (br.aiStudio?.open) brRenderAiStudioDrawer();
@@ -2116,6 +2119,18 @@
     }
 
     function selectModelById(modelId) {
+        if (state.mpTarget === 'compareA') {
+            cmp.modelA = modelId;
+            try { localStorage.setItem('tui-chat-cmp-a', modelId); } catch (_) {}
+            renderCompareHeader();
+            return;
+        }
+        if (state.mpTarget === 'compareB') {
+            cmp.modelB = modelId;
+            try { localStorage.setItem('tui-chat-cmp-b', modelId); } catch (_) {}
+            renderCompareHeader();
+            return;
+        }
         state.selectedModel = modelId;
         try { localStorage.setItem('tui-chat-last-model', modelId); } catch (_) {}
         if (state.activeChat) {
@@ -2128,6 +2143,7 @@
     function closeDropdown() {
         state.openDropdown = null;
         state.mpAnchor = null;
+        state.mpTarget = 'chat';
         const dm = $('tchat-dropdown-menu');
         if (dm) { dm.classList.remove('show'); dm.innerHTML = ''; }
         const mp = $('tchat-model-picker-menu');
@@ -2282,11 +2298,12 @@
         }
     }
 
-    function openModelDropdown(anchor) {
-        if (state.openDropdown === 'model') { closeDropdown(); return; }
+    function openModelDropdown(anchor, target = 'chat') {
+        if (state.openDropdown === 'model' && state.mpTarget === target) { closeDropdown(); return; }
         suppressRendersBriefly(300); // pause renders during dropdown interaction
         closeDropdown();
         state.openDropdown = 'model';
+        state.mpTarget = target;
         state.mpAnchor = anchor;
         state.mpKbIndex = 0;
 
@@ -2516,7 +2533,9 @@
                 }
                 return;
             }
-            const current = state.activeChat?.model || state.selectedModel;
+            const current = state.mpTarget === 'compareA'
+                ? cmp.modelA
+                : (state.mpTarget === 'compareB' ? cmp.modelB : (state.activeChat?.model || state.selectedModel));
             filtered.forEach((m, idx) => {
                 const isCurrent = m.val === current;
                 const isFav = state.favModels.includes(m.val);
@@ -7748,6 +7767,7 @@
         $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
         initBrowserPanel();
         initRunningAgentsUI();
+        initComparePanel();
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -8252,7 +8272,7 @@
             const dm = $('tchat-dropdown-menu');
             const mp = $('tchat-model-picker-menu');
             if (dm?.contains(e.target) || mp?.contains(e.target)) return;
-            if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn')) return;
+            if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn, #tcmp-model-a-btn, #tcmp-model-b-btn')) return;
             closeDropdown();
         });
         document.addEventListener('visibilitychange', () => {
@@ -9963,6 +9983,895 @@
         canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
+
+    // ------------------------------------------------------------------
+    // Side-by-Side Model Compare / Arena Mode
+    // ------------------------------------------------------------------
+
+    const cmp = {
+        compareId: '',
+        mode: 'read', // 'read' | 'sandbox'
+        effort: 'medium',
+        modelA: (() => {
+            try { return localStorage.getItem('tui-chat-cmp-a') || ''; }
+            catch (_) { return ''; }
+        })(),
+        modelB: (() => {
+            try { return localStorage.getItem('tui-chat-cmp-b') || ''; }
+            catch (_) { return ''; }
+        })(),
+        running: false,
+        runId: null,
+        abortController: null,
+        winner: '', // 'a' | 'b' | ''
+        wins: (() => {
+            try { return JSON.parse(localStorage.getItem('tui-chat-cmp-wins') || '{"a":0,"b":0}'); }
+            catch (_) { return { a: 0, b: 0 }; }
+        })(),
+        appliedSlot: '',
+        canUndoApply: false,
+        referencedFiles: [],
+        attachments: [],
+        acItems: [],
+        acIndex: 0,
+        slots: {
+            a: { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null },
+            b: { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null },
+        },
+        timerId: null,
+        rafBySlot: { a: null, b: null },
+    };
+
+    const COMPARE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7.5" height="16" rx="1.8"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.8"/></svg>`;
+    const SWAP_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 4l4 4-4 4"/><path d="M3 8h18"/><path d="M7 20l-4-4 4-4"/><path d="M21 16H3"/></svg>`;
+    const STAR_WIN_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`;
+
+    function ensureCompareDefaultModels() {
+        const list = state.models || [];
+        if (!list.length) return;
+        const has = (id) => id && list.some(m => m.val === id);
+        if (!has(cmp.modelA)) {
+            const favs = getFavModelList();
+            cmp.modelA = (favs[0] || list[0])?.val || '';
+        }
+        if (!has(cmp.modelB) || cmp.modelB === cmp.modelA) {
+            const provA = providerForModelId(cmp.modelA);
+            const diffProvider = list.find(m => m.val !== cmp.modelA && providerForModelId(m.val) !== provA);
+            const diffModel = list.find(m => m.val !== cmp.modelA);
+            cmp.modelB = (diffProvider || diffModel || list[0])?.val || cmp.modelA;
+        }
+    }
+
+    function initComparePanel() {
+        const topActions = document.querySelector('.tchat-topbar-actions');
+        const mainCol = document.querySelector('.tchat-main');
+        const msgEl = $('tchat-messages');
+        if (!topActions || !mainCol || !msgEl || $('tchat-compare-view')) return;
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.id = 'tchat-compare-toggle-btn';
+        toggleBtn.className = 'tchat-icon-btn';
+        toggleBtn.title = 'Compare 2 models side-by-side';
+        toggleBtn.setAttribute('aria-label', 'Compare 2 models side-by-side');
+        toggleBtn.innerHTML = `${COMPARE_ICON_SVG}<span>Compare</span>`;
+        toggleBtn.addEventListener('click', () => toggleCompareMode());
+        const browserBtn = $('tchat-browser-toggle-btn');
+        topActions.insertBefore(toggleBtn, browserBtn || topActions.lastElementChild || null);
+
+        const view = document.createElement('div');
+        view.id = 'tchat-compare-view';
+        view.className = 'tcmp-view';
+        view.innerHTML = `
+            <div class="tcmp-toolbar" id="tcmp-toolbar"></div>
+            <div class="tcmp-grid">
+                <section class="tcmp-col" id="tcmp-col-a" data-slot="a">
+                    <div class="tcmp-col-head" id="tcmp-head-a"></div>
+                    <div class="tcmp-col-body" id="tcmp-body-a"></div>
+                </section>
+                <section class="tcmp-col" id="tcmp-col-b" data-slot="b">
+                    <div class="tcmp-col-head" id="tcmp-head-b"></div>
+                    <div class="tcmp-col-body" id="tcmp-body-b"></div>
+                </section>
+            </div>
+            <div class="tcmp-composer-wrap">
+                <div class="tcmp-composer">
+                    <div class="tchat-ac" id="tcmp-ac"></div>
+                    <div class="tchat-chips" id="tcmp-chips"></div>
+                    <textarea id="tcmp-input" rows="2" placeholder="Give a task to both models side-by-side… (Enter to send to both · @ to attach files)"></textarea>
+                    <div class="tcmp-composer-foot">
+                        <div class="tcmp-foot-left">
+                            <button type="button" class="tchat-icon-ctrl" id="tcmp-attach-btn" title="Attach image or file">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                            </button>
+                            <input type="file" id="tcmp-file-input" multiple hidden />
+                            <span class="tcmp-mode-hint" id="tcmp-mode-hint">Read-Only · Both inspect simultaneously</span>
+                        </div>
+                        <div class="tcmp-foot-right">
+                            <button type="button" class="tcmp-undo-apply-btn" id="tcmp-undo-apply-btn" hidden>Undo Apply</button>
+                            <button type="button" class="tchat-send-btn" id="tcmp-send-btn" title="Send to both models (Enter)">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        mainCol.insertBefore(view, msgEl);
+
+        $('tcmp-send-btn')?.addEventListener('click', () => {
+            if (cmp.running) stopCompareRun();
+            else sendComparePrompt();
+        });
+        $('tcmp-undo-apply-btn')?.addEventListener('click', undoCompareApply);
+        $('tcmp-attach-btn')?.addEventListener('click', () => $('tcmp-file-input')?.click());
+        $('tcmp-file-input')?.addEventListener('change', async (e) => {
+            for (const f of e.target.files || []) await uploadCompareFile(f);
+            e.target.value = '';
+        });
+
+        const input = $('tcmp-input');
+        if (input) {
+            input.addEventListener('input', () => {
+                input.style.height = 'auto';
+                input.style.height = Math.min(180, Math.max(42, input.scrollHeight)) + 'px';
+                updateCompareAC();
+            });
+            input.addEventListener('keydown', (e) => {
+                if (cmp.acItems.length && $('tcmp-ac')?.classList.contains('show')) {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); cmp.acIndex = (cmp.acIndex + 1) % cmp.acItems.length; renderCompareAC(); return; }
+                    if (e.key === 'ArrowUp') { e.preventDefault(); cmp.acIndex = (cmp.acIndex - 1 + cmp.acItems.length) % cmp.acItems.length; renderCompareAC(); return; }
+                    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyCompareAC(cmp.acIndex); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); $('tcmp-ac')?.classList.remove('show'); return; }
+                }
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                    e.preventDefault();
+                    if (!cmp.running) sendComparePrompt();
+                }
+            });
+            input.addEventListener('paste', async (e) => {
+                const items = e.clipboardData?.items || [];
+                for (const it of items) {
+                    if (it.kind === 'file') {
+                        const f = it.getAsFile();
+                        if (f) {
+                            e.preventDefault();
+                            await uploadCompareFile(f);
+                        }
+                    }
+                }
+            });
+        }
+
+        // Code copy & image preview delegation inside both compare panes
+        view.addEventListener('click', (e) => {
+            const copyBtn = e.target.closest('.tchat-code-copy');
+            if (copyBtn) {
+                const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
+                const code = pre?.querySelector('code');
+                const text = code ? code.textContent : (pre?.textContent || '');
+                navigator.clipboard?.writeText(text).then(() => {
+                    copyBtn.style.color = '#34d399';
+                    setTimeout(() => { copyBtn.style.color = ''; }, 1300);
+                }).catch(() => {});
+                return;
+            }
+            const img = e.target.closest('[data-preview-src]');
+            if (img) { openLightbox(img.dataset.previewSrc, img.alt); return; }
+            const chipBtn = e.target.closest('[data-cmp-prompt]');
+            if (chipBtn && input) {
+                input.value = chipBtn.dataset.cmpPrompt;
+                input.dispatchEvent(new Event('input'));
+                input.focus();
+            }
+        });
+    }
+
+    async function toggleCompareMode(force) {
+        const next = typeof force === 'boolean' ? force : !state.compareOpen;
+        state.compareOpen = next;
+        const mainCol = document.querySelector('.tchat-main');
+        mainCol?.classList.toggle('compare-mode', next);
+        $('tchat-compare-toggle-btn')?.classList.toggle('active', next);
+        if (next) {
+            await ensureBootstrapLoaded();
+            ensureCompareDefaultModels();
+            renderCompareAll();
+            setTimeout(() => $('tcmp-input')?.focus(), 40);
+        }
+    }
+
+    function onCompareProjectChanged(newProj) {
+        if (cmp.running) stopCompareRun();
+        cleanupCompareBackendSession();
+        cmp.compareId = '';
+        cmp.winner = '';
+        cmp.appliedSlot = '';
+        cmp.canUndoApply = false;
+        cmp.referencedFiles = [];
+        cmp.attachments = [];
+        cmp.slots.a = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
+        cmp.slots.b = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
+        if (state.compareOpen) renderCompareAll();
+    }
+
+    function cleanupCompareBackendSession() {
+        if (!cmp.compareId || !state.project) return;
+        const oldId = cmp.compareId;
+        const oldProj = state.project;
+        fetch(`/api/chat/compare/${encodeURIComponent(oldId)}/cleanup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project: oldProj }),
+        }).catch(() => {});
+    }
+
+    async function resetCompareRound() {
+        if (cmp.running) await stopCompareRun();
+        cleanupCompareBackendSession();
+        cmp.compareId = '';
+        cmp.winner = '';
+        cmp.appliedSlot = '';
+        cmp.canUndoApply = false;
+        cmp.slots.a = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
+        cmp.slots.b = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
+        renderCompareAll();
+    }
+
+    function renderCompareHeader() {
+        const tb = $('tcmp-toolbar');
+        if (!tb) return;
+        ensureCompareDefaultModels();
+        const hasTurns = cmp.slots.a.messages.length > 0 || cmp.slots.b.messages.length > 0;
+        const provA = providerForModelId(cmp.modelA);
+        const provB = providerForModelId(cmp.modelB);
+        tb.innerHTML = `
+            <div class="tcmp-pickers">
+                <button type="button" class="tcmp-model-btn" id="tcmp-model-a-btn" ${cmp.running ? 'disabled' : ''} title="${escHtml(cmp.modelA || 'Pick Model A')}">
+                    <span class="tcmp-slot-tag a">A</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provA)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(cmp.modelA))}</span>
+                </button>
+                <button type="button" class="tcmp-swap-btn" id="tcmp-swap-btn" ${cmp.running ? 'disabled' : ''} title="Swap Model A & Model B">${SWAP_ICON_SVG}</button>
+                <button type="button" class="tcmp-model-btn" id="tcmp-model-b-btn" ${cmp.running ? 'disabled' : ''} title="${escHtml(cmp.modelB || 'Pick Model B')}">
+                    <span class="tcmp-slot-tag b">B</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provB)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(cmp.modelB))}</span>
+                </button>
+            </div>
+            <div class="tcmp-controls">
+                <div class="tcmp-seg" title="${hasTurns ? 'Start a New Round to switch modes' : 'Compare mode'}">
+                    <button type="button" class="tcmp-seg-btn ${cmp.mode === 'read' ? 'active' : ''}" data-cmp-mode="read" ${hasTurns || cmp.running ? 'disabled' : ''}>Read-Only</button>
+                    <button type="button" class="tcmp-seg-btn ${cmp.mode === 'sandbox' ? 'active' : ''}" data-cmp-mode="sandbox" ${hasTurns || cmp.running ? 'disabled' : ''}>Sandbox</button>
+                </div>
+                <select class="tcmp-effort-sel" id="tcmp-effort-sel" ${cmp.running ? 'disabled' : ''} title="Reasoning effort">
+                    <option value="low" ${cmp.effort === 'low' ? 'selected' : ''}>Low</option>
+                    <option value="medium" ${cmp.effort === 'medium' ? 'selected' : ''}>Medium</option>
+                    <option value="high" ${cmp.effort === 'high' ? 'selected' : ''}>High</option>
+                    <option value="xhigh" ${cmp.effort === 'xhigh' ? 'selected' : ''}>XHigh</option>
+                </select>
+                <button type="button" class="tcmp-new-btn" id="tcmp-reset-btn" title="Clear turns and start a fresh comparison">New Round</button>
+            </div>
+        `;
+        tb.querySelector('#tcmp-model-a-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openModelDropdown(e.currentTarget, 'compareA');
+        });
+        tb.querySelector('#tcmp-model-b-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openModelDropdown(e.currentTarget, 'compareB');
+        });
+        tb.querySelector('#tcmp-swap-btn')?.addEventListener('click', () => {
+            const tmp = cmp.modelA;
+            cmp.modelA = cmp.modelB;
+            cmp.modelB = tmp;
+            try {
+                localStorage.setItem('tui-chat-cmp-a', cmp.modelA);
+                localStorage.setItem('tui-chat-cmp-b', cmp.modelB);
+            } catch (_) {}
+            renderCompareHeader();
+            renderCompareSlotHead('a');
+            renderCompareSlotHead('b');
+        });
+        tb.querySelectorAll('[data-cmp-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (hasTurns || cmp.running) return;
+                cmp.mode = btn.dataset.cmpMode;
+                renderCompareHeader();
+                syncCompareFooter();
+            });
+        });
+        tb.querySelector('#tcmp-effort-sel')?.addEventListener('change', (e) => {
+            cmp.effort = e.target.value;
+        });
+        tb.querySelector('#tcmp-reset-btn')?.addEventListener('click', resetCompareRound);
+        renderCompareSlotHead('a');
+        renderCompareSlotHead('b');
+    }
+
+    function renderCompareSlotHead(slot) {
+        const head = $(`tcmp-head-${slot}`);
+        const col = $(`tcmp-col-${slot}`);
+        if (!head || !col) return;
+        const slotState = cmp.slots[slot];
+        const model = slot === 'a' ? cmp.modelA : cmp.modelB;
+        const prov = providerForModelId(model);
+        const isWinner = cmp.winner === slot;
+        col.classList.toggle('winner', isWinner);
+        col.classList.toggle('running', slotState.status === 'running');
+
+        const elapsedTxt = slotState.status === 'running' && slotState.startedAtMs
+            ? formatLiveElapsed(Math.max(0, Date.now() - slotState.startedAtMs))
+            : (slotState.elapsedMs > 0 ? formatLiveElapsed(slotState.elapsedMs) : '');
+        const lastAssistant = [...slotState.messages].reverse().find(m => m.role === 'assistant');
+        const toolCount = (lastAssistant?.tool_calls || []).length;
+        const diff = slotState.diff;
+        const hasDiff = Boolean(cmp.mode === 'sandbox' && diff && Number(diff.file_count) > 0);
+        const stLabel = slotState.status === 'running'
+            ? 'Running…'
+            : (slotState.status === 'done'
+                ? 'Done'
+                : (slotState.status === 'error' ? 'Error' : (slotState.status === 'stopped' ? 'Stopped' : 'Ready')));
+
+        head.innerHTML = `
+            <span class="tcmp-slot-tag ${slot}">${slot.toUpperCase()}</span>
+            <span class="tcmp-col-ico">${providerIconHtml(prov)}</span>
+            <span class="tcmp-col-name" title="${escHtml(model)}">${escHtml(shortModelName(model))}</span>
+            <span class="tcmp-col-status ${escHtml(slotState.status)}">${escHtml(stLabel)}</span>
+            <span class="tcmp-col-elapsed" id="tcmp-elapsed-${slot}">${escHtml(elapsedTxt)}</span>
+            ${toolCount ? `<span class="tcmp-col-tools">${toolCount} tool${toolCount === 1 ? '' : 's'}</span>` : ''}
+            ${hasDiff ? `
+                <button type="button" class="tcmp-diff-pill" data-cmp-diff="${slot}" title="Inspect unified diff from ${slot.toUpperCase()}">
+                    ${diff.file_count}f <span class="tchat-cp-ins">+${diff.total_insertions}</span> <span class="tchat-cp-del">−${diff.total_deletions}</span>
+                </button>
+                <button type="button" class="tcmp-apply-btn ${cmp.appliedSlot === slot ? 'applied' : ''}" data-cmp-apply="${slot}" title="Apply ${slot.toUpperCase()}'s sandbox edits to workspace">
+                    ${cmp.appliedSlot === slot ? 'Applied ✓' : `Apply ${slot.toUpperCase()}`}
+                </button>` : ''}
+            ${slotState.status === 'running' ? `
+                <button type="button" class="tcmp-stop-slot-btn" data-cmp-stop="${slot}" title="Stop Model ${slot.toUpperCase()}">■</button>` : ''}
+            ${slotState.messages.length ? `
+                <button type="button" class="tcmp-win-btn ${isWinner ? 'active' : ''}" data-cmp-win="${slot}" title="Pick Model ${slot.toUpperCase()} as winner (${Number(cmp.wins[slot]) || 0} wins)">
+                    ${STAR_WIN_SVG}<span>${Number(cmp.wins[slot]) || 0}</span>
+                </button>` : ''}
+        `;
+        head.querySelector('[data-cmp-diff]')?.addEventListener('click', () => openCompareDiffModal(slot));
+        head.querySelector('[data-cmp-apply]')?.addEventListener('click', () => applyCompareWinner(slot));
+        head.querySelector('[data-cmp-stop]')?.addEventListener('click', () => stopCompareRun(slot));
+        head.querySelector('[data-cmp-win]')?.addEventListener('click', () => pickCompareWinner(slot));
+    }
+
+    function pickCompareWinner(slot) {
+        if (cmp.winner === slot) {
+            cmp.wins[slot] = Math.max(0, (Number(cmp.wins[slot]) || 1) - 1);
+            cmp.winner = '';
+        } else {
+            if (cmp.winner) cmp.wins[cmp.winner] = Math.max(0, (Number(cmp.wins[cmp.winner]) || 1) - 1);
+            cmp.winner = slot;
+            cmp.wins[slot] = (Number(cmp.wins[slot]) || 0) + 1;
+            showChatToast(`Picked Model ${slot.toUpperCase()} (${shortModelName(slot === 'a' ? cmp.modelA : cmp.modelB)}) as winner!`);
+        }
+        try { localStorage.setItem('tui-chat-cmp-wins', JSON.stringify(cmp.wins)); } catch (_) {}
+        renderCompareSlotHead('a');
+        renderCompareSlotHead('b');
+    }
+
+    function renderCompareSlotBody(slot, scrollBottom = true) {
+        const body = $(`tcmp-body-${slot}`);
+        if (!body) return;
+        const slotState = cmp.slots[slot];
+        const msgs = slotState.messages || [];
+        if (!msgs.length) {
+            const starters = slot === 'a'
+                ? ['Explain the architecture and key entry points of this project', 'Review recent files for potential bugs or edge cases', 'Suggest 3 high-impact performance or UX improvements']
+                : ['Write a quick summary of what the main modules do', 'Find any error-handling gaps or race conditions', 'Propose a clean refactor for the most complex file'];
+            body.innerHTML = `
+                <div class="tcmp-empty">
+                    <div class="tcmp-empty-badge">Model ${slot.toUpperCase()}</div>
+                    <p>Send any prompt below to run both models simultaneously and compare speed, tool usage, and output quality.</p>
+                    <div class="tcmp-starters">
+                        ${starters.map(s => `<button type="button" class="tcmp-starter-chip" data-cmp-prompt="${escHtml(s)}">${escHtml(s)}</button>`).join('')}
+                    </div>
+                </div>`;
+            return;
+        }
+
+        const openToolIds = new Set();
+        body.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+            if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
+        });
+        const nearBottom = (body.scrollHeight - body.scrollTop - body.clientHeight) < 120;
+
+        body.innerHTML = msgs.map(m => {
+            if (m.role === 'user') {
+                const chipParts = [];
+                (m.attachments || []).forEach(a => {
+                    if (a.type === 'image' && imageSrcFromAtt(a)) {
+                        const src = imageSrcFromAtt(a);
+                        chipParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" />`);
+                    } else {
+                        chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                    }
+                });
+                return `
+                    <div class="tcmp-turn-user">
+                        ${chipParts.length ? `<div class="tchat-chips" style="justify-content:flex-end;">${chipParts.join('')}</div>` : ''}
+                        ${m.content ? `<div class="tcmp-user-bubble">${escHtml(m.content)}</div>` : ''}
+                    </div>`;
+            }
+            const isMsgRunning = Boolean(slotState.status === 'running' && m.in_progress);
+            const innerHtml = renderAssistantBodyHtml(m, isMsgRunning);
+            const statusHtml = isMsgRunning && m.status_text ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>` : '';
+            const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
+            return `
+                <div class="tcmp-turn-assistant">
+                    <div class="tchat-msg-bubble tchat-timeline">${innerHtml}${statusHtml}${errHtml}</div>
+                </div>`;
+        }).join('');
+
+        if (openToolIds.size) {
+            body.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                if (openToolIds.has(d.dataset.tcId)) d.open = true;
+            });
+        }
+        if (scrollBottom && nearBottom) {
+            body.scrollTop = body.scrollHeight;
+        }
+    }
+
+    function scheduleCompareSlotRender(slot) {
+        if (cmp.rafBySlot[slot]) return;
+        cmp.rafBySlot[slot] = requestAnimationFrame(() => {
+            cmp.rafBySlot[slot] = null;
+            renderCompareSlotBody(slot, true);
+            renderCompareSlotHead(slot);
+        });
+    }
+
+    function syncCompareFooter() {
+        const hint = $('tcmp-mode-hint');
+        if (hint) {
+            hint.textContent = cmp.mode === 'sandbox'
+                ? 'Sandbox · Isolated copies for A & B (real edits + diff)'
+                : 'Read-Only · Both inspect live workspace simultaneously';
+        }
+        const sendBtn = $('tcmp-send-btn');
+        if (sendBtn) {
+            sendBtn.classList.toggle('stop', cmp.running);
+            sendBtn.title = cmp.running ? 'Stop both models' : 'Send to both models (Enter)';
+            sendBtn.innerHTML = cmp.running
+                ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+                : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+        }
+        const undoBtn = $('tcmp-undo-apply-btn');
+        if (undoBtn) undoBtn.hidden = !cmp.canUndoApply;
+    }
+
+    function renderCompareChips() {
+        const el = $('tcmp-chips');
+        if (!el) return;
+        const parts = [];
+        cmp.referencedFiles.forEach((f, i) => {
+            parts.push(`<span class="tchat-chip file">@${escHtml(f)} <button type="button" data-cmp-rm-f="${i}">×</button></span>`);
+        });
+        cmp.attachments.forEach((a, i) => {
+            parts.push(`<span class="tchat-chip">${escHtml(a.name || 'file')} <button type="button" data-cmp-rm-a="${i}">×</button></span>`);
+        });
+        el.innerHTML = parts.join('');
+        el.querySelectorAll('[data-cmp-rm-f]').forEach(b => b.onclick = () => { cmp.referencedFiles.splice(Number(b.dataset.cmpRmF), 1); renderCompareChips(); });
+        el.querySelectorAll('[data-cmp-rm-a]').forEach(b => b.onclick = () => { cmp.attachments.splice(Number(b.dataset.cmpRmA), 1); renderCompareChips(); });
+    }
+
+    function renderCompareAll() {
+        renderCompareHeader();
+        renderCompareSlotBody('a', true);
+        renderCompareSlotBody('b', true);
+        renderCompareChips();
+        syncCompareFooter();
+    }
+
+    function ensureCompareTimer() {
+        if (cmp.timerId) return;
+        cmp.timerId = setInterval(() => {
+            if (!cmp.running) {
+                clearInterval(cmp.timerId);
+                cmp.timerId = null;
+                return;
+            }
+            for (const s of ['a', 'b']) {
+                const slotState = cmp.slots[s];
+                if (slotState.status === 'running' && slotState.startedAtMs) {
+                    const el = $(`tcmp-elapsed-${s}`);
+                    if (el) el.textContent = formatLiveElapsed(Math.max(0, Date.now() - slotState.startedAtMs));
+                }
+            }
+        }, 100);
+    }
+
+    async function uploadCompareFile(file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+            const res = await fetch('/api/chat/uploads', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!res.ok || !data.attachment) throw new Error(data.error || 'Upload failed');
+            cmp.attachments.push(data.attachment);
+            renderCompareChips();
+        } catch (err) {
+            showChatToast(err.message || 'Upload failed');
+        }
+    }
+
+    let cmpAcTimer = null;
+    function updateCompareAC() {
+        const input = $('tcmp-input');
+        const ac = $('tcmp-ac');
+        if (!input || !ac || !state.project) return;
+        const pos = input.selectionStart || 0;
+        const before = input.value.slice(0, pos);
+        const match = before.match(/(?:^|\s)@([^\s]*)$/);
+        if (!match) { ac.classList.remove('show'); cmp.acItems = []; return; }
+        const query = match[1] || '';
+        const start = pos - 1 - query.length;
+        clearTimeout(cmpAcTimer);
+        cmpAcTimer = setTimeout(async () => {
+            try {
+                const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/files?q=${encodeURIComponent(query)}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                cmp.acItems = (data.files || []).slice(0, 14).map(f => ({ label: f.path, value: f.path, start, end: pos }));
+                cmp.acIndex = 0;
+                renderCompareAC();
+            } catch (_) {}
+        }, 90);
+    }
+
+    function renderCompareAC() {
+        const ac = $('tcmp-ac');
+        if (!ac) return;
+        if (!cmp.acItems.length) { ac.classList.remove('show'); return; }
+        ac.innerHTML = cmp.acItems.map((it, i) => `
+            <div class="tchat-ac-item ${i === cmp.acIndex ? 'active' : ''}" data-cmp-ac-idx="${i}">
+                <span>${escHtml(it.label)}</span>
+            </div>`).join('');
+        ac.classList.add('show');
+        ac.querySelectorAll('[data-cmp-ac-idx]').forEach(el => {
+            el.onmousedown = (e) => { e.preventDefault(); applyCompareAC(Number(el.dataset.cmpAcIdx)); };
+        });
+    }
+
+    function applyCompareAC(idx) {
+        const item = cmp.acItems[idx];
+        const input = $('tcmp-input');
+        const ac = $('tcmp-ac');
+        if (!item || !input) return;
+        if (!cmp.referencedFiles.includes(item.value)) cmp.referencedFiles.push(item.value);
+        input.value = input.value.slice(0, item.start) + input.value.slice(item.end);
+        input.selectionStart = input.selectionEnd = item.start;
+        ac?.classList.remove('show');
+        cmp.acItems = [];
+        renderCompareChips();
+        input.focus();
+    }
+
+    async function sendComparePrompt() {
+        if (!state.project || cmp.running) return;
+        ensureCompareDefaultModels();
+        const input = $('tcmp-input');
+        const text = (input?.value || '').trim();
+        if (!text && !cmp.attachments.length && !cmp.referencedFiles.length) return;
+        if (!cmp.modelA || !cmp.modelB) {
+            showChatToast('Select both Model A and Model B first');
+            return;
+        }
+
+        if (!cmp.compareId) cmp.compareId = `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+        const attsToSend = [...cmp.attachments];
+        const filesToSend = [...cmp.referencedFiles];
+        const userChips = [
+            ...attsToSend.map(a => ({ name: a.name, type: a.type, url: a.url })),
+            ...filesToSend.map(f => ({ name: `@${f}`, type: 'text' })),
+        ];
+
+        const nowMs = Date.now();
+        for (const s of ['a', 'b']) {
+            const slotState = cmp.slots[s];
+            slotState.status = 'running';
+            slotState.statusText = cmp.mode === 'sandbox' ? 'Preparing sandbox…' : 'Starting…';
+            slotState.startedAtMs = nowMs;
+            slotState.elapsedMs = 0;
+            slotState.messages.push({ id: `cu_${s}_${nowMs}`, role: 'user', content: text, attachments: userChips });
+            slotState.messages.push({
+                id: `ca_${s}_${nowMs}`,
+                role: 'assistant',
+                content: '',
+                tool_calls: [],
+                segments: [],
+                in_progress: true,
+                status_text: slotState.statusText,
+            });
+        }
+
+        if (input) {
+            input.value = '';
+            input.style.height = 'auto';
+        }
+        cmp.attachments = [];
+        cmp.referencedFiles = [];
+        cmp.running = true;
+        cmp.abortController = new AbortController();
+        ensureCompareTimer();
+        renderCompareAll();
+
+        try {
+            const resp = await fetch('/api/chat/compare/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: cmp.abortController.signal,
+                body: JSON.stringify({
+                    project: state.project,
+                    compare_id: cmp.compareId,
+                    message: text,
+                    model_a: cmp.modelA,
+                    model_b: cmp.modelB,
+                    mode: cmp.mode,
+                    effort: cmp.effort,
+                    codexAccountId: getSelectedCodexAccount(),
+                    attachments: attsToSend,
+                    referenced_files: filesToSend,
+                }),
+            });
+            if (!resp.ok || !resp.body) {
+                const errData = await resp.json().catch(() => ({}));
+                throw new Error(errData.error || `HTTP ${resp.status}`);
+            }
+
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const parts = buf.split('\n\n');
+                buf = parts.pop() || '';
+                for (const block of parts) {
+                    const lines = block.split('\n');
+                    let evt = 'message';
+                    let dataStr = '';
+                    for (const ln of lines) {
+                        if (ln.startsWith('event:')) evt = ln.slice(6).trim();
+                        else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                    }
+                    if (!dataStr) continue;
+                    let data;
+                    try { data = JSON.parse(dataStr); } catch (_) { continue; }
+                    handleCompareStreamEvent(evt, data);
+                }
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                for (const s of ['a', 'b']) {
+                    const slotState = cmp.slots[s];
+                    if (slotState.status === 'running') {
+                        slotState.status = 'error';
+                        const msg = slotState.messages[slotState.messages.length - 1];
+                        if (msg && msg.role === 'assistant') {
+                            msg.in_progress = false;
+                            msg.error = err.message || String(err);
+                        }
+                    }
+                }
+                showChatToast(err.message || 'Compare failed');
+            }
+        } finally {
+            cmp.running = false;
+            for (const s of ['a', 'b']) {
+                const slotState = cmp.slots[s];
+                if (slotState.status === 'running') slotState.status = 'stopped';
+                const last = slotState.messages[slotState.messages.length - 1];
+                if (last && last.role === 'assistant' && last.in_progress) last.in_progress = false;
+            }
+            renderCompareAll();
+        }
+    }
+
+    function handleCompareStreamEvent(evt, data) {
+        if (evt === 'compare_meta') {
+            cmp.runId = data.run_id || cmp.runId;
+            cmp.compareId = data.compare_id || cmp.compareId;
+            return;
+        }
+        const slot = data?.slot;
+        if (slot !== 'a' && slot !== 'b') return;
+        const slotState = cmp.slots[slot];
+        const live = slotState.messages[slotState.messages.length - 1];
+        if (!live || live.role !== 'assistant') return;
+
+        if (evt === 'slot_status') {
+            live.status_text = data.text || '';
+            slotState.statusText = live.status_text;
+            scheduleCompareSlotRender(slot);
+        } else if (evt === 'slot_token') {
+            const txt = data.text || '';
+            live.status_text = '';
+            live.content += txt;
+            ensureSegText(live, txt);
+            scheduleCompareSlotRender(slot);
+        } else if (evt === 'slot_tool_start' || evt === 'slot_tool_result') {
+            const tc = data.tool_call;
+            if (tc) {
+                const idx = live.tool_calls.findIndex(t => t.id === tc.id);
+                if (idx >= 0) live.tool_calls[idx] = tc;
+                else live.tool_calls.push(tc);
+                ensureSegTool(live, tc.id);
+            }
+            scheduleCompareSlotRender(slot);
+        } else if (evt === 'slot_done') {
+            live.in_progress = false;
+            if (data.assistant) Object.assign(live, data.assistant);
+            slotState.elapsedMs = Number(data.elapsed_ms) || (slotState.startedAtMs ? Date.now() - slotState.startedAtMs : 0);
+            slotState.status = data.stopped ? 'stopped' : 'done';
+            if (data.diff) slotState.diff = data.diff;
+            renderCompareSlotBody(slot, true);
+            renderCompareSlotHead(slot);
+        } else if (evt === 'slot_error') {
+            live.in_progress = false;
+            live.error = data.message || 'Model error';
+            slotState.elapsedMs = Number(data.elapsed_ms) || (slotState.startedAtMs ? Date.now() - slotState.startedAtMs : 0);
+            slotState.status = 'error';
+            renderCompareSlotBody(slot, true);
+            renderCompareSlotHead(slot);
+        }
+    }
+
+    async function stopCompareRun(onlySlot = '') {
+        if (!cmp.runId) {
+            try { cmp.abortController?.abort(); } catch (_) {}
+            return;
+        }
+        try {
+            await fetch('/api/chat/compare/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: cmp.runId, slot: onlySlot }),
+            });
+        } catch (_) {}
+        if (!onlySlot) {
+            try { cmp.abortController?.abort(); } catch (_) {}
+        }
+    }
+
+    async function openCompareDiffModal(slot) {
+        if (!cmp.compareId || !state.project) return;
+        let modal = $('tchat-cp-diff-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-cp-diff-modal';
+            modal.className = 'tchat-cp-modal';
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('show'); });
+            document.body.appendChild(modal);
+        }
+        modal.innerHTML = `<div class="tchat-cp-dialog"><div class="tchat-cp-modal-head"><div class="tchat-cp-modal-title">Loading Model ${slot.toUpperCase()} diff…</div><button type="button" class="tbr-icon-btn" id="tchat-cp-close">×</button></div></div>`;
+        modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+        modal.classList.add('show');
+
+        try {
+            const res = await fetch(
+                `/api/chat/compare/${encodeURIComponent(cmp.compareId)}/diff?project=${encodeURIComponent(state.project)}&slot=${encodeURIComponent(slot)}`,
+                { cache: 'no-store' }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not load compare diff');
+
+            let selectedIdx = 0;
+            const paint = () => {
+                const files = data.files || [];
+                const active = files[selectedIdx] || null;
+                const modelLabel = shortModelName(slot === 'a' ? cmp.modelA : cmp.modelB);
+                modal.innerHTML = `
+                    <div class="tchat-cp-dialog">
+                        <div class="tchat-cp-modal-head">
+                            <div class="tchat-cp-modal-title">
+                                <span>Model ${slot.toUpperCase()} (${escHtml(modelLabel)}) · ${files.length} file${files.length === 1 ? '' : 's'}</span>
+                                <span class="tchat-cp-ins">+${Number(data.total_insertions) || 0}</span>
+                                <span class="tchat-cp-del">−${Number(data.total_deletions) || 0}</span>
+                            </div>
+                            <div class="tchat-cp-actions">
+                                <button type="button" class="tchat-cp-btn redo" id="tcmp-modal-apply-btn">Apply ${slot.toUpperCase()} to Workspace</button>
+                                <button type="button" class="tbr-icon-btn" id="tchat-cp-close" aria-label="Close">×</button>
+                            </div>
+                        </div>
+                        <div class="tchat-cp-modal-body">
+                            <div class="tchat-cp-filelist">
+                                ${files.map((f, i) => {
+                                    const badge = f.status === 'added' ? 'A' : (f.status === 'deleted' ? 'D' : 'M');
+                                    return `
+                                        <button type="button" class="tchat-cp-file ${i === selectedIdx ? 'active' : ''}" data-cp-fidx="${i}" title="${escHtml(f.path)}">
+                                            <span class="tchat-cp-status ${escHtml(f.status)}">${badge}</span>
+                                            <span class="tchat-cp-fpath">${escHtml(f.path)}</span>
+                                            <span class="tchat-cp-fstats">
+                                                ${f.insertions ? `<span class="tchat-cp-ins">+${f.insertions}</span>` : ''}
+                                                ${f.deletions ? `<span class="tchat-cp-del">−${f.deletions}</span>` : ''}
+                                            </span>
+                                        </button>`;
+                                }).join('')}
+                            </div>
+                            <div class="tchat-cp-diffview">
+                                ${active ? `
+                                    <div class="tchat-cp-diffhead"><span>${escHtml(active.path)}</span></div>
+                                    <div class="tchat-cp-diffcode">${renderUnifiedDiffLines(active.diff, active.binary, active.status)}</div>
+                                ` : '<div class="tchat-dline meta" style="padding:16px;">No files changed.</div>'}
+                            </div>
+                        </div>
+                    </div>`;
+                modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+                modal.querySelectorAll('[data-cp-fidx]').forEach(btn => {
+                    btn.onclick = () => { selectedIdx = Number(btn.dataset.cpFidx); paint(); };
+                });
+                modal.querySelector('#tcmp-modal-apply-btn')?.addEventListener('click', async () => {
+                    modal.classList.remove('show');
+                    await applyCompareWinner(slot);
+                });
+            };
+            paint();
+        } catch (err) {
+            modal.innerHTML = `<div class="tchat-cp-dialog" style="height:auto;max-width:440px;padding:18px;"><div style="color:#fca5a5;margin-bottom:12px;">${escHtml(err.message || 'Could not load diff')}</div><button type="button" class="tchat-cp-btn" id="tchat-cp-close">Close</button></div>`;
+            modal.querySelector('#tchat-cp-close').onclick = () => modal.classList.remove('show');
+        }
+    }
+
+    async function applyCompareWinner(slot) {
+        if (!cmp.compareId || !state.project) return;
+        const diff = cmp.slots[slot]?.diff;
+        const count = Number(diff?.file_count || 0);
+        const modelName = shortModelName(slot === 'a' ? cmp.modelA : cmp.modelB);
+        const ok = await showConfirmDialog(
+            `Apply Model ${slot.toUpperCase()} Changes`,
+            `Apply ${count} file change${count === 1 ? '' : 's'} from Model ${slot.toUpperCase()} (${modelName}) into your live "${state.project}" workspace? You can undo this afterward.`,
+            `Apply ${slot.toUpperCase()}`,
+            'Cancel'
+        );
+        if (!ok) return;
+        try {
+            const res = await fetch(`/api/chat/compare/${encodeURIComponent(cmp.compareId)}/apply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project: state.project, slot }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not apply changes');
+            cmp.appliedSlot = slot;
+            cmp.canUndoApply = Boolean(data.can_undo);
+            renderCompareSlotHead('a');
+            renderCompareSlotHead('b');
+            syncCompareFooter();
+            showChatToast(`Applied ${(data.applied || 0) + (data.removed || 0)} file(s) from Model ${slot.toUpperCase()}`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not apply changes');
+        }
+    }
+
+    async function undoCompareApply() {
+        if (!cmp.compareId || !state.project) return;
+        try {
+            const res = await fetch(`/api/chat/compare/${encodeURIComponent(cmp.compareId)}/undo-apply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project: state.project }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not undo apply');
+            cmp.appliedSlot = '';
+            cmp.canUndoApply = false;
+            renderCompareSlotHead('a');
+            renderCompareSlotHead('b');
+            syncCompareFooter();
+            showChatToast(`Reverted applied changes (${data.restored || 0} restored, ${data.removed || 0} removed)`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not undo apply');
+        }
+    }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', bindEvents);
