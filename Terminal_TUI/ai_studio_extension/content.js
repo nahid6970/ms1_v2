@@ -53,7 +53,7 @@
   };
 
   const cm = {
-    subTab: 'prep', // 'prep' | 'merge'
+    subTab: 'prep', // 'prep' | 'merge' | 'run'
     files: [],
     fileSizes: {},
     selected: new Set(),
@@ -78,6 +78,10 @@
     previewBlocks: null,
     applyResults: null,
     applying: false,
+    runCommand: '',
+    runShell: 'powershell',
+    runRunning: false,
+    runResult: null,
   };
 
   function escHtml(str) {
@@ -877,6 +881,60 @@
     );
   }
 
+  function cmFormatMergeErrors(results) {
+    const failed = (results || []).filter((r) => r.status !== 'ok');
+    if (!failed.length) return '';
+    const lines = [
+      `Some patches failed to apply in project "${st.project}". Please return corrected ${CM_FILE} / ${CM_MODE} / ${CM_END} blocks ONLY for the failed file(s):`,
+      '',
+    ];
+    for (const r of failed) {
+      lines.push(`### ${r.file} — ${r.message || 'error'}`);
+      if (r.detail?.anchor_text) {
+        lines.push('Failed anchor snippet:', '```', r.detail.anchor_text, '```');
+      }
+      if (r.detail?.closest_match?.context_snippet) {
+        lines.push(
+          `Closest match in current file (near line ${r.detail.closest_match.line_number}):`,
+          '```',
+          r.detail.closest_match.context_snippet,
+          '```'
+        );
+      }
+      lines.push('');
+    }
+    return lines.join('\n').trim();
+  }
+
+  async function cmRunCommand() {
+    if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
+    const cmd = cm.runCommand.trim();
+    if (!cmd) { setStatus('Enter a command to run', 'err'); return; }
+    cm.runRunning = true;
+    cm.runResult = null;
+    render();
+    try {
+      const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
+        command: cmd,
+        shell: cm.runShell || 'powershell',
+        timeout: 60,
+      });
+      cm.runResult = data;
+      setStatus(
+        data.timed_out
+          ? `Timed out (${data.duration_ms || 0}ms)`
+          : `exit=${data.exit_code} · ${data.duration_ms || 0}ms`,
+        data.ok ? 'ok' : 'err'
+      );
+    } catch (err) {
+      cm.runResult = { ok: false, exit_code: -1, duration_ms: 0, stdout: '', stderr: err.message || 'Command failed', formatted_output: err.message || 'Command failed' };
+      setStatus(err.message || 'Command failed', 'err');
+    } finally {
+      cm.runRunning = false;
+      render();
+    }
+  }
+
   async function cmApplyMerge() {
     if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
     if (!cm.responseText.trim()) { setStatus('Grab or paste an AI response first', 'err'); return; }
@@ -1191,7 +1249,7 @@
     .proj-dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
     .proj-dd-chk { color: #34d399; font-size: 11px; flex-shrink: 0; }
     .seg {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px;
       padding: 2px; border-radius: 7px; background: #090d14;
       border: 1px solid rgba(148,163,184,.18);
     }
@@ -1200,6 +1258,50 @@
       background: transparent; color: #94a3b8; font-size: 11px; font-weight: 600; cursor: pointer;
     }
     .seg-btn.active { background: rgba(56,189,248,.18); color: #bae6fd; }
+    .md-pill {
+      height: 27px; padding: 0 9px; border-radius: 6px;
+      border: 1px solid rgba(148,163,184,.26); background: #090d14;
+      color: #94a3b8; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+      cursor: pointer; flex-shrink: 0; user-select: none;
+      transition: background .12s ease, border-color .12s ease, color .12s ease;
+    }
+    .md-pill:hover { border-color: rgba(56,189,248,.5); color: #e2e8f0; }
+    .md-pill.active {
+      border-color: rgba(52,211,153,.65);
+      background: rgba(16,185,129,.2);
+      color: #a7f3d0;
+      box-shadow: inset 0 0 0 1px rgba(52,211,153,.2);
+    }
+    .cm-err-pre {
+      width: 100%; margin: 3px 0 0; padding: 5px 6px;
+      border-radius: 4px; background: rgba(5,8,14,.85);
+      border: 1px solid rgba(248,113,113,.22);
+      color: #e2e8f0; font-family: Consolas, monospace; font-size: 9.5px;
+      line-height: 1.35; overflow-x: auto; max-height: 95px;
+      white-space: pre; box-sizing: border-box;
+    }
+    .cm-err-det { width: 100%; }
+    .cm-err-det summary {
+      cursor: pointer; color: #94a3b8; font-size: 9.5px; user-select: none;
+    }
+    .cm-err-det summary:hover { color: #e2e8f0; }
+    .cm-run-meta {
+      display: flex; align-items: center; gap: 6px; font-size: 10.5px;
+    }
+    .cm-run-badge {
+      padding: 1px 6px; border-radius: 999px; font-weight: 700; font-size: 9.5px;
+      font-family: Consolas, monospace;
+    }
+    .cm-run-badge.ok { color: #6ee7b7; background: rgba(16,185,129,.16); border: 1px solid rgba(52,211,153,.35); }
+    .cm-run-badge.err { color: #fca5a5; background: rgba(239,68,68,.16); border: 1px solid rgba(248,113,113,.4); }
+    .cm-run-out {
+      margin: 0; padding: 6px 8px; border-radius: 7px;
+      background: #06090f; border: 1px solid rgba(148,163,184,.2);
+      color: #e2e8f0; font-family: Consolas, monospace; font-size: 10.5px;
+      line-height: 1.35; max-height: 170px; overflow: auto;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .cm-run-out.stderr { border-color: rgba(248,113,113,.3); color: #fecaca; }
     .btns { display: flex; flex-wrap: wrap; gap: 5px; }
     .btn {
       height: 25px; padding: 0 8px; border-radius: 6px;
@@ -1445,6 +1547,7 @@
         <div class="seg">
           <button type="button" class="seg-btn active" data-cm-sub="prep">Prep</button>
           <button type="button" class="seg-btn" data-cm-sub="merge">Merge</button>
+          <button type="button" class="seg-btn" data-cm-sub="run">Run</button>
         </div>
         <div class="row">
           <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" />
@@ -1469,15 +1572,49 @@
             </button>
             ${modelDdHtml}
           </div>
-          <label class="chk-lbl" title="Read project .md docs for better suggestions">
-            <input type="checkbox" id="cm-inc-md" ${cm.includeMd ? 'checked' : ''} />MD
-          </label>
+          <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">MD</button>
           <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''}>${cm.suggesting ? 'Picking…' : '✨ Suggest'}</button>
         </div>
         <div class="btns">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
           <button type="button" class="btn" id="cm-copy-btn" ${cm.building ? 'disabled' : ''}>Copy Prompt</button>
         </div>`;
+    }
+
+    if (cm.subTab === 'run') {
+      const rr = cm.runResult;
+      const outHtml = rr ? `
+        <div class="cm-run-meta">
+          <span class="cm-run-badge ${rr.ok ? 'ok' : 'err'}">${rr.timed_out ? 'TIMEOUT' : `exit=${rr.exit_code}`}</span>
+          <span class="cm-meta">${escHtml(rr.shell || cm.runShell)} · ${rr.duration_ms || 0}ms</span>
+          <div class="btns" style="margin-left:auto;">
+            <button type="button" class="btn" id="cm-run-copy-btn">Copy</button>
+            <button type="button" class="btn accent" id="cm-run-send-btn">Send to AI</button>
+          </div>
+        </div>
+        ${rr.stdout ? `<pre class="cm-run-out">${escHtml(rr.stdout)}</pre>` : ''}
+        ${rr.stderr ? `<pre class="cm-run-out stderr">${escHtml(rr.stderr)}</pre>` : ''}
+        ${(!rr.stdout && !rr.stderr) ? `<div class="cm-empty">(no output)</div>` : ''}` : '';
+
+      return `
+        <div class="seg">
+          <button type="button" class="seg-btn" data-cm-sub="prep">Prep</button>
+          <button type="button" class="seg-btn" data-cm-sub="merge">Merge</button>
+          <button type="button" class="seg-btn active" data-cm-sub="run">Run</button>
+        </div>
+        <div class="row">
+          <select id="cm-run-shell" title="Shell to run command in" style="flex:0 0 112px;">
+            <option value="powershell" ${cm.runShell === 'powershell' ? 'selected' : ''}>powershell</option>
+            <option value="pwsh" ${cm.runShell === 'pwsh' ? 'selected' : ''}>pwsh</option>
+            <option value="cmd" ${cm.runShell === 'cmd' ? 'selected' : ''}>cmd</option>
+            <option value="python" ${cm.runShell === 'python' ? 'selected' : ''}>python</option>
+            <option value="bash" ${cm.runShell === 'bash' ? 'selected' : ''}>bash</option>
+          </select>
+          <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''} style="margin-left:auto;">${cm.runRunning ? 'Running…' : '▶ Run'}</button>
+          ${rr ? `<button type="button" class="btn" id="cm-run-clear-btn">Clear</button>` : ''}
+        </div>
+        <textarea id="cm-run-cmd" rows="4" placeholder="Paste single-line or multiline diagnostic command… (Ctrl+Enter to run)">${escHtml(cm.runCommand)}</textarea>
+        ${outHtml}`;
     }
 
     const previewHtml = (cm.previewBlocks && !cm.applyResults) ? `
@@ -1487,18 +1624,33 @@
           : `<div class="cm-empty">No ${escHtml(CM_FILE)} blocks detected</div>`}
       </div>` : '';
 
+    const hasMergeErrors = Boolean(cm.applyResults && cm.applyResults.some((r) => r.status !== 'ok'));
     const resultsHtml = cm.applyResults ? `
       <div class="cm-res-list">
         ${cm.applyResults.map((r) => r.status === 'ok'
           ? `<div class="cm-res-row ok"><span>✅</span><span class="cm-res-mode">${escHtml(r.mode || 'ok')}</span><span class="cm-file-path">${escHtml(r.file)}</span></div>`
-          : `<div class="cm-res-row err"><div>❌ ${escHtml(r.file)} — ${escHtml(r.message || 'error')}</div>${r.detail?.closest_match?.line_number ? `<div style="color:#94a3b8;font-size:10px;">Closest match near line ${r.detail.closest_match.line_number}</div>` : ''}</div>`
+          : `<div class="cm-res-row err">
+              <div>❌ ${escHtml(r.file)} — ${escHtml(r.message || 'error')}</div>
+              ${(r.detail?.closest_match?.context_snippet || r.detail?.anchor_text) ? `
+                <details class="cm-err-det">
+                  <summary>${r.detail?.closest_match?.line_number ? `Closest match near line ${r.detail.closest_match.line_number} — view details` : 'View error details'}</summary>
+                  ${r.detail?.closest_match?.context_snippet ? `<pre class="cm-err-pre">${escHtml(r.detail.closest_match.context_snippet)}</pre>` : ''}
+                  ${r.detail?.anchor_text ? `<pre class="cm-err-pre" style="border-color:rgba(148,163,184,.22);color:#94a3b8;">${escHtml(r.detail.anchor_text)}</pre>` : ''}
+                </details>` : ''}
+            </div>`
         ).join('')}
-      </div>` : '';
+      </div>
+      ${hasMergeErrors ? `
+        <div class="btns">
+          <button type="button" class="btn accent" id="cm-send-errs-btn" title="Send failed patch details &amp; closest lines back to AI Studio">Send Errors to AI</button>
+          <button type="button" class="btn" id="cm-copy-errs-btn">Copy Errors</button>
+        </div>` : ''}` : '';
 
     return `
       <div class="seg">
         <button type="button" class="seg-btn" data-cm-sub="prep">Prep</button>
         <button type="button" class="seg-btn active" data-cm-sub="merge">Merge</button>
+        <button type="button" class="seg-btn" data-cm-sub="run">Run</button>
       </div>
       <div class="btns">
         <button type="button" class="btn accent" id="cm-grab-btn" title="Grab latest AI Studio model response automatically">Grab Latest Reply</button>
@@ -1782,10 +1934,53 @@
             };
           }
         }
-        container.querySelector('#cm-inc-md').onchange = (e) => { cm.includeMd = e.target.checked; };
+        container.querySelector('#cm-inc-md').onclick = (e) => {
+          cm.includeMd = !cm.includeMd;
+          e.currentTarget.classList.toggle('active', cm.includeMd);
+          e.currentTarget.setAttribute('aria-pressed', cm.includeMd ? 'true' : 'false');
+        };
         container.querySelector('#cm-suggest-btn').onclick = () => cmSuggestFiles();
         container.querySelector('#cm-inject-btn').onclick = () => cmInjectPrompt();
         container.querySelector('#cm-copy-btn').onclick = () => cmCopyPrompt();
+      } else if (cm.subTab === 'run') {
+        container.querySelector('#cm-run-shell').onchange = (e) => { cm.runShell = e.target.value; };
+        const cmdEl = container.querySelector('#cm-run-cmd');
+        if (cmdEl) {
+          cmdEl.oninput = (e) => { cm.runCommand = e.target.value; };
+          cmdEl.onkeydown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault();
+              cmRunCommand();
+            }
+          };
+        }
+        container.querySelector('#cm-run-btn').onclick = () => cmRunCommand();
+        container.querySelector('#cm-run-clear-btn')?.addEventListener('click', () => {
+          cm.runResult = null;
+          render();
+        });
+        container.querySelector('#cm-run-copy-btn')?.addEventListener('click', async () => {
+          const text = cm.runResult?.formatted_output || '';
+          if (!text) return;
+          try {
+            await navigator.clipboard.writeText(text);
+            setStatus('Copied command output', 'ok');
+          } catch (_) {
+            setStatus('Copy failed', 'err');
+          }
+        });
+        container.querySelector('#cm-run-send-btn')?.addEventListener('click', () => {
+          const text = cm.runResult?.formatted_output || '';
+          if (!text) return;
+          const el = findPromptInput();
+          if (!el) {
+            navigator.clipboard.writeText(text).catch(() => {});
+            setStatus('Prompt box not found — copied output instead', 'err');
+            return;
+          }
+          insertTextIntoInput(el, text + '\n\n', false);
+          setStatus('Inserted command output into prompt box', 'ok');
+        });
       } else {
         container.querySelector('#cm-grab-btn').onclick = () => cmGrabLatestReply();
         container.querySelector('#cm-paste-btn').onclick = async () => {
@@ -1812,6 +2007,28 @@
           render();
         };
         container.querySelector('#cm-apply-btn').onclick = () => cmApplyMerge();
+        container.querySelector('#cm-copy-errs-btn')?.addEventListener('click', async () => {
+          const text = cmFormatMergeErrors(cm.applyResults);
+          if (!text) return;
+          try {
+            await navigator.clipboard.writeText(text);
+            setStatus('Copied merge error details', 'ok');
+          } catch (_) {
+            setStatus('Copy failed', 'err');
+          }
+        });
+        container.querySelector('#cm-send-errs-btn')?.addEventListener('click', () => {
+          const text = cmFormatMergeErrors(cm.applyResults);
+          if (!text) return;
+          const el = findPromptInput();
+          if (!el) {
+            navigator.clipboard.writeText(text).catch(() => {});
+            setStatus('Prompt box not found — copied errors instead', 'err');
+            return;
+          }
+          insertTextIntoInput(el, text + '\n\n', false);
+          setStatus('Inserted merge error details into prompt box', 'ok');
+        });
       }
     } else {
       container.querySelector('#mode-sel').onchange = (e) => {
