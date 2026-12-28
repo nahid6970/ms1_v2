@@ -11,7 +11,7 @@
 
 ## AI Studio Workspace Bridge
 **Status:** ✅ Implemented
-**Description:** The Live Browser pane includes a Google AI Studio bridge drawer. It can open AI Studio, inject or copy a workspace tool protocol, copy matching function schemas, poll the active response for `@@TUI_TOOL` calls, execute them against the selected project, and send results back into the AI Studio conversation. Read mode blocks mutating tools; Ask mode requests approval for mutating calls, with an optional allow-all-for-session action.
+**Description:** The Live Browser pane includes a Google AI Studio bridge drawer. It can open AI Studio, inject or copy a workspace tool protocol, copy matching function schemas, poll the active response for `[[TUI_TOOL]] ... [[/TUI_TOOL]]` blocks or fenced `tui-tool` blocks, execute them against the selected project, and send results back into the AI Studio conversation. Read mode blocks mutating tools; Ask mode requests approval for mutating calls, with an optional allow-all-for-session action.
 **Implementation:** `browser_backend.py` provides project resolution, protocol/schema generation, active-tab polling, and workspace tool execution routes. `static/chat.js` and `static/chat.css` implement the drawer, polling/watch controls, access mode, approval UI, and result log. `app.py` injects the workspace and Gemini CLI tool helpers into the browser module.
 
 ## Gemini Live chat dictation

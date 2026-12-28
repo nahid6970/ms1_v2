@@ -9167,7 +9167,10 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ headless, url: url || 'about:blank' }),
             });
-            const data = await res.json();
+            const rawText = await res.text();
+            let data = {};
+            try { data = rawText ? JSON.parse(rawText) : {}; }
+            catch (_) { throw new Error(`Browser API returned non-JSON (HTTP ${res.status}). Restart Terminal TUI and check app.log.`); }
             if (!res.ok) throw new Error(data.error || 'Could not start browser');
             brApplyState(data.status, data.tabs);
             brConnectStream();
@@ -9528,7 +9531,7 @@
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.is_ai_studio || data.is_generating || !data.calls?.length) {
                 if (manual && data.is_ai_studio && !data.calls?.length) {
-                    showChatToast(data.is_generating ? 'AI Studio is still generating…' : 'No @@TUI_TOOL calls found in latest response');
+                    showChatToast(data.is_generating ? 'AI Studio is still generating…' : 'No [[TUI_TOOL]] calls found in latest response');
                 }
                 return;
             }

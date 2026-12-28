@@ -1548,6 +1548,356 @@ def _aistudio_build_protocol(project_name: str, project_path: str, access_mode: 
         f"{mode_note}\n\n"
         f"Whenever you need to read files, search code, edit files, or run commands in this local workspace, "
         f"emit one or more tool blocks using this EXACT format and then END your message so the local bridge executes them and replies with the output:\n\n"
-        f"@@TUI_TOOL\n"
+        f"[[TUI_TOOL]]\n"
         f'{{"name": "list_directory", "args": {{"path": "."}}}}\n'
-        f"
+        f"[[/TUI_TOOL]]\n\n"
+        f"Available workspace tools (* = required arg):\n"
+        + "\n".join(tool_lines)
+        + "\n\nRules:\n"
+        "- Inspect relevant files before editing.\n"
+        "- Do not claim files were read or modified until you receive `[Workspace Tool Results]`.\n"
+        "- Use relative paths from the workspace root whenever possible.\n"
+        "- Keep tool calls concise; end your turn immediately after emitting `[[TUI_TOOL]]` blocks."
+    )
+
+
+_AISTUDIO_POLL_JS = r"""(() => {
+  const host = (location.hostname || '').toLowerCase();
+  const isAiStudio = host.includes('aistudio.google.com');
+  if (!isAiStudio) {
+    return { is_ai_studio: false, url: location.href };
+  }
+
+  const isVisible = (el) => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  };
+
+  const stopBtn = [...document.querySelectorAll('button')].find(btn => {
+    if (!isVisible(btn)) return false;
+    const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+    const txt = (btn.innerText || '').trim().toLowerCase();
+    if (aria.includes('stop') && !aria.includes('recording')) return true;
+    if (txt === 'stop' || txt === 'stop generating') return true;
+    const icon = btn.querySelector('mat-icon, .material-symbols-outlined, .material-icons');
+    const iconTxt = (icon?.textContent || '').trim().toLowerCase();
+    return (iconTxt === 'stop' || iconTxt === 'stop_circle') && !!btn.closest('ms-run-button, .run-button, footer, [class*="prompt"]');
+  });
+
+  const allTurns = [...document.querySelectorAll('ms-chat-turn, .chat-turn-container')];
+  const modelTurns = allTurns.filter(t => {
+    const role = (t.getAttribute('data-turn-role') || '').toLowerCase();
+    if (role === 'user') return false;
+    if (role === 'model') return true;
+    if (t.querySelector('[data-turn-role="Model"], .model-prompt-container, .turn-content.model')) return true;
+    if (t.querySelector('[data-turn-role="User"], .user-prompt-container')) return false;
+    return Boolean(t.querySelector('ms-cmark-node, .model-response-text'));
+  });
+
+  let turnText = '';
+  let turnIndex = modelTurns.length;
+  const lastTurn = modelTurns.length ? modelTurns[modelTurns.length - 1] : null;
+  if (lastTurn) {
+    const clone = lastTurn.cloneNode(true);
+    clone.querySelectorAll('ms-thought-chunk, .thought-chunk, .thinking-container, [class*="thought-accordion"], [aria-label*="Thought" i]').forEach(n => n.remove());
+    turnText = (clone.innerText || clone.textContent || '').trim();
+  }
+
+  return {
+    is_ai_studio: true,
+    url: location.href,
+    is_generating: Boolean(stopBtn),
+    turn_index: turnIndex,
+    turn_text: turnText.slice(-30000),
+  };
+})()"""
+
+
+def _parse_aistudio_tool_blocks(text: str) -> List[Dict[str, Any]]:
+    """Extract [[TUI_TOOL]] ... [[/TUI_TOOL]] (or ```tui-tool ... ```) blocks from model output."""
+    if not text:
+        return []
+    calls: List[Dict[str, Any]] = []
+    patterns = [
+        re.compile(r"\[\[TUI_TOOL\]\]\s*([\s\S]*?)\s*\[\[/TUI_TOOL\]\]"),
+        re.compile(r"```tui-tool\s*([\s\S]*?)\s*```", re.IGNORECASE),
+    ]
+    seen_spans: List[Tuple[int, int]] = []
+    for pat in patterns:
+        for m in pat.finditer(text):
+            span = m.span()
+            if any(not (span[1] <= s[0] or span[0] >= s[1]) for s in seen_spans):
+                continue
+            seen_spans.append(span)
+            raw = m.group(1).strip()
+            if raw.startswith("```"):
+                lines = raw.splitlines()
+                if lines and lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                raw = "\n".join(lines).strip()
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                continue
+            items = parsed if isinstance(parsed, list) else [parsed]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("name") or item.get("tool") or "").strip()
+                if not name:
+                    continue
+                args = item.get("args") if isinstance(item.get("args"), dict) else (
+                    item.get("arguments") if isinstance(item.get("arguments"), dict) else {}
+                )
+                calls.append({
+                    "id": f"ais_{len(calls) + 1}_{uuid.uuid4().hex[:6]}",
+                    "kind": "tui_tool",
+                    "name": name,
+                    "args": args,
+                    "mutating": name in _AISTUDIO_MUTATING_TOOLS,
+                })
+    return calls
+
+
+def _aistudio_focus_input_and_send(
+    text: str,
+    target: str = "prompt",
+    submit: bool = False,
+    target_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    conn, tid = _MANAGER._ensure_cdp(target_id)
+    focus_js = f"""(() => {{
+      const isVisible = (el) => {{
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) return false;
+        const st = getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden';
+      }};
+      const wantSystem = {json.dumps(target)} === 'system';
+      if (wantSystem) {{
+        let sysEl = [...document.querySelectorAll('ms-system-instructions textarea, textarea[aria-label*="system instruction" i], textarea[placeholder*="system instruction" i]')].find(isVisible);
+        if (!sysEl) {{
+          const toggle = [...document.querySelectorAll('button')].find(b => isVisible(b) && /system instruction/i.test((b.getAttribute('aria-label') || b.innerText || '')));
+          if (toggle) toggle.click();
+          sysEl = [...document.querySelectorAll('ms-system-instructions textarea, textarea[aria-label*="system instruction" i], textarea[placeholder*="system instruction" i]')].find(isVisible);
+        }}
+        if (sysEl) {{
+          sysEl.focus();
+          sysEl.select?.();
+          return {{ ok: true, target: 'system' }};
+        }}
+      }}
+      const candidates = [
+        'ms-autosize-textarea textarea',
+        'textarea[aria-label*="Type something" i]',
+        'textarea[aria-label*="Enter a prompt" i]',
+        'textarea[placeholder*="Type something" i]',
+        'footer textarea',
+        '.prompt-input-wrapper textarea',
+        'textarea',
+      ];
+      let promptEl = null;
+      for (const sel of candidates) {{
+        const found = [...document.querySelectorAll(sel)].filter(el => isVisible(el) && !el.disabled && !el.readOnly && !el.closest('ms-system-instructions'));
+        if (found.length) {{ promptEl = found[found.length - 1]; break; }}
+      }}
+      if (!promptEl) {{
+        const ce = [...document.querySelectorAll('[contenteditable="true"]')].filter(el => isVisible(el) && !el.closest('ms-system-instructions'));
+        if (ce.length) promptEl = ce[ce.length - 1];
+      }}
+      if (!promptEl) return {{ ok: false, error: 'Could not find AI Studio prompt input box.' }};
+      promptEl.focus();
+      if ('value' in promptEl && {json.dumps(submit)}) {{
+        promptEl.select?.();
+      }}
+      return {{ ok: true, target: 'prompt' }};
+    }})()"""
+    res = _MANAGER.eval_js(focus_js, tid) or {}
+    if not res.get("ok"):
+        raise LookupError(str(res.get("error") or "AI Studio input not found."))
+
+    conn.call("Input.insertText", {"text": str(text)}, timeout=10.0)
+    if submit:
+        time.sleep(0.15)
+        clicked = _MANAGER.eval_js("""(() => {
+          const isVisible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden';
+          };
+          const btn = [...document.querySelectorAll('ms-run-button button, button.run-button, button[aria-label="Run"], button[type="submit"]')].find(b => isVisible(b) && !b.disabled);
+          if (btn) { btn.click(); return true; }
+          return false;
+        })()""", tid)
+        if not clicked:
+            for ev_type in ("keyDown", "keyUp"):
+                conn.call("Input.dispatchKeyEvent", {
+                    "type": ev_type, "key": "Enter", "code": "Enter",
+                    "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13,
+                    "modifiers": 2,
+                    **({"text": "\r"} if ev_type == "keyDown" else {}),
+                }, timeout=5.0)
+    return {"ok": True, "target": res.get("target") or "prompt", "submitted": bool(submit)}
+
+
+@browser_bp.route("/api/browser/aistudio/protocol", methods=["GET"])
+def api_browser_aistudio_protocol():
+    project_name, project_path = _aistudio_resolve_project(request.args.get("project") or "")
+    access_mode = str(request.args.get("access_mode") or "full").lower()
+    if access_mode not in ("full", "ask", "read"):
+        access_mode = "full"
+    return jsonify({
+        "project": {"name": project_name, "path": project_path},
+        "access_mode": access_mode,
+        "prompt": _aistudio_build_protocol(project_name, project_path, access_mode),
+        "function_declarations": _aistudio_tool_schemas(access_mode),
+    })
+
+
+@browser_bp.route("/api/browser/aistudio/inject", methods=["POST"])
+def api_browser_aistudio_inject():
+    data = request.get_json(silent=True) or {}
+    project_name, project_path = _aistudio_resolve_project(data.get("project") or "")
+    access_mode = str(data.get("access_mode") or "full").lower()
+    if access_mode not in ("full", "ask", "read"):
+        access_mode = "full"
+    target = str(data.get("target") or "system").lower()
+    protocol = _aistudio_build_protocol(project_name, project_path, access_mode)
+    try:
+        res = _aistudio_focus_input_and_send(protocol + "\n\n", target=target, submit=False, target_id=data.get("target_id"))
+        return jsonify({**res, "project": project_name})
+    except LookupError as exc:
+        return _err(exc, 404)
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/aistudio/poll", methods=["POST"])
+def api_browser_aistudio_poll():
+    data = request.get_json(silent=True) or {}
+    if not _MANAGER.is_reachable():
+        return jsonify({"is_ai_studio": False, "running": False, "calls": []})
+    try:
+        st = _MANAGER.status()
+        active_tab = st.get("active_tab") or {}
+        tab_id = data.get("target_id") or (active_tab.get("id") if active_tab else None)
+        tab_url = str((active_tab or {}).get("url") or "")
+        if "aistudio.google.com" not in tab_url.lower():
+            return jsonify({"is_ai_studio": False, "url": tab_url, "tab_id": tab_id or "", "calls": []})
+
+        snap = _MANAGER.eval_js(_AISTUDIO_POLL_JS, tab_id) or {}
+        if not snap.get("is_ai_studio"):
+            return jsonify({"is_ai_studio": False, "url": snap.get("url") or tab_url, "tab_id": tab_id or "", "calls": []})
+
+        is_generating = bool(snap.get("is_generating"))
+        turn_text = str(snap.get("turn_text") or "")
+        turn_index = int(snap.get("turn_index") or 0)
+        calls = [] if is_generating else _parse_aistudio_tool_blocks(turn_text)
+        turn_hash = hashlib.sha1(f"{turn_index}:{turn_text}".encode("utf-8", errors="ignore")).hexdigest()[:16] if calls else ""
+        return jsonify({
+            "is_ai_studio": True,
+            "url": snap.get("url") or tab_url,
+            "tab_id": tab_id or "",
+            "is_generating": is_generating,
+            "turn_index": turn_index,
+            "turn_hash": turn_hash,
+            "calls": calls,
+        })
+    except Exception as exc:
+        return _err(exc, 500)
+
+
+@browser_bp.route("/api/browser/aistudio/execute", methods=["POST"])
+def api_browser_aistudio_execute():
+    data = request.get_json(silent=True) or {}
+    project_name, project_path = _aistudio_resolve_project(data.get("project") or "")
+    access_mode = str(data.get("access_mode") or "full").lower()
+    if access_mode not in ("full", "ask", "read"):
+        access_mode = "full"
+    calls = data.get("calls") if isinstance(data.get("calls"), list) else []
+    denied_by_user = bool(data.get("denied", False))
+    send_to_page = bool(data.get("send_to_page", True))
+    target_id = data.get("target_id")
+
+    if not calls:
+        return jsonify({"error": "No tool calls provided."}), 400
+
+    loader = _BROWSER_DEPS.get("load_gemini_cli_tools")
+    gcli = None
+    if loader and not denied_by_user:
+        try:
+            gcli = loader()
+        except Exception as exc:
+            return jsonify({"error": f"Could not load Gemini CLI tools: {exc}"}), 500
+
+    tavily_accounts: Dict[str, str] = {}
+    if gcli is not None and any(str(c.get("name") or "") == "search_tavily" for c in calls if isinstance(c, dict)):
+        try:
+            get_pw = _BROWSER_DEPS.get("resolve_gemini_proxy_password")
+            pw = get_pw() if get_pw else os.environ.get("GEMINI_ACCOUNTS_PASSWORD")
+            stored = gcli.load_api_accounts(password=pw)
+            raw_acc = stored.get("tavily_accounts", {}) if isinstance(stored, dict) else {}
+            if isinstance(raw_acc, dict):
+                tavily_accounts = {str(k): str(v) for k, v in raw_acc.items() if v}
+        except Exception:
+            pass
+
+    results: List[Dict[str, Any]] = []
+    md_sections: List[str] = [f"[Workspace Tool Results — Project: {project_name} ({project_path})]"]
+    target_cwd = Path(project_path) if os.path.isdir(project_path) else BASE_DIR
+
+    for idx, call in enumerate(calls, start=1):
+        if not isinstance(call, dict):
+            continue
+        t_name = str(call.get("name") or "").strip()
+        t_args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        t0 = time.monotonic()
+
+        if denied_by_user:
+            status = "denied"
+            out_str = "Denied by user in Terminal TUI."
+        elif access_mode == "read" and t_name in _AISTUDIO_MUTATING_TOOLS:
+            status = "denied"
+            out_str = f"Blocked in Read-only mode: {t_name}"
+        elif not gcli or t_name not in getattr(gcli, "FUNCTIONS", {}):
+            status = "error"
+            out_str = f"Unknown or unavailable tool: {t_name}"
+        else:
+            try:
+                out_str = str(gcli.execute_tool(t_name, dict(t_args), cwd=target_cwd, tavily_accounts=tavily_accounts or None))
+                status = "done"
+            except Exception as exc:
+                status = "error"
+                out_str = f"Error executing {t_name}: {exc}"
+
+        elapsed_ms = max(0, int((time.monotonic() - t0) * 1000))
+        clipped = out_str[:16000]
+        if len(out_str) > 16000:
+            clipped += "\n...[truncated]..."
+        results.append({
+            "id": str(call.get("id") or f"ais_{idx}"),
+            "name": t_name,
+            "args": t_args,
+            "status": status,
+            "elapsed_ms": elapsed_ms,
+            "result": clipped,
+        })
+        md_sections.append(f"### {idx}. {t_name} ({status} · {elapsed_ms}ms)\n```\n{clipped}\n```")
+
+    md_sections.append("Continue using these results. Emit another [[TUI_TOOL]] block if more workspace actions are needed, or provide your final answer.")
+    reply_text = "\n\n".join(md_sections)
+
+    sent_info = None
+    if send_to_page:
+        try:
+            sent_info = _aistudio_focus_input_and_send(reply_text, target="prompt", submit=True, target_id=target_id)
+        except Exception as exc:
+            return jsonify({"ok": False, "results": results, "reply_text": reply_text, "error": str(exc)}), 502
+
+    return jsonify({"ok": True, "results": results, "reply_text": reply_text, "sent": sent_info})

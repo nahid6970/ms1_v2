@@ -4656,6 +4656,9 @@ body.tui-chat-open #terminal-wrapper {
     gap: 7px;
     margin-top: 4px;
 }
+.tbr-ports-wrap[hidden] {
+    display: none !important;
+}
 .tbr-ports-label {
     font-size: 0.65rem;
     font-weight: 700;
