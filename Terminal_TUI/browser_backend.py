@@ -328,8 +328,11 @@ def _detect_local_dev_ports() -> List[Dict[str, Any]]:
                     name = psutil.Process(conn.pid).name()
                 except Exception:
                     name = ""
-            # Skip obvious Windows system services
-            if name.lower() in {"svchost.exe", "services.exe", "lsass.exe", "wininit.exe", "spoolsv.exe", "system"}:
+            # Skip obvious Windows system services and unprivileged ephemeral RPC ports
+            lname = name.lower()
+            if lname in {"svchost.exe", "services.exe", "lsass.exe", "wininit.exe", "spoolsv.exe", "system"}:
+                continue
+            if port >= 49152 and lname not in {"node.exe", "python.exe", "pythonw.exe", "deno.exe", "bun.exe", "vite.exe"}:
                 continue
             ports.setdefault(port, name)
     except Exception:
@@ -343,7 +346,7 @@ def _detect_local_dev_ports() -> List[Dict[str, Any]]:
                     m = re.match(r"\s*TCP\s+[\d.\[\]:*]+:(\d+)\s+\S+\s+LISTENING\s+(\d+)", line)
                     if m:
                         port = int(m.group(1))
-                        if 1000 <= port <= 65535 and port != CDP_PORT:
+                        if 1000 <= port < 49152 and port != CDP_PORT:
                             ports.setdefault(port, "")
             except Exception:
                 pass
@@ -1746,8 +1749,52 @@ def _aistudio_focus_input_and_send(
     return {"ok": True, "target": res.get("target") or "prompt", "submitted": bool(submit)}
 
 
-@browser_bp.route("/api/browser/aistudio/protocol", methods=["GET"])
+_AISTUDIO_ALLOWED_ORIGIN_RE = re.compile(
+    r"^(?:chrome-extension://[a-p]{32}|https://aistudio\.google\.com|http://(?:127\.0\.0\.1|localhost)(?::\d+)?)$",
+    re.IGNORECASE,
+)
+
+
+@browser_bp.after_request
+def _aistudio_cors_headers(resp: Response) -> Response:
+    if request.path.startswith("/api/browser/aistudio/"):
+        origin = str(request.headers.get("Origin") or "").strip()
+        if origin and _AISTUDIO_ALLOWED_ORIGIN_RE.match(origin):
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return resp
+
+
+@browser_bp.route("/api/browser/aistudio/projects", methods=["GET", "OPTIONS"])
+def api_browser_aistudio_projects():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    loader = _BROWSER_DEPS.get("load_projects_config")
+    path_fn = _BROWSER_DEPS.get("project_path_for_runtime")
+    items: List[Dict[str, Any]] = []
+    if loader:
+        for p in loader():
+            if not isinstance(p, dict):
+                continue
+            name = str(p.get("name") or "").strip()
+            if not name:
+                continue
+            raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
+            items.append({
+                "name": name,
+                "path": os.path.expanduser(str(raw_path or "")),
+                "pinned": bool(p.get("pinned", False)),
+            })
+    items.sort(key=lambda x: (not x["pinned"], x["name"].lower()))
+    return jsonify({"projects": items})
+
+
+@browser_bp.route("/api/browser/aistudio/protocol", methods=["GET", "OPTIONS"])
 def api_browser_aistudio_protocol():
+    if request.method == "OPTIONS":
+        return ("", 204)
     project_name, project_path = _aistudio_resolve_project(request.args.get("project") or "")
     access_mode = str(request.args.get("access_mode") or "full").lower()
     if access_mode not in ("full", "ask", "read"):
@@ -1813,8 +1860,10 @@ def api_browser_aistudio_poll():
         return _err(exc, 500)
 
 
-@browser_bp.route("/api/browser/aistudio/execute", methods=["POST"])
+@browser_bp.route("/api/browser/aistudio/execute", methods=["POST", "OPTIONS"])
 def api_browser_aistudio_execute():
+    if request.method == "OPTIONS":
+        return ("", 204)
     data = request.get_json(silent=True) or {}
     project_name, project_path = _aistudio_resolve_project(data.get("project") or "")
     access_mode = str(data.get("access_mode") or "full").lower()

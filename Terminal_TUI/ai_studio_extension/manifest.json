@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Terminal TUI — AI Studio Bridge",
+  "version": "1.0.0",
+  "description": "Connect Google AI Studio web chats (including Bitwarden/passkey and Incognito windows) directly to your local Terminal TUI workspaces.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://127.0.0.1:5577/*",
+    "http://localhost:5577/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://aistudio.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
