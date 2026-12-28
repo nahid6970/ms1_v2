@@ -1871,13 +1871,13 @@ body.tui-chat-open #terminal-wrapper {
 /* Orchestrate right-click settings popover */
 .tchat-orch-popover {
     position: fixed;
-    width: 310px;
+    width: 376px;
     max-width: calc(100vw - 20px);
-    background: #141821;
-    border: 1px solid #2b3446;
-    border-radius: 12px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78);
-    padding: 12px;
+    background: linear-gradient(180deg, #131823 0%, #0f131c 100%);
+    border: 1px solid #283244;
+    border-radius: 13px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    padding: 13px;
     display: none;
     z-index: 1250;
     color: var(--text-primary, #e2e8f0);
@@ -1890,103 +1890,422 @@ body.tui-chat-open #terminal-wrapper {
     justify-content: space-between;
     gap: 8px;
     margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 9px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 .tchat-orch-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 0.82rem;
+    gap: 7px;
+    font-size: 0.83rem;
     font-weight: 600;
-    color: #f1f5f9;
+    color: #f8fafc;
 }
 .tchat-orch-title svg { width: 15px; height: 15px; color: #34d399; }
 .tchat-orch-head-actions { display: inline-flex; align-items: center; gap: 6px; }
-.tchat-orch-pill-toggle {
-    font-size: 0.67rem;
+.tchat-orch-star-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(148, 163, 184, 0.07);
+    color: #94a3b8;
+    font-family: inherit;
+    font-size: 0.66rem;
     font-weight: 600;
-    padding: 3px 8px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+.tchat-orch-star-toggle svg { width: 11px; height: 11px; display: block; }
+.tchat-orch-star-toggle:hover {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.42);
+    background: rgba(251, 191, 36, 0.1);
+}
+.tchat-orch-star-toggle.on {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.58);
+    background: rgba(251, 191, 36, 0.17);
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.16);
+}
+.tchat-orch-pill-toggle {
+    height: 24px;
+    font-family: inherit;
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0 9px;
     border-radius: 999px;
     border: 1px solid rgba(148, 163, 184, 0.25);
     background: rgba(148, 163, 184, 0.08);
     color: #94a3b8;
     cursor: pointer;
+    transition: all 0.14s ease;
 }
 .tchat-orch-pill-toggle.on {
     color: #6ee7b7;
-    background: rgba(16, 185, 129, 0.16);
-    border-color: rgba(52, 211, 153, 0.45);
+    background: rgba(16, 185, 129, 0.18);
+    border-color: rgba(52, 211, 153, 0.52);
 }
 .tchat-orch-close {
     background: transparent;
     border: none;
     color: #94a3b8;
     cursor: pointer;
-    font-size: 1rem;
+    font-size: 1.05rem;
     line-height: 1;
-    padding: 2px 5px;
-    border-radius: 5px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 .tchat-orch-close:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.08); }
+
 .tchat-orch-preview {
-    background: rgba(16, 185, 129, 0.08);
+    background: rgba(16, 185, 129, 0.07);
     border: 1px solid rgba(52, 211, 153, 0.22);
-    border-radius: 8px;
-    padding: 7px 9px;
+    border-radius: 9px;
+    padding: 8px 9px;
     margin-bottom: 10px;
-    font-size: 0.7rem;
-    line-height: 1.45;
-    color: #cbd5e1;
-}
-.tchat-orch-preview strong { color: #6ee7b7; font-weight: 600; }
-.tchat-orch-preview code {
-    font-family: 'Fira Code', Consolas, monospace;
-    font-size: 0.66rem;
-    color: #e2e8f0;
-    background: rgba(0, 0, 0, 0.28);
-    padding: 1px 4px;
-    border-radius: 4px;
-}
-.tchat-orch-field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-bottom: 9px;
+    gap: 5px;
 }
-.tchat-orch-field label {
-    font-size: 0.69rem;
+.tchat-orch-flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.tchat-orch-flow-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 145px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(9, 13, 21, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    color: #e2e8f0;
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.65rem;
+}
+.tchat-orch-flow-chip img,
+.tchat-orch-flow-chip svg {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    display: block;
+    border-radius: 2px;
+}
+.tchat-orch-flow-chip span.lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-orch-flow-chip.adapted {
+    border-color: rgba(251, 191, 36, 0.42);
+    background: rgba(245, 158, 11, 0.1);
+}
+.tchat-orch-flow-arrow {
+    color: #34d399;
+    font-size: 0.72rem;
+    font-weight: 700;
+    opacity: 0.85;
+}
+.tchat-orch-override-note {
+    font-size: 0.63rem;
+    color: #fcd34d;
+    line-height: 1.3;
+}
+
+.tchat-orch-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 10px;
+}
+.tchat-orch-step {
+    background: rgba(10, 14, 22, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 9px;
+    padding: 7px 9px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tchat-orch-step-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.tchat-orch-step-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.71rem;
     font-weight: 600;
+    color: #e2e8f0;
+}
+.tchat-orch-step-num {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.61rem;
+    font-weight: 700;
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    flex-shrink: 0;
+}
+.tchat-orch-step-hint {
+    font-size: 0.62rem;
+    color: #64748b;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.08);
+}
+.tchat-orch-step-grid {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 6px;
+}
+.tchat-orch-dd-btn {
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid #283244;
+    background: #141a26;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color 0.13s ease, background 0.13s ease, color 0.13s ease;
+}
+.tchat-orch-dd-btn:hover:not(:disabled) {
+    border-color: rgba(52, 211, 153, 0.5);
+    background: #192131;
+    color: #fff;
+}
+.tchat-orch-dd-btn.open {
+    border-color: #34d399;
+    background: #192131;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.14);
+}
+.tchat-orch-dd-btn:disabled {
+    opacity: 0.52;
+    cursor: default;
+}
+.tchat-orch-dd-btn-icon {
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #94a3b8;
+}
+.tchat-orch-dd-btn-icon img,
+.tchat-orch-dd-btn-icon svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    border-radius: 3px;
+}
+.tchat-orch-dd-btn-label {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-orch-dd-btn-star {
+    color: #fbbf24;
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+    display: inline-flex;
+}
+.tchat-orch-dd-btn-star svg { width: 11px; height: 11px; display: block; }
+.tchat-orch-dd-chev {
+    width: 12px;
+    height: 12px;
+    color: #64748b;
+    flex-shrink: 0;
+    transition: transform 0.14s ease;
+}
+.tchat-orch-dd-btn.open .tchat-orch-dd-chev {
+    transform: rotate(180deg);
+    color: #34d399;
+}
+
+/* Custom floating dropdown menu for Orchestration Agent & Model pickers */
+.tchat-orch-dd-menu {
+    position: fixed;
+    min-width: 170px;
+    max-width: min(340px, calc(100vw - 20px));
+    max-height: 290px;
+    background: #131823;
+    border: 1px solid #2e394d;
+    border-radius: 10px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.86);
+    padding: 5px;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    z-index: 1320;
+    color: #e2e8f0;
+}
+.tchat-orch-dd-menu.show { display: flex; }
+.tchat-orch-dd-search {
+    width: 100%;
+    box-sizing: border-box;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid #283244;
+    background: #0b0f17;
+    color: #f1f5f9;
+    font-family: inherit;
+    font-size: 0.72rem;
+    outline: none;
+    flex-shrink: 0;
+}
+.tchat-orch-dd-search:focus { border-color: #34d399; }
+.tchat-orch-dd-list {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 240px;
+}
+.tchat-orch-dd-list::-webkit-scrollbar { width: 6px; }
+.tchat-orch-dd-list::-webkit-scrollbar-track { background: transparent; }
+.tchat-orch-dd-list::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+.tchat-orch-dd-item {
+    width: 100%;
+    box-sizing: border-box;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 500;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+.tchat-orch-dd-item:hover { background: rgba(148, 163, 184, 0.14); color: #fff; }
+.tchat-orch-dd-item.active {
+    background: rgba(16, 185, 129, 0.16);
+    color: #ecfdf5;
+}
+.tchat-orch-dd-item-icon {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #94a3b8;
+}
+.tchat-orch-dd-item-icon img,
+.tchat-orch-dd-item-icon svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    border-radius: 3px;
+}
+.tchat-orch-dd-item-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-orch-dd-item-sub {
+    font-size: 0.63rem;
+    color: #64748b;
+    flex-shrink: 0;
+}
+.tchat-orch-dd-star {
+    width: 12px;
+    height: 12px;
+    color: #fbbf24;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+.tchat-orch-dd-star svg { width: 12px; height: 12px; display: block; }
+.tchat-orch-dd-check {
+    width: 13px;
+    height: 13px;
+    color: #34d399;
+    font-size: 0.78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.tchat-orch-dd-empty {
+    padding: 12px 10px;
+    text-align: center;
+    font-size: 0.71rem;
     color: #94a3b8;
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
     align-items: center;
+    gap: 7px;
 }
-.tchat-orch-field label span.hint {
-    font-weight: 400;
-    font-size: 0.64rem;
-    color: #64748b;
-}
-.tchat-orch-select {
-    width: 100%;
-    background: #0f131b;
-    color: #e2e8f0;
-    border: 1px solid #2b3446;
-    border-radius: 7px;
-    padding: 6px 8px;
-    font-size: 0.74rem;
-    outline: none;
+.tchat-orch-dd-empty-btn {
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    background: rgba(16, 185, 129, 0.14);
+    color: #a7f3d0;
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 600;
     cursor: pointer;
 }
-.tchat-orch-select:focus { border-color: #34d399; }
+.tchat-orch-dd-empty-btn:hover {
+    background: rgba(16, 185, 129, 0.25);
+    color: #ecfdf5;
+}
+
+.tchat-orch-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
 .tchat-orch-check {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    margin: 7px 0;
+    margin: 4px 0;
     cursor: pointer;
     color: #cbd5e1;
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     line-height: 1.35;
 }
 .tchat-orch-check input {
@@ -1997,14 +2316,14 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-orch-check small {
     display: block;
     color: #64748b;
-    font-size: 0.65rem;
+    font-size: 0.63rem;
     margin-top: 1px;
 }
 .tchat-orch-foot {
-    margin-top: 8px;
+    margin-top: 9px;
     padding-top: 7px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    font-size: 0.65rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+    font-size: 0.64rem;
     color: #64748b;
     display: flex;
     justify-content: space-between;

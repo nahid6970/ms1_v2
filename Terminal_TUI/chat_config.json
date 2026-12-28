@@ -17,5 +17,7 @@
   "chat_notify_browser": true,
   "chat_notify_approval": true,
   "orchestrate_scout_model": "gemini-3.5-flash-lite",
-  "orchestrate_approve_plan": true
+  "orchestrate_approve_plan": true,
+  "orchestrate_impl_use_selected": true,
+  "orchestrate_starred_only": true
 }

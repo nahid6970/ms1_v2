@@ -77,6 +77,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_auto_review": False,
     "orchestrate_impl_use_selected": True,
     "orchestrate_approve_plan": False,
+    "orchestrate_starred_only": False,
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -472,7 +473,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected", "orchestrate_approve_plan"):
+            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only"):
                 raw[k] = bool(v)
             elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
                 raw[k] = str(v or "").strip()
@@ -4537,32 +4538,30 @@ def _cp_read_blob(project_name: str, digest: Optional[str]) -> Optional[bytes]:
 
 def _turn_may_have_mutated(provider: str, assistant_msg: Dict[str, Any]) -> bool:
     """Return False when a turn made no tool calls that could modify workspace files."""
-    tcs = assistant_msg.get("tool_calls") or []
+    tcs = [
+        tc for tc in (assistant_msg.get("tool_calls") or [])
+        if isinstance(tc, dict)
+        and tc.get("status") != "denied"
+        and tc.get("name") != "plan_approval"
+    ]
     if not tcs:
         return False
-    p = str(provider or "").lower()
+    if assistant_msg.get("orchestrated") and isinstance(assistant_msg.get("orchestrate_models"), dict):
+        impl_m = str(assistant_msg["orchestrate_models"].get("implement") or "")
+        p = _provider_for_model(impl_m) if impl_m else str(provider or "").lower()
+    else:
+        p = str(provider or "").lower()
     if p in ("gemini", "ollama", "live"):
-        return any(
-            isinstance(tc, dict)
-            and tc.get("status") != "denied"
-            and tc.get("name") in MUTATING_OR_EXEC_TOOLS
-            for tc in tcs
-        )
+        return any(tc.get("name") in MUTATING_OR_EXEC_TOOLS for tc in tcs)
     if p == "codex":
         return any(
-            isinstance(tc, dict)
-            and tc.get("status") != "denied"
-            and tc.get("name") != "codex_web_search"
+            tc.get("name") != "codex_web_search"
+            and tc.get("name") not in READ_ONLY_SAFE_TOOLS
             for tc in tcs
         )
     if p == "pi":
-        return any(
-            isinstance(tc, dict)
-            and tc.get("status") != "denied"
-            and str(tc.get("name") or "").lower() not in {"read", "grep", "find", "ls"}
-            for tc in tcs
-        )
-    return any(isinstance(tc, dict) and tc.get("status") != "denied" for tc in tcs)
+        return any(str(tc.get("name") or "").lower() not in {"read", "grep", "find", "ls"} for tc in tcs)
+    return any(tc.get("name") not in READ_ONLY_SAFE_TOOLS for tc in tcs)
 
 
 def _cp_scan_manifest(
@@ -6459,6 +6458,438 @@ def _run_gemini_readonly_step(
     return collected_text.strip()
 
 
+ORCH_ALLOWED_PROVIDERS = ("gemini", "codex", "kiro", "live")
+
+
+def _pick_default_model_for_provider(provider: str, fallback: str = "") -> str:
+    p = str(provider or "").lower()
+    if p == "gemini":
+        return _pick_default_gemini_model()
+    if p == "codex":
+        models = _list_codex_app_server_models(force=False)
+        return str(models[0]["val"]) if models else (fallback or "codex:gpt-6-luna")
+    if p == "kiro":
+        models = _list_kiro_models(force=False)
+        return str(models[0]["val"]) if models else (fallback or "kiro:auto")
+    if p == "live":
+        models = _list_live_models()
+        return str(models[0]["val"]) if models else (fallback or "live:gemini-4-live")
+    return fallback
+
+
+def _run_gemini_turn(
+    *,
+    proj: Dict[str, Any],
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model: str,
+    effort: str,
+    access_mode: str,
+    sys_inst: str,
+    history_messages: List[Dict[str, Any]],
+    enabled_tools: List[str],
+    max_loops: int,
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+    on_before_mutating_tool: Optional[Callable[[], None]] = None,
+) -> Generator[str, None, None]:
+    get_proxy = _DEPS.get("get_gemini_proxy_config")
+    ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
+    load_gcli = _DEPS.get("load_gemini_cli_tools")
+    if not get_proxy:
+        raise RuntimeError("Gemini proxy configuration helper not available.")
+    proxy_url, proxy_key, proxy_enabled = get_proxy()
+    if not proxy_enabled:
+        raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
+    if ensure_proxy:
+        running, st = ensure_proxy()
+        if not running:
+            raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
+
+    def _append_text(text: str) -> None:
+        if not text:
+            return
+        segs = assistant_msg.setdefault("segments", [])
+        if segs and segs[-1].get("type") == "text":
+            segs[-1]["text"] = segs[-1].get("text", "") + text
+        else:
+            segs.append({"type": "text", "text": text})
+
+    def _append_tool(tc_id: str) -> None:
+        if not tc_id:
+            return
+        segs = assistant_msg.setdefault("segments", [])
+        if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
+            segs.append({"type": "tool", "id": tc_id})
+
+    contents = _messages_to_gemini_contents(history_messages)
+    tools_decl: List[Dict[str, Any]] = []
+    gcli_mod = None
+    if enabled_tools:
+        try:
+            tools_decl = _get_gemini_tool_decls(enabled_tools, access_mode)
+            gcli_mod = load_gcli() if load_gcli else None
+        except Exception as exc:
+            yield status_event(f"Tools unavailable: {exc}")
+
+    target_cwd = Path(proj["path"]) if (proj.get("path") and os.path.isdir(proj["path"])) else BASE_DIR
+
+    for _loop_idx in range(max_loops):
+        if cancel_event.is_set():
+            break
+        gen_cfg: Dict[str, Any] = {"temperature": 0.4}
+        budget = _effort_to_thinking_budget(effort)
+        if budget:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
+        payload: Dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": sys_inst}]},
+            "contents": contents,
+            "generationConfig": gen_cfg,
+        }
+        if tools_decl:
+            payload["tools"] = tools_decl
+
+        function_calls: List[Dict[str, Any]] = []
+        model_parts_raw: List[Dict[str, Any]] = []
+        turn_text = ""
+
+        yield status_event("Thinking…" if _loop_idx == 0 else "Continuing with tool results…")
+        for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=240):
+            if cancel_event.is_set():
+                break
+            for cand in chunk.get("candidates") or []:
+                for part in (cand.get("content") or {}).get("parts") or []:
+                    if part.get("functionCall"):
+                        function_calls.append(part["functionCall"])
+                        model_parts_raw.append(part)
+                    elif part.get("text"):
+                        if part.get("thought"):
+                            continue
+                        txt = str(part["text"])
+                        turn_text += txt
+                        assistant_msg["content"] += txt
+                        _append_text(txt)
+                        checkpoint()
+                        yield _sse("token", {"text": txt})
+
+        if cancel_event.is_set() or not function_calls:
+            break
+
+        contents.append({"role": "model", "parts": model_parts_raw})
+        response_parts: List[Dict[str, Any]] = []
+
+        for fc in function_calls:
+            if cancel_event.is_set():
+                break
+            tc_id = f"tc_{uuid.uuid4().hex[:8]}"
+            t_name = str(fc.get("name") or "")
+            t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+            tc_record: Dict[str, Any] = {
+                "id": tc_id,
+                "name": t_name,
+                "args": t_args,
+                "status": "running",
+                "result": "",
+            }
+            assistant_msg["tool_calls"].append(tc_record)
+            _append_tool(tc_id)
+            checkpoint(force=True)
+
+            if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
+                tc_record["status"] = "denied"
+                tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
+                checkpoint(force=True)
+                yield _sse("tool_result", tc_record)
+                response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
+                continue
+
+            if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
+                approval_id = f"ap_{uuid.uuid4().hex[:8]}"
+                ev = threading.Event()
+                with _ACTIVE_RUNS_LOCK:
+                    run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
+                tc_record["status"] = "waiting_approval"
+                tc_record["approval_id"] = approval_id
+                checkpoint(force=True)
+                yield _sse("approval_required", {
+                    "run_id": run_id,
+                    "approval_id": approval_id,
+                    "tool_call": tc_record,
+                })
+                ev.wait(timeout=300)
+                with _ACTIVE_RUNS_LOCK:
+                    entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                if entry.get("decision") != "allow" or cancel_event.is_set():
+                    tc_record["status"] = "denied"
+                    tc_record["result"] = "Denied by user."
+                    yield _sse("tool_result", tc_record)
+                    response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
+                    continue
+                tc_record["status"] = "running"
+
+            _mark_tool_start(tc_record)
+            yield _sse("tool_start", tc_record)
+            checkpoint(force=True)
+
+            if on_before_mutating_tool and t_name in MUTATING_OR_EXEC_TOOLS:
+                on_before_mutating_tool()
+
+            try:
+                if gcli_mod is None and load_gcli:
+                    gcli_mod = load_gcli()
+                result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
+                tc_record["status"] = "done"
+                tc_record["result"] = result_str[:24000]
+            except Exception as exc:
+                result_str = f"Error executing {t_name}: {exc}"
+                tc_record["status"] = "error"
+                tc_record["result"] = result_str
+            _mark_tool_end(tc_record)
+
+            checkpoint(force=True)
+            yield _sse("tool_result", tc_record)
+            response_parts.append({"functionResponse": {"name": t_name, "response": {"result": result_str[:16000]}}})
+
+        if response_parts:
+            contents.append({"role": "user", "parts": response_parts})
+            if turn_text and not assistant_msg["content"].endswith("\n"):
+                assistant_msg["content"] += "\n\n"
+                _append_text("\n\n")
+                yield _sse("token", {"text": "\n\n"})
+
+
+def _run_orch_readonly_step(
+    *,
+    proj: Dict[str, Any],
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model: str,
+    sys_inst: str,
+    user_prompt: str,
+    enabled_tools: List[str],
+    max_loops: int,
+    codex_account_id: str,
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+    step_label: str,
+    emit_token: Callable[[str], None],
+    on_tool_start: Callable[[Dict[str, Any]], None],
+    on_tool_result: Callable[[Dict[str, Any]], None],
+) -> Generator[str, None, str]:
+    """Run an orchestration Scout or Review step across Gemini, Codex, Kiro, or Live."""
+    step_provider = _provider_for_model(model)
+    if step_provider == "gemini":
+        return (yield from _run_gemini_readonly_step(
+            proj=proj,
+            chat=chat,
+            model=model,
+            effort="low",
+            sys_inst=sys_inst,
+            user_prompt=user_prompt,
+            enabled_tools=enabled_tools,
+            max_loops=max_loops,
+            cancel_event=cancel_event,
+            status_event=status_event,
+            step_label=step_label,
+            emit_token=emit_token,
+            on_tool_start=on_tool_start,
+            on_tool_result=on_tool_result,
+        ))
+
+    before_len = len(assistant_msg["content"])
+    yield status_event(f"{step_label}…")
+    dummy_chat: Dict[str, Any] = {
+        "id": f"orch_{uuid.uuid4().hex[:8]}",
+        "project": proj["name"],
+        "codex_thread_id": "",
+        "kiro_session_id": "",
+        "messages": [],
+    }
+    raw_model_id = model.split(":", 1)[1].strip() if ":" in model else model
+    combined_prompt = f"{sys_inst}\n\n{user_prompt}"
+
+    if step_provider == "codex":
+        yield from _run_codex_app_server_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort="low",
+            access_mode="read",
+            cwd=proj["path"],
+            user_text=combined_prompt,
+            attachments=[],
+            skill_blocks=[],
+            codex_account_id=codex_account_id,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=lambda _c: None,
+        )
+    elif step_provider == "kiro":
+        yield from _run_kiro_acp_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort="low",
+            access_mode="read",
+            cwd=proj["path"],
+            user_text=combined_prompt,
+            attachments=[],
+            skill_blocks=[],
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=lambda _c: None,
+        )
+    elif step_provider == "live":
+        read_only_tools = [t for t in enabled_tools if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS]
+        yield from _run_live_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort="off",
+            access_mode="read",
+            cwd=proj["path"],
+            sys_inst=sys_inst,
+            history_messages=[{"role": "user", "content": user_prompt}],
+            enabled_tools=read_only_tools,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+        )
+    else:
+        raise RuntimeError(f"Unsupported orchestration provider: {step_provider}")
+
+    return assistant_msg["content"][before_len:].strip()
+
+
+def _run_orch_impl_step(
+    *,
+    proj: Dict[str, Any],
+    chat: Dict[str, Any],
+    assistant_msg: Dict[str, Any],
+    model: str,
+    effort: str,
+    access_mode: str,
+    impl_prompt: str,
+    attachments: List[Dict[str, Any]],
+    skill_blocks: List[Dict[str, str]],
+    enabled_tools: List[str],
+    max_loops: int,
+    codex_account_id: str,
+    run_id: str,
+    run_state: Dict[str, Any],
+    cancel_event: threading.Event,
+    checkpoint: Callable[..., None],
+    status_event: Callable[[str], str],
+    save_chat_fn: Callable[[Dict[str, Any]], None],
+    user_segments: Optional[List[Dict[str, Any]]] = None,
+    on_before_mutating_tool: Optional[Callable[[], None]] = None,
+) -> Generator[str, None, None]:
+    """Run an orchestration Implement step across Codex, Kiro, Gemini, or Live."""
+    impl_provider = _provider_for_model(model)
+    raw_model_id = model.split(":", 1)[1].strip() if ":" in model else model
+
+    if impl_provider == "codex":
+        yield from _run_codex_app_server_turn(
+            chat=chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=impl_prompt,
+            attachments=attachments,
+            skill_blocks=skill_blocks,
+            codex_account_id=codex_account_id,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=save_chat_fn,
+            user_segments=user_segments,
+        )
+    elif impl_provider == "kiro":
+        yield from _run_kiro_acp_turn(
+            chat=chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            user_text=impl_prompt,
+            attachments=attachments,
+            skill_blocks=skill_blocks,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=save_chat_fn,
+            user_segments=user_segments,
+        )
+    elif impl_provider == "live":
+        sys_inst = _build_system_instruction(proj, chat, skill_blocks)
+        impl_msg: Dict[str, Any] = {"role": "user", "content": impl_prompt, "attachments": attachments}
+        if user_segments:
+            impl_msg["segments"] = user_segments
+        yield from _run_live_turn(
+            chat=chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_model_id,
+            effort=effort,
+            access_mode=access_mode,
+            cwd=proj["path"],
+            sys_inst=sys_inst,
+            history_messages=[impl_msg],
+            enabled_tools=enabled_tools,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            on_before_mutating_tool=on_before_mutating_tool,
+        )
+    elif impl_provider == "gemini":
+        sys_inst = _build_system_instruction(proj, chat, skill_blocks)
+        impl_msg = {"role": "user", "content": impl_prompt, "attachments": attachments}
+        if user_segments:
+            impl_msg["segments"] = user_segments
+        yield from _run_gemini_turn(
+            proj=proj,
+            chat=chat,
+            assistant_msg=assistant_msg,
+            model=model,
+            effort=effort,
+            access_mode=access_mode,
+            sys_inst=sys_inst,
+            history_messages=[impl_msg],
+            enabled_tools=enabled_tools,
+            max_loops=max_loops,
+            run_id=run_id,
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            on_before_mutating_tool=on_before_mutating_tool,
+        )
+    else:
+        raise RuntimeError(f"Unsupported orchestration implementer provider: {impl_provider}")
+
+
 @chat_bp.route("/api/chat/stream", methods=["POST"])
 def api_chat_stream():
     data = request.get_json(silent=True) or {}
@@ -6727,7 +7158,7 @@ def api_chat_stream():
         is_kiro = model.lower().startswith("kiro:")
         is_ollama = model.lower().startswith("ollama:")
         is_live = model.lower().startswith("live:")
-        use_orchestrate = bool(orchestrate_enabled and not is_live and cfg["enabled_providers"].get("gemini", True) and cfg["enabled_providers"].get("codex", True))
+        use_orchestrate = bool(orchestrate_enabled)
         provider = _provider_for_model(model)
         assistant_msg: Dict[str, Any] = {
             "id": assistant_msg_id,
@@ -6807,27 +7238,44 @@ def api_chat_stream():
             })
 
             if use_orchestrate:
-                is_gemini_selected = not (is_codex or is_pi or is_kiro or is_ollama or is_live)
+                selected_provider = _provider_for_model(model)
                 adapt_selected = bool(cfg.get("orchestrate_impl_use_selected", True))
                 configured_scout = str(cfg.get("orchestrate_scout_model") or "").strip()
                 configured_impl = str(cfg.get("orchestrate_impl_model") or "codex:gpt-6-luna").strip()
-                if not configured_impl.lower().startswith("codex:"):
-                    configured_impl = "codex:gpt-6-luna"
-
-                if configured_scout and not configured_scout.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
-                    scout_model = configured_scout
-                elif adapt_selected and is_gemini_selected and model:
-                    scout_model = model
-                else:
-                    scout_model = _pick_default_gemini_model()
-
-                impl_model = model if (adapt_selected and is_codex) else configured_impl
-                impl_raw_model_id = impl_model.split(":", 1)[1].strip()
                 configured_review = str(cfg.get("orchestrate_review_model") or "").strip()
-                if configured_review and not configured_review.lower().startswith(("codex:", "pi:", "kiro:", "ollama:", "live:")):
+
+                if configured_scout and _provider_for_model(configured_scout) in ORCH_ALLOWED_PROVIDERS:
+                    scout_model = configured_scout
+                elif adapt_selected and selected_provider == "gemini" and model:
+                    scout_model = model
+                elif cfg["enabled_providers"].get("gemini", True):
+                    scout_model = _pick_default_model_for_provider("gemini")
+                else:
+                    fallback_p = next((p for p in ORCH_ALLOWED_PROVIDERS if cfg["enabled_providers"].get(p, True)), "gemini")
+                    scout_model = _pick_default_model_for_provider(fallback_p)
+
+                if adapt_selected and selected_provider in ("codex", "kiro", "live") and model:
+                    impl_model = model
+                elif configured_impl and _provider_for_model(configured_impl) in ORCH_ALLOWED_PROVIDERS:
+                    impl_model = configured_impl
+                else:
+                    fallback_p = next((p for p in ("codex", "kiro", "live", "gemini") if cfg["enabled_providers"].get(p, True)), "codex")
+                    impl_model = _pick_default_model_for_provider(fallback_p, "codex:gpt-6-luna")
+
+                if configured_review and _provider_for_model(configured_review) in ORCH_ALLOWED_PROVIDERS:
                     review_model = configured_review
                 else:
                     review_model = scout_model
+
+                do_auto_review = bool(orchestrate_auto_review or cfg.get("orchestrate_auto_review"))
+                for role_name, role_model in (
+                    ("Plan / Scout", scout_model),
+                    ("Implement", impl_model),
+                    *((("Review", review_model),) if do_auto_review else ()),
+                ):
+                    rp = _provider_for_model(role_model)
+                    if not cfg["enabled_providers"].get(rp, True):
+                        raise RuntimeError(f"Orchestration {role_name} provider ({rp.title()}) is disabled in Chat Providers settings.")
 
                 assistant_msg["orchestrated"] = True
                 assistant_msg["orchestrate_models"] = {
@@ -6849,9 +7297,9 @@ def api_chat_stream():
                 def _orch_tool_result(_tc_record: Dict[str, Any]) -> None:
                     checkpoint(force=True)
 
-                # Step 1: Gemini Free Scout (read-only), with optional approve/replan loop
+                # Step 1: Read-only Scout (supports Gemini, Codex, Kiro, Live), with optional approve/replan loop
                 scout_sys = (
-                    "You are the read-only Scout in a 2-step coding pipeline (Gemini Scout -> Codex Implementer).\n"
+                    "You are the read-only Scout in a 2-step coding pipeline (Scout -> Implementer).\n"
                     "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
                     "Do NOT propose long rewritten files. Produce a compact, accurate handoff brief containing:\n"
                     "- **Relevant files** (exact relative paths and line ranges if known)\n"
@@ -6890,16 +7338,20 @@ def api_chat_stream():
                     _emit_orch_text(scout_header)
                     yield _sse("token", {"text": scout_header})
 
-                    scout_brief = yield from _run_gemini_readonly_step(
+                    scout_brief = yield from _run_orch_readonly_step(
                         proj=proj,
                         chat=chat,
+                        assistant_msg=assistant_msg,
                         model=scout_model,
-                        effort="low",
                         sys_inst=scout_sys,
                         user_prompt=scout_prompt,
                         enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
                         max_loops=6,
+                        codex_account_id=codex_account_id,
+                        run_id=run_id,
+                        run_state=run_state,
                         cancel_event=cancel_event,
+                        checkpoint=checkpoint,
                         status_event=status_event,
                         step_label=step_label,
                         emit_token=_emit_orch_text,
@@ -6991,27 +7443,29 @@ def api_chat_stream():
 
                     comment_block = (
                         f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
-                        if 'plan_comment' in locals() and plan_comment
+                        if plan_comment
                         else ""
                     )
-                    codex_prompt = (
-                        "You are the Implementer in a Gemini Scout -> Codex Implementer pipeline.\n"
+                    impl_prompt = (
+                        "You are the Implementer in a Scout -> Implementer orchestration pipeline.\n"
                         "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
                         "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
                         f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
                         f"{comment_block}\n\n"
                         f"## User Task\n{user_text}"
                     )
-                    yield from _run_codex_app_server_turn(
+                    yield from _run_orch_impl_step(
+                        proj=proj,
                         chat=chat,
                         assistant_msg=assistant_msg,
-                        model_id=impl_raw_model_id,
+                        model=impl_model,
                         effort=effort,
                         access_mode=access_mode,
-                        cwd=proj["path"],
-                        user_text=codex_prompt,
+                        impl_prompt=impl_prompt,
                         attachments=attachments,
                         skill_blocks=skill_blocks,
+                        enabled_tools=enabled_tools,
+                        max_loops=int(cfg.get("max_tool_loops") or 15),
                         codex_account_id=codex_account_id,
                         run_id=run_id,
                         run_state=run_state,
@@ -7020,9 +7474,10 @@ def api_chat_stream():
                         status_event=status_event,
                         save_chat_fn=_save_chat,
                         user_segments=user_segments or None,
+                        on_before_mutating_tool=ensure_turn_baseline,
                     )
 
-                if proceed_to_impl and not cancel_event.is_set() and (orchestrate_auto_review or bool(cfg.get("orchestrate_auto_review"))):
+                if proceed_to_impl and not cancel_event.is_set() and do_auto_review:
                     diff_text = _get_workspace_git_diff(proj["path"])
                     if diff_text:
                         rev_header = f"\n\n---\n\n### 3. Review (`{review_model}`)\n\n"
@@ -7034,16 +7489,20 @@ def api_chat_stream():
                             "Do not suggest unnecessary refactors."
                         )
                         rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
-                        yield from _run_gemini_readonly_step(
+                        yield from _run_orch_readonly_step(
                             proj=proj,
                             chat=chat,
+                            assistant_msg=assistant_msg,
                             model=review_model,
-                            effort="low",
                             sys_inst=rev_sys,
                             user_prompt=rev_prompt,
                             enabled_tools=[],
                             max_loops=1,
+                            codex_account_id=codex_account_id,
+                            run_id=run_id,
+                            run_state=run_state,
                             cancel_event=cancel_event,
+                            checkpoint=checkpoint,
                             status_event=status_event,
                             step_label=f"Orchestrate 3/3: Review ({review_model})",
                             emit_token=_emit_orch_text,
@@ -7211,19 +7670,6 @@ def api_chat_stream():
                     on_before_mutating_tool=ensure_turn_baseline,
                 )
             else:
-                get_proxy = _DEPS.get("get_gemini_proxy_config")
-                ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
-                load_gcli = _DEPS.get("load_gemini_cli_tools")
-                if not get_proxy:
-                    raise RuntimeError("Gemini proxy configuration helper not available.")
-                proxy_url, proxy_key, proxy_enabled = get_proxy()
-                if not proxy_enabled:
-                    raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
-                if ensure_proxy:
-                    running, st = ensure_proxy()
-                    if not running:
-                        raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
-
                 sys_inst = _build_system_instruction(proj, chat, skill_blocks)
                 history_copy = []
                 for prev_msg in chat["messages"][:-1]:
@@ -7242,141 +7688,24 @@ def api_chat_stream():
                 current_user_copy = dict(user_msg)
                 current_user_copy["attachments"] = attachments
                 history_copy.append(current_user_copy)
-                contents = _messages_to_gemini_contents(history_copy)
-
-                tools_decl: List[Dict[str, Any]] = []
-                gcli_mod = None
-                if enabled_tools:
-                    try:
-                        tools_decl = _get_gemini_tool_decls(enabled_tools, access_mode)
-                        gcli_mod = load_gcli() if load_gcli else None
-                    except Exception as exc:
-                        yield status_event(f"Tools unavailable: {exc}")
-
-                max_loops = int(cfg.get("max_tool_loops") or 15)
-                target_cwd = Path(proj["path"]) if (proj["path"] and os.path.isdir(proj["path"])) else BASE_DIR
-
-                for _loop_idx in range(max_loops):
-                    if cancel_event.is_set():
-                        break
-                    gen_cfg: Dict[str, Any] = {"temperature": 0.4}
-                    budget = _effort_to_thinking_budget(effort)
-                    if budget:
-                        gen_cfg["thinkingConfig"] = {"thinkingBudget": budget}
-                    payload: Dict[str, Any] = {
-                        "systemInstruction": {"parts": [{"text": sys_inst}]},
-                        "contents": contents,
-                        "generationConfig": gen_cfg,
-                    }
-                    if tools_decl:
-                        payload["tools"] = tools_decl
-
-                    function_calls: List[Dict[str, Any]] = []
-                    model_parts_raw: List[Dict[str, Any]] = []
-                    turn_text = ""
-
-                    yield status_event("Thinking…" if _loop_idx == 0 else "Continuing with tool results…")
-                    for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=240):
-                        if cancel_event.is_set():
-                            break
-                        for cand in chunk.get("candidates") or []:
-                            for part in (cand.get("content") or {}).get("parts") or []:
-                                if part.get("functionCall"):
-                                    function_calls.append(part["functionCall"])
-                                    model_parts_raw.append(part)
-                                elif part.get("text"):
-                                    if part.get("thought"):
-                                        continue
-                                    txt = str(part["text"])
-                                    turn_text += txt
-                                    assistant_msg["content"] += txt
-                                    _append_msg_text(txt)
-                                    checkpoint()
-                                    yield _sse("token", {"text": txt})
-
-                    if cancel_event.is_set() or not function_calls:
-                        break
-
-                    contents.append({"role": "model", "parts": model_parts_raw})
-                    response_parts: List[Dict[str, Any]] = []
-
-                    for fc in function_calls:
-                        if cancel_event.is_set():
-                            break
-                        tc_id = f"tc_{uuid.uuid4().hex[:8]}"
-                        t_name = str(fc.get("name") or "")
-                        t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
-                        tc_record: Dict[str, Any] = {
-                            "id": tc_id,
-                            "name": t_name,
-                            "args": t_args,
-                            "status": "running",
-                            "result": "",
-                        }
-                        assistant_msg["tool_calls"].append(tc_record)
-                        _append_msg_tool(tc_id)
-                        checkpoint(force=True)
-
-                        if access_mode == "read" and t_name in MUTATING_OR_EXEC_TOOLS:
-                            tc_record["status"] = "denied"
-                            tc_record["result"] = f"Blocked in Read-only mode: {t_name}"
-                            checkpoint(force=True)
-                            yield _sse("tool_result", tc_record)
-                            response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
-                            continue
-
-                        if access_mode == "ask" and t_name in MUTATING_OR_EXEC_TOOLS and not run_state["allow_all"]:
-                            approval_id = f"ap_{uuid.uuid4().hex[:8]}"
-                            ev = threading.Event()
-                            with _ACTIVE_RUNS_LOCK:
-                                run_state["approvals"][approval_id] = {"event": ev, "decision": "deny"}
-                            tc_record["status"] = "waiting_approval"
-                            tc_record["approval_id"] = approval_id
-                            checkpoint(force=True)
-                            yield _sse("approval_required", {
-                                "run_id": run_id,
-                                "approval_id": approval_id,
-                                "tool_call": tc_record,
-                            })
-                            ev.wait(timeout=300)
-                            with _ACTIVE_RUNS_LOCK:
-                                entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
-                            if entry.get("decision") != "allow" or cancel_event.is_set():
-                                tc_record["status"] = "denied"
-                                tc_record["result"] = "Denied by user."
-                                yield _sse("tool_result", tc_record)
-                                response_parts.append({"functionResponse": {"name": t_name, "response": {"result": tc_record["result"]}}})
-                                continue
-                            tc_record["status"] = "running"
-
-                        _mark_tool_start(tc_record)
-                        yield _sse("tool_start", tc_record)
-                        checkpoint(force=True)
-
-                        if t_name in MUTATING_OR_EXEC_TOOLS:
-                            ensure_turn_baseline()
-
-                        try:
-                            if gcli_mod is None and load_gcli:
-                                gcli_mod = load_gcli()
-                            result_str = str(gcli_mod.execute_tool(t_name, dict(t_args), cwd=target_cwd))
-                            tc_record["status"] = "done"
-                            tc_record["result"] = result_str[:24000]
-                        except Exception as exc:
-                            result_str = f"Error executing {t_name}: {exc}"
-                            tc_record["status"] = "error"
-                            tc_record["result"] = result_str
-                        _mark_tool_end(tc_record)
-
-                        checkpoint(force=True)
-                        yield _sse("tool_result", tc_record)
-                        response_parts.append({"functionResponse": {"name": t_name, "response": {"result": result_str[:16000]}}})
-
-                    if response_parts:
-                        contents.append({"role": "user", "parts": response_parts})
-                        if turn_text and not assistant_msg["content"].endswith("\n"):
-                            assistant_msg["content"] += "\n\n"
-                            yield _sse("token", {"text": "\n\n"})
+                yield from _run_gemini_turn(
+                    proj=proj,
+                    chat=chat,
+                    assistant_msg=assistant_msg,
+                    model=model,
+                    effort=effort,
+                    access_mode=access_mode,
+                    sys_inst=sys_inst,
+                    history_messages=history_copy,
+                    enabled_tools=enabled_tools,
+                    max_loops=int(cfg.get("max_tool_loops") or 15),
+                    run_id=run_id,
+                    run_state=run_state,
+                    cancel_event=cancel_event,
+                    checkpoint=checkpoint,
+                    status_event=status_event,
+                    on_before_mutating_tool=ensure_turn_baseline,
+                )
 
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
             assistant_msg["finished_at"] = _now_iso()
