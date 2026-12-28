@@ -597,6 +597,15 @@
     const listEl = container.querySelector('#cm-file-list');
     const countEl = container.querySelector('#cm-file-count');
     const tokEl = container.querySelector('#cm-tok-total');
+    const loadBtn = container.querySelector('#cm-load-btn');
+    const clearBtn = container.querySelector('#cm-search-clear');
+    if (loadBtn) {
+      loadBtn.textContent = cm.loadingFiles ? 'Loading…' : 'Load';
+      loadBtn.disabled = cm.loadingFiles;
+    }
+    if (clearBtn) {
+      clearBtn.hidden = !cm.search;
+    }
     if (countEl) {
       const exTxt = cm.excludedCount ? ` · ⊘ ${cm.excludedCount}` : '';
       countEl.textContent = `${cm.selected.size}/${cm.files.length}${exTxt}`;
@@ -1147,6 +1156,111 @@
   const styleEl = document.createElement('style');
   styleEl.textContent = `
     * { box-sizing: border-box; font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
+    *::-webkit-scrollbar { width: 5px; height: 5px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.24);
+      border-radius: 999px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.55);
+    }
+    *::-webkit-scrollbar-corner { background: transparent; }
+    *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    @supports not selector(::-webkit-scrollbar) {
+      * { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.28) transparent; }
+    }
+    .search-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      height: 28px;
+      padding: 0 7px 0 8px;
+      gap: 6px;
+      border-radius: 7px;
+      background: #070b12;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      transition: border-color .14s ease, box-shadow .14s ease, background .14s ease;
+    }
+    .search-wrap:hover {
+      border-color: rgba(148, 163, 184, 0.34);
+    }
+    .search-wrap:focus-within {
+      background: #09101a;
+      border-color: rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14);
+    }
+    .search-ico {
+      width: 12px;
+      height: 12px;
+      color: #64748b;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .search-wrap:focus-within .search-ico {
+      color: #38bdf8;
+    }
+    .search-ico svg {
+      width: 12px;
+      height: 12px;
+      display: block;
+    }
+    .search-wrap input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding: 0;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      color: #f1f5f9;
+      font-size: 11px;
+    }
+    .search-wrap input[type="text"]::placeholder {
+      color: #5b6b80;
+    }
+    .search-wrap input[type="text"]:focus {
+      border: none;
+      box-shadow: none;
+    }
+    .search-clear {
+      width: 16px;
+      height: 16px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #64748b;
+      font-size: 13px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .search-clear[hidden] { display: none; }
+    .search-clear:hover {
+      color: #f1f5f9;
+      background: rgba(148, 163, 184, 0.18);
+    }
+    .cm-prep-actions {
+      justify-content: center;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .cm-prep-actions .btn {
+      flex: 1;
+      max-width: 155px;
+      height: 28px;
+      justify-content: center;
+    }
     .pill {
       display: inline-flex; align-items: center; gap: 7px;
       height: 32px; padding: 0 11px; border-radius: 999px;
@@ -1536,10 +1650,14 @@
         return `<button type="button" class="mp-tab ${escHtml(p)} ${cm.modelProviderTab === p ? 'active' : ''}" data-mp-prov="${escHtml(p)}">${escHtml(cmProviderLabel(p))}${cnt ? ` (${cnt})` : ''}</button>`;
       }).join('');
 
+      const searchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
       const modelDdHtml = cm.modelPickerOpen ? `
         <div class="mp-dd" id="cm-model-dd">
           <div class="mp-tabs">${mpTabsHtml}</div>
-          <input type="text" id="cm-model-search" value="${escHtml(cm.modelSearch)}" placeholder="Search models…" autocomplete="off" />
+          <div class="search-wrap" style="height:26px;">
+            <span class="search-ico">${searchSvg}</span>
+            <input type="text" id="cm-model-search" value="${escHtml(cm.modelSearch)}" placeholder="Search models…" autocomplete="off" />
+          </div>
           <div class="mp-list" id="cm-model-list"></div>
         </div>` : '';
 
@@ -1550,7 +1668,11 @@
           <button type="button" class="seg-btn" data-cm-sub="run">Run</button>
         </div>
         <div class="row">
-          <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" />
+          <div class="search-wrap">
+            <span class="search-ico">${searchSvg}</span>
+            <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" autocomplete="off" />
+            <button type="button" class="search-clear" id="cm-search-clear" title="Clear filter" aria-label="Clear filter" ${cm.search ? '' : 'hidden'}>×</button>
+          </div>
           <span class="cm-tok-pill" id="cm-tok-total" hidden>~0 tok</span>
           <span class="cm-meta" id="cm-file-count">${cm.selected.size}/${cm.files.length}</span>
         </div>
@@ -1575,7 +1697,7 @@
           <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">MD</button>
           <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''}>${cm.suggesting ? 'Picking…' : '✨ Suggest'}</button>
         </div>
-        <div class="btns">
+        <div class="btns cm-prep-actions">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
           <button type="button" class="btn" id="cm-copy-btn" ${cm.building ? 'disabled' : ''}>Copy Prompt</button>
         </div>`;
@@ -1744,9 +1866,13 @@
       ? `${curProjObj.pinned ? '<span class="star">★</span>' : ''}${escHtml(curProjObj.name)}`
       : escHtml(st.connected ? 'Select project…' : 'Terminal TUI offline');
 
+    const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
     const projDropdownHtml = st.projPickerOpen ? `
       <div class="proj-dd" id="proj-dd">
-        <input type="text" id="proj-search" value="${escHtml(st.projSearch)}" placeholder="Search projects…" autocomplete="off" />
+        <div class="search-wrap" style="height:26px;">
+          <span class="search-ico">${projSearchSvg}</span>
+          <input type="text" id="proj-search" value="${escHtml(st.projSearch)}" placeholder="Search projects…" autocomplete="off" />
+        </div>
         <div class="proj-dd-list" id="proj-dd-list"></div>
       </div>` : '';
 
@@ -1848,6 +1974,12 @@
       if (cm.subTab === 'prep') {
         cmUpdateFileListDom();
         container.querySelector('#cm-search').oninput = (e) => { cm.search = e.target.value; cmUpdateFileListDom(); };
+        container.querySelector('#cm-search-clear')?.addEventListener('click', () => {
+          cm.search = '';
+          const inp = container.querySelector('#cm-search');
+          if (inp) { inp.value = ''; inp.focus(); }
+          cmUpdateFileListDom();
+        });
         container.querySelector('#cm-load-btn').onclick = () => cmLoadFiles();
         container.querySelector('#cm-all-btn').onclick = () => {
           cmGetSortedFilteredFiles().forEach((f) => cm.selected.add(f));

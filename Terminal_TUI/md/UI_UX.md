@@ -85,6 +85,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Gemini Live is also available as a chat provider in the model controls and Settings → Chat Providers. Selecting a `live:` model streams a coding turn through the local bridge; generated voice chunks can play in the browser, and Live function calls use the shared tool cards and approval flow.
 - Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).
 - The Live Browser pane includes an AI Studio workspace bridge drawer with project and access-mode selectors, watch/poll controls, protocol injection/copy, schema copy, and a tool result log. Ask mode displays Allow, Allow all for session, and Deny controls before mutating workspace calls execute.
+- In the extension Merger Prep view, project/file/model searches use the shared compact search-field treatment; file filters have an inline clear button, file loading updates its action label, and prompt inject/copy actions are centered. The model picker retains provider tabs and keyboard navigation.
 
 ### Workspace Bar
 - Thin strip above the terminal area showing a chip per running workspace.
