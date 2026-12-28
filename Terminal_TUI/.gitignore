@@ -24,6 +24,8 @@ Project_data/
 tui_runtime_state.json
 agent_session_index_cache.json
 hidden_models.json
+chat_config.json
+chat_models_cache.json
 
 # Temporary/backup files
 *.bak
