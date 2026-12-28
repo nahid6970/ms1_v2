@@ -2334,6 +2334,30 @@ body.tui-chat-open #terminal-wrapper {
     transform: rotate(180deg);
     color: #34d399;
 }
+.tchat-orch-fallback-row {
+    display: grid;
+    grid-template-columns: 56px 94px minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+    padding-top: 2px;
+}
+.tchat-orch-fallback-lbl {
+    font-size: 0.63rem;
+    font-weight: 600;
+    color: #94a3b8;
+    letter-spacing: 0.02em;
+}
+.tchat-orch-dd-btn.small {
+    height: 26px;
+    font-size: 0.68rem;
+    padding: 0 7px;
+}
+.tchat-orch-flow-fb {
+    font-size: 0.62rem;
+    color: #fbbf24;
+    opacity: 0.9;
+    flex-shrink: 0;
+}
 
 /* Custom floating dropdown menu for Orchestration Agent & Model pickers */
 .tchat-orch-dd-menu {

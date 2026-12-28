@@ -74,6 +74,8 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_scout_model": "",
     "orchestrate_impl_model": "codex:gpt-6-luna",
     "orchestrate_review_model": "",
+    "orchestrate_scout_fallback_model": "",
+    "orchestrate_review_fallback_model": "",
     "orchestrate_scout_effort": "low",
     "orchestrate_impl_effort": "",
     "orchestrate_review_effort": "low",
@@ -83,6 +85,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_impl_use_selected": True,
     "orchestrate_approve_plan": False,
     "orchestrate_starred_only": False,
+    "orchestrate_attach_browser_errors": False,
     "orchestrate_presets": [],
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
@@ -479,14 +482,14 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review", "orchestrate_auto_fix", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only"):
+            elif k in ("orchestrate_auto_review", "orchestrate_auto_fix", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only", "orchestrate_attach_browser_errors"):
                 raw[k] = bool(v)
             elif k == "orchestrate_max_fixes":
                 try:
                     raw[k] = max(1, min(3, int(v)))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
+            elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model", "orchestrate_scout_fallback_model", "orchestrate_review_fallback_model"):
                 raw[k] = str(v or "").strip()
             elif k in ("orchestrate_scout_effort", "orchestrate_impl_effort", "orchestrate_review_effort"):
                 eff = str(v or "").strip().lower()
@@ -511,6 +514,8 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         "scout_model": str(item.get("scout_model") or "").strip(),
                         "impl_model": str(item.get("impl_model") or "codex:gpt-6-luna").strip(),
                         "review_model": str(item.get("review_model") or "").strip(),
+                        "scout_fallback_model": str(item.get("scout_fallback_model") or "").strip(),
+                        "review_fallback_model": str(item.get("review_fallback_model") or "").strip(),
                         "scout_effort": se if se in valid_efforts else "low",
                         "impl_effort": ie if ie in valid_efforts else "",
                         "review_effort": re_ if re_ in valid_efforts else "low",
@@ -518,6 +523,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         "auto_review": bool(item.get("auto_review", False)),
                         "auto_fix": bool(item.get("auto_fix", False)),
                         "adapt_selected": bool(item.get("adapt_selected", False)),
+                        "attach_browser_errors": bool(item.get("attach_browser_errors", False)),
                     })
                 raw[k] = cleaned_presets
             elif k == "default_enabled_tools" and isinstance(v, list):
@@ -6627,6 +6633,59 @@ def _run_gemini_readonly_step(
     return collected_text.strip()
 
 
+def _get_live_browser_errors_context(max_console: int = 15, max_network: int = 12) -> str:
+    """Read captured console and network errors from the active shared browser tab."""
+    try:
+        from browser_backend import _MANAGER
+    except Exception:
+        return ""
+    try:
+        if not _MANAGER.is_reachable():
+            return ""
+        status = _MANAGER.status()
+        active_tab = status.get("active_tab") or {}
+        tab_id = str(active_tab.get("id") or "") or None
+        tab_url = str(active_tab.get("url") or "")
+        if not tab_url or tab_url == "about:blank":
+            return ""
+        all_console = _MANAGER.get_console(tab_id, clear=False) or []
+        net_errors = _MANAGER.get_network(tab_id, clear=False) or []
+        has_console_error = any(str(item.get("level") or "").lower() == "error" for item in all_console)
+        if not has_console_error and not net_errors:
+            return ""
+        console_logs = [
+            item for item in all_console
+            if str(item.get("level") or "").lower() in ("error", "warning")
+        ]
+        lines = [f"## Live Browser Errors (Active Tab: {tab_url})"]
+        if console_logs:
+            lines.append("### Console Errors / Warnings")
+            for item in console_logs[-max_console:]:
+                lvl = str(item.get("level") or "error").upper()
+                txt = str(item.get("text") or "").strip()[:500]
+                if txt:
+                    lines.append(f"- [{lvl}] {txt}")
+        if net_errors:
+            lines.append("### Failed Network Requests")
+            for item in net_errors[-max_network:]:
+                st = item.get("status")
+                st_label = f"HTTP {st}" if st else "NET ERR"
+                st_text = str(item.get("statusText") or "").strip()[:120]
+                url = str(item.get("url") or "").strip()[:240]
+                rtype = str(item.get("resourceType") or "").strip()
+                parts = [f"[{st_label}]"]
+                if rtype:
+                    parts.append(f"({rtype})")
+                if st_text:
+                    parts.append(st_text)
+                if url:
+                    parts.append(url)
+                lines.append("- " + " ".join(parts))
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
 ORCH_ALLOWED_PROVIDERS = ("gemini", "codex", "pi", "kiro", "live")
 
 
@@ -7155,6 +7214,8 @@ def api_chat_stream():
     orchestrate_auto_fix_req = data.get("orchestrate_auto_fix")
     orchestrate_approve_plan_req = data.get("orchestrate_approve_plan")
     orchestrate_skip_scout = bool(data.get("orchestrate_skip_scout", False))
+    orchestrate_attach_browser_errors_req = data.get("orchestrate_attach_browser_errors")
+    browser_pane_open = bool(data.get("browser_pane_open", False))
 
     proj = _find_project(proj_name)
     if not proj:
@@ -7516,6 +7577,28 @@ def api_chat_stream():
                 else:
                     review_model = scout_model
 
+                configured_scout_fb = str(cfg.get("orchestrate_scout_fallback_model") or "").strip()
+                configured_review_fb = str(cfg.get("orchestrate_review_fallback_model") or "").strip()
+                scout_fallback_model = (
+                    configured_scout_fb
+                    if configured_scout_fb
+                    and _provider_for_model(configured_scout_fb) in ORCH_ALLOWED_PROVIDERS
+                    and cfg["enabled_providers"].get(_provider_for_model(configured_scout_fb), True)
+                    else ""
+                )
+                review_fallback_model = (
+                    configured_review_fb
+                    if configured_review_fb
+                    and _provider_for_model(configured_review_fb) in ORCH_ALLOWED_PROVIDERS
+                    and cfg["enabled_providers"].get(_provider_for_model(configured_review_fb), True)
+                    else ""
+                )
+                attach_browser_errors = (
+                    bool(orchestrate_attach_browser_errors_req)
+                    if orchestrate_attach_browser_errors_req is not None
+                    else bool(cfg.get("orchestrate_attach_browser_errors", False))
+                )
+
                 scout_effort = str(cfg.get("orchestrate_scout_effort") or "low").strip().lower() or "low"
                 impl_effort = str(cfg.get("orchestrate_impl_effort") or "").strip().lower() or effort
                 review_effort = str(cfg.get("orchestrate_review_effort") or "low").strip().lower() or "low"
@@ -7550,6 +7633,8 @@ def api_chat_stream():
                     "scout": scout_model,
                     "implement": impl_model,
                     "review": review_model,
+                    **({"scout_fallback": scout_fallback_model} if scout_fallback_model else {}),
+                    **({"review_fallback": review_fallback_model} if review_fallback_model else {}),
                 }
                 assistant_msg["orchestrate_efforts"] = {
                     "scout": scout_effort,
@@ -7641,15 +7726,17 @@ def api_chat_stream():
                 def _run_step_tagged(step_id: str, gen: Generator[str, None, Any]) -> Generator[str, None, str]:
                     seg_start = len(assistant_msg.get("segments") or [])
                     result_val = ""
-                    while True:
-                        try:
-                            ev = next(gen)
-                        except StopIteration as stop:
-                            result_val = str(stop.value or "")
-                            break
+                    try:
+                        while True:
+                            try:
+                                ev = next(gen)
+                            except StopIteration as stop:
+                                result_val = str(stop.value or "")
+                                break
+                            _tag_segments_since(seg_start, step_id)
+                            yield ev
+                    finally:
                         _tag_segments_since(seg_start, step_id)
-                        yield ev
-                    _tag_segments_since(seg_start, step_id)
                     return result_val
 
                 # Step 1: Read-only Scout (supports Gemini, Codex, Pi, Kiro, Live), with optional approve/edit/replan loop
@@ -7677,6 +7764,11 @@ def api_chat_stream():
 
                 if not orchestrate_skip_scout:
                     while not cancel_event.is_set():
+                        browser_err_block = (
+                            _get_live_browser_errors_context()
+                            if (attach_browser_errors and browser_pane_open)
+                            else ""
+                        )
                         if replan_round == 0:
                             scout_label = "1. Scout"
                             scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
@@ -7692,40 +7784,106 @@ def api_chat_stream():
                                 "Update the plan strictly according to the user's feedback."
                             )
                             step_label = f"Orchestrate 1.{replan_round}: Re-planning ({scout_model})"
+                        if browser_err_block:
+                            scout_prompt += f"\n\n{browser_err_block}"
 
                         st_scout = _begin_orch_step("scout", scout_label, scout_model, scout_effort)
                         yield _step_sse(st_scout)
                         _emit_orch_text_for_step(scout_header, st_scout["id"])
                         yield _sse("token", {"text": scout_header})
+                        if browser_err_block:
+                            yield status_event("Orchestrate: Attached live browser errors to Scout…")
 
-                        scout_brief = yield from _run_step_tagged(
-                            st_scout["id"],
-                            _run_orch_readonly_step(
-                                proj=proj,
-                                chat=chat,
-                                assistant_msg=assistant_msg,
-                                model=scout_model,
-                                effort=scout_effort,
-                                sys_inst=scout_sys,
-                                user_prompt=scout_prompt,
-                                enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
-                                max_loops=6,
-                                codex_account_id=codex_account_id,
-                                run_id=run_id,
-                                run_state=run_state,
-                                cancel_event=cancel_event,
-                                checkpoint=checkpoint,
-                                status_event=status_event,
-                                step_label=step_label,
-                                emit_token=lambda t, _sid=st_scout["id"]: _emit_orch_text_for_step(t, _sid),
-                                on_tool_start=_orch_tool_start,
-                                on_tool_result=_orch_tool_result,
-                                attachments=attachments,
-                                skill_blocks=skill_blocks,
-                                user_segments=user_segments or None,
-                            ),
-                        )
-                        yield _end_orch_step(st_scout, "stopped" if cancel_event.is_set() else "done")
+                        try:
+                            scout_brief = yield from _run_step_tagged(
+                                st_scout["id"],
+                                _run_orch_readonly_step(
+                                    proj=proj,
+                                    chat=chat,
+                                    assistant_msg=assistant_msg,
+                                    model=scout_model,
+                                    effort=scout_effort,
+                                    sys_inst=scout_sys,
+                                    user_prompt=scout_prompt,
+                                    enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
+                                    max_loops=6,
+                                    codex_account_id=codex_account_id,
+                                    run_id=run_id,
+                                    run_state=run_state,
+                                    cancel_event=cancel_event,
+                                    checkpoint=checkpoint,
+                                    status_event=status_event,
+                                    step_label=step_label,
+                                    emit_token=lambda t, _sid=st_scout["id"]: _emit_orch_text_for_step(t, _sid),
+                                    on_tool_start=_orch_tool_start,
+                                    on_tool_result=_orch_tool_result,
+                                    attachments=attachments,
+                                    skill_blocks=skill_blocks,
+                                    user_segments=user_segments or None,
+                                ),
+                            )
+                            yield _end_orch_step(st_scout, "stopped" if cancel_event.is_set() else "done")
+                        except Exception as scout_exc:
+                            if cancel_event.is_set():
+                                yield _end_orch_step(st_scout, "stopped")
+                                raise
+                            for tc in assistant_msg.get("tool_calls") or []:
+                                if isinstance(tc, dict) and tc.get("status") in ("running", "waiting_approval"):
+                                    tc["status"] = "error"
+                                    _mark_tool_end(tc)
+                                    yield _sse("tool_result", tc)
+                            yield _end_orch_step(st_scout, "warn")
+
+                            if not (scout_fallback_model and scout_fallback_model != scout_model):
+                                raise
+
+                            yield status_event(f"Scout failed ({str(scout_exc)[:80]}) — retrying with fallback {scout_fallback_model}…")
+                            fb_scout_label = f"{scout_label} (Fallback)"
+                            st_scout_fb = _begin_orch_step("scout", fb_scout_label, scout_fallback_model, scout_effort)
+                            yield _step_sse(st_scout_fb)
+                            fb_scout_header = (
+                                f"\n\n---\n\n### {fb_scout_label} (`{scout_fallback_model}`)\n"
+                                f"_Primary `{scout_model}` failed: {str(scout_exc)[:180]}_\n\n"
+                            )
+                            _emit_orch_text_for_step(fb_scout_header, st_scout_fb["id"])
+                            yield _sse("token", {"text": fb_scout_header})
+                            try:
+                                scout_brief = yield from _run_step_tagged(
+                                    st_scout_fb["id"],
+                                    _run_orch_readonly_step(
+                                        proj=proj,
+                                        chat=chat,
+                                        assistant_msg=assistant_msg,
+                                        model=scout_fallback_model,
+                                        effort=scout_effort,
+                                        sys_inst=scout_sys,
+                                        user_prompt=scout_prompt,
+                                        enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
+                                        max_loops=6,
+                                        codex_account_id=codex_account_id,
+                                        run_id=run_id,
+                                        run_state=run_state,
+                                        cancel_event=cancel_event,
+                                        checkpoint=checkpoint,
+                                        status_event=status_event,
+                                        step_label=f"Orchestrate: {fb_scout_label} ({scout_fallback_model})",
+                                        emit_token=lambda t, _sid=st_scout_fb["id"]: _emit_orch_text_for_step(t, _sid),
+                                        on_tool_start=_orch_tool_start,
+                                        on_tool_result=_orch_tool_result,
+                                        attachments=attachments,
+                                        skill_blocks=skill_blocks,
+                                        user_segments=user_segments or None,
+                                    ),
+                                )
+                                yield _end_orch_step(st_scout_fb, "stopped" if cancel_event.is_set() else "done")
+                            except Exception:
+                                for tc in assistant_msg.get("tool_calls") or []:
+                                    if isinstance(tc, dict) and tc.get("status") in ("running", "waiting_approval"):
+                                        tc["status"] = "error"
+                                        _mark_tool_end(tc)
+                                        yield _sse("tool_result", tc)
+                                yield _end_orch_step(st_scout_fb, "stopped" if cancel_event.is_set() else "warn")
+                                raise
 
                         if cancel_event.is_set():
                             proceed_to_impl = False
@@ -7896,6 +8054,11 @@ def api_chat_stream():
                         if not diff_text:
                             last_review_needs_fixes = False
                             break
+                        rev_browser_err_block = (
+                            _get_live_browser_errors_context()
+                            if (attach_browser_errors and browser_pane_open)
+                            else ""
+                        )
                         rev_label = "3. Review" if fix_round == 0 else f"Re-review {fix_round}"
                         rev_header = f"\n\n---\n\n### {rev_label} (`{review_model}`)\n\n"
                         st_rev = _begin_orch_step("review", rev_label, review_model, review_effort)
@@ -7904,32 +8067,104 @@ def api_chat_stream():
                         yield _sse("token", {"text": rev_header})
 
                         rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
-                        last_review_text = yield from _run_step_tagged(
-                            st_rev["id"],
-                            _run_orch_readonly_step(
-                                proj=proj,
-                                chat=chat,
-                                assistant_msg=assistant_msg,
-                                model=review_model,
-                                effort=review_effort,
-                                sys_inst=rev_sys,
-                                user_prompt=rev_prompt,
-                                enabled_tools=[],
-                                max_loops=1,
-                                codex_account_id=codex_account_id,
-                                run_id=run_id,
-                                run_state=run_state,
-                                cancel_event=cancel_event,
-                                checkpoint=checkpoint,
-                                status_event=status_event,
-                                step_label=f"Orchestrate: {rev_label} ({review_model})",
-                                emit_token=lambda t, _sid=st_rev["id"]: _emit_orch_text_for_step(t, _sid),
-                                on_tool_start=_orch_tool_start,
-                                on_tool_result=_orch_tool_result,
-                            ),
-                        )
-                        last_review_needs_fixes = _review_needs_fixes(last_review_text)
-                        yield _end_orch_step(st_rev, "stopped" if cancel_event.is_set() else ("warn" if last_review_needs_fixes else "done"))
+                        if rev_browser_err_block:
+                            rev_prompt += f"\n\n{rev_browser_err_block}"
+                        try:
+                            last_review_text = yield from _run_step_tagged(
+                                st_rev["id"],
+                                _run_orch_readonly_step(
+                                    proj=proj,
+                                    chat=chat,
+                                    assistant_msg=assistant_msg,
+                                    model=review_model,
+                                    effort=review_effort,
+                                    sys_inst=rev_sys,
+                                    user_prompt=rev_prompt,
+                                    enabled_tools=[],
+                                    max_loops=1,
+                                    codex_account_id=codex_account_id,
+                                    run_id=run_id,
+                                    run_state=run_state,
+                                    cancel_event=cancel_event,
+                                    checkpoint=checkpoint,
+                                    status_event=status_event,
+                                    step_label=f"Orchestrate: {rev_label} ({review_model})",
+                                    emit_token=lambda t, _sid=st_rev["id"]: _emit_orch_text_for_step(t, _sid),
+                                    on_tool_start=_orch_tool_start,
+                                    on_tool_result=_orch_tool_result,
+                                ),
+                            )
+                            last_review_needs_fixes = _review_needs_fixes(last_review_text)
+                            yield _end_orch_step(st_rev, "stopped" if cancel_event.is_set() else ("warn" if last_review_needs_fixes else "done"))
+                        except Exception as rev_exc:
+                            if cancel_event.is_set():
+                                yield _end_orch_step(st_rev, "stopped")
+                                raise
+                            for tc in assistant_msg.get("tool_calls") or []:
+                                if isinstance(tc, dict) and tc.get("status") in ("running", "waiting_approval"):
+                                    tc["status"] = "error"
+                                    _mark_tool_end(tc)
+                                    yield _sse("tool_result", tc)
+                            yield _end_orch_step(st_rev, "warn")
+
+                            rev_recovered = False
+                            if review_fallback_model and review_fallback_model != review_model:
+                                yield status_event(f"Review failed ({str(rev_exc)[:80]}) — retrying with fallback {review_fallback_model}…")
+                                fb_rev_label = f"{rev_label} (Fallback)"
+                                st_rev_fb = _begin_orch_step("review", fb_rev_label, review_fallback_model, review_effort)
+                                yield _step_sse(st_rev_fb)
+                                fb_rev_header = (
+                                    f"\n\n---\n\n### {fb_rev_label} (`{review_fallback_model}`)\n"
+                                    f"_Primary `{review_model}` failed: {str(rev_exc)[:180]}_\n\n"
+                                )
+                                _emit_orch_text_for_step(fb_rev_header, st_rev_fb["id"])
+                                yield _sse("token", {"text": fb_rev_header})
+                                try:
+                                    last_review_text = yield from _run_step_tagged(
+                                        st_rev_fb["id"],
+                                        _run_orch_readonly_step(
+                                            proj=proj,
+                                            chat=chat,
+                                            assistant_msg=assistant_msg,
+                                            model=review_fallback_model,
+                                            effort=review_effort,
+                                            sys_inst=rev_sys,
+                                            user_prompt=rev_prompt,
+                                            enabled_tools=[],
+                                            max_loops=1,
+                                            codex_account_id=codex_account_id,
+                                            run_id=run_id,
+                                            run_state=run_state,
+                                            cancel_event=cancel_event,
+                                            checkpoint=checkpoint,
+                                            status_event=status_event,
+                                            step_label=f"Orchestrate: {fb_rev_label} ({review_fallback_model})",
+                                            emit_token=lambda t, _sid=st_rev_fb["id"]: _emit_orch_text_for_step(t, _sid),
+                                            on_tool_start=_orch_tool_start,
+                                            on_tool_result=_orch_tool_result,
+                                        ),
+                                    )
+                                    last_review_needs_fixes = _review_needs_fixes(last_review_text)
+                                    yield _end_orch_step(st_rev_fb, "stopped" if cancel_event.is_set() else ("warn" if last_review_needs_fixes else "done"))
+                                    rev_recovered = True
+                                except Exception as rev_fb_exc:
+                                    if cancel_event.is_set():
+                                        yield _end_orch_step(st_rev_fb, "stopped")
+                                        raise
+                                    for tc in assistant_msg.get("tool_calls") or []:
+                                        if isinstance(tc, dict) and tc.get("status") in ("running", "waiting_approval"):
+                                            tc["status"] = "error"
+                                            _mark_tool_end(tc)
+                                            yield _sse("tool_result", tc)
+                                    yield _end_orch_step(st_rev_fb, "warn")
+                                    rev_exc = rev_fb_exc
+
+                            if not rev_recovered:
+                                last_review_needs_fixes = False
+                                warn_note = f"\n\n> **Review skipped:** `{str(rev_exc)[:260]}` — earlier implementation steps were preserved.\n"
+                                _emit_orch_text_for_step(warn_note, st_rev["id"])
+                                yield _sse("token", {"text": warn_note})
+                                break
 
                         if cancel_event.is_set() or not last_review_needs_fixes or not do_auto_fix or fix_round >= max_fixes:
                             break

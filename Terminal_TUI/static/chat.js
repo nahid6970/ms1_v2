@@ -88,6 +88,8 @@
             orchestrate_scout_model: '',
             orchestrate_impl_model: 'codex:gpt-6-luna',
             orchestrate_review_model: '',
+            orchestrate_scout_fallback_model: '',
+            orchestrate_review_fallback_model: '',
             orchestrate_scout_effort: 'low',
             orchestrate_impl_effort: '',
             orchestrate_review_effort: 'low',
@@ -97,6 +99,7 @@
             orchestrate_impl_use_selected: true,
             orchestrate_approve_plan: false,
             orchestrate_starred_only: false,
+            orchestrate_attach_browser_errors: false,
             orchestrate_presets: [],
         },
         orchestrateConfigLoaded: false,
@@ -2614,12 +2617,15 @@
     const ORCH_AGENTS = ['gemini', 'codex', 'pi', 'kiro', 'live'];
     const ORCH_CHEVRON_SVG = `<svg class="tchat-orch-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
     const ORCH_AUTO_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>`;
+    const ORCH_NONE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`;
 
     function normalizeOrchConfigFromServer(cfg) {
         return {
             orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
             orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
             orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
+            orchestrate_scout_fallback_model: String(cfg.orchestrate_scout_fallback_model || '').trim(),
+            orchestrate_review_fallback_model: String(cfg.orchestrate_review_fallback_model || '').trim(),
             orchestrate_scout_effort: String(cfg.orchestrate_scout_effort || 'low').trim().toLowerCase() || 'low',
             orchestrate_impl_effort: String(cfg.orchestrate_impl_effort || '').trim().toLowerCase(),
             orchestrate_review_effort: String(cfg.orchestrate_review_effort || 'low').trim().toLowerCase() || 'low',
@@ -2629,6 +2635,7 @@
             orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
             orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
             orchestrate_starred_only: !!cfg.orchestrate_starred_only,
+            orchestrate_attach_browser_errors: !!cfg.orchestrate_attach_browser_errors,
             orchestrate_presets: Array.isArray(cfg.orchestrate_presets) ? cfg.orchestrate_presets : [],
         };
     }
@@ -2739,17 +2746,21 @@
             String(cfg.orchestrate_scout_model || '') === String(p.scout_model || '') &&
             String(cfg.orchestrate_impl_model || '') === String(p.impl_model || '') &&
             String(cfg.orchestrate_review_model || '') === String(p.review_model || '') &&
+            String(cfg.orchestrate_scout_fallback_model || '') === String(p.scout_fallback_model || '') &&
+            String(cfg.orchestrate_review_fallback_model || '') === String(p.review_fallback_model || '') &&
             String(cfg.orchestrate_scout_effort || 'low') === String(p.scout_effort || 'low') &&
             String(cfg.orchestrate_impl_effort || '') === String(p.impl_effort || '') &&
             String(cfg.orchestrate_review_effort || 'low') === String(p.review_effort || 'low') &&
             Boolean(cfg.orchestrate_approve_plan) === Boolean(p.approve_plan) &&
             Boolean(cfg.orchestrate_auto_review) === Boolean(p.auto_review) &&
             Boolean(cfg.orchestrate_auto_fix) === Boolean(p.auto_fix) &&
-            Boolean(cfg.orchestrate_impl_use_selected) === Boolean(p.adapt_selected)
+            Boolean(cfg.orchestrate_impl_use_selected) === Boolean(p.adapt_selected) &&
+            Boolean(cfg.orchestrate_attach_browser_errors) === Boolean(p.attach_browser_errors)
         );
     }
 
     function orchAgentLabel(agent) {
+        if (agent === 'none') return 'None';
         if (agent === 'auto') return 'Auto';
         if (agent === 'gemini') return 'Gemini';
         if (agent === 'codex') return 'Codex';
@@ -2879,9 +2890,14 @@
 
         const buildPreviewHtml = () => {
             const p = resolveOrchestratePreview();
-            const revOn = !!state.orchestrateConfig?.orchestrate_auto_review;
-            const chip = (prov, label, extraCls = '') =>
-                `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}">${escHtml(label)}</span></span>`;
+            const cfg = state.orchestrateConfig || {};
+            const revOn = !!cfg.orchestrate_auto_review;
+            const scoutFb = String(cfg.orchestrate_scout_fallback_model || '').trim();
+            const revFb = String(cfg.orchestrate_review_fallback_model || '').trim();
+            const chip = (prov, label, extraCls = '', fbId = '') => {
+                const fbBadge = fbId ? `<span class="tchat-orch-flow-fb" title="Fallback: ${escHtml(fbId)}">↺</span>` : '';
+                return `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}${fbId ? ` (Fallback: ${escHtml(fbId)})` : ''}">${escHtml(label)}</span>${fbBadge}</span>`;
+            };
             const note = p.implAdapted
                 ? `<div class="tchat-orch-override-note">
                     <span>Composer overrides Step 2 (${escHtml(p.impl)}).</span>
@@ -2890,10 +2906,10 @@
                 : '';
             return `
                 <div class="tchat-orch-flow">
-                    ${chip(p.scoutProvider, p.scout)}
+                    ${chip(p.scoutProvider, p.scout, '', scoutFb)}
                     <span class="tchat-orch-flow-arrow">→</span>
                     ${chip(p.implProvider, p.impl, p.implAdapted ? 'adapted' : '')}
-                    ${revOn ? `<span class="tchat-orch-flow-arrow">→</span>${chip(p.reviewProvider, p.review)}` : ''}
+                    ${revOn ? `<span class="tchat-orch-flow-arrow">→</span>${chip(p.reviewProvider, p.review, '', revFb)}` : ''}
                 </div>
                 ${note}`;
         };
@@ -2925,21 +2941,27 @@
 
         const stepAgentMap = {
             scout: 'gemini',
+            scout_fb: 'none',
             impl: 'codex',
             review: 'gemini',
+            review_fb: 'none',
         };
         const syncStepAgentsFromConfig = () => {
             const cfg = state.orchestrateConfig || {};
             stepAgentMap.scout = cfg.orchestrate_scout_model ? providerForModelId(cfg.orchestrate_scout_model) : 'auto';
             if (stepAgentMap.scout !== 'auto' && !ORCH_AGENTS.includes(stepAgentMap.scout)) stepAgentMap.scout = 'gemini';
+            stepAgentMap.scout_fb = cfg.orchestrate_scout_fallback_model ? providerForModelId(cfg.orchestrate_scout_fallback_model) : 'none';
+            if (stepAgentMap.scout_fb !== 'none' && !ORCH_AGENTS.includes(stepAgentMap.scout_fb)) stepAgentMap.scout_fb = 'none';
             stepAgentMap.impl = cfg.orchestrate_impl_model ? providerForModelId(cfg.orchestrate_impl_model) : 'codex';
             if (!ORCH_AGENTS.includes(stepAgentMap.impl)) stepAgentMap.impl = 'codex';
             stepAgentMap.review = cfg.orchestrate_review_model ? providerForModelId(cfg.orchestrate_review_model) : 'auto';
             if (stepAgentMap.review !== 'auto' && !ORCH_AGENTS.includes(stepAgentMap.review)) stepAgentMap.review = 'gemini';
+            stepAgentMap.review_fb = cfg.orchestrate_review_fallback_model ? providerForModelId(cfg.orchestrate_review_fallback_model) : 'none';
+            if (stepAgentMap.review_fb !== 'none' && !ORCH_AGENTS.includes(stepAgentMap.review_fb)) stepAgentMap.review_fb = 'none';
         };
         syncStepAgentsFromConfig();
 
-        const openAgentMenu = (stepKey, btn, allowAuto, configKey) => {
+        const openAgentMenu = (stepKey, btn, allowAuto, configKey, allowNone = false) => {
             const ddKey = `agent:${stepKey}`;
             if (orchActiveDdKey === ddKey) { closeOrchSubMenu(); return; }
             closeOrchSubMenu();
@@ -2948,21 +2970,23 @@
 
             const currentAgent = stepAgentMap[stepKey];
             const starredOnly = !!state.orchestrateConfig?.orchestrate_starred_only;
-            const opts = allowAuto ? ['auto', ...ORCH_AGENTS] : [...ORCH_AGENTS];
+            const opts = allowNone ? ['none', ...ORCH_AGENTS] : (allowAuto ? ['auto', ...ORCH_AGENTS] : [...ORCH_AGENTS]);
 
             orchDdMenuEl.innerHTML = `<div class="tchat-orch-dd-list"></div>`;
             const listEl = orchDdMenuEl.querySelector('.tchat-orch-dd-list');
 
             opts.forEach(ag => {
                 const isAct = ag === currentAgent;
-                const count = ag === 'auto' ? '' : orchModelsForAgent(ag, starredOnly).length;
+                const count = (ag === 'auto' || ag === 'none') ? '' : orchModelsForAgent(ag, starredOnly).length;
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'tchat-orch-dd-item' + (isAct ? ' active' : '');
-                const icon = ag === 'auto' ? ORCH_AUTO_ICON_SVG : providerIconHtml(ag);
-                const subTxt = ag === 'auto'
-                    ? (stepKey === 'scout' ? 'Smart default' : 'Same as Step 1')
-                    : `${count}${starredOnly ? ' ★' : ''}`;
+                const icon = ag === 'none' ? ORCH_NONE_ICON_SVG : (ag === 'auto' ? ORCH_AUTO_ICON_SVG : providerIconHtml(ag));
+                const subTxt = ag === 'none'
+                    ? 'No fallback'
+                    : (ag === 'auto'
+                        ? (stepKey === 'scout' ? 'Smart default' : 'Same as Step 1')
+                        : `${count}${starredOnly ? ' ★' : ''}`);
                 item.innerHTML = `
                     <span class="tchat-orch-dd-item-icon">${icon}</span>
                     <span class="tchat-orch-dd-item-name">${escHtml(orchAgentLabel(ag))}</span>
@@ -2972,7 +2996,7 @@
                     ev.stopPropagation();
                     closeOrchSubMenu();
                     stepAgentMap[stepKey] = ag;
-                    if (ag === 'auto') {
+                    if (ag === 'auto' || ag === 'none') {
                         commitPatch({ [configKey]: '' }, true);
                         return;
                     }
@@ -2999,7 +3023,7 @@
 
         const openModelMenu = (stepKey, btn, configKey) => {
             const agent = stepAgentMap[stepKey];
-            if (!agent || agent === 'auto') return;
+            if (!agent || agent === 'auto' || agent === 'none') return;
             const ddKey = `model:${stepKey}`;
             if (orchActiveDdKey === ddKey) { closeOrchSubMenu(); return; }
             closeOrchSubMenu();
@@ -3127,7 +3151,7 @@
             positionSubMenu(btn);
         };
 
-        const renderStepCard = (num, title, hint, stepKey, configKey, effortKey, allowAuto) => {
+        const renderStepCard = (num, title, hint, stepKey, configKey, effortKey, allowAuto, fallbackStepKey = '', fallbackConfigKey = '') => {
             const cfg = state.orchestrateConfig || {};
             const agent = stepAgentMap[stepKey];
             const modelVal = String(cfg[configKey] || '');
@@ -3145,6 +3169,36 @@
             const effortAllowAuto = stepKey === 'impl';
             const effortVal = String(cfg[effortKey] ?? (effortAllowAuto ? '' : 'low')).toLowerCase();
             const effortLabel = orchEffortShortLabel(effortVal, effortAllowAuto);
+
+            let fallbackHtml = '';
+            if (fallbackStepKey && fallbackConfigKey) {
+                const fbAgent = stepAgentMap[fallbackStepKey] || 'none';
+                const fbModelVal = String(cfg[fallbackConfigKey] || '');
+                const fbIsNone = fbAgent === 'none';
+                const fbIcon = fbIsNone ? ORCH_NONE_ICON_SVG : providerIconHtml(fbAgent);
+                const fbMatched = fbModelVal ? state.models.find(m => m.val === fbModelVal) : null;
+                const fbMatchesAgent = !fbIsNone && fbModelVal && providerForModelId(fbModelVal) === fbAgent;
+                const fbModelLabel = fbIsNone
+                    ? 'Disabled (no retry)'
+                    : (fbMatchesAgent
+                        ? (fbMatched ? cleanModelDisplayName(fbMatched) : shortModelName(fbModelVal))
+                        : 'Choose fallback…');
+                const fbIsFav = fbMatchesAgent && (state.favModels || []).includes(fbModelVal);
+                fallbackHtml = `
+                    <div class="tchat-orch-fallback-row">
+                        <span class="tchat-orch-fallback-lbl" title="Automatically retry with this fallback if primary hits 429 rate limit or CLI failure">Fallback</span>
+                        <button type="button" class="tchat-orch-dd-btn small" data-orch-agent="${escHtml(fallbackStepKey)}" data-cfg="${escHtml(fallbackConfigKey)}" data-none="1" title="Pick fallback agent provider">
+                            <span class="tchat-orch-dd-btn-icon">${fbIcon}</span>
+                            <span class="tchat-orch-dd-btn-label">${escHtml(orchAgentLabel(fbAgent))}</span>
+                            ${ORCH_CHEVRON_SVG}
+                        </button>
+                        <button type="button" class="tchat-orch-dd-btn small" data-orch-model="${escHtml(fallbackStepKey)}" data-cfg="${escHtml(fallbackConfigKey)}" ${fbIsNone ? 'disabled' : ''} title="${escHtml(fbIsNone ? 'No fallback selected' : fbModelVal)}">
+                            <span class="tchat-orch-dd-btn-label">${escHtml(fbModelLabel)}</span>
+                            ${fbIsFav ? `<span class="tchat-orch-dd-btn-star">${PROVIDER_ICONS.starFilled}</span>` : ''}
+                            ${ORCH_CHEVRON_SVG}
+                        </button>
+                    </div>`;
+            }
 
             return `
                 <div class="tchat-orch-step" data-step="${escHtml(stepKey)}">
@@ -3171,6 +3225,7 @@
                             ${ORCH_CHEVRON_SVG}
                         </button>
                     </div>
+                    ${fallbackHtml}
                 </div>`;
         };
 
@@ -3210,9 +3265,9 @@
                 <div class="tchat-orch-presets">${renderPresetsBarHtml()}</div>
                 <div class="tchat-orch-preview" id="tchat-orch-preview">${buildPreviewHtml()}</div>
                 <div class="tchat-orch-steps">
-                    ${renderStepCard(1, 'Plan / Scout', 'Read-only', 'scout', 'orchestrate_scout_model', 'orchestrate_scout_effort', true)}
+                    ${renderStepCard(1, 'Plan / Scout', 'Read-only', 'scout', 'orchestrate_scout_model', 'orchestrate_scout_effort', true, 'scout_fb', 'orchestrate_scout_fallback_model')}
                     ${renderStepCard(2, 'Implement', 'Writer', 'impl', 'orchestrate_impl_model', 'orchestrate_impl_effort', false)}
-                    ${renderStepCard(3, 'Review', 'Git diff', 'review', 'orchestrate_review_model', 'orchestrate_review_effort', true)}
+                    ${renderStepCard(3, 'Review', 'Git diff', 'review', 'orchestrate_review_model', 'orchestrate_review_effort', true, 'review_fb', 'orchestrate_review_fallback_model')}
                 </div>
                 <div class="tchat-orch-checks">
                     <label class="tchat-orch-check">
@@ -3237,6 +3292,12 @@
                         <input type="checkbox" id="tchat-orch-autofix"${cfg.orchestrate_auto_fix ? ' checked' : ''} />
                         <span>Auto-fix review issues
                             <small>Re-runs Implement → Review if verdict is NEEDS FIXES (max ${cfg.orchestrate_max_fixes || 2}×)</small>
+                        </span>
+                    </label>
+                    <label class="tchat-orch-check">
+                        <input type="checkbox" id="tchat-orch-browser-errs"${cfg.orchestrate_attach_browser_errors ? ' checked' : ''} />
+                        <span>Auto-attach live browser errors
+                            <small>Injects open Browser pane console &amp; network errors into Scout &amp; Review</small>
                         </span>
                     </label>
                 </div>
@@ -3275,6 +3336,8 @@
                         orchestrate_scout_model: found.scout_model || '',
                         orchestrate_impl_model: found.impl_model || 'codex:gpt-6-luna',
                         orchestrate_review_model: found.review_model || '',
+                        orchestrate_scout_fallback_model: found.scout_fallback_model || '',
+                        orchestrate_review_fallback_model: found.review_fallback_model || '',
                         orchestrate_scout_effort: found.scout_effort || 'low',
                         orchestrate_impl_effort: found.impl_effort || '',
                         orchestrate_review_effort: found.review_effort || 'low',
@@ -3282,6 +3345,7 @@
                         orchestrate_auto_review: !!found.auto_review,
                         orchestrate_auto_fix: !!found.auto_fix,
                         orchestrate_impl_use_selected: !!found.adapt_selected,
+                        orchestrate_attach_browser_errors: !!found.attach_browser_errors,
                     }, true);
                     syncStepAgentsFromConfig();
                     render();
@@ -3301,6 +3365,8 @@
                     scout_model: cur.orchestrate_scout_model || '',
                     impl_model: cur.orchestrate_impl_model || 'codex:gpt-6-luna',
                     review_model: cur.orchestrate_review_model || '',
+                    scout_fallback_model: cur.orchestrate_scout_fallback_model || '',
+                    review_fallback_model: cur.orchestrate_review_fallback_model || '',
                     scout_effort: cur.orchestrate_scout_effort || 'low',
                     impl_effort: cur.orchestrate_impl_effort || '',
                     review_effort: cur.orchestrate_review_effort || 'low',
@@ -3308,6 +3374,7 @@
                     auto_review: !!cur.orchestrate_auto_review,
                     auto_fix: !!cur.orchestrate_auto_fix,
                     adapt_selected: !!cur.orchestrate_impl_use_selected,
+                    attach_browser_errors: !!cur.orchestrate_attach_browser_errors,
                 };
                 const existing = Array.isArray(cur.orchestrate_presets) ? cur.orchestrate_presets : [];
                 commitPatch({ orchestrate_presets: [...existing.slice(-19), entry] }, true);
@@ -3316,7 +3383,7 @@
             orchPopoverEl.querySelectorAll('[data-orch-agent]').forEach(btn => {
                 btn.addEventListener('click', (ev) => {
                     ev.stopPropagation();
-                    openAgentMenu(btn.dataset.orchAgent, btn, btn.dataset.auto === '1', btn.dataset.cfg);
+                    openAgentMenu(btn.dataset.orchAgent, btn, btn.dataset.auto === '1', btn.dataset.cfg, btn.dataset.none === '1');
                 });
             });
             orchPopoverEl.querySelectorAll('[data-orch-model]').forEach(btn => {
@@ -3342,6 +3409,9 @@
             });
             orchPopoverEl.querySelector('#tchat-orch-autofix')?.addEventListener('change', (ev) => {
                 commitPatch({ orchestrate_auto_fix: ev.target.checked }, false);
+            });
+            orchPopoverEl.querySelector('#tchat-orch-browser-errs')?.addEventListener('change', (ev) => {
+                commitPatch({ orchestrate_attach_browser_errors: ev.target.checked }, false);
             });
             if (!orchPopoverEl.dataset.lockDelegated) {
                 orchPopoverEl.dataset.lockDelegated = '1';
@@ -5580,6 +5650,8 @@
             orchestrate_auto_fix: !!(overrideOpts?.orchestrate_auto_fix ?? state.orchestrateConfig?.orchestrate_auto_fix),
             orchestrate_approve_plan: Boolean(overrideOpts?.orchestrate_approve_plan ?? state.orchestrateConfig?.orchestrate_approve_plan),
             orchestrate_skip_scout: Boolean(overrideOpts?.orchestrate_skip_scout),
+            orchestrate_attach_browser_errors: Boolean(overrideOpts?.orchestrate_attach_browser_errors ?? state.orchestrateConfig?.orchestrate_attach_browser_errors),
+            browser_pane_open: Boolean(br.open),
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
@@ -5810,11 +5882,11 @@
         } else if (evt === 'orch_step') {
             if (Array.isArray(data.steps)) {
                 liveAssistant.orchestrate_steps = data.steps;
-                // Auto-collapse finished Scout step once Implement starts (only once per step)
+                // Auto-collapse finished/fallback Scout step once Implement starts (only once per step)
                 const hasImplStarted = data.steps.some(s => s && (s.kind === 'implement' || s.kind === 'fix'));
                 if (hasImplStarted && liveAssistant.id) {
                     data.steps.forEach(s => {
-                        if (s && s.kind === 'scout' && s.status === 'done') {
+                        if (s && s.kind === 'scout' && (s.status === 'done' || s.status === 'warn')) {
                             const k = `${liveAssistant.id}:${s.id}`;
                             if (!state.autoCollapsedOrchSteps.has(k)) {
                                 state.autoCollapsedOrchSteps.add(k);
