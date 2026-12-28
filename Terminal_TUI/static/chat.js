@@ -659,6 +659,7 @@
         state.trashCount = 0;
         const label = $('tchat-project-label');
         if (label) label.textContent = projName;
+        if (br.aiStudio?.open) brRenderAiStudioDrawer();
         const listEl = $('tchat-thread-list');
         if (listEl && !state.chats.length) {
             listEl.innerHTML = `<div class="tchat-thread-empty">Loading chats…</div>`;
@@ -8850,6 +8851,18 @@
             catch (_) { return 480; }
         })(),
         devPorts: [],
+        aiStudio: {
+            open: false,
+            autoWatch: false,
+            accessMode: 'ask',
+            allowAllSession: false,
+            pollTimer: null,
+            pollInFlight: false,
+            executing: false,
+            pendingApproval: null,
+            processedTurns: new Set(),
+            logs: [],
+        },
     };
 
     const BR_ICONS = {
@@ -8862,6 +8875,7 @@
         shot: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
         mobile: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
         ext: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+        bridge: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M7 6h10l1 5a6 6 0 0 1-12 0l1-5z"/><path d="M12 17v5"/><path d="M8 22h8"/></svg>`,
         close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
     };
 
@@ -8911,6 +8925,7 @@
                 </div>
                 <button type="button" class="tbr-icon-btn" id="tbr-inspect-btn" title="Pick element &amp; send to chat">${BR_ICONS.inspect}</button>
                 <button type="button" class="tbr-icon-btn" id="tbr-shot-btn" title="Capture screenshot &amp; attach to chat">${BR_ICONS.shot}</button>
+                <button type="button" class="tbr-icon-btn" id="tbr-aistudio-btn" title="Google AI Studio Workspace Bridge">${BR_ICONS.bridge}</button>
                 <button type="button" class="tbr-err-badge" id="tbr-err-badge" title="Console &amp; network errors" hidden>0</button>
             </div>
             <div class="tbr-viewport" id="tbr-viewport">
@@ -8941,6 +8956,7 @@
                 </div>
                 <div class="tbr-errors-list" id="tbr-errors-list"></div>
             </div>
+            <div class="tbr-aistudio-drawer" id="tbr-aistudio-drawer"></div>
         `;
 
         panel.appendChild(resizer);
@@ -8980,6 +8996,7 @@
         $('tbr-mobile-btn').onclick = () => brToggleMobile();
         $('tbr-inspect-btn').onclick = () => brSetInspectMode(!br.inspectMode);
         $('tbr-shot-btn').onclick = () => brAttachScreenshot();
+        $('tbr-aistudio-btn').onclick = () => brToggleAiStudioDrawer();
         $('tbr-err-badge').onclick = () => brToggleErrors();
         $('tbr-clear-errs-btn').onclick = () => brClearErrors();
         $('tbr-send-errs-btn').onclick = () => brSendErrorsToChat();
@@ -9026,6 +9043,7 @@
         } else {
             brDisconnectStream();
             brSetInspectMode(false);
+            brStopAiStudioWatch();
         }
     }
 
@@ -9337,6 +9355,240 @@
             $('tchat-input')?.focus();
             showChatToast('Sent errors to chat composer');
         } catch (_) {}
+    }
+
+    function brToggleAiStudioDrawer(force) {
+        const next = typeof force === 'boolean' ? force : !br.aiStudio.open;
+        br.aiStudio.open = next;
+        $('tbr-aistudio-btn')?.classList.toggle('active', next);
+        $('tbr-aistudio-drawer')?.classList.toggle('open', next);
+        if (next) brRenderAiStudioDrawer();
+    }
+
+    function brRenderAiStudioDrawer() {
+        const drawer = $('tbr-aistudio-drawer');
+        if (!drawer) return;
+        const ais = br.aiStudio;
+        const proj = state.project || 'Terminal TUI';
+        const onAiStudio = String(br.activeTab?.url || '').toLowerCase().includes('aistudio.google.com');
+
+        let approvalHtml = '';
+        if (ais.pendingApproval) {
+            const calls = ais.pendingApproval.calls || [];
+            const preview = calls.map(c => `${c.name}(${JSON.stringify(c.args || {})})`).join('\n');
+            approvalHtml = `
+                <div class="tbr-ais-approval">
+                    <div class="tbr-ais-approval-title">AI Studio wants to run ${calls.length} workspace tool${calls.length === 1 ? '' : 's'}:</div>
+                    <div class="tbr-ais-approval-preview">${escHtml(preview)}</div>
+                    <div class="tbr-ais-approval-actions">
+                        <button type="button" class="tchat-approve-allow" id="tbr-ais-allow">Allow</button>
+                        <button type="button" class="tchat-approve-all" id="tbr-ais-allow-all">Allow all (session)</button>
+                        <button type="button" class="tchat-approve-deny" id="tbr-ais-deny">Deny</button>
+                    </div>
+                </div>`;
+        }
+
+        const logsHtml = ais.logs.length
+            ? ais.logs.slice(0, 15).map(item => `
+                <div class="tbr-ais-log-row ${escHtml(item.status || 'done')}" title="${escHtml(item.result || '')}">
+                    <span class="tbr-ais-log-name">${escHtml(item.name)}</span>
+                    <span class="tbr-ais-log-args">${escHtml(JSON.stringify(item.args || {}))}</span>
+                    <span class="tbr-ais-log-dur">${item.status === 'done' ? `${item.elapsed_ms || 0}ms` : escHtml(item.status)}</span>
+                </div>`).join('')
+            : `<div style="color:var(--text-muted);font-size:0.68rem;padding:4px 0;">Open AI Studio, click <b>Inject Prompt</b>, and turn <b>Auto-Watch</b> ON to let AI Studio read &amp; edit <b>${escHtml(proj)}</b>.</div>`;
+
+        drawer.innerHTML = `
+            <div class="tbr-ais-head">
+                <span class="tbr-ais-title">AI Studio Bridge</span>
+                <span class="tbr-ais-proj" title="${escHtml(proj)}">${escHtml(proj)}</span>
+                <div class="tbr-ais-head-right">
+                    <select class="tbr-ais-select" id="tbr-ais-mode" title="Workspace access mode for AI Studio">
+                        <option value="ask" ${ais.accessMode === 'ask' ? 'selected' : ''}>Ask</option>
+                        <option value="full" ${ais.accessMode === 'full' ? 'selected' : ''}>Full</option>
+                        <option value="read" ${ais.accessMode === 'read' ? 'selected' : ''}>Read</option>
+                    </select>
+                    <button type="button" class="tbr-ais-watch-btn ${ais.autoWatch ? 'on' : ''}" id="tbr-ais-watch-btn" title="Automatically watch AI Studio responses &amp; run workspace tools">
+                        ${ais.autoWatch ? 'Auto: ON' : 'Auto: OFF'}
+                    </button>
+                    <button type="button" class="tbr-icon-btn" id="tbr-ais-close" title="Close AI Studio Bridge" style="width:20px;height:20px;">×</button>
+                </div>
+            </div>
+            <div class="tbr-ais-toolbar">
+                ${!onAiStudio ? `<button type="button" class="tbr-ais-btn primary" id="tbr-ais-open-btn">Open AI Studio</button>` : ''}
+                <button type="button" class="tbr-ais-btn primary" id="tbr-ais-inject-btn" title="Insert workspace tools protocol into AI Studio">Inject Prompt</button>
+                <button type="button" class="tbr-ais-btn" id="tbr-ais-copy-btn" title="Copy workspace tools prompt to clipboard">Copy Prompt</button>
+                <button type="button" class="tbr-ais-btn" id="tbr-ais-schemas-btn" title="Copy JSON function declarations for AI Studio's Function Calling dialog">Copy Schemas</button>
+                <button type="button" class="tbr-ais-btn" id="tbr-ais-poll-now-btn" title="Check latest AI Studio response for tool calls now">Run Pending</button>
+            </div>
+            ${approvalHtml}
+            <div class="tbr-ais-logs">${logsHtml}</div>`;
+
+        drawer.querySelector('#tbr-ais-close')?.addEventListener('click', () => brToggleAiStudioDrawer(false));
+        drawer.querySelector('#tbr-ais-mode')?.addEventListener('change', (e) => {
+            ais.accessMode = e.target.value;
+            if (ais.accessMode !== 'full') ais.allowAllSession = false;
+        });
+        drawer.querySelector('#tbr-ais-watch-btn')?.addEventListener('click', () => {
+            if (ais.autoWatch) brStopAiStudioWatch();
+            else brStartAiStudioWatch();
+        });
+        drawer.querySelector('#tbr-ais-open-btn')?.addEventListener('click', () => brNavigate('https://aistudio.google.com/prompts/new_chat'));
+        drawer.querySelector('#tbr-ais-inject-btn')?.addEventListener('click', () => brInjectAiStudioProtocol());
+        drawer.querySelector('#tbr-ais-copy-btn')?.addEventListener('click', () => brCopyAiStudioProtocol());
+        drawer.querySelector('#tbr-ais-schemas-btn')?.addEventListener('click', () => brCopyAiStudioSchemas());
+        drawer.querySelector('#tbr-ais-poll-now-btn')?.addEventListener('click', () => brPollAiStudioOnce(true));
+        drawer.querySelector('#tbr-ais-allow')?.addEventListener('click', () => brDecideAiStudioApproval('allow'));
+        drawer.querySelector('#tbr-ais-allow-all')?.addEventListener('click', () => brDecideAiStudioApproval('allow_all'));
+        drawer.querySelector('#tbr-ais-deny')?.addEventListener('click', () => brDecideAiStudioApproval('deny'));
+    }
+
+    function brStartAiStudioWatch() {
+        br.aiStudio.autoWatch = true;
+        $('tbr-aistudio-btn')?.classList.add('watching');
+        brRenderAiStudioDrawer();
+        brScheduleAiStudioPoll(250);
+    }
+
+    function brStopAiStudioWatch() {
+        br.aiStudio.autoWatch = false;
+        clearTimeout(br.aiStudio.pollTimer);
+        br.aiStudio.pollTimer = null;
+        $('tbr-aistudio-btn')?.classList.remove('watching');
+        if (br.aiStudio.open) brRenderAiStudioDrawer();
+    }
+
+    function brScheduleAiStudioPoll(delay = 1200) {
+        clearTimeout(br.aiStudio.pollTimer);
+        if (!br.aiStudio.autoWatch || !br.open) return;
+        br.aiStudio.pollTimer = setTimeout(() => brPollAiStudioOnce(false), delay);
+    }
+
+    async function brInjectAiStudioProtocol() {
+        try {
+            const res = await fetch('/api/browser/aistudio/inject', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project: state.project || '',
+                    access_mode: br.aiStudio.accessMode,
+                    target: 'system',
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not inject prompt into AI Studio');
+            showChatToast(`Injected workspace protocol into AI Studio (${data.target || 'prompt'})`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not inject prompt');
+        }
+    }
+
+    async function brCopyAiStudioProtocol() {
+        try {
+            const qs = new URLSearchParams({ project: state.project || '', access_mode: br.aiStudio.accessMode });
+            const res = await fetch('/api/browser/aistudio/protocol?' + qs.toString(), { cache: 'no-store' });
+            const data = await res.json();
+            if (!res.ok || !data.prompt) throw new Error(data.error || 'Could not build prompt');
+            await writeTextToClipboard(data.prompt);
+            showChatToast('Copied workspace bridge prompt to clipboard');
+        } catch (err) {
+            showChatToast(err.message || 'Copy failed');
+        }
+    }
+
+    async function brCopyAiStudioSchemas() {
+        try {
+            const qs = new URLSearchParams({ project: state.project || '', access_mode: br.aiStudio.accessMode });
+            const res = await fetch('/api/browser/aistudio/protocol?' + qs.toString(), { cache: 'no-store' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not load schemas');
+            await writeTextToClipboard(JSON.stringify(data.function_declarations || [], null, 2));
+            showChatToast(`Copied ${(data.function_declarations || []).length} tool schemas`);
+        } catch (err) {
+            showChatToast(err.message || 'Copy failed');
+        }
+    }
+
+    async function brPollAiStudioOnce(manual = false) {
+        const ais = br.aiStudio;
+        if (ais.pollInFlight || ais.executing || ais.pendingApproval) {
+            if (!manual) brScheduleAiStudioPoll(1200);
+            return;
+        }
+        if (!br.running) {
+            if (manual) showChatToast('Start the live browser first');
+            return;
+        }
+        ais.pollInFlight = true;
+        try {
+            const res = await fetch('/api/browser/aistudio/poll', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project: state.project || '', access_mode: ais.accessMode }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.is_ai_studio || data.is_generating || !data.calls?.length) {
+                if (manual && data.is_ai_studio && !data.calls?.length) {
+                    showChatToast(data.is_generating ? 'AI Studio is still generating…' : 'No @@TUI_TOOL calls found in latest response');
+                }
+                return;
+            }
+            const turnKey = `${data.tab_id || ''}:${data.turn_hash || ''}`;
+            if (!manual && ais.processedTurns.has(turnKey)) return;
+            ais.processedTurns.add(turnKey);
+
+            const needsApproval = ais.accessMode === 'ask' && !ais.allowAllSession && data.calls.some(c => c.mutating);
+            if (needsApproval) {
+                ais.pendingApproval = { calls: data.calls, tabId: data.tab_id };
+                brToggleAiStudioDrawer(true);
+                return;
+            }
+            await brExecuteAiStudioCalls(data.calls, data.tab_id, false);
+        } catch (err) {
+            if (manual) showChatToast(err.message || 'Bridge poll failed');
+        } finally {
+            ais.pollInFlight = false;
+            if (!ais.pendingApproval) brScheduleAiStudioPoll(1200);
+        }
+    }
+
+    async function brDecideAiStudioApproval(decision) {
+        const pending = br.aiStudio.pendingApproval;
+        if (!pending) return;
+        br.aiStudio.pendingApproval = null;
+        if (decision === 'allow_all') br.aiStudio.allowAllSession = true;
+        brRenderAiStudioDrawer();
+        await brExecuteAiStudioCalls(pending.calls, pending.tabId, decision === 'deny');
+        brScheduleAiStudioPoll(1200);
+    }
+
+    async function brExecuteAiStudioCalls(calls, tabId, denied = false) {
+        const ais = br.aiStudio;
+        ais.executing = true;
+        try {
+            const res = await fetch('/api/browser/aistudio/execute', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project: state.project || '',
+                    access_mode: ais.accessMode,
+                    calls,
+                    denied,
+                    send_to_page: true,
+                    target_id: tabId || null,
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (Array.isArray(data.results)) {
+                ais.logs = [...data.results.reverse(), ...ais.logs].slice(0, 30);
+            }
+            if (!res.ok) throw new Error(data.error || 'Tool execution failed');
+            if (ais.open) brRenderAiStudioDrawer();
+            showChatToast(`Sent ${calls.length} tool result${calls.length === 1 ? '' : 's'} to AI Studio`);
+        } catch (err) {
+            showChatToast(err.message || 'AI Studio bridge error');
+        } finally {
+            ais.executing = false;
+        }
     }
 
     function brDisconnectStream() {

@@ -13930,7 +13930,13 @@ except Exception as _chat_exc:
 
 # Integrated Live Browser blueprint (shared CDP Chromium for Chat UI + all AI agents)
 try:
-    from browser_backend import browser_bp as _tui_browser_bp
+    from browser_backend import browser_bp as _tui_browser_bp, init_browser_module as _init_tui_browser_module
+    _init_tui_browser_module(
+        load_projects_config=load_projects_config,
+        project_path_for_runtime=project_path_for_runtime,
+        load_gemini_cli_tools=_load_gemini_cli_tools,
+        resolve_gemini_proxy_password=_resolve_gemini_proxy_password,
+    )
     app.register_blueprint(_tui_browser_bp)
 except Exception as _browser_exc:
     print(f"Warning: Integrated browser backend could not be loaded: {_browser_exc}")

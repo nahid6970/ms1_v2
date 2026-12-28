@@ -84,6 +84,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - The composer footer places `#tchat-live-mic-btn` immediately before `#tchat-send-btn`. It toggles Gemini Live dictation, appending recognized speech to the composer and showing a pulsing recording state while active. It connects to Terminal TUI's local Gemini Live bridge on port `18766`. The bridge process starts with the app and waits idle between recordings.
 - Gemini Live is also available as a chat provider in the model controls and Settings → Chat Providers. Selecting a `live:` model streams a coding turn through the local bridge; generated voice chunks can play in the browser, and Live function calls use the shared tool cards and approval flow.
 - Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).
+- The Live Browser pane includes an AI Studio workspace bridge drawer with project and access-mode selectors, watch/poll controls, protocol injection/copy, schema copy, and a tool result log. Ask mode displays Allow, Allow all for session, and Deny controls before mutating workspace calls execute.
 
 ### Workspace Bar
 - Thin strip above the terminal area showing a chip per running workspace.

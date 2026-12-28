@@ -32,6 +32,15 @@ from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 browser_bp = Blueprint("tui_browser", __name__)
 
+_BROWSER_DEPS: Dict[str, Any] = {}
+
+
+def init_browser_module(**deps: Any) -> None:
+    """Inject workspace & Gemini_CLI tool helpers from app.py."""
+    _BROWSER_DEPS.clear()
+    _BROWSER_DEPS.update(deps)
+
+
 BASE_DIR = Path(__file__).resolve().parent
 BROWSER_PROFILE_DIR = BASE_DIR / "Project_data" / "_browser_profile"
 CHAT_UPLOADS_DIR = BASE_DIR / "chat_uploads"
@@ -1439,3 +1448,106 @@ def api_browser_stream():
             "Connection": "keep-alive",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Google AI Studio Web <-> Local Workspace Bridge (over shared CDP tab)
+# ---------------------------------------------------------------------------
+
+_AISTUDIO_MUTATING_TOOLS = {
+    "write_file", "replace_file", "delete_file", "fuzzy_apply_patch",
+    "smart_replace_block", "replace_lines", "replace_block", "apply_patch",
+    "insert_after", "delete_block", "run_shell_command", "run_powershell",
+    "delete_memory",
+}
+
+_AISTUDIO_READONLY_TOOLS = {
+    "read_file", "read_file_lines", "list_directory", "search_file",
+    "verify_file_content", "get_system_info", "search_web", "search_tavily",
+    "read_memory", "list_memories", "inspect_image",
+}
+
+_AISTUDIO_TOOL_NAMES = [
+    "list_directory",
+    "search_file",
+    "read_file_lines",
+    "read_file",
+    "smart_replace_block",
+    "replace_lines",
+    "insert_after",
+    "delete_block",
+    "write_file",
+    "verify_file_content",
+    "run_powershell",
+    "run_shell_command",
+    "get_system_info",
+    "search_tavily",
+]
+
+
+def _aistudio_resolve_project(project_name: str) -> Tuple[str, str]:
+    target = str(project_name or "").strip()
+    loader = _BROWSER_DEPS.get("load_projects_config")
+    path_fn = _BROWSER_DEPS.get("project_path_for_runtime")
+    if loader and target:
+        low = target.casefold()
+        for p in loader():
+            if not isinstance(p, dict):
+                continue
+            name = str(p.get("name") or "").strip()
+            if name == target or name.casefold() == low:
+                raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
+                resolved = os.path.expanduser(str(raw_path or ""))
+                if resolved and os.path.isdir(resolved):
+                    return name, os.path.abspath(resolved)
+                return name, str(BASE_DIR)
+    return target or "Terminal TUI", str(BASE_DIR)
+
+
+def _aistudio_tool_schemas(access_mode: str = "full") -> List[Dict[str, Any]]:
+    loader = _BROWSER_DEPS.get("load_gemini_cli_tools")
+    if not loader:
+        return []
+    try:
+        gcli = loader()
+    except Exception:
+        return []
+    funcs = getattr(gcli, "FUNCTIONS", {}) or {}
+    out: List[Dict[str, Any]] = []
+    for name in _AISTUDIO_TOOL_NAMES:
+        decl = funcs.get(name)
+        if not isinstance(decl, dict):
+            continue
+        if access_mode == "read" and name in _AISTUDIO_MUTATING_TOOLS:
+            continue
+        out.append(decl)
+    return out
+
+
+def _aistudio_build_protocol(project_name: str, project_path: str, access_mode: str = "full") -> str:
+    decls = _aistudio_tool_schemas(access_mode)
+    tool_lines = []
+    for d in decls:
+        name = str(d.get("name") or "")
+        desc = str(d.get("description") or "").strip().splitlines()[0][:140]
+        props = list(((d.get("parameters") or {}).get("properties") or {}).keys())
+        req = list((d.get("parameters") or {}).get("required") or [])
+        sig = ", ".join(f"{p}{'*' if p in req else ''}" for p in props)
+        tool_lines.append(f"- `{name}({sig})`: {desc}")
+
+    mode_note = (
+        "READ-ONLY MODE: You may only call read/search tools; file edits and shell commands are blocked."
+        if access_mode == "read"
+        else "Workspace tools execute locally on the user's machine (with approval in Ask mode)."
+    )
+    return (
+        f"[Terminal TUI Workspace Bridge]\n"
+        f"Active project: {project_name}\n"
+        f"Workspace root: {project_path}\n"
+        f"OS: {'Windows' if os.name == 'nt' else os.name}\n"
+        f"{mode_note}\n\n"
+        f"Whenever you need to read files, search code, edit files, or run commands in this local workspace, "
+        f"emit one or more tool blocks using this EXACT format and then END your message so the local bridge executes them and replies with the output:\n\n"
+        f"@@TUI_TOOL\n"
+        f'{{"name": "list_directory", "args": {{"path": "."}}}}\n'
+        f"

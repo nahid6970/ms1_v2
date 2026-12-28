@@ -9,6 +9,11 @@
 **Description:** Integrated Chat includes a persistent Chromium browser pane. Chat providers and terminal shells can use the same live browser instance, sharing tabs, cookies, console output, and captured network errors.
 **Implementation:** `browser_backend.py` provides local Chrome DevTools Protocol control and lifecycle management; `tui_browser.py` exposes browser actions to command-line agents. Routes are registered by `app.py`, and the chat browser pane is implemented in `static/chat.js` and `static/chat.css`. The CDP WebSocket client uses the Python standard library.
 
+## AI Studio Workspace Bridge
+**Status:** ✅ Implemented
+**Description:** The Live Browser pane includes a Google AI Studio bridge drawer. It can open AI Studio, inject or copy a workspace tool protocol, copy matching function schemas, poll the active response for `@@TUI_TOOL` calls, execute them against the selected project, and send results back into the AI Studio conversation. Read mode blocks mutating tools; Ask mode requests approval for mutating calls, with an optional allow-all-for-session action.
+**Implementation:** `browser_backend.py` provides project resolution, protocol/schema generation, active-tab polling, and workspace tool execution routes. `static/chat.js` and `static/chat.css` implement the drawer, polling/watch controls, access mode, approval UI, and result log. `app.py` injects the workspace and Gemini CLI tool helpers into the browser module.
+
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.
 **Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.
