@@ -790,7 +790,7 @@
           <span class="cm-file-path">${escHtml(f)}</span>
           ${skipBadge}
           ${tokBadge}
-          ${ext ? `<span class="cm-file-ext">${escHtml(ext.slice(0, 6))}</span>` : ''}
+          ${ext ? `<span class="cm-file-ext">${escHtml(ext.slice(0, 6))}</span>` : `<span class="cm-file-ext empty"></span>`}
         </label>`;
     }).join('');
     listEl.querySelectorAll('[data-cm-file]').forEach((cb) => {
@@ -1337,25 +1337,27 @@
       min-width: 0;
       display: flex;
       align-items: center;
-      height: 28px;
-      padding: 0 7px 0 8px;
-      gap: 6px;
-      border-radius: 7px;
-      background: #070b12;
-      border: 1px solid rgba(148, 163, 184, 0.2);
+      height: 29px;
+      padding: 0 7px 0 9px;
+      gap: 7px;
+      border-radius: 8px;
+      background: rgba(15, 23, 38, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
       transition: border-color .14s ease, box-shadow .14s ease, background .14s ease;
     }
     .search-wrap:hover {
-      border-color: rgba(148, 163, 184, 0.34);
+      border-color: rgba(148, 163, 184, 0.38);
+      background: rgba(18, 28, 46, 0.92);
     }
     .search-wrap:focus-within {
-      background: #09101a;
-      border-color: rgba(56, 189, 248, 0.65);
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14);
+      background: #0c1422;
+      border-color: rgba(56, 189, 248, 0.7);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 2px rgba(56, 189, 248, 0.16);
     }
     .search-ico {
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       color: #64748b;
       flex-shrink: 0;
       display: inline-flex;
@@ -1367,28 +1369,28 @@
       color: #38bdf8;
     }
     .search-ico svg {
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       display: block;
     }
-    .search-wrap input[type="text"] {
+    .search-wrap input[type="text"],
+    .search-wrap input[type="text"]:focus,
+    .search-wrap input[type="text"]:hover {
       flex: 1;
       min-width: 0;
       height: 100%;
-      padding: 0;
-      border: none;
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      outline: none !important;
       color: #f1f5f9;
-      font-size: 11px;
+      font-size: 11.5px;
     }
     .search-wrap input[type="text"]::placeholder {
-      color: #5b6b80;
-    }
-    .search-wrap input[type="text"]:focus {
-      border: none;
-      box-shadow: none;
+      color: #64748b;
     }
     .search-clear {
       width: 16px;
@@ -1582,13 +1584,16 @@
     textarea { width: 100%; padding: 6px 8px; resize: vertical; font-family: Consolas, monospace; font-size: 11px; line-height: 1.4; }
     .proj-wrap { position: relative; flex: 1; min-width: 0; }
     .proj-btn {
-      width: 100%; height: 27px; padding: 0 8px; border-radius: 6px;
-      border: 1px solid rgba(148,163,184,.26); background: #090d14;
+      width: 100%; height: 28px; padding: 0 9px; border-radius: 8px;
+      border: 1px solid rgba(148,163,184,.22); background: rgba(15, 23, 38, 0.88);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
       color: #f1f5f9; font-size: 11.5px; font-weight: 500;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       cursor: pointer; text-align: left;
+      transition: border-color .14s ease, background .14s ease, box-shadow .14s ease;
     }
-    .proj-btn:hover, .proj-btn.open { border-color: #38bdf8; }
+    .proj-btn:hover { border-color: rgba(148,163,184,.4); background: rgba(18, 28, 46, 0.94); }
+    .proj-btn.open { border-color: rgba(56,189,248,.7); background: #0c1422; box-shadow: 0 0 0 2px rgba(56,189,248,.16); }
     .proj-btn-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
     .proj-btn-chev { color: #64748b; font-size: 10px; flex-shrink: 0; }
     .star { color: #fbbf24; margin-right: 4px; }
@@ -1702,10 +1707,33 @@
     .cm-file-row.checked { background: rgba(14,165,233,.12); color: #e0f2fe; }
     .cm-file-row input { margin: 0; accent-color: #38bdf8; cursor: pointer; }
     .cm-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cm-file-tok { font-size: 9.5px; color: #64748b; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .cm-file-tok {
+      width: 44px;
+      text-align: right;
+      font-size: 9.5px;
+      color: #64748b;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
     .cm-file-tok.mid { color: #fbbf24; }
     .cm-file-tok.high { color: #f87171; }
-    .cm-file-ext { font-size: 9.5px; color: #64748b; background: rgba(148,163,184,.1); padding: 0 4px; border-radius: 3px; flex-shrink: 0; }
+    .cm-file-ext {
+      width: 38px;
+      text-align: center;
+      font-size: 9.5px;
+      color: #64748b;
+      background: rgba(148,163,184,.1);
+      padding: 1px 3px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cm-file-ext.empty {
+      background: transparent;
+    }
     .mp-wrap { position: relative; flex: 1; min-width: 0; }
     .mp-btn {
       width: 100%; height: 27px; padding: 0 8px; border-radius: 6px;
@@ -2246,7 +2274,7 @@
         <div class="body">
           <div class="row">
             <div class="proj-wrap" id="proj-wrap">
-              <button type="button" class="proj-btn ${st.projPickerOpen ? 'open' : ''}" id="proj-btn" title="Select or search workspace">
+              <button type="button" class="proj-btn ${st.projPickerOpen ? 'open' : ''}" id="proj-btn">
                 <span class="proj-btn-lbl">${projBtnLabel}</span>
                 <span class="proj-btn-chev">▾</span>
               </button>
