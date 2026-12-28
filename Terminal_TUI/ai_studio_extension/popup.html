@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Terminal TUI Bridge</title>
+  <style>
+    * { box-sizing: border-box; font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0;
+      width: 240px;
+      padding: 14px;
+      background: #0d131d;
+      color: #e2e8f0;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title { font-size: 13px; font-weight: 700; color: #f8fafc; }
+    .state {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(148,163,184,.28);
+      color: #94a3b8;
+    }
+    .state.on {
+      border-color: rgba(52,211,153,.55);
+      background: rgba(16,185,129,.16);
+      color: #6ee7b7;
+    }
+    .btn {
+      width: 100%;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid rgba(148,163,184,.28);
+      background: rgba(255,255,255,.05);
+      color: #f1f5f9;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 7px;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .btn:hover { background: rgba(56,189,248,.14); border-color: rgba(56,189,248,.5); }
+    .btn.primary {
+      border-color: rgba(52,211,153,.5);
+      background: rgba(16,185,129,.18);
+      color: #a7f3d0;
+    }
+    .btn.primary:hover { background: rgba(16,185,129,.3); color: #ecfdf5; }
+    .btn.danger {
+      border-color: rgba(248,113,113,.45);
+      background: rgba(239,68,68,.15);
+      color: #fecaca;
+    }
+    .btn.danger:hover { background: rgba(239,68,68,.28); color: #fff; }
+    .hint {
+      margin: 4px 0 0;
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <span class="title">Terminal TUI</span>
+    <span class="state" id="state-pill">ON</span>
+  </div>
+  <button type="button" class="btn danger" id="toggle-btn">Turn Off</button>
+  <button type="button" class="btn" id="reset-pos-btn">Reset Position</button>
+  <p class="hint">Applies immediately to open AI Studio tabs (including Incognito if allowed).</p>
+  <script src="popup.js"></script>
+</body>
+</html>

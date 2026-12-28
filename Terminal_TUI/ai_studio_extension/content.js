@@ -30,11 +30,15 @@
   ]);
 
   const st = {
+    enabled: true,
     expanded: false,
     tab: 'merger', // 'merger' | 'bridge'
     connected: false,
     projects: [],
     project: '',
+    projPickerOpen: false,
+    projSearch: '',
+    projKbIdx: 0,
     accessMode: 'ask',
     autoWatch: false,
     allowAllSession: false,
@@ -116,8 +120,9 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get(
-          ['tui_ais_project', 'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab', 'tui_ais_cm_model', 'tui_ais_cm_excludes'],
+          ['tui_ais_enabled', 'tui_ais_project', 'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab', 'tui_ais_cm_model', 'tui_ais_cm_excludes'],
           (res) => {
+            st.enabled = res?.tui_ais_enabled !== false;
             if (res?.tui_ais_project) st.project = String(res.tui_ais_project);
             if (res?.tui_ais_mode && ['ask', 'full', 'read'].includes(res.tui_ais_mode)) st.accessMode = res.tui_ais_mode;
             if (res?.tui_ais_tab && ['merger', 'bridge'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
@@ -138,6 +143,7 @@
   function savePrefs() {
     try {
       chrome.storage.local.set({
+        tui_ais_enabled: st.enabled,
         tui_ais_project: st.project,
         tui_ais_mode: st.accessMode,
         tui_ais_tab: st.tab,
@@ -146,6 +152,21 @@
         ...(st.pos ? { tui_ais_pos: st.pos } : {}),
       });
     } catch (_) {}
+  }
+
+  function setEnabled(next) {
+    st.enabled = Boolean(next);
+    if (!st.enabled) {
+      st.autoWatch = false;
+      clearTimeout(st.pollTimer);
+      st.pollTimer = null;
+      st.projPickerOpen = false;
+      host.style.display = 'none';
+    } else {
+      host.style.display = '';
+      if (!st.projects.length) loadProjects();
+      render();
+    }
   }
 
   function loadCmSelection(proj) {
@@ -231,7 +252,6 @@
     clone.querySelectorAll('ms-thought-chunk, .thought-chunk, .thinking-container, [class*="thought-accordion"], [aria-label*="Thought" i]').forEach((n) => n.remove());
 
     if (preserveCodeRaw) {
-      // Replace AI Studio's code-block widgets with clean raw code text (no Copy/Download header chrome)
       const codeBlocks = [...clone.querySelectorAll('ms-code-block')];
       codeBlocks.forEach((blk) => {
         const codeEl = blk.querySelector('pre code, code');
@@ -295,27 +315,37 @@
     return ce.length ? ce[ce.length - 1] : null;
   }
 
+  // Fast single-operation setter for <textarea>/<input> (avoids slow execCommand reflows on large prompts)
   function insertTextIntoInput(el, text, replace = false) {
     if (!el) return false;
     el.focus();
-    if (replace && ('value' in el)) {
-      el.select?.();
-    }
-    let inserted = false;
-    try {
-      inserted = document.execCommand('insertText', false, text);
-    } catch (_) {
-      inserted = false;
-    }
-    if (!inserted && ('value' in el)) {
+    const isField = el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
+    if (isField) {
       const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      const nextVal = replace ? text : (el.value + text);
+      const current = String(el.value || '');
+      let nextVal;
+      if (replace || !current) {
+        nextVal = text;
+      } else {
+        const s = typeof el.selectionStart === 'number' ? el.selectionStart : current.length;
+        const e = typeof el.selectionEnd === 'number' ? el.selectionEnd : current.length;
+        nextVal = current.slice(0, s) + text + current.slice(e);
+      }
       if (setter) setter.call(el, nextVal);
       else el.value = nextVal;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
+      try {
+        el.setSelectionRange(nextVal.length, nextVal.length);
+      } catch (_) {}
+      return true;
     }
+    try {
+      if (document.execCommand('insertText', false, text)) return true;
+    } catch (_) {}
+    el.textContent = replace ? text : (el.textContent || '') + text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
 
@@ -334,7 +364,7 @@
     }, 150);
   }
 
-  // ---- Shared project loading ----
+  // ---- Shared project loading & searchable picker ----
   async function loadProjects() {
     try {
       const data = await tuiApi('/api/browser/aistudio/projects');
@@ -345,13 +375,62 @@
         savePrefs();
       }
       render();
-      if (st.expanded && st.tab === 'merger' && st.project && !cm.files.length) {
+      if (st.enabled && st.expanded && st.tab === 'merger' && st.project && !cm.files.length) {
         cmLoadFiles();
       }
     } catch (err) {
       st.connected = false;
       setStatus(err.message || 'Terminal TUI offline', 'err');
     }
+  }
+
+  function getFilteredProjects() {
+    const q = st.projSearch.trim().toLowerCase();
+    if (!q) return st.projects;
+    return st.projects.filter((p) =>
+      String(p.name || '').toLowerCase().includes(q) ||
+      String(p.path || '').toLowerCase().includes(q)
+    );
+  }
+
+  function selectProjectByName(name) {
+    if (!name) return;
+    st.projPickerOpen = false;
+    st.projSearch = '';
+    if (name === st.project) { render(); return; }
+    st.project = name;
+    cm.files = [];
+    cm.selected = new Set();
+    cm.previewBlocks = null;
+    cm.applyResults = null;
+    savePrefs();
+    render();
+    if (st.tab === 'merger') cmLoadFiles();
+  }
+
+  function updateProjPickerListDom() {
+    const listEl = container.querySelector('#proj-dd-list');
+    if (!listEl) return;
+    const filtered = getFilteredProjects();
+    if (st.projKbIdx >= filtered.length) st.projKbIdx = Math.max(0, filtered.length - 1);
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="cm-empty">${st.connected ? 'No matching projects' : 'Terminal TUI offline'}</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.map((p, idx) => {
+      const isCur = p.name === st.project;
+      const isKb = idx === st.projKbIdx;
+      return `
+        <button type="button" class="proj-dd-item ${isCur ? 'active' : ''} ${isKb ? 'kb' : ''}" data-pick-proj="${escHtml(p.name)}" title="${escHtml(p.path || p.name)}">
+          <span class="proj-dd-name">${p.pinned ? '<span class="star">★</span>' : ''}${escHtml(p.name)}</span>
+          ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
+        </button>`;
+    }).join('');
+    listEl.querySelectorAll('[data-pick-proj]').forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); selectProjectByName(b.dataset.pickProj); };
+    });
+    const kbEl = listEl.children[st.projKbIdx];
+    if (kbEl?.scrollIntoView) kbEl.scrollIntoView({ block: 'nearest' });
   }
 
   // ---- Code Merger feature (separate from Bridge) ----
@@ -541,7 +620,7 @@
     if (!selectedFiles.length) throw new Error('Check at least one file first');
 
     const contents = new Array(selectedFiles.length);
-    const batchSize = 6;
+    const batchSize = 12;
     for (let i = 0; i < selectedFiles.length; i += batchSize) {
       const slice = selectedFiles.slice(i, i + batchSize);
       const batchRes = await Promise.all(slice.map(async (rel) => {
@@ -572,6 +651,7 @@
   }
 
   async function cmInjectPrompt() {
+    const t0 = performance.now();
     cm.building = true;
     render();
     try {
@@ -582,7 +662,8 @@
         throw new Error('Prompt box not found — copied to clipboard instead');
       }
       insertTextIntoInput(el, text, false);
-      setStatus(`Injected ${count} files (${Math.round(text.length / 1000)}k chars) into prompt box`, 'ok');
+      const ms = Math.round(performance.now() - t0);
+      setStatus(`Injected ${count} files (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
     } catch (err) {
       setStatus(err.message || 'Build prompt failed', 'err');
     } finally {
@@ -592,12 +673,14 @@
   }
 
   async function cmCopyPrompt() {
+    const t0 = performance.now();
     cm.building = true;
     render();
     try {
       const { text, count } = await cmBuildPromptText();
       await navigator.clipboard.writeText(text);
-      setStatus(`Copied ${count} files (${Math.round(text.length / 1000)}k chars)`, 'ok');
+      const ms = Math.round(performance.now() - t0);
+      setStatus(`Copied ${count} files (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
     } catch (err) {
       setStatus(err.message || 'Copy failed', 'err');
     } finally {
@@ -770,12 +853,12 @@
 
   function schedulePoll(ms = 1200) {
     clearTimeout(st.pollTimer);
-    if (!st.autoWatch) return;
+    if (!st.enabled || !st.autoWatch) return;
     st.pollTimer = setTimeout(() => pollOnce(false), ms);
   }
 
   async function pollOnce(manual = false) {
-    if (st.executing || st.pendingApproval) {
+    if (!st.enabled || st.executing || st.pendingApproval) {
       if (!manual) schedulePoll(1200);
       return;
     }
@@ -866,10 +949,12 @@
       background: #0f1722; border: 1px solid rgba(56,189,248,.42);
       color: #e2e8f0; font-size: 12px; font-weight: 600;
       box-shadow: 0 8px 24px rgba(0,0,0,.55); cursor: pointer; user-select: none;
+      touch-action: none;
     }
     .pill:hover { border-color: rgba(56,189,248,.8); background: #152030; }
     .pill.watching { border-color: rgba(52,211,153,.7); }
     .pill.pending { border-color: rgba(251,191,36,.85); color: #fde68a; }
+    .pill.dragging { opacity: .85; cursor: move; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
     .dot.ok { background: #34d399; box-shadow: 0 0 8px rgba(52,211,153,.85); }
     .dot.err { background: #f87171; }
@@ -884,10 +969,10 @@
       display: flex; align-items: center; gap: 7px;
       padding: 8px 10px; background: #131c2b;
       border-bottom: 1px solid rgba(148,163,184,.16);
-      cursor: move; user-select: none; flex-shrink: 0;
+      cursor: move; user-select: none; flex-shrink: 0; touch-action: none;
     }
     .title { font-weight: 700; color: #f8fafc; font-size: 12px; }
-    .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
+    .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; }
     .tabs {
       display: grid; grid-template-columns: 1fr 1fr;
       background: #090e17; border-bottom: 1px solid rgba(148,163,184,.16);
@@ -910,10 +995,12 @@
     .watch.on { border-color: rgba(52,211,153,.65); background: rgba(16,185,129,.22); color: #6ee7b7; }
     .icon-btn {
       width: 24px; height: 24px; border: 1px solid transparent; border-radius: 5px;
-      background: transparent; color: #94a3b8; cursor: pointer; font-size: 14px; line-height: 1;
+      background: transparent; color: #94a3b8; cursor: pointer; font-size: 13px; line-height: 1;
+      display: inline-flex; align-items: center; justify-content: center;
       flex-shrink: 0;
     }
     .icon-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+    .icon-btn.power:hover { background: rgba(239,68,68,.22); color: #fca5a5; }
     .body { padding: 9px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
     .row { display: flex; align-items: center; gap: 5px; }
     select, input[type="text"], textarea {
@@ -925,6 +1012,38 @@
     .mode-sel { flex: 0 0 68px; }
     input[type="text"] { flex: 1; min-width: 0; height: 26px; padding: 0 7px; }
     textarea { width: 100%; padding: 6px 8px; resize: vertical; font-family: Consolas, monospace; font-size: 11px; line-height: 1.4; }
+    .proj-wrap { position: relative; flex: 1; min-width: 0; }
+    .proj-btn {
+      width: 100%; height: 27px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid rgba(148,163,184,.26); background: #090d14;
+      color: #f1f5f9; font-size: 11.5px; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      cursor: pointer; text-align: left;
+    }
+    .proj-btn:hover, .proj-btn.open { border-color: #38bdf8; }
+    .proj-btn-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+    .proj-btn-chev { color: #64748b; font-size: 10px; flex-shrink: 0; }
+    .star { color: #fbbf24; margin-right: 4px; }
+    .proj-dd {
+      position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20;
+      background: #0b111c; border: 1px solid rgba(56,189,248,.42);
+      border-radius: 8px; padding: 5px; box-shadow: 0 14px 32px rgba(0,0,0,.78);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .proj-dd-list {
+      max-height: 185px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 1px;
+    }
+    .proj-dd-item {
+      width: 100%; border: none; border-radius: 5px; background: transparent;
+      color: #cbd5e1; font-size: 11.5px; padding: 5px 7px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      text-align: left; cursor: pointer;
+    }
+    .proj-dd-item:hover, .proj-dd-item.kb { background: rgba(148,163,184,.16); color: #fff; }
+    .proj-dd-item.active { background: rgba(14,165,233,.2); color: #bae6fd; font-weight: 600; }
+    .proj-dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+    .proj-dd-chk { color: #34d399; font-size: 11px; flex-shrink: 0; }
     .seg {
       display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
       padding: 2px; border-radius: 7px; background: #090d14;
@@ -1034,30 +1153,51 @@
   document.documentElement.appendChild(host);
 
   function applyHostPos() {
-    if (!st.pos) return;
+    if (!st.pos) {
+      host.style.left = 'auto';
+      host.style.right = '18px';
+      host.style.top = '68px';
+      return;
+    }
     host.style.right = 'auto';
-    host.style.left = Math.max(6, Math.min(window.innerWidth - 110, st.pos.left)) + 'px';
-    host.style.top = Math.max(6, Math.min(window.innerHeight - 44, st.pos.top)) + 'px';
+    host.style.left = Math.max(6, Math.min(window.innerWidth - 90, st.pos.left)) + 'px';
+    host.style.top = Math.max(6, Math.min(window.innerHeight - 40, st.pos.top)) + 'px';
   }
 
-  function bindDrag(el) {
+  window.addEventListener('resize', () => {
+    if (st.pos) applyHostPos();
+  });
+
+  function bindDrag(el, { allowButtons = false, onClick = null } = {}) {
     el.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button, select, input')) return;
-      e.preventDefault();
+      if (e.button !== 0) return;
+      if (!allowButtons && e.target.closest('button, select, input')) return;
       const rect = host.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
       const ox = e.clientX - rect.left;
       const oy = e.clientY - rect.top;
+      let moved = false;
+
       const onMove = (mv) => {
+        if (!moved && Math.hypot(mv.clientX - startX, mv.clientY - startY) < 4) return;
+        moved = true;
+        el.classList.add('dragging');
         st.pos = {
-          left: Math.max(6, Math.min(window.innerWidth - 110, mv.clientX - ox)),
-          top: Math.max(6, Math.min(window.innerHeight - 44, mv.clientY - oy)),
+          left: Math.max(6, Math.min(window.innerWidth - 90, mv.clientX - ox)),
+          top: Math.max(6, Math.min(window.innerHeight - 40, mv.clientY - oy)),
         };
         applyHostPos();
       };
       const onUp = () => {
-        savePrefs();
+        el.classList.remove('dragging');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        if (moved) {
+          savePrefs();
+        } else if (typeof onClick === 'function') {
+          onClick();
+        }
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
@@ -1192,27 +1332,42 @@
   }
 
   function render() {
+    if (!st.enabled) {
+      host.style.display = 'none';
+      return;
+    }
+    host.style.display = '';
     const dotCls = st.connected ? 'ok' : 'err';
     if (!st.expanded) {
       const pendingTxt = st.pendingApproval ? ' · Approval!' : (st.autoWatch ? ' · Auto' : '');
       container.innerHTML = `
-        <button type="button" class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" title="Open Terminal TUI">
+        <button type="button" class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" title="Click to open · drag to move">
           <span class="dot ${dotCls}"></span>
           <span>TUI${st.project ? `: ${escHtml(st.project.slice(0, 16))}` : ''}${pendingTxt}</span>
         </button>`;
-      container.querySelector('#open-btn').onclick = () => {
-        st.expanded = true;
-        if (!st.projects.length) loadProjects();
-        else if (st.tab === 'merger' && !cm.files.length) cmLoadFiles();
-        if (st.tab === 'merger' && !cm.models.length) cmLoadModels();
-        render();
-      };
+      bindDrag(container.querySelector('#open-btn'), {
+        allowButtons: true,
+        onClick: () => {
+          st.expanded = true;
+          if (!st.projects.length) loadProjects();
+          else if (st.tab === 'merger' && !cm.files.length) cmLoadFiles();
+          if (st.tab === 'merger' && !cm.models.length) cmLoadModels();
+          render();
+        },
+      });
       return;
     }
 
-    const optsHtml = st.projects.length
-      ? st.projects.map((p) => `<option value="${escHtml(p.name)}" ${p.name === st.project ? 'selected' : ''}>${p.pinned ? '★ ' : ''}${escHtml(p.name)}</option>`).join('')
-      : `<option value="">${st.connected ? 'No workspaces' : 'Terminal TUI offline'}</option>`;
+    const curProjObj = st.projects.find((p) => p.name === st.project);
+    const projBtnLabel = curProjObj
+      ? `${curProjObj.pinned ? '<span class="star">★</span>' : ''}${escHtml(curProjObj.name)}`
+      : escHtml(st.connected ? 'Select project…' : 'Terminal TUI offline');
+
+    const projDropdownHtml = st.projPickerOpen ? `
+      <div class="proj-dd" id="proj-dd">
+        <input type="text" id="proj-search" value="${escHtml(st.projSearch)}" placeholder="Search projects…" autocomplete="off" />
+        <div class="proj-dd-list" id="proj-dd-list"></div>
+      </div>` : '';
 
     container.innerHTML = `
       <div class="panel">
@@ -1220,6 +1375,7 @@
           <span class="dot ${dotCls}"></span>
           <span class="title">Terminal TUI</span>
           <div class="head-right">
+            <button type="button" class="icon-btn power" id="off-btn" title="Turn off widget (re-enable from Chrome toolbar icon)">⏻</button>
             <button type="button" class="icon-btn" id="min-btn" title="Minimize">–</button>
           </div>
         </div>
@@ -1229,7 +1385,13 @@
         </div>
         <div class="body">
           <div class="row">
-            <select id="proj-sel" title="Active Terminal TUI workspace">${optsHtml}</select>
+            <div class="proj-wrap" id="proj-wrap">
+              <button type="button" class="proj-btn ${st.projPickerOpen ? 'open' : ''}" id="proj-btn" title="Select or search workspace">
+                <span class="proj-btn-lbl">${projBtnLabel}</span>
+                <span class="proj-btn-chev">▾</span>
+              </button>
+              ${projDropdownHtml}
+            </div>
             <button type="button" class="icon-btn" id="ref-btn" title="Refresh workspaces">↻</button>
           </div>
           ${st.tab === 'merger' ? renderMergerBodyHtml() : renderBridgeBodyHtml()}
@@ -1238,20 +1400,56 @@
       </div>`;
 
     bindDrag(container.querySelector('#drag-head'));
-    container.querySelector('#min-btn').onclick = () => { st.expanded = false; render(); };
-    container.querySelector('#ref-btn').onclick = () => loadProjects();
-    container.querySelector('#proj-sel').onchange = (e) => {
-      st.project = e.target.value;
-      cm.files = [];
-      cm.selected = new Set();
-      cm.previewBlocks = null;
-      cm.applyResults = null;
+    container.querySelector('#min-btn').onclick = () => { st.projPickerOpen = false; st.expanded = false; render(); };
+    container.querySelector('#off-btn').onclick = () => {
+      setEnabled(false);
       savePrefs();
-      render();
-      if (st.tab === 'merger') cmLoadFiles();
     };
+    container.querySelector('#ref-btn').onclick = () => loadProjects();
+    container.querySelector('#proj-btn').onclick = (e) => {
+      e.stopPropagation();
+      st.projPickerOpen = !st.projPickerOpen;
+      st.projSearch = '';
+      st.projKbIdx = 0;
+      render();
+      if (st.projPickerOpen) {
+        setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
+      }
+    };
+    if (st.projPickerOpen) {
+      updateProjPickerListDom();
+      const projSearchEl = container.querySelector('#proj-search');
+      if (projSearchEl) {
+        projSearchEl.oninput = (e) => {
+          st.projSearch = e.target.value;
+          st.projKbIdx = 0;
+          updateProjPickerListDom();
+        };
+        projSearchEl.onkeydown = (e) => {
+          const filtered = getFilteredProjects();
+          if (e.key === 'ArrowDown' && filtered.length) {
+            e.preventDefault();
+            st.projKbIdx = (st.projKbIdx + 1) % filtered.length;
+            updateProjPickerListDom();
+          } else if (e.key === 'ArrowUp' && filtered.length) {
+            e.preventDefault();
+            st.projKbIdx = (st.projKbIdx - 1 + filtered.length) % filtered.length;
+            updateProjPickerListDom();
+          } else if (e.key === 'Enter' && filtered[st.projKbIdx]) {
+            e.preventDefault();
+            selectProjectByName(filtered[st.projKbIdx].name);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            st.projPickerOpen = false;
+            render();
+          }
+        };
+      }
+    }
+
     container.querySelectorAll('[data-tab]').forEach((b) => {
       b.onclick = () => {
+        st.projPickerOpen = false;
         st.tab = b.dataset.tab;
         savePrefs();
         render();
@@ -1354,10 +1552,32 @@
     }
   }
 
+  // Close project dropdown when clicking outside #proj-wrap inside shadow DOM
+  shadow.addEventListener('click', (e) => {
+    if (st.projPickerOpen && !e.target.closest('#proj-wrap')) {
+      st.projPickerOpen = false;
+      render();
+    }
+  });
+
+  // Sync live ON/OFF and position reset from popup.html
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.tui_ais_enabled) {
+        setEnabled(changes.tui_ais_enabled.newValue !== false);
+      }
+      if (changes.tui_ais_pos && !changes.tui_ais_pos.newValue) {
+        st.pos = null;
+        applyHostPos();
+      }
+    });
+  } catch (_) {}
+
   (async () => {
     await loadPrefs();
     applyHostPos();
     render();
-    loadProjects();
+    if (st.enabled) loadProjects();
   })();
 })();
