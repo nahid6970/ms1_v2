@@ -17,6 +17,9 @@
 **Browser extension bridge:** `ai_studio_extension/` contains a Manifest V3 Chrome extension for AI Studio tabs, including Incognito windows. Its toolbar popup toggles the page widget on/off and can reset its position. The widget has a searchable, keyboard-navigable project picker; project, tab, model, exclusion, and selected-file preferences persist in Chrome storage. It connects to the local Terminal TUI API on port `5577` and uses the `/api/browser/aistudio/*` protocol, execution, and merger endpoints. The backend allows CORS only from AI Studio, localhost, and Chrome extension origins; local port discovery filters common ephemeral/system ports while retaining recognized development runtimes.
 The Merger model picker includes a **Starred** provider tab that combines models bookmarked in Chat and AI Copilot. Both UIs synchronize bookmark lists to the browser backend so the extension can use the same starred models.
 
+## Kiro Profile Login from Usage Comparison
+The Codex usage comparison modal provides a Kiro login action for the displayed account email. On Windows it can log out the current Kiro CLI session, launch `kiro-cli login`, and route the CLI auth portal to the real Kiro sign-in page in Chrome Incognito. The `ai_studio_extension/kiro_login_helper.js` content script assists with Google account selection and email entry. If the installed CLI does not support portal interception, the UI reports that sign-in may have opened in the default browser.
+
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.
 **Description:** A microphone toggle immediately before `#tchat-send-btn` streams microphone audio to the existing Gemini Live bridge and appends recognized input transcription to the integrated chat composer. Dictated text uses the existing per-chat draft autosave.

@@ -20,6 +20,11 @@
       "matches": ["https://aistudio.google.com/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://app.kiro.dev/signin*", "https://accounts.google.com/*"],
+      "js": ["kiro_login_helper.js"],
+      "run_at": "document_idle"
     }
   ]
 }

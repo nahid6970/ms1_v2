@@ -4879,6 +4879,342 @@ def api_kiro_usage():
     return jsonify(data)
 
 
+_KIRO_LOGIN_LOCK = threading.Lock()
+_KIRO_LOGIN_PROC = None
+_KIRO_LOGIN_PORTALS = {}
+_KIRO_PENDING_LOGIN = {'email': '', 'expiresAt': 0.0}
+
+
+def _build_kiro_cli_command(kiro_executable, args):
+    if os.name == 'nt' and kiro_executable.lower().endswith(('.cmd', '.bat')):
+        return [os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/s', '/c',
+                f'"{kiro_executable}" {subprocess.list2cmdline(list(args))}']
+    return [kiro_executable, *args]
+
+
+def _launch_kiro_incognito_login(kiro_signin_url, email=''):
+    chrome_executable = _find_chrome_executable()
+    if not chrome_executable:
+        raise RuntimeError('Google Chrome was not found on this machine.')
+    clean_email = str(email or '').strip()
+    with _KIRO_LOGIN_LOCK:
+        _KIRO_PENDING_LOGIN['email'] = clean_email
+        _KIRO_PENDING_LOGIN['expiresAt'] = time.time() + 90.0
+    _incident_logger.info('kiro_pending_set email_present=%s url_has_idp=%s', bool(clean_email), 'idp=' in kiro_signin_url.lower())
+    # Launch the user's real Chrome Incognito window (single tab, no temp profile).
+    # The extension helper clicks Google if needed and fills the email on accounts.google.com.
+    subprocess.Popen([chrome_executable, '--incognito', kiro_signin_url])
+
+
+@app.route('/api/kiro/login-pending', methods=['GET'])
+def api_kiro_login_pending():
+    """Expose the active Kiro login email briefly for the local Chrome extension helper."""
+    with _KIRO_LOGIN_LOCK:
+        active = time.time() < float(_KIRO_PENDING_LOGIN.get('expiresAt') or 0.0)
+        email = str(_KIRO_PENDING_LOGIN.get('email') or '') if active else ''
+    _incident_logger.info('kiro_pending_get active=%s email_present=%s', active, bool(email))
+    return jsonify({'active': active, 'email': email})
+
+
+@app.route('/api/kiro/login-pending/clear', methods=['POST'])
+def api_kiro_login_pending_clear():
+    with _KIRO_LOGIN_LOCK:
+        _KIRO_PENDING_LOGIN['email'] = ''
+        _KIRO_PENDING_LOGIN['expiresAt'] = 0.0
+    _incident_logger.info('kiro_pending_clear')
+    return jsonify({'ok': True})
+
+
+@app.route('/api/kiro/login-debug', methods=['POST'])
+def api_kiro_login_debug():
+    data = request.get_json(silent=True) or {}
+    msg = str(data.get('msg') or '')[:300]
+    _incident_logger.info('kiro_helper_debug %s', msg)
+    return jsonify({'ok': True})
+
+
+@app.route('/api/kiro/login-portal/<token>', methods=['GET'])
+@app.route('/api/kiro/login-portal/<token>/<path:subpath>', methods=['GET'])
+def api_kiro_login_portal(token, subpath='signin'):
+    """Intercept kiro-cli's loopback auth portal launch and reopen it in Chrome incognito."""
+    import html
+    clean_path = (subpath or 'signin').strip('/')
+    if not clean_path:
+        clean_path = 'signin'
+    if '..' in clean_path.split('/') or not re.fullmatch(r'[A-Za-z0-9/_-]+', clean_path):
+        return Response('Invalid portal path', status=400, mimetype='text/plain')
+    query_str = request.query_string.decode('utf-8', errors='ignore')
+    if 'idp=' not in query_str.lower():
+        query_str = (query_str + '&' if query_str else '') + 'idp=Google'
+    real_url = f'https://app.kiro.dev/{clean_path}' + (f'?{query_str}' if query_str else '')
+
+    with _KIRO_LOGIN_LOCK:
+        entry = _KIRO_LOGIN_PORTALS.get(token)
+        if not entry:
+            return Response(
+                '<!doctype html><html><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;">'
+                '<p>This Kiro login link has expired or was already used.</p></body></html>',
+                status=410,
+                mimetype='text/html',
+            )
+        if entry.get('intercepted'):
+            safe_url = html.escape(real_url, quote=True)
+            return Response(
+                '<!doctype html><html><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;">'
+                f'<p>Kiro sign-in was already opened in Chrome Incognito. <a style="color:#38bdf8" href="{safe_url}">Open again</a></p>'
+                '<script>try{window.close();}catch(e){}</script></body></html>',
+                mimetype='text/html',
+            )
+        entry['intercepted'] = True
+        entry['kiroUrl'] = real_url
+        email = entry.get('email') or ''
+        event = entry.get('event')
+
+    try:
+        _launch_kiro_incognito_login(real_url, email=email)
+    except Exception as exc:
+        with _KIRO_LOGIN_LOCK:
+            if token in _KIRO_LOGIN_PORTALS:
+                _KIRO_LOGIN_PORTALS[token]['error'] = str(exc)
+        if event:
+            event.set()
+        safe_url = html.escape(real_url, quote=True)
+        safe_err = html.escape(str(exc), quote=True)
+        return Response(
+            '<!doctype html><html><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;">'
+            f'<p>Could not open Chrome Incognito: {safe_err}</p>'
+            f'<p><a style="color:#38bdf8" href="{safe_url}">Continue to Kiro sign-in</a></p></body></html>',
+            status=500,
+            mimetype='text/html',
+        )
+
+    if event:
+        event.set()
+    safe_url = html.escape(real_url, quote=True)
+    return Response(
+        '<!doctype html><html><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;">'
+        '<p>Opened Kiro sign-in in Chrome Incognito. You can close this tab.</p>'
+        f'<p><a style="color:#38bdf8" href="{safe_url}">Open Kiro sign-in here instead</a></p>'
+        '<script>setTimeout(function(){try{window.close();}catch(e){}}, 300);</script></body></html>',
+        mimetype='text/html',
+    )
+
+
+@app.route('/api/kiro/login', methods=['POST'])
+def api_kiro_login():
+    """Log out of the current Kiro CLI account (if any) and launch Google login in Chrome incognito."""
+    if os.name != 'nt':
+        return jsonify({'status': 'error', 'error': 'This feature is only available on Windows'}), 400
+    data = request.get_json(silent=True) or {}
+    account_id = str(data.get('accountId') or '').strip()
+    account = next((item for item in _kiro_usage_accounts() if item['id'] == account_id), None) if account_id else None
+    if account_id and account is None:
+        return jsonify({'status': 'error', 'error': 'Kiro profile not found.'}), 404
+
+    kiro_executable = shutil.which('kiro-cli')
+    if not kiro_executable:
+        return jsonify({'status': 'error', 'error': 'Kiro CLI (`kiro-cli`) was not found on PATH.'}), 503
+
+    chrome_executable = _find_chrome_executable()
+    if not chrome_executable:
+        return jsonify({'status': 'error', 'error': 'Google Chrome was not found on this machine.'}), 503
+
+    kiro_home = os.path.abspath(os.path.expandvars(os.path.expanduser(account['kiroHome']))) if account else None
+    process_env = os.environ.copy()
+    if kiro_home:
+        process_env['KIRO_HOME'] = kiro_home
+    else:
+        process_env.pop('KIRO_HOME', None)
+
+    email = str(data.get('email') or '').strip()
+    if not email:
+        try:
+            email = str(_read_kiro_account_email(kiro_home) or '').strip()
+        except Exception:
+            email = ''
+    if email and not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+        email = ''
+
+    global _KIRO_LOGIN_PROC
+    with _KIRO_LOGIN_LOCK:
+        if _KIRO_LOGIN_PROC is not None and _KIRO_LOGIN_PROC.poll() is None:
+            try:
+                _KIRO_LOGIN_PROC.terminate()
+                _KIRO_LOGIN_PROC.wait(timeout=3)
+            except Exception:
+                try:
+                    _KIRO_LOGIN_PROC.kill()
+                except Exception:
+                    pass
+        _KIRO_LOGIN_PROC = None
+        cutoff = time.time() - 600
+        for old_token in [k for k, v in _KIRO_LOGIN_PORTALS.items() if v.get('createdAt', 0) < cutoff]:
+            _KIRO_LOGIN_PORTALS.pop(old_token, None)
+
+    creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    cache_key = f'identity-v2:{account_id or "__default__"}'
+
+    logged_out = False
+    try:
+        logout_res = subprocess.run(
+            _build_kiro_cli_command(kiro_executable, ['logout']),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=15,
+            env=process_env,
+            creationflags=creationflags,
+        )
+        logged_out = (logout_res.returncode == 0)
+    except subprocess.TimeoutExpired:
+        return jsonify({'status': 'error', 'error': 'Timed out signing out of current Kiro account.'}), 504
+    except OSError as exc:
+        return jsonify({'status': 'error', 'error': f'Could not run kiro-cli logout: {exc}'}), 500
+
+    with _KIRO_USAGE_CACHE_LOCK:
+        _KIRO_USAGE_CACHE.pop(cache_key, None)
+
+    token = uuid.uuid4().hex
+    intercept_event = threading.Event()
+    portal_url = f'http://127.0.0.1:{PORT}/api/kiro/login-portal/{token}'
+    login_env = dict(process_env)
+    login_env['KIRO_AUTH_PORTAL_URL'] = portal_url
+
+    with _KIRO_LOGIN_LOCK:
+        _KIRO_LOGIN_PORTALS[token] = {
+            'email': email,
+            'accountId': account_id,
+            'kiroHome': kiro_home,
+            'createdAt': time.time(),
+            'intercepted': False,
+            'kiroUrl': '',
+            'error': '',
+            'event': intercept_event,
+        }
+
+    def _spawn_login(extra_args):
+        return subprocess.Popen(
+            _build_kiro_cli_command(kiro_executable, ['login', *extra_args]),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            bufsize=1,
+            env=login_env,
+            creationflags=creationflags,
+        )
+
+    output_lines = deque(maxlen=60)
+    try:
+        process = _spawn_login(['--social', 'google'])
+    except Exception as exc:
+        with _KIRO_LOGIN_LOCK:
+            _KIRO_LOGIN_PORTALS.pop(token, None)
+        return jsonify({'status': 'error', 'error': f'Could not start kiro-cli login: {exc}'}), 500
+
+    def _drain_output(proc, buf):
+        try:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if line:
+                    buf.append(line)
+        except Exception:
+            pass
+
+    threading.Thread(target=_drain_output, args=(process, output_lines), daemon=True).start()
+
+    deadline = time.monotonic() + 8.0
+    fallback_tried = False
+    while time.monotonic() < deadline:
+        if intercept_event.wait(timeout=0.2):
+            break
+        if process.poll() is not None:
+            joined = ' '.join(output_lines)
+            if (not fallback_tried and process.returncode != 0
+                    and ('--social' in joined.lower() or 'unexpected argument' in joined.lower() or 'unknown flag' in joined.lower())):
+                fallback_tried = True
+                output_lines.clear()
+                try:
+                    process = _spawn_login([])
+                except Exception as exc:
+                    with _KIRO_LOGIN_LOCK:
+                        _KIRO_LOGIN_PORTALS.pop(token, None)
+                    return jsonify({'status': 'error', 'error': f'Could not start kiro-cli login: {exc}'}), 500
+                threading.Thread(target=_drain_output, args=(process, output_lines), daemon=True).start()
+                deadline = time.monotonic() + 8.0
+                continue
+            break
+
+    with _KIRO_LOGIN_LOCK:
+        portal_state = dict(_KIRO_LOGIN_PORTALS.get(token) or {})
+
+    if portal_state.get('error'):
+        try:
+            if process.poll() is None:
+                process.terminate()
+        except Exception:
+            pass
+        with _KIRO_LOGIN_LOCK:
+            _KIRO_LOGIN_PORTALS.pop(token, None)
+        return jsonify({'status': 'error', 'error': f'Could not open Chrome incognito: {portal_state["error"]}'}), 500
+
+    if process.poll() is not None and not portal_state.get('intercepted') and process.returncode != 0:
+        detail = ' | '.join(list(output_lines)[-4:]) or f'kiro-cli login exited with code {process.returncode}.'
+        with _KIRO_LOGIN_LOCK:
+            _KIRO_LOGIN_PORTALS.pop(token, None)
+        return jsonify({'status': 'error', 'error': detail, 'loggedOut': logged_out}), 500
+
+    with _KIRO_LOGIN_LOCK:
+        _KIRO_LOGIN_PROC = process
+
+    def _wait_for_completion():
+        try:
+            wait_deadline = time.monotonic() + 300
+            while time.monotonic() < wait_deadline and process.poll() is None:
+                time.sleep(0.5)
+            with _KIRO_USAGE_CACHE_LOCK:
+                _KIRO_USAGE_CACHE.pop(cache_key, None)
+        finally:
+            try:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=3)
+            except Exception:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+            with _KIRO_LOGIN_LOCK:
+                global _KIRO_LOGIN_PROC
+                if _KIRO_LOGIN_PROC is process:
+                    _KIRO_LOGIN_PROC = None
+                _KIRO_LOGIN_PORTALS.pop(token, None)
+
+    threading.Thread(target=_wait_for_completion, daemon=True).start()
+
+    intercepted = bool(portal_state.get('intercepted'))
+    resp_payload = {
+        'status': 'ok',
+        'accountId': account_id,
+        'kiroHome': kiro_home,
+        'loggedOut': logged_out,
+        'intercepted': intercepted,
+        'incognito': intercepted,
+        'loginHint': email or None,
+    }
+    if not intercepted:
+        resp_payload['note'] = (
+            'Started kiro-cli login. Your kiro-cli version may have opened the default browser directly '
+            '(KIRO_AUTH_PORTAL_URL interception requires kiro-cli 3.5.0+).'
+        )
+    return jsonify(resp_payload)
+
+
 def _antigravity_cli_executable():
     """Find the installed Antigravity CLI (agy) without starting an authenticated session."""
     candidates = []

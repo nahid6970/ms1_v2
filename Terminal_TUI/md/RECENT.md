@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-28] - Add Kiro Login to Usage Comparison
+- Added a Kiro login action for the selected usage profile. It logs out the existing Kiro CLI session when needed, starts `kiro-cli login`, and routes the Kiro auth portal into Chrome Incognito when supported.
+- The extension helper assists with Google account selection/email entry; pending email hints expire, and the UI reports when portal interception is unavailable.
+
 ## [2026-12-28] - Edit Chat Messages with Attachments
 - Inline editing of user messages now supports adding images/files by picker, paste, or drag-and-drop, and removing image, file, element, thread, and skill attachments before saving or resending.
 - Save-only persists edited text and attachment metadata; Save & resend replaces the original user turn with the edited content and explicitly applies attachment removals.
