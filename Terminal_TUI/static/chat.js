@@ -62,6 +62,7 @@
         lastRunningIdsKey: '',
         historyIndex: -1,
         historyDraft: null,
+        historyFastBrowse: false,
         openChatSeq: 0,
         liveDictation: null,
         queuedSend: null,
@@ -5171,6 +5172,7 @@
     function resetPromptHistory() {
         state.historyIndex = -1;
         state.historyDraft = null;
+        state.historyFastBrowse = false;
     }
 
     function getSentPromptHistory() {
@@ -5191,8 +5193,14 @@
         const sel = window.getSelection();
         if (!sel) return;
         const range = document.createRange();
-        range.selectNodeContents(root);
-        range.collapse(false);
+        const last = root.lastChild;
+        if (last && last.nodeType === Node.TEXT_NODE) {
+            range.setStart(last, (last.nodeValue || '').length);
+            range.collapse(true);
+        } else {
+            range.selectNodeContents(root);
+            range.collapse(false);
+        }
         sel.removeAllRanges();
         sel.addRange(range);
     }
@@ -8219,6 +8227,9 @@
                 persistComposerDraft();
                 updateAC();
             });
+            input.addEventListener('mousedown', () => {
+                state.historyFastBrowse = false;
+            });
             input.addEventListener('keydown', (e) => {
                 if (state.acMode && state.acItems.length) {
                     if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; renderAC(); return; }
@@ -8226,13 +8237,17 @@
                     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyAC(state.acIndex); return; }
                     if (e.key === 'Escape') { e.preventDefault(); hideAC(); return; }
                 }
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+                    state.historyFastBrowse = false;
+                }
                 if (!e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                    if (e.key === 'ArrowUp' && isCaretOnEdgeLine(input, 'start')) {
+                    if (e.key === 'ArrowUp' && ((state.historyFastBrowse && state.historyIndex >= 0) || isCaretOnEdgeLine(input, 'start'))) {
                         const history = getSentPromptHistory();
                         if (history.length) {
                             e.preventDefault();
                             if (state.historyIndex < 0) {
                                 state.historyDraft = getComposerDraftRaw();
+                                state.historyFastBrowse = !state.historyDraft;
                                 state.historyIndex = history.length - 1;
                             } else if (state.historyIndex > 0) {
                                 state.historyIndex -= 1;
@@ -8243,7 +8258,7 @@
                             hideAC();
                             return;
                         }
-                    } else if (e.key === 'ArrowDown' && state.historyIndex >= 0 && isCaretOnEdgeLine(input, 'end')) {
+                    } else if (e.key === 'ArrowDown' && state.historyIndex >= 0 && (state.historyFastBrowse || isCaretOnEdgeLine(input, 'end'))) {
                         const history = getSentPromptHistory();
                         e.preventDefault();
                         if (state.historyIndex < history.length - 1) {
