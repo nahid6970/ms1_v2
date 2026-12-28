@@ -403,8 +403,18 @@
         return String(id).replace(/^codex:/i, '').replace(/^pi:[^/]+\//i, '').replace(/^kiro:/i, '').replace(/^ollama:/i, '').replace(/^live:/i, '').replace(/^gemini-/i, '');
     }
 
+    function syncFavModelsToBackend(list) {
+        const payload = Array.isArray(list) ? list : (state.favModels || []);
+        fetch('/api/browser/aistudio/bookmarked-models', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat: payload }),
+        }).catch(() => {});
+    }
+
     function saveFavModels() {
         try { localStorage.setItem('tui-chat-fav-models', JSON.stringify(state.favModels)); } catch (_) {}
+        syncFavModelsToBackend(state.favModels);
     }
 
     function saveProviderOrder() {
@@ -7617,6 +7627,7 @@
     }
 
     function bindEvents() {
+        syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();
         loadProviderSettings();

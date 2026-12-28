@@ -1810,6 +1810,69 @@ def api_browser_aistudio_active_project():
     })
 
 
+_BOOKMARKED_MODELS_LOCK = threading.Lock()
+_BOOKMARKED_MODELS_FILE = BASE_DIR / "Project_data" / "_bookmarked_models.json"
+
+
+def _load_bookmarked_models_store() -> Dict[str, List[str]]:
+    if not _BOOKMARKED_MODELS_FILE.is_file():
+        return {"copilot": [], "chat": []}
+    try:
+        raw = json.loads(_BOOKMARKED_MODELS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {"copilot": [], "chat": []}
+        return {
+            "copilot": [str(x).strip() for x in (raw.get("copilot") or []) if str(x).strip()],
+            "chat": [str(x).strip() for x in (raw.get("chat") or []) if str(x).strip()],
+        }
+    except Exception:
+        return {"copilot": [], "chat": []}
+
+
+def _merged_bookmarked_models(store: Dict[str, List[str]]) -> List[str]:
+    seen = set()
+    merged: List[str] = []
+    for key in ("chat", "copilot"):
+        for item in store.get(key) or []:
+            if item not in seen:
+                seen.add(item)
+                merged.append(item)
+    return merged
+
+
+@browser_bp.route("/api/browser/aistudio/bookmarked-models", methods=["GET", "POST", "OPTIONS"])
+def api_browser_aistudio_bookmarked_models():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    with _BOOKMARKED_MODELS_LOCK:
+        store = _load_bookmarked_models_store()
+        if request.method == "POST":
+            data = request.get_json(silent=True) or {}
+            changed = False
+            for key in ("copilot", "chat"):
+                if isinstance(data.get(key), list):
+                    cleaned = []
+                    seen = set()
+                    for item in data[key]:
+                        val = str(item or "").strip()
+                        if val and val not in seen:
+                            seen.add(val)
+                            cleaned.append(val)
+                    if store.get(key) != cleaned:
+                        store[key] = cleaned
+                        changed = True
+            if changed:
+                _BOOKMARKED_MODELS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                tmp = _BOOKMARKED_MODELS_FILE.with_name(f"_bookmarked_models.{os.getpid()}.tmp")
+                tmp.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, _BOOKMARKED_MODELS_FILE)
+        return jsonify({
+            "copilot": store["copilot"],
+            "chat": store["chat"],
+            "models": _merged_bookmarked_models(store),
+        })
+
+
 @browser_bp.route("/api/browser/aistudio/protocol", methods=["GET", "OPTIONS"])
 def api_browser_aistudio_protocol():
     if request.method == "OPTIONS":

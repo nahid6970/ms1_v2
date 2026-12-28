@@ -24084,9 +24084,19 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                 return [];
             }
         }
+        function syncBookmarkedModelsToBackend(list) {
+            const payload = Array.isArray(list) ? list : getBookmarkedModels();
+            fetch('/api/browser/aistudio/bookmarked-models', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ copilot: payload }),
+            }).catch(() => {});
+        }
         function saveBookmarkedModels(list) {
             localStorage.setItem('ai-bookmarked-models', JSON.stringify(list));
+            syncBookmarkedModelsToBackend(list);
         }
+        setTimeout(() => syncBookmarkedModelsToBackend(), 800);
 
         function makeSpecCellEditable(td, provider, modelVal, specName, currentValue) {
             td.style.cursor = 'pointer';
