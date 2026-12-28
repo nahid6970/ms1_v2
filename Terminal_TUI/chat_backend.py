@@ -74,10 +74,16 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_scout_model": "",
     "orchestrate_impl_model": "codex:gpt-6-luna",
     "orchestrate_review_model": "",
+    "orchestrate_scout_effort": "low",
+    "orchestrate_impl_effort": "",
+    "orchestrate_review_effort": "low",
     "orchestrate_auto_review": False,
+    "orchestrate_auto_fix": False,
+    "orchestrate_max_fixes": 2,
     "orchestrate_impl_use_selected": True,
     "orchestrate_approve_plan": False,
     "orchestrate_starred_only": False,
+    "orchestrate_presets": [],
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -473,10 +479,47 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only"):
+            elif k in ("orchestrate_auto_review", "orchestrate_auto_fix", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only"):
                 raw[k] = bool(v)
+            elif k == "orchestrate_max_fixes":
+                try:
+                    raw[k] = max(1, min(3, int(v)))
+                except (TypeError, ValueError):
+                    continue
             elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model"):
                 raw[k] = str(v or "").strip()
+            elif k in ("orchestrate_scout_effort", "orchestrate_impl_effort", "orchestrate_review_effort"):
+                eff = str(v or "").strip().lower()
+                if eff in ("", "off", "minimal", "low", "medium", "high", "xhigh", "max"):
+                    raw[k] = eff
+            elif k == "orchestrate_presets" and isinstance(v, list):
+                cleaned_presets: List[Dict[str, Any]] = []
+                valid_efforts = {"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}
+                for item in v[:20]:
+                    if not isinstance(item, dict):
+                        continue
+                    pname = str(item.get("name") or "").strip()[:36]
+                    pid = re.sub(r"[^A-Za-z0-9_-]", "", str(item.get("id") or ""))[:40] or f"p_{uuid.uuid4().hex[:8]}"
+                    if not pname:
+                        continue
+                    se = str(item.get("scout_effort") or "low").strip().lower()
+                    ie = str(item.get("impl_effort") or "").strip().lower()
+                    re_ = str(item.get("review_effort") or "low").strip().lower()
+                    cleaned_presets.append({
+                        "id": pid,
+                        "name": pname,
+                        "scout_model": str(item.get("scout_model") or "").strip(),
+                        "impl_model": str(item.get("impl_model") or "codex:gpt-6-luna").strip(),
+                        "review_model": str(item.get("review_model") or "").strip(),
+                        "scout_effort": se if se in valid_efforts else "low",
+                        "impl_effort": ie if ie in valid_efforts else "",
+                        "review_effort": re_ if re_ in valid_efforts else "low",
+                        "approve_plan": bool(item.get("approve_plan", False)),
+                        "auto_review": bool(item.get("auto_review", False)),
+                        "auto_fix": bool(item.get("auto_fix", False)),
+                        "adapt_selected": bool(item.get("adapt_selected", False)),
+                    })
+                raw[k] = cleaned_presets
             elif k == "default_enabled_tools" and isinstance(v, list):
                 raw[k] = [str(x) for x in v if isinstance(x, str)]
             elif k == "default_access_mode" and str(v) in ("full", "ask", "read"):
@@ -6124,10 +6167,12 @@ def api_chat_approve():
             entry["decision"] = "replan"
         elif decision == "comment":
             entry["decision"] = "comment"
+        elif decision == "edit_brief":
+            entry["decision"] = "edit_brief"
         else:
             entry["decision"] = "deny"
         if comment:
-            entry["comment"] = comment[:4000]
+            entry["comment"] = comment[:24000]
         entry["event"].set()
     return jsonify({"ok": True})
 
@@ -6311,6 +6356,13 @@ def api_chat_summarize(project: str, chat_id: str):
         return jsonify({"ok": True, "summary": summary_text, "chat": summary_chat})
     except Exception as exc:
         return jsonify({"error": str(exc)}), 502
+
+
+def _review_needs_fixes(review_text: str) -> bool:
+    text = str(review_text or "").strip()
+    if not text:
+        return False
+    return bool(re.search(r"\bNEEDS\s+FIXES?\b", text, re.IGNORECASE))
 
 
 def _pick_default_gemini_model() -> str:
@@ -6787,6 +6839,7 @@ def _run_orch_readonly_step(
     chat: Dict[str, Any],
     assistant_msg: Dict[str, Any],
     model: str,
+    effort: str = "low",
     sys_inst: str,
     user_prompt: str,
     enabled_tools: List[str],
@@ -6807,6 +6860,7 @@ def _run_orch_readonly_step(
 ) -> Generator[str, None, str]:
     """Run an orchestration Scout or Review step across Gemini, Codex, Pi, Kiro, or Live."""
     step_provider = _provider_for_model(model)
+    step_effort = str(effort or "low").strip().lower() or "low"
     step_attachments = list(attachments or [])
     step_skills = list(skill_blocks or [])
     effective_sys_inst = sys_inst
@@ -6823,7 +6877,7 @@ def _run_orch_readonly_step(
             proj=proj,
             chat=chat,
             model=model,
-            effort="low",
+            effort=step_effort,
             sys_inst=effective_sys_inst,
             user_prompt=user_prompt,
             enabled_tools=enabled_tools,
@@ -6856,7 +6910,7 @@ def _run_orch_readonly_step(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_id=raw_model_id,
-            effort="low",
+            effort=step_effort if step_effort != "off" else "low",
             access_mode="read",
             cwd=proj["path"],
             user_text=combined_prompt,
@@ -6876,7 +6930,7 @@ def _run_orch_readonly_step(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_ref=raw_model_id,
-            effort="low",
+            effort=step_effort,
             access_mode="read",
             cwd=proj["path"],
             user_text=user_prompt,
@@ -6896,7 +6950,7 @@ def _run_orch_readonly_step(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_id=raw_model_id,
-            effort="low",
+            effort=step_effort,
             access_mode="read",
             cwd=proj["path"],
             user_text=combined_prompt,
@@ -6912,6 +6966,7 @@ def _run_orch_readonly_step(
         )
     elif step_provider == "live":
         read_only_tools = [t for t in enabled_tools if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS]
+        live_eff = "off" if read_only_tools else (step_effort if step_effort in ("off", "low", "medium", "high") else "off")
         live_msg: Dict[str, Any] = {"role": "user", "content": user_prompt, "attachments": step_attachments}
         if user_segments:
             live_msg["segments"] = user_segments
@@ -6919,7 +6974,7 @@ def _run_orch_readonly_step(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_id=raw_model_id,
-            effort="off",
+            effort=live_eff,
             access_mode="read",
             cwd=proj["path"],
             sys_inst=effective_sys_inst,
@@ -7097,7 +7152,9 @@ def api_chat_stream():
     replace_attachments = bool(data.get("replace_attachments", False))
     orchestrate_enabled = bool(data.get("orchestrate", False))
     orchestrate_auto_review = bool(data.get("orchestrate_auto_review", False))
+    orchestrate_auto_fix_req = data.get("orchestrate_auto_fix")
     orchestrate_approve_plan_req = data.get("orchestrate_approve_plan")
+    orchestrate_skip_scout = bool(data.get("orchestrate_skip_scout", False))
 
     proj = _find_project(proj_name)
     if not proj:
@@ -7459,12 +7516,23 @@ def api_chat_stream():
                 else:
                     review_model = scout_model
 
+                scout_effort = str(cfg.get("orchestrate_scout_effort") or "low").strip().lower() or "low"
+                impl_effort = str(cfg.get("orchestrate_impl_effort") or "").strip().lower() or effort
+                review_effort = str(cfg.get("orchestrate_review_effort") or "low").strip().lower() or "low"
                 do_auto_review = bool(orchestrate_auto_review or cfg.get("orchestrate_auto_review"))
-                for role_name, role_model in (
-                    ("Plan / Scout", scout_model),
-                    ("Implement", impl_model),
-                    *((("Review", review_model),) if do_auto_review else ()),
-                ):
+                do_auto_fix = (
+                    bool(orchestrate_auto_fix_req)
+                    if orchestrate_auto_fix_req is not None
+                    else bool(cfg.get("orchestrate_auto_fix", False))
+                )
+                max_fixes = max(1, min(3, int(cfg.get("orchestrate_max_fixes") or 2)))
+
+                role_checks = [("Implement", impl_model)]
+                if not orchestrate_skip_scout:
+                    role_checks.insert(0, ("Plan / Scout", scout_model))
+                if do_auto_review:
+                    role_checks.append(("Review", review_model))
+                for role_name, role_model in role_checks:
                     rp = _provider_for_model(role_model)
                     if not cfg["enabled_providers"].get(rp, True):
                         raise RuntimeError(f"Orchestration {role_name} provider ({rp.title()}) is disabled in Chat Providers settings.")
@@ -7475,27 +7543,116 @@ def api_chat_stream():
                 if impl_provider != "kiro":
                     chat["kiro_session_id"] = ""
 
+                orch_steps: List[Dict[str, Any]] = []
                 assistant_msg["orchestrated"] = True
+                assistant_msg["orchestrate_steps"] = orch_steps
                 assistant_msg["orchestrate_models"] = {
                     "scout": scout_model,
                     "implement": impl_model,
                     "review": review_model,
                 }
+                assistant_msg["orchestrate_efforts"] = {
+                    "scout": scout_effort,
+                    "implement": impl_effort,
+                    "review": review_effort,
+                }
+                active_step_id_box = [""]
+
+                def _tag_segments_since(start_idx: int, step_id: str) -> None:
+                    if not step_id:
+                        return
+                    segs = assistant_msg.get("segments") or []
+                    for seg in segs[start_idx:]:
+                        if isinstance(seg, dict) and not seg.get("step_id"):
+                            seg["step_id"] = step_id
 
                 def _emit_orch_text(txt: str) -> None:
                     assistant_msg["content"] += txt
+                    prev_len = len(assistant_msg.get("segments") or [])
                     _append_msg_text(txt)
+                    if active_step_id_box[0]:
+                        _tag_segments_since(max(0, prev_len - 1), active_step_id_box[0])
+                    checkpoint()
+
+                def _emit_orch_text_for_step(txt: str, step_id: str) -> None:
+                    if not txt:
+                        return
+                    assistant_msg["content"] += txt
+                    segs = assistant_msg.setdefault("segments", [])
+                    if segs and segs[-1].get("type") == "text" and segs[-1].get("step_id") == step_id:
+                        segs[-1]["text"] = segs[-1].get("text", "") + txt
+                    else:
+                        segs.append({"type": "text", "text": txt, "step_id": step_id})
                     checkpoint()
 
                 def _orch_tool_start(tc_record: Dict[str, Any]) -> None:
                     assistant_msg["tool_calls"].append(tc_record)
-                    _append_msg_tool(tc_record["id"])
+                    segs = assistant_msg.setdefault("segments", [])
+                    if not any(s.get("type") == "tool" and s.get("id") == tc_record["id"] for s in segs):
+                        seg_entry: Dict[str, Any] = {"type": "tool", "id": tc_record["id"]}
+                        if active_step_id_box[0] and tc_record.get("name") != "plan_approval":
+                            seg_entry["step_id"] = active_step_id_box[0]
+                        segs.append(seg_entry)
                     checkpoint(force=True)
 
                 def _orch_tool_result(_tc_record: Dict[str, Any]) -> None:
                     checkpoint(force=True)
 
-                # Step 1: Read-only Scout (supports Gemini, Codex, Kiro, Live), with optional approve/replan loop
+                def _begin_orch_step(kind: str, label: str, step_model: str, step_eff: str) -> Dict[str, Any]:
+                    step_prov = _provider_for_model(step_model)
+                    step_obj: Dict[str, Any] = {
+                        "id": f"st_{uuid.uuid4().hex[:8]}",
+                        "kind": kind,
+                        "label": label,
+                        "model": step_model,
+                        "provider": step_prov,
+                        "effort": step_eff,
+                        "status": "running",
+                        "started_at": time.time(),
+                        "elapsed_ms": 0,
+                    }
+                    orch_steps.append(step_obj)
+                    active_step_id_box[0] = step_obj["id"]
+                    assistant_msg["active_model"] = step_model
+                    assistant_msg["active_provider"] = step_prov
+                    assistant_msg["active_step_label"] = label
+                    run_state["model"] = step_model
+                    run_state["provider"] = step_prov
+                    run_state["status_text"] = label
+                    checkpoint(force=True)
+                    return step_obj
+
+                def _step_sse(step_obj: Dict[str, Any]) -> str:
+                    return _sse("orch_step", {
+                        "step": dict(step_obj),
+                        "steps": [dict(s) for s in orch_steps],
+                        "active_model": assistant_msg.get("active_model") or "",
+                        "active_provider": assistant_msg.get("active_provider") or "",
+                        "active_step_label": assistant_msg.get("active_step_label") or "",
+                    })
+
+                def _end_orch_step(step_obj: Dict[str, Any], status: str = "done") -> str:
+                    step_obj["status"] = status
+                    step_obj["elapsed_ms"] = max(0, int((time.time() - float(step_obj.get("started_at") or time.time())) * 1000))
+                    active_step_id_box[0] = ""
+                    checkpoint(force=True)
+                    return _step_sse(step_obj)
+
+                def _run_step_tagged(step_id: str, gen: Generator[str, None, Any]) -> Generator[str, None, str]:
+                    seg_start = len(assistant_msg.get("segments") or [])
+                    result_val = ""
+                    while True:
+                        try:
+                            ev = next(gen)
+                        except StopIteration as stop:
+                            result_val = str(stop.value or "")
+                            break
+                        _tag_segments_since(seg_start, step_id)
+                        yield ev
+                    _tag_segments_since(seg_start, step_id)
+                    return result_val
+
+                # Step 1: Read-only Scout (supports Gemini, Codex, Pi, Kiro, Live), with optional approve/edit/replan loop
                 scout_sys = (
                     "You are the read-only Scout in a 2-step coding pipeline (Scout -> Implementer).\n"
                     "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
@@ -7518,200 +7675,318 @@ def api_chat_stream():
                 max_replans = 5
                 proceed_to_impl = not cancel_event.is_set()
 
-                while not cancel_event.is_set():
-                    if replan_round == 0:
-                        scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
-                        scout_prompt = f"Workspace task:\n{user_text}"
-                        step_label = f"Orchestrate 1/2: Scout ({scout_model})"
-                    else:
-                        scout_header = f"\n\n---\n\n### 1.{replan_round} Revised Scout Brief (`{scout_model}`)\n\n"
-                        scout_prompt = (
-                            f"Workspace task:\n{user_text}\n\n"
-                            f"Previous Scout Brief:\n{scout_brief or '(none)'}\n\n"
-                            f"User feedback to incorporate into the NEW revised plan:\n{replan_feedback}\n\n"
-                            "Update the plan strictly according to the user's feedback."
+                if not orchestrate_skip_scout:
+                    while not cancel_event.is_set():
+                        if replan_round == 0:
+                            scout_label = "1. Scout"
+                            scout_header = f"### 1. Scout Brief (`{scout_model}`)\n\n"
+                            scout_prompt = f"Workspace task:\n{user_text}"
+                            step_label = f"Orchestrate 1/2: Scout ({scout_model})"
+                        else:
+                            scout_label = f"1.{replan_round} Re-plan"
+                            scout_header = f"\n\n---\n\n### 1.{replan_round} Revised Scout Brief (`{scout_model}`)\n\n"
+                            scout_prompt = (
+                                f"Workspace task:\n{user_text}\n\n"
+                                f"Previous Scout Brief:\n{scout_brief or '(none)'}\n\n"
+                                f"User feedback to incorporate into the NEW revised plan:\n{replan_feedback}\n\n"
+                                "Update the plan strictly according to the user's feedback."
+                            )
+                            step_label = f"Orchestrate 1.{replan_round}: Re-planning ({scout_model})"
+
+                        st_scout = _begin_orch_step("scout", scout_label, scout_model, scout_effort)
+                        yield _step_sse(st_scout)
+                        _emit_orch_text_for_step(scout_header, st_scout["id"])
+                        yield _sse("token", {"text": scout_header})
+
+                        scout_brief = yield from _run_step_tagged(
+                            st_scout["id"],
+                            _run_orch_readonly_step(
+                                proj=proj,
+                                chat=chat,
+                                assistant_msg=assistant_msg,
+                                model=scout_model,
+                                effort=scout_effort,
+                                sys_inst=scout_sys,
+                                user_prompt=scout_prompt,
+                                enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
+                                max_loops=6,
+                                codex_account_id=codex_account_id,
+                                run_id=run_id,
+                                run_state=run_state,
+                                cancel_event=cancel_event,
+                                checkpoint=checkpoint,
+                                status_event=status_event,
+                                step_label=step_label,
+                                emit_token=lambda t, _sid=st_scout["id"]: _emit_orch_text_for_step(t, _sid),
+                                on_tool_start=_orch_tool_start,
+                                on_tool_result=_orch_tool_result,
+                                attachments=attachments,
+                                skill_blocks=skill_blocks,
+                                user_segments=user_segments or None,
+                            ),
                         )
-                        step_label = f"Orchestrate 1.{replan_round}: Re-planning ({scout_model})"
+                        yield _end_orch_step(st_scout, "stopped" if cancel_event.is_set() else "done")
 
-                    _emit_orch_text(scout_header)
-                    yield _sse("token", {"text": scout_header})
-
-                    scout_brief = yield from _run_orch_readonly_step(
-                        proj=proj,
-                        chat=chat,
-                        assistant_msg=assistant_msg,
-                        model=scout_model,
-                        sys_inst=scout_sys,
-                        user_prompt=scout_prompt,
-                        enabled_tools=enabled_tools or list(READ_ONLY_SAFE_TOOLS),
-                        max_loops=6,
-                        codex_account_id=codex_account_id,
-                        run_id=run_id,
-                        run_state=run_state,
-                        cancel_event=cancel_event,
-                        checkpoint=checkpoint,
-                        status_event=status_event,
-                        step_label=step_label,
-                        emit_token=_emit_orch_text,
-                        on_tool_start=_orch_tool_start,
-                        on_tool_result=_orch_tool_result,
-                        attachments=attachments,
-                        skill_blocks=skill_blocks,
-                        user_segments=user_segments or None,
-                    )
-
-                    if cancel_event.is_set():
-                        proceed_to_impl = False
-                        break
-                    if not approve_plan:
-                        proceed_to_impl = True
-                        break
-
-                    approval_id = f"ap_plan_{uuid.uuid4().hex[:8]}"
-                    ev_wait = threading.Event()
-                    with _ACTIVE_RUNS_LOCK:
-                        run_state["approvals"][approval_id] = {"event": ev_wait, "decision": "deny"}
-                    plan_tc: Dict[str, Any] = {
-                        "id": f"tc_plan_{uuid.uuid4().hex[:8]}",
-                        "name": "plan_approval",
-                        "args": {"scout_model": scout_model, "implement_model": impl_model},
-                        "status": "waiting_approval",
-                        "approval_id": approval_id,
-                        "result": "",
-                    }
-                    _orch_tool_start(plan_tc)
-                    yield status_event("Waiting for plan approval…")
-                    yield _sse("approval_required", {
-                        "run_id": run_id,
-                        "approval_id": approval_id,
-                        "tool_call": plan_tc,
-                    })
-                    ev_wait.wait(timeout=600)
-                    with _ACTIVE_RUNS_LOCK:
-                        entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
-                    decision = entry.get("decision")
-                    feedback = str(entry.get("comment") or "").strip()
-
-                    if decision == "replan" and not cancel_event.is_set():
-                        if replan_round >= max_replans:
+                        if cancel_event.is_set():
                             proceed_to_impl = False
-                            plan_tc["status"] = "denied"
-                            plan_tc["result"] = f"Reached max replan limit ({max_replans})."
+                            break
+                        if not approve_plan:
+                            proceed_to_impl = True
+                            break
+
+                        approval_id = f"ap_plan_{uuid.uuid4().hex[:8]}"
+                        ev_wait = threading.Event()
+                        with _ACTIVE_RUNS_LOCK:
+                            run_state["approvals"][approval_id] = {"event": ev_wait, "decision": "deny"}
+                        plan_tc: Dict[str, Any] = {
+                            "id": f"tc_plan_{uuid.uuid4().hex[:8]}",
+                            "name": "plan_approval",
+                            "args": {
+                                "scout_model": scout_model,
+                                "implement_model": impl_model,
+                                "brief": scout_brief[:24000],
+                            },
+                            "status": "waiting_approval",
+                            "approval_id": approval_id,
+                            "result": "",
+                        }
+                        _orch_tool_start(plan_tc)
+                        yield status_event("Waiting for plan approval…")
+                        yield _sse("approval_required", {
+                            "run_id": run_id,
+                            "approval_id": approval_id,
+                            "tool_call": plan_tc,
+                        })
+                        ev_wait.wait(timeout=600)
+                        with _ACTIVE_RUNS_LOCK:
+                            entry = run_state["approvals"].pop(approval_id, {"decision": "deny"})
+                        decision = entry.get("decision")
+                        feedback = str(entry.get("comment") or "").strip()
+
+                        if decision == "replan" and not cancel_event.is_set():
+                            if replan_round >= max_replans:
+                                proceed_to_impl = False
+                                plan_tc["status"] = "denied"
+                                plan_tc["result"] = f"Reached max replan limit ({max_replans})."
+                                checkpoint(force=True)
+                                yield _sse("tool_result", plan_tc)
+                                break
+                            replan_round += 1
+                            replan_feedback = feedback
+                            plan_comment = ""
+                            plan_tc["status"] = "done"
+                            plan_tc["result"] = (
+                                f"Re-planning based on feedback: {feedback}"
+                                if feedback
+                                else "Re-planning requested by user."
+                            )
+                            checkpoint(force=True)
+                            yield _sse("tool_result", plan_tc)
+                            continue
+
+                        if decision == "edit_brief" and not cancel_event.is_set():
+                            if feedback:
+                                scout_brief = feedback
+                                plan_tc["args"]["brief"] = scout_brief[:24000]
+                            plan_comment = ""
+                            proceed_to_impl = True
+                            plan_tc["status"] = "done"
+                            plan_tc["result"] = "Proceeding with edited Scout Brief."
                             checkpoint(force=True)
                             yield _sse("tool_result", plan_tc)
                             break
-                        replan_round += 1
-                        replan_feedback = feedback
-                        plan_comment = ""
-                        plan_tc["status"] = "done"
-                        plan_tc["result"] = (
-                            f"Re-planning based on feedback: {feedback}"
-                            if feedback
-                            else "Re-planning requested by user."
-                        )
-                        checkpoint(force=True)
-                        yield _sse("tool_result", plan_tc)
-                        continue
 
-                    if decision in ("allow", "comment") and not cancel_event.is_set():
-                        plan_comment = feedback if decision == "comment" else ""
-                        proceed_to_impl = True
-                        plan_tc["status"] = "done"
-                        if plan_comment:
-                            plan_tc["result"] = f"Proceeding with user changes: {plan_comment}"
-                        else:
-                            plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
+                        if decision in ("allow", "comment") and not cancel_event.is_set():
+                            plan_comment = feedback if decision == "comment" else ""
+                            proceed_to_impl = True
+                            plan_tc["status"] = "done"
+                            if plan_comment:
+                                plan_tc["result"] = f"Proceeding with user changes: {plan_comment}"
+                            else:
+                                plan_tc["result"] = f"Plan approved — proceeding with {impl_model}."
+                            checkpoint(force=True)
+                            yield _sse("tool_result", plan_tc)
+                            break
+
+                        proceed_to_impl = False
+                        plan_tc["status"] = "denied"
+                        plan_tc["result"] = "Cancelled." if cancel_event.is_set() else "Plan denied by user — implementation skipped."
                         checkpoint(force=True)
                         yield _sse("tool_result", plan_tc)
+                        if not cancel_event.is_set():
+                            skip_note = "\n\n---\n\n_Plan was not approved — skipped implementation._\n"
+                            _emit_orch_text(skip_note)
+                            yield _sse("token", {"text": skip_note})
                         break
 
-                    proceed_to_impl = False
-                    plan_tc["status"] = "denied"
-                    plan_tc["result"] = "Cancelled." if cancel_event.is_set() else "Plan denied by user — implementation skipped."
-                    checkpoint(force=True)
-                    yield _sse("tool_result", plan_tc)
-                    if not cancel_event.is_set():
-                        skip_note = "\n\n---\n\n_Plan was not approved — skipped implementation._\n"
-                        _emit_orch_text(skip_note)
-                        yield _sse("token", {"text": skip_note})
-                    break
+                rev_sys = (
+                    "You are a concise code reviewer. Review the git diff and any new files against the user task.\n"
+                    "Output: **Verdict** (PASS or NEEDS FIXES), then brief bullet points of real bugs/regressions only.\n"
+                    "Do not suggest unnecessary refactors."
+                )
 
-                if proceed_to_impl:
-                    impl_header = f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
-                    _emit_orch_text(impl_header)
+                last_review_needs_fixes = False
+                last_review_text = ""
+
+                if proceed_to_impl and not cancel_event.is_set():
+                    impl_header = (
+                        f"### 2. Implementation (`{impl_model}`)\n\n"
+                        if orchestrate_skip_scout
+                        else f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
+                    )
+                    st_impl = _begin_orch_step("implement", "2. Implement", impl_model, impl_effort)
+                    yield _step_sse(st_impl)
+                    _emit_orch_text_for_step(impl_header, st_impl["id"])
                     yield _sse("token", {"text": impl_header})
                     yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
 
-                    comment_block = (
-                        f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
-                        if plan_comment
-                        else ""
-                    )
-                    impl_prompt = (
-                        "You are the Implementer in a Scout -> Implementer orchestration pipeline.\n"
-                        "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
-                        "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
-                        f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
-                        f"{comment_block}\n\n"
-                        f"## User Task\n{user_text}"
-                    )
-                    yield from _run_orch_impl_step(
-                        proj=proj,
-                        chat=chat,
-                        assistant_msg=assistant_msg,
-                        model=impl_model,
-                        effort=effort,
-                        access_mode=access_mode,
-                        impl_prompt=impl_prompt,
-                        attachments=attachments,
-                        skill_blocks=skill_blocks,
-                        enabled_tools=enabled_tools,
-                        max_loops=int(cfg.get("max_tool_loops") or 15),
-                        codex_account_id=codex_account_id,
-                        run_id=run_id,
-                        run_state=run_state,
-                        cancel_event=cancel_event,
-                        checkpoint=checkpoint,
-                        status_event=status_event,
-                        save_chat_fn=_save_chat,
-                        user_segments=user_segments or None,
-                        on_before_mutating_tool=ensure_turn_baseline,
-                        auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
-                        auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
-                    )
-
-                if proceed_to_impl and not cancel_event.is_set() and do_auto_review:
-                    diff_text = _get_workspace_git_diff(proj["path"])
-                    if diff_text:
-                        rev_header = f"\n\n---\n\n### 3. Review (`{review_model}`)\n\n"
-                        _emit_orch_text(rev_header)
-                        yield _sse("token", {"text": rev_header})
-                        rev_sys = (
-                            "You are a concise code reviewer. Review the git diff against the user task.\n"
-                            "Output: **Verdict** (PASS or NEEDS FIXES), then brief bullet points of real bugs/regressions only.\n"
-                            "Do not suggest unnecessary refactors."
+                    if orchestrate_skip_scout:
+                        impl_prompt = (
+                            "You are the Implementer in an orchestration pipeline.\n"
+                            "Apply the requested fixes cleanly, verify affected files before editing, and keep changes minimal.\n\n"
+                            f"## Request\n{user_text}"
                         )
-                        rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
-                        yield from _run_orch_readonly_step(
+                    else:
+                        comment_block = (
+                            f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
+                            if plan_comment
+                            else ""
+                        )
+                        impl_prompt = (
+                            "You are the Implementer in a Scout -> Implementer orchestration pipeline.\n"
+                            "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
+                            "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
+                            f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
+                            f"{comment_block}\n\n"
+                            f"## User Task\n{user_text}"
+                        )
+                    yield from _run_step_tagged(
+                        st_impl["id"],
+                        _run_orch_impl_step(
                             proj=proj,
                             chat=chat,
                             assistant_msg=assistant_msg,
-                            model=review_model,
-                            sys_inst=rev_sys,
-                            user_prompt=rev_prompt,
-                            enabled_tools=[],
-                            max_loops=1,
+                            model=impl_model,
+                            effort=impl_effort,
+                            access_mode=access_mode,
+                            impl_prompt=impl_prompt,
+                            attachments=attachments,
+                            skill_blocks=skill_blocks,
+                            enabled_tools=enabled_tools,
+                            max_loops=int(cfg.get("max_tool_loops") or 15),
                             codex_account_id=codex_account_id,
                             run_id=run_id,
                             run_state=run_state,
                             cancel_event=cancel_event,
                             checkpoint=checkpoint,
                             status_event=status_event,
-                            step_label=f"Orchestrate 3/3: Review ({review_model})",
-                            emit_token=_emit_orch_text,
-                            on_tool_start=_orch_tool_start,
-                            on_tool_result=_orch_tool_result,
+                            save_chat_fn=_save_chat,
+                            user_segments=user_segments or None,
+                            on_before_mutating_tool=ensure_turn_baseline,
+                            auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                            auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+                        ),
+                    )
+                    yield _end_orch_step(st_impl, "stopped" if cancel_event.is_set() else "done")
+
+                if proceed_to_impl and not cancel_event.is_set() and do_auto_review:
+                    fix_round = 0
+                    while not cancel_event.is_set():
+                        diff_text = _get_workspace_git_diff(proj["path"])
+                        if not diff_text:
+                            last_review_needs_fixes = False
+                            break
+                        rev_label = "3. Review" if fix_round == 0 else f"Re-review {fix_round}"
+                        rev_header = f"\n\n---\n\n### {rev_label} (`{review_model}`)\n\n"
+                        st_rev = _begin_orch_step("review", rev_label, review_model, review_effort)
+                        yield _step_sse(st_rev)
+                        _emit_orch_text_for_step(rev_header, st_rev["id"])
+                        yield _sse("token", {"text": rev_header})
+
+                        rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
+                        last_review_text = yield from _run_step_tagged(
+                            st_rev["id"],
+                            _run_orch_readonly_step(
+                                proj=proj,
+                                chat=chat,
+                                assistant_msg=assistant_msg,
+                                model=review_model,
+                                effort=review_effort,
+                                sys_inst=rev_sys,
+                                user_prompt=rev_prompt,
+                                enabled_tools=[],
+                                max_loops=1,
+                                codex_account_id=codex_account_id,
+                                run_id=run_id,
+                                run_state=run_state,
+                                cancel_event=cancel_event,
+                                checkpoint=checkpoint,
+                                status_event=status_event,
+                                step_label=f"Orchestrate: {rev_label} ({review_model})",
+                                emit_token=lambda t, _sid=st_rev["id"]: _emit_orch_text_for_step(t, _sid),
+                                on_tool_start=_orch_tool_start,
+                                on_tool_result=_orch_tool_result,
+                            ),
                         )
+                        last_review_needs_fixes = _review_needs_fixes(last_review_text)
+                        yield _end_orch_step(st_rev, "stopped" if cancel_event.is_set() else ("warn" if last_review_needs_fixes else "done"))
+
+                        if cancel_event.is_set() or not last_review_needs_fixes or not do_auto_fix or fix_round >= max_fixes:
+                            break
+
+                        fix_round += 1
+                        fix_label = f"Fix {fix_round}"
+                        fix_header = f"\n\n---\n\n### Auto-Fix {fix_round} (`{impl_model}`)\n\n"
+                        st_fix = _begin_orch_step("fix", fix_label, impl_model, impl_effort)
+                        yield _step_sse(st_fix)
+                        _emit_orch_text_for_step(fix_header, st_fix["id"])
+                        yield _sse("token", {"text": fix_header})
+                        yield status_event(f"Orchestrate: Auto-fix {fix_round}/{max_fixes} ({impl_model})…")
+
+                        fix_prompt = (
+                            "You are fixing issues found by the code reviewer in the previous step.\n"
+                            "Address ONLY the valid bugs/regressions listed below. Make minimal targeted edits.\n\n"
+                            f"## Original Task\n{user_text}\n\n"
+                            f"## Review Findings\n{last_review_text}"
+                        )
+                        yield from _run_step_tagged(
+                            st_fix["id"],
+                            _run_orch_impl_step(
+                                proj=proj,
+                                chat=chat,
+                                assistant_msg=assistant_msg,
+                                model=impl_model,
+                                effort=impl_effort,
+                                access_mode=access_mode,
+                                impl_prompt=fix_prompt,
+                                attachments=[],
+                                skill_blocks=skill_blocks,
+                                enabled_tools=enabled_tools,
+                                max_loops=int(cfg.get("max_tool_loops") or 15),
+                                codex_account_id=codex_account_id,
+                                run_id=run_id,
+                                run_state=run_state,
+                                cancel_event=cancel_event,
+                                checkpoint=checkpoint,
+                                status_event=status_event,
+                                save_chat_fn=_save_chat,
+                                on_before_mutating_tool=ensure_turn_baseline,
+                                auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                                auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+                            ),
+                        )
+                        yield _end_orch_step(st_fix, "stopped" if cancel_event.is_set() else "done")
+
+                if last_review_needs_fixes and last_review_text:
+                    assistant_msg["review_needs_fixes"] = True
+                    assistant_msg["last_review_feedback"] = last_review_text[:8000]
+                assistant_msg["model"] = impl_model if proceed_to_impl else scout_model
+                assistant_msg["provider"] = _provider_for_model(assistant_msg["model"])
+                assistant_msg.pop("active_model", None)
+                assistant_msg.pop("active_provider", None)
+                assistant_msg.pop("active_step_label", None)
+                run_state["model"] = assistant_msg["model"]
+                run_state["provider"] = assistant_msg["provider"]
             elif is_codex:
                 raw_model_id = model.split(":", 1)[1].strip()
                 codex_prompt = user_text

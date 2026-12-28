@@ -88,12 +88,20 @@
             orchestrate_scout_model: '',
             orchestrate_impl_model: 'codex:gpt-6-luna',
             orchestrate_review_model: '',
+            orchestrate_scout_effort: 'low',
+            orchestrate_impl_effort: '',
+            orchestrate_review_effort: 'low',
             orchestrate_auto_review: false,
+            orchestrate_auto_fix: false,
+            orchestrate_max_fixes: 2,
             orchestrate_impl_use_selected: true,
             orchestrate_approve_plan: false,
             orchestrate_starred_only: false,
+            orchestrate_presets: [],
         },
         orchestrateConfigLoaded: false,
+        collapsedOrchSteps: new Set(),
+        autoCollapsedOrchSteps: new Set(),
         openDropdown: null,     // 'model' | 'effort' | 'access' | null
         mpTab: 'fav',
         mpKbIndex: 0,
@@ -2607,6 +2615,24 @@
     const ORCH_CHEVRON_SVG = `<svg class="tchat-orch-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`;
     const ORCH_AUTO_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>`;
 
+    function normalizeOrchConfigFromServer(cfg) {
+        return {
+            orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
+            orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
+            orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
+            orchestrate_scout_effort: String(cfg.orchestrate_scout_effort || 'low').trim().toLowerCase() || 'low',
+            orchestrate_impl_effort: String(cfg.orchestrate_impl_effort || '').trim().toLowerCase(),
+            orchestrate_review_effort: String(cfg.orchestrate_review_effort || 'low').trim().toLowerCase() || 'low',
+            orchestrate_auto_review: !!cfg.orchestrate_auto_review,
+            orchestrate_auto_fix: !!cfg.orchestrate_auto_fix,
+            orchestrate_max_fixes: Math.max(1, Math.min(3, Number(cfg.orchestrate_max_fixes) || 2)),
+            orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
+            orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
+            orchestrate_starred_only: !!cfg.orchestrate_starred_only,
+            orchestrate_presets: Array.isArray(cfg.orchestrate_presets) ? cfg.orchestrate_presets : [],
+        };
+    }
+
     function loadOrchestrateConfig(force = false) {
         if (state.orchestrateConfigLoaded && !force) return Promise.resolve(state.orchestrateConfig);
         return fetch('/api/chat/config')
@@ -2614,15 +2640,7 @@
             .then(data => {
                 const cfg = data?.config;
                 if (cfg && typeof cfg === 'object') {
-                    state.orchestrateConfig = {
-                        orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
-                        orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
-                        orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
-                        orchestrate_auto_review: !!cfg.orchestrate_auto_review,
-                        orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
-                        orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
-                        orchestrate_starred_only: !!cfg.orchestrate_starred_only,
-                    };
+                    state.orchestrateConfig = normalizeOrchConfigFromServer(cfg);
                     state.orchestrateConfigLoaded = true;
                     updateComposerMeta();
                 }
@@ -2642,20 +2660,93 @@
             .then(r => r.ok ? r.json() : null)
             .then(data => {
                 if (data?.config) {
-                    const cfg = data.config;
-                    state.orchestrateConfig = {
-                        orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
-                        orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
-                        orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
-                        orchestrate_auto_review: !!cfg.orchestrate_auto_review,
-                        orchestrate_impl_use_selected: cfg.orchestrate_impl_use_selected !== false,
-                        orchestrate_approve_plan: !!cfg.orchestrate_approve_plan,
-                        orchestrate_starred_only: !!cfg.orchestrate_starred_only,
-                    };
+                    state.orchestrateConfig = normalizeOrchConfigFromServer(data.config);
                 }
                 return state.orchestrateConfig;
             })
             .catch(() => state.orchestrateConfig);
+    }
+
+    function orchEffortShortLabel(eff, allowAuto) {
+        const e = String(eff || '').toLowerCase();
+        if (!e && allowAuto) return 'Auto';
+        if (e === 'off') return 'Off';
+        if (e === 'minimal') return 'Min';
+        if (e === 'low') return 'Low';
+        if (e === 'medium') return 'Med';
+        if (e === 'high') return 'High';
+        if (e === 'xhigh') return 'XHigh';
+        if (e === 'max') return 'Max';
+        return allowAuto ? 'Auto' : 'Low';
+    }
+
+    function getBuiltInOrchPresets() {
+        const firstGemini = orchModelsForAgent('gemini', false)[0]?.val || '';
+        const flashGemini = orchModelsForAgent('gemini', false).find(m => /flash/i.test(m.val))?.val || firstGemini;
+        const firstCodex = orchModelsForAgent('codex', false)[0]?.val || 'codex:gpt-6-luna';
+        return [
+            {
+                id: '__builtin_quota',
+                builtin: true,
+                name: 'Quota Saver',
+                scout_model: flashGemini,
+                impl_model: firstCodex,
+                review_model: '',
+                scout_effort: 'low',
+                impl_effort: '',
+                review_effort: 'low',
+                approve_plan: false,
+                auto_review: false,
+                auto_fix: false,
+                adapt_selected: false,
+            },
+            {
+                id: '__builtin_balanced',
+                builtin: true,
+                name: 'Balanced',
+                scout_model: flashGemini,
+                impl_model: firstCodex,
+                review_model: flashGemini,
+                scout_effort: 'medium',
+                impl_effort: 'medium',
+                review_effort: 'low',
+                approve_plan: false,
+                auto_review: true,
+                auto_fix: false,
+                adapt_selected: false,
+            },
+            {
+                id: '__builtin_careful',
+                builtin: true,
+                name: 'Plan + Auto-Fix',
+                scout_model: flashGemini,
+                impl_model: firstCodex,
+                review_model: flashGemini,
+                scout_effort: 'high',
+                impl_effort: 'high',
+                review_effort: 'medium',
+                approve_plan: true,
+                auto_review: true,
+                auto_fix: true,
+                adapt_selected: false,
+            },
+        ];
+    }
+
+    function orchPresetMatchesCurrent(p) {
+        const cfg = state.orchestrateConfig || {};
+        return (
+            String(cfg.orchestrate_scout_model || '') === String(p.scout_model || '') &&
+            String(cfg.orchestrate_impl_model || '') === String(p.impl_model || '') &&
+            String(cfg.orchestrate_review_model || '') === String(p.review_model || '') &&
+            String(cfg.orchestrate_scout_effort || 'low') === String(p.scout_effort || 'low') &&
+            String(cfg.orchestrate_impl_effort || '') === String(p.impl_effort || '') &&
+            String(cfg.orchestrate_review_effort || 'low') === String(p.review_effort || 'low') &&
+            Boolean(cfg.orchestrate_approve_plan) === Boolean(p.approve_plan) &&
+            Boolean(cfg.orchestrate_auto_review) === Boolean(p.auto_review) &&
+            Boolean(cfg.orchestrate_auto_fix) === Boolean(p.auto_fix) &&
+            Boolean(cfg.orchestrate_impl_use_selected) === Boolean(p.adapt_selected)
+        );
     }
 
     function orchAgentLabel(agent) {
@@ -2989,7 +3080,54 @@
             if (searchEl) setTimeout(() => searchEl.focus(), 0);
         };
 
-        const renderStepCard = (num, title, hint, stepKey, configKey, allowAuto) => {
+        const openEffortMenu = (stepKey, btn, effortKey, allowAuto) => {
+            const ddKey = `effort:${stepKey}`;
+            if (orchActiveDdKey === ddKey) { closeOrchSubMenu(); return; }
+            closeOrchSubMenu();
+            orchActiveDdKey = ddKey;
+            btn.classList.add('open');
+
+            const current = String(state.orchestrateConfig?.[effortKey] ?? (allowAuto ? '' : 'low')).toLowerCase();
+            const opts = allowAuto
+                ? [
+                    { id: '', label: 'Auto (composer)' },
+                    { id: 'off', label: 'Off' },
+                    { id: 'low', label: 'Low' },
+                    { id: 'medium', label: 'Medium' },
+                    { id: 'high', label: 'High' },
+                    { id: 'xhigh', label: 'XHigh' },
+                    { id: 'max', label: 'Max' },
+                ]
+                : [
+                    { id: 'off', label: 'Off' },
+                    { id: 'low', label: 'Low' },
+                    { id: 'medium', label: 'Medium' },
+                    { id: 'high', label: 'High' },
+                    { id: 'xhigh', label: 'XHigh' },
+                    { id: 'max', label: 'Max' },
+                ];
+
+            orchDdMenuEl.innerHTML = `<div class="tchat-orch-dd-list"></div>`;
+            const listEl = orchDdMenuEl.querySelector('.tchat-orch-dd-list');
+            opts.forEach(o => {
+                const isAct = o.id === current;
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'tchat-orch-dd-item' + (isAct ? ' active' : '');
+                item.innerHTML = `
+                    <span class="tchat-orch-dd-item-name">${escHtml(o.label)}</span>
+                    <span class="tchat-orch-dd-check">${isAct ? '✓' : ''}</span>`;
+                item.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    closeOrchSubMenu();
+                    commitPatch({ [effortKey]: o.id }, true);
+                });
+                listEl.appendChild(item);
+            });
+            positionSubMenu(btn);
+        };
+
+        const renderStepCard = (num, title, hint, stepKey, configKey, effortKey, allowAuto) => {
             const cfg = state.orchestrateConfig || {};
             const agent = stepAgentMap[stepKey];
             const modelVal = String(cfg[configKey] || '');
@@ -3004,6 +3142,9 @@
                     ? (matched ? cleanModelDisplayName(matched) : shortModelName(modelVal))
                     : 'Choose model…');
             const isFav = modelMatchesAgent && (state.favModels || []).includes(modelVal);
+            const effortAllowAuto = stepKey === 'impl';
+            const effortVal = String(cfg[effortKey] ?? (effortAllowAuto ? '' : 'low')).toLowerCase();
+            const effortLabel = orchEffortShortLabel(effortVal, effortAllowAuto);
 
             return `
                 <div class="tchat-orch-step" data-step="${escHtml(stepKey)}">
@@ -3025,8 +3166,24 @@
                             ${isFav ? `<span class="tchat-orch-dd-btn-star">${PROVIDER_ICONS.starFilled}</span>` : ''}
                             ${ORCH_CHEVRON_SVG}
                         </button>
+                        <button type="button" class="tchat-orch-dd-btn" data-orch-effort="${escHtml(stepKey)}" data-effort-cfg="${escHtml(effortKey)}" data-effort-auto="${effortAllowAuto ? '1' : '0'}" title="Reasoning effort for ${escHtml(title)}">
+                            <span class="tchat-orch-dd-btn-label">${escHtml(effortLabel)}</span>
+                            ${ORCH_CHEVRON_SVG}
+                        </button>
                     </div>
                 </div>`;
+        };
+
+        const renderPresetsBarHtml = () => {
+            const builtins = getBuiltInOrchPresets();
+            const custom = Array.isArray(state.orchestrateConfig?.orchestrate_presets) ? state.orchestrateConfig.orchestrate_presets : [];
+            const all = [...builtins, ...custom];
+            const chips = all.map(p => {
+                const active = orchPresetMatchesCurrent(p);
+                const delBtn = p.builtin ? '' : `<span class="tchat-orch-preset-del" data-orch-preset-del="${escHtml(p.id)}" title="Delete preset">×</span>`;
+                return `<button type="button" class="tchat-orch-preset-chip${active ? ' active' : ''}" data-orch-preset-id="${escHtml(p.id)}" title="Apply preset: ${escHtml(p.name)}">${escHtml(p.name)}${delBtn}</button>`;
+            }).join('');
+            return `${chips}<button type="button" class="tchat-orch-preset-chip save" id="tchat-orch-preset-save" title="Save current orchestration settings as a preset">+ Save</button>`;
         };
 
         const render = () => {
@@ -3050,11 +3207,12 @@
                         <button type="button" class="tchat-orch-close" id="tchat-orch-close" aria-label="Close">×</button>
                     </span>
                 </div>
+                <div class="tchat-orch-presets">${renderPresetsBarHtml()}</div>
                 <div class="tchat-orch-preview" id="tchat-orch-preview">${buildPreviewHtml()}</div>
                 <div class="tchat-orch-steps">
-                    ${renderStepCard(1, 'Plan / Scout', 'Read-only', 'scout', 'orchestrate_scout_model', true)}
-                    ${renderStepCard(2, 'Implement', 'Writer', 'impl', 'orchestrate_impl_model', false)}
-                    ${renderStepCard(3, 'Review', 'Git diff', 'review', 'orchestrate_review_model', true)}
+                    ${renderStepCard(1, 'Plan / Scout', 'Read-only', 'scout', 'orchestrate_scout_model', 'orchestrate_scout_effort', true)}
+                    ${renderStepCard(2, 'Implement', 'Writer', 'impl', 'orchestrate_impl_model', 'orchestrate_impl_effort', false)}
+                    ${renderStepCard(3, 'Review', 'Git diff', 'review', 'orchestrate_review_model', 'orchestrate_review_effort', true)}
                 </div>
                 <div class="tchat-orch-checks">
                     <label class="tchat-orch-check">
@@ -3066,13 +3224,19 @@
                     <label class="tchat-orch-check">
                         <input type="checkbox" id="tchat-orch-approveplan"${cfg.orchestrate_approve_plan ? ' checked' : ''} />
                         <span>Review plan before implementing
-                            <small>Pause after Scout Brief for Allow / Comment / Deny</small>
+                            <small>Pause after Scout Brief for Allow / Edit / Comment / Deny</small>
                         </span>
                     </label>
                     <label class="tchat-orch-check">
                         <input type="checkbox" id="tchat-orch-autoreview"${cfg.orchestrate_auto_review ? ' checked' : ''} />
                         <span>Auto-review git diff after edits
                             <small>Runs Step 3 automatically when files change</small>
+                        </span>
+                    </label>
+                    <label class="tchat-orch-check">
+                        <input type="checkbox" id="tchat-orch-autofix"${cfg.orchestrate_auto_fix ? ' checked' : ''} />
+                        <span>Auto-fix review issues
+                            <small>Re-runs Implement → Review if verdict is NEEDS FIXES (max ${cfg.orchestrate_max_fixes || 2}×)</small>
                         </span>
                     </label>
                 </div>
@@ -3092,6 +3256,63 @@
                 closeOrchSubMenu();
                 commitPatch({ orchestrate_starred_only: !state.orchestrateConfig?.orchestrate_starred_only }, true);
             });
+            orchPopoverEl.querySelectorAll('[data-orch-preset-id]').forEach(chip => {
+                chip.addEventListener('click', (ev) => {
+                    const delEl = ev.target.closest('[data-orch-preset-del]');
+                    if (delEl) {
+                        ev.stopPropagation();
+                        const delId = delEl.dataset.orchPresetDel;
+                        const nextList = (state.orchestrateConfig?.orchestrate_presets || []).filter(p => p.id !== delId);
+                        commitPatch({ orchestrate_presets: nextList }, true);
+                        return;
+                    }
+                    const pid = chip.dataset.orchPresetId;
+                    const allPresets = [...getBuiltInOrchPresets(), ...(state.orchestrateConfig?.orchestrate_presets || [])];
+                    const found = allPresets.find(p => p.id === pid);
+                    if (!found) return;
+                    closeOrchSubMenu();
+                    commitPatch({
+                        orchestrate_scout_model: found.scout_model || '',
+                        orchestrate_impl_model: found.impl_model || 'codex:gpt-6-luna',
+                        orchestrate_review_model: found.review_model || '',
+                        orchestrate_scout_effort: found.scout_effort || 'low',
+                        orchestrate_impl_effort: found.impl_effort || '',
+                        orchestrate_review_effort: found.review_effort || 'low',
+                        orchestrate_approve_plan: !!found.approve_plan,
+                        orchestrate_auto_review: !!found.auto_review,
+                        orchestrate_auto_fix: !!found.auto_fix,
+                        orchestrate_impl_use_selected: !!found.adapt_selected,
+                    }, true);
+                    syncStepAgentsFromConfig();
+                    render();
+                    positionPopover();
+                    showChatToast(`Applied preset "${found.name}"`);
+                });
+            });
+            orchPopoverEl.querySelector('#tchat-orch-preset-save')?.addEventListener('click', () => {
+                const name = window.prompt('Preset name (e.g. Fast Fix, Deep Refactor):');
+                if (name === null) return;
+                const clean = name.trim().slice(0, 36);
+                if (!clean) return;
+                const cur = state.orchestrateConfig || {};
+                const entry = {
+                    id: 'p_' + Date.now().toString(36),
+                    name: clean,
+                    scout_model: cur.orchestrate_scout_model || '',
+                    impl_model: cur.orchestrate_impl_model || 'codex:gpt-6-luna',
+                    review_model: cur.orchestrate_review_model || '',
+                    scout_effort: cur.orchestrate_scout_effort || 'low',
+                    impl_effort: cur.orchestrate_impl_effort || '',
+                    review_effort: cur.orchestrate_review_effort || 'low',
+                    approve_plan: !!cur.orchestrate_approve_plan,
+                    auto_review: !!cur.orchestrate_auto_review,
+                    auto_fix: !!cur.orchestrate_auto_fix,
+                    adapt_selected: !!cur.orchestrate_impl_use_selected,
+                };
+                const existing = Array.isArray(cur.orchestrate_presets) ? cur.orchestrate_presets : [];
+                commitPatch({ orchestrate_presets: [...existing.slice(-19), entry] }, true);
+                showChatToast(`Saved preset "${clean}"`);
+            });
             orchPopoverEl.querySelectorAll('[data-orch-agent]').forEach(btn => {
                 btn.addEventListener('click', (ev) => {
                     ev.stopPropagation();
@@ -3104,6 +3325,12 @@
                     openModelMenu(btn.dataset.orchModel, btn, btn.dataset.cfg);
                 });
             });
+            orchPopoverEl.querySelectorAll('[data-orch-effort]').forEach(btn => {
+                btn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    openEffortMenu(btn.dataset.orchEffort, btn, btn.dataset.effortCfg, btn.dataset.effortAuto === '1');
+                });
+            });
             orchPopoverEl.querySelector('#tchat-orch-adapt')?.addEventListener('change', (ev) => {
                 commitPatch({ orchestrate_impl_use_selected: ev.target.checked }, false);
             });
@@ -3112,6 +3339,9 @@
             });
             orchPopoverEl.querySelector('#tchat-orch-autoreview')?.addEventListener('change', (ev) => {
                 commitPatch({ orchestrate_auto_review: ev.target.checked }, false);
+            });
+            orchPopoverEl.querySelector('#tchat-orch-autofix')?.addEventListener('change', (ev) => {
+                commitPatch({ orchestrate_auto_fix: ev.target.checked }, false);
             });
             if (!orchPopoverEl.dataset.lockDelegated) {
                 orchPopoverEl.dataset.lockDelegated = '1';
@@ -3590,13 +3820,22 @@
         let approvalHtml = '';
         if (status === 'waiting_approval' && tc.approval_id) {
             const isPlanGate = tc.name === 'plan_approval';
+            const briefVal = isPlanGate ? String(tc.args?.brief || '') : '';
             approvalHtml = isPlanGate
                 ? `
                 <div class="tchat-approval-bar" data-approval-id="${escHtml(tc.approval_id)}">
                     <span style="color:#fcd34d;font-weight:600;margin-right:auto;">Proceed with implementation?</span>
                     <button type="button" class="tchat-approve-allow" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','allow')">Allow</button>
+                    <button type="button" class="tchat-approve-edit" onclick="window._tuiTogglePlanEdit('${escHtml(tc.approval_id)}')">Edit</button>
                     <button type="button" class="tchat-approve-comment" onclick="window._tuiTogglePlanComment('${escHtml(tc.approval_id)}')">Comment</button>
                     <button type="button" class="tchat-approve-deny" onclick="window._tuiChatDecide('${escHtml(tc.approval_id)}','deny')">Deny</button>
+                </div>
+                <div class="tchat-plan-edit-box" id="tchat-plan-edit-${escHtml(tc.approval_id)}">
+                    <textarea class="tchat-plan-edit-ta" id="tchat-plan-edit-ta-${escHtml(tc.approval_id)}" placeholder="Edit the Scout Brief before implementing…">${escHtml(briefVal)}</textarea>
+                    <div class="tchat-plan-edit-actions">
+                        <button type="button" class="tchat-edit-btn" onclick="window._tuiTogglePlanEdit('${escHtml(tc.approval_id)}')">Cancel</button>
+                        <button type="button" class="tchat-plan-comment-send" onclick="window._tuiSubmitPlanEdit('${escHtml(tc.approval_id)}')">Save &amp; Implement</button>
+                    </div>
                 </div>
                 <div class="tchat-plan-comment-box" id="tchat-plan-comment-${escHtml(tc.approval_id)}">
                     <input type="text" class="tchat-plan-comment-input" id="tchat-plan-comment-input-${escHtml(tc.approval_id)}" placeholder="Write feedback, then choose New Plan or Implement…" />
@@ -3959,37 +4198,11 @@
                     </div>
                 </div>`;
         }
-        const segs = Array.isArray(m.segments) ? m.segments : [];
-        const tcMap = new Map((m.tool_calls || []).map(tc => [tc.id, tc]));
-        let innerHtml = '';
-        if (segs.length) {
-            const renderedTcIds = new Set();
-            const parts = [];
-            for (let i = 0; i < segs.length; i++) {
-                const seg = segs[i];
-                if (seg.type === 'text' && seg.text) {
-                    parts.push(`<div class="tchat-md tchat-seg-text" data-seg-key="t:${i}">${renderMarkdown(seg.text)}</div>`);
-                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
-                    renderedTcIds.add(seg.id);
-                    parts.push(renderToolCard(tcMap.get(seg.id), `tool:${seg.id}`));
-                }
-            }
-            // Append any tool calls missing from segments as fallback
-            for (const tc of (m.tool_calls || [])) {
-                if (!renderedTcIds.has(tc.id)) parts.push(renderToolCard(tc, `tool:${tc.id}`));
-            }
-            innerHtml = parts.join('');
-        } else {
-            const toolsHtml = (m.tool_calls || []).length
-                ? `<div class="tchat-tools-list">${m.tool_calls.map(tc => renderToolCard(tc, `tool:${tc.id}`)).join('')}</div>`
-                : '';
-            const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
-            innerHtml = toolsHtml + bodyHtml;
-        }
         const chatIsRunning = isChatStreaming(state.project, state.activeChat?.id);
         const activeRun = chatIsRunning ? getActiveRun(state.project, state.activeChat?.id) : null;
         const isLiveMsg = Boolean(activeRun && activeRun.liveAssistant?.id && activeRun.liveAssistant.id === m.id);
         const isMsgRunning = Boolean(chatIsRunning && !m.finished_at && !m.stopped && !m.interrupted && !m.error && (m.in_progress || isLiveMsg));
+        const innerHtml = renderAssistantBodyHtml(m, isMsgRunning);
         const statusHtml = isMsgRunning && m.status_text
             ? `<div class="tchat-status-line">${escHtml(m.status_text)}</div>`
             : '';
@@ -3997,7 +4210,14 @@
             ? `<span class="tchat-meta-spin" title="${escHtml(m.status_text || 'Running…')}" aria-label="Running">${toolStatusIconSvg('running')}</span>`
             : '';
         const errHtml = m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : '';
-        const msgProvider = m.provider || providerForModelId(m.model);
+        const liveOrchModel = (isMsgRunning && m.active_model) ? m.active_model : '';
+        const liveOrchProvider = (isMsgRunning && m.active_provider) ? m.active_provider : '';
+        const orchModels = (m.orchestrated && m.orchestrate_models && typeof m.orchestrate_models === 'object') ? m.orchestrate_models : null;
+        const displayModel = liveOrchModel || m.model || orchModels?.implement || '';
+        const msgProvider = liveOrchProvider || (displayModel ? providerForModelId(displayModel) : (m.provider || 'gemini'));
+        const modelTitle = orchModels
+            ? `Scout: ${orchModels.scout || '—'} · Implement: ${orchModels.implement || '—'}${orchModels.review ? ` · Review: ${orchModels.review}` : ''}`
+            : displayModel;
         const liveElapsedMs = isLiveMsg && activeRun?.startedAtMs ? Math.max(0, Date.now() - activeRun.startedAtMs) : null;
         const elapsedMsToShow = liveElapsedMs != null ? liveElapsedMs : (typeof m.elapsed_ms === 'number' && m.elapsed_ms > 0 ? m.elapsed_ms : null);
         const sec = elapsedMsToShow != null ? ` · ${formatLiveElapsed(elapsedMsToShow)}` : '';
@@ -4022,11 +4242,122 @@
                 ${cpBarHtml}
                 <div class="tchat-msg-meta">
                     ${metaSpinHtml}
-                    <span class="tchat-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
-                    <span>${escHtml(m.model || '')}<span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
+                    <span class="tchat-badge tchat-meta-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
+                    <span title="${escHtml(modelTitle)}"><span class="tchat-meta-model">${escHtml(displayModel)}</span><span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
                     ${actionsHtml}
                 </div>
             </div>`;
+    }
+
+    function renderAssistantBodyHtml(m, isMsgRunning) {
+        const segs = Array.isArray(m.segments) ? m.segments : [];
+        const tcMap = new Map((m.tool_calls || []).map(tc => [tc.id, tc]));
+        const steps = Array.isArray(m.orchestrate_steps) ? m.orchestrate_steps : [];
+        if (steps.length) {
+            const msgKey = String(m.id || '');
+            const stepById = new Map(steps.map(s => [s.id, s]));
+            const grouped = new Map();
+            const ungrouped = [];
+            const renderedTcIds = new Set();
+
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
+                if (!seg) continue;
+                let html = '';
+                if (seg.type === 'text' && seg.text) {
+                    html = `<div class="tchat-md tchat-seg-text" data-seg-key="t:${i}">${renderMarkdown(seg.text)}</div>`;
+                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                    renderedTcIds.add(seg.id);
+                    html = renderToolCard(tcMap.get(seg.id), `tool:${seg.id}`);
+                }
+                if (!html) continue;
+                if (seg.step_id && stepById.has(seg.step_id)) {
+                    if (!grouped.has(seg.step_id)) grouped.set(seg.step_id, []);
+                    grouped.get(seg.step_id).push(html);
+                } else {
+                    ungrouped.push(html);
+                }
+            }
+            for (const tc of (m.tool_calls || [])) {
+                if (renderedTcIds.has(tc.id)) continue;
+                ungrouped.push(renderToolCard(tc, `tool:${tc.id}`));
+            }
+
+            const stripChips = steps.map((st, idx) => {
+                const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : '';
+                const stCls = st.status === 'running' ? 'running' : (st.status === 'warn' ? 'warn' : (st.status === 'done' ? 'done' : ''));
+                const iconMark = st.status === 'done' ? '✓' : (st.status === 'warn' ? '!' : (st.status === 'running' ? '…' : ''));
+                const arrow = idx > 0 ? `<span class="tchat-orch-strip-arrow">→</span>` : '';
+                return `${arrow}<button type="button" class="tchat-orch-strip-chip ${stCls}" data-orch-toggle-step="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" title="${escHtml(`${st.label}: ${st.model}${st.effort ? ` (${st.effort})` : ''}`)}">${providerIconHtml(st.provider)}<span>${escHtml(st.label)}${iconMark ? ` ${iconMark}` : ''}</span>${dur ? `<span class="tchat-orch-strip-dur">${escHtml(dur)}</span>` : ''}</button>`;
+            }).join('');
+
+            const fixBtnHtml = (!isMsgRunning && m.review_needs_fixes && m.id)
+                ? `<button type="button" class="tchat-orch-fix-btn" data-orch-fix-msg="${escHtml(m.id)}" title="Run Implement → Review again to fix reported issues">Fix issues</button>`
+                : '';
+
+            const stripHtml = `<div class="tchat-orch-strip">${stripChips}${fixBtnHtml}</div>`;
+            const sectionsHtml = steps.map(st => {
+                const k = `${msgKey}:${st.id}`;
+                const hasWaiting = (segs.some(s => s && s.step_id === st.id && s.type === 'tool' && tcMap.get(s.id)?.status === 'waiting_approval'));
+                const isCollapsed = !hasWaiting && state.collapsedOrchSteps.has(k);
+                const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : (st.status === 'running' ? 'Running…' : '');
+                const stCls = st.status === 'running' ? 'status-running' : (st.status === 'warn' ? 'status-warn' : '');
+                const body = (grouped.get(st.id) || []).join('');
+                const chevron = `<svg class="tchat-orch-step-sec-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+                return `
+                    <details class="tchat-orch-step-sec ${stCls}" data-orch-step-id="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" ${isCollapsed ? '' : 'open'}>
+                        <summary>
+                            <span class="tchat-orch-step-sec-icon">${providerIconHtml(st.provider)}</span>
+                            <span>${escHtml(st.label)}</span>
+                            <span class="tchat-orch-step-sec-model">${escHtml(shortModelName(st.model))}${st.effort ? ` · ${escHtml(st.effort)}` : ''}</span>
+                            <span class="tchat-orch-step-sec-meta">${escHtml(dur)}${chevron}</span>
+                        </summary>
+                        <div class="tchat-orch-step-sec-body">${body || '<span style="font-size:0.7rem;color:var(--text-muted);">Working…</span>'}</div>
+                    </details>`;
+            }).join('');
+
+            return stripHtml + sectionsHtml + ungrouped.join('');
+        }
+
+        if (segs.length) {
+            const renderedTcIds = new Set();
+            const parts = [];
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
+                if (seg.type === 'text' && seg.text) {
+                    parts.push(`<div class="tchat-md tchat-seg-text" data-seg-key="t:${i}">${renderMarkdown(seg.text)}</div>`);
+                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                    renderedTcIds.add(seg.id);
+                    parts.push(renderToolCard(tcMap.get(seg.id), `tool:${seg.id}`));
+                }
+            }
+            for (const tc of (m.tool_calls || [])) {
+                if (!renderedTcIds.has(tc.id)) parts.push(renderToolCard(tc, `tool:${tc.id}`));
+            }
+            return parts.join('');
+        }
+        const toolsHtml = (m.tool_calls || []).length
+            ? `<div class="tchat-tools-list">${m.tool_calls.map(tc => renderToolCard(tc, `tool:${tc.id}`)).join('')}</div>`
+            : '';
+        const bodyHtml = m.content ? `<div class="tchat-md">${renderMarkdown(m.content)}</div>` : '';
+        return toolsHtml + bodyHtml;
+    }
+
+    function updateAssistantMetaBadgeDom(liveAssistant) {
+        if (!liveAssistant?.id) return;
+        const msgNode = document.querySelector(`.tchat-msg.assistant[data-msg-id="${CSS.escape(liveAssistant.id)}"]`);
+        if (!msgNode) return;
+        const displayModel = liveAssistant.active_model || liveAssistant.model || '';
+        const displayProvider = liveAssistant.active_provider || (displayModel ? providerForModelId(displayModel) : (liveAssistant.provider || 'gemini'));
+        const badgeEl = msgNode.querySelector('.tchat-meta-badge');
+        if (badgeEl) {
+            badgeEl.className = `tchat-badge tchat-meta-badge ${displayProvider}`;
+            badgeEl.innerHTML = providerIconHtml(displayProvider);
+        }
+        const modelEl = msgNode.querySelector('.tchat-meta-model');
+        if (modelEl && modelEl.textContent !== displayModel) {
+            modelEl.textContent = displayModel;
+        }
     }
 
     function renderActiveChat(scrollBottom = true) {
@@ -4752,6 +5083,7 @@
     };
 
     window._tuiTogglePlanComment = function (approvalId) {
+        document.getElementById(`tchat-plan-edit-${approvalId}`)?.classList.remove('show');
         const box = document.getElementById(`tchat-plan-comment-${approvalId}`);
         if (!box) return;
         const willShow = !box.classList.contains('show');
@@ -4770,6 +5102,28 @@
             return;
         }
         window._tuiChatDecide(approvalId, decision === 'replan' ? 'replan' : 'comment', text);
+    };
+
+    window._tuiTogglePlanEdit = function (approvalId) {
+        document.getElementById(`tchat-plan-comment-${approvalId}`)?.classList.remove('show');
+        const box = document.getElementById(`tchat-plan-edit-${approvalId}`);
+        if (!box) return;
+        const willShow = !box.classList.contains('show');
+        box.classList.toggle('show', willShow);
+        if (willShow) {
+            const ta = document.getElementById(`tchat-plan-edit-ta-${approvalId}`);
+            setTimeout(() => ta?.focus(), 0);
+        }
+    };
+
+    window._tuiSubmitPlanEdit = function (approvalId) {
+        const ta = document.getElementById(`tchat-plan-edit-ta-${approvalId}`);
+        const edited = (ta?.value || '').trim();
+        if (!edited) {
+            ta?.focus();
+            return;
+        }
+        window._tuiChatDecide(approvalId, 'edit_brief', edited);
     };
 
     async function stopActiveRun(project = state.project, chatId = state.activeChat?.id) {
@@ -4809,7 +5163,24 @@
         const timeline = msgNode.querySelector('.tchat-msg-bubble.tchat-timeline');
         if (!timeline) return false;
 
+        updateAssistantMetaBadgeDom(liveAssistant);
         const nearBottom = (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 140;
+        if (Array.isArray(liveAssistant.orchestrate_steps) && liveAssistant.orchestrate_steps.length) {
+            const openToolIds = new Set();
+            timeline.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+                if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
+            });
+            const statusHtml = liveAssistant.status_text ? `<div class="tchat-status-line">${escHtml(liveAssistant.status_text)}</div>` : '';
+            const errHtml = liveAssistant.error ? `<div class="tchat-error-box">${escHtml(liveAssistant.error)}</div>` : '';
+            timeline.innerHTML = renderAssistantBodyHtml(liveAssistant, true) + statusHtml + errHtml;
+            if (openToolIds.size) {
+                timeline.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                    if (openToolIds.has(d.dataset.tcId)) d.open = true;
+                });
+            }
+            if (nearBottom) msgContainer.scrollTop = msgContainer.scrollHeight;
+            return true;
+        }
         const cache = runState.segCache || (runState.segCache = new Map());
         const segs = Array.isArray(liveAssistant.segments) ? liveAssistant.segments : [];
         const toolCalls = Array.isArray(liveAssistant.tool_calls) ? liveAssistant.tool_calls : [];
@@ -5126,19 +5497,21 @@
     async function sendMessage(overrideOpts) {
         const isOverride = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.replaceFromId);
         const isQueuedSend = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.queuedSend);
+        const isOrchFixSend = Boolean(overrideOpts && typeof overrideOpts === 'object' && overrideOpts.orchestrate_skip_scout);
         if (!isQueuedSend && isActiveChatStreaming()) {
             await stopActiveRun();
             return;
         }
         const input = $('tchat-input');
-        const composed = (!isOverride && !isQueuedSend) ? getComposerPayload() : null;
-        const text = (isOverride || isQueuedSend) ? String(overrideOpts.text || '').trim() : composed.text.trim();
-        const attsToSend = isOverride ? (overrideOpts.attachments || []) : (isQueuedSend ? (overrideOpts.attachments || []) : composed.attachments);
-        const segsToSend = isOverride ? (overrideOpts.segments || []) : (isQueuedSend ? (overrideOpts.segments || []) : composed.segments);
-        const filesToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
-        const skillsToSend = isOverride ? (overrideOpts.skills || []) : (isQueuedSend ? (overrideOpts.skills || []) : state.referencedSkills);
-        const threadsToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
-        const elsToSend = (isOverride || isQueuedSend) ? (overrideOpts.referencedElements || []) : state.referencedElements;
+        const useDirectOpts = isOverride || isQueuedSend || isOrchFixSend;
+        const composed = !useDirectOpts ? getComposerPayload() : null;
+        const text = useDirectOpts ? String(overrideOpts.text || '').trim() : composed.text.trim();
+        const attsToSend = isOverride ? (overrideOpts.attachments || []) : (useDirectOpts ? (overrideOpts.attachments || []) : composed.attachments);
+        const segsToSend = isOverride ? (overrideOpts.segments || []) : (useDirectOpts ? (overrideOpts.segments || []) : composed.segments);
+        const filesToSend = useDirectOpts ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
+        const skillsToSend = isOverride ? (overrideOpts.skills || []) : (useDirectOpts ? (overrideOpts.skills || []) : state.referencedSkills);
+        const threadsToSend = useDirectOpts ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
+        const elsToSend = useDirectOpts ? (overrideOpts.referencedElements || []) : state.referencedElements;
         if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length) return;
 
         // Slash commands (normal composer sends only)
@@ -5202,9 +5575,11 @@
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
-            orchestrate: !!state.orchestrateEnabled,
-            orchestrate_auto_review: !!state.orchestrateConfig?.orchestrate_auto_review,
-            orchestrate_approve_plan: !!state.orchestrateConfig?.orchestrate_approve_plan,
+            orchestrate: !!(overrideOpts?.orchestrate ?? state.orchestrateEnabled),
+            orchestrate_auto_review: !!(overrideOpts?.orchestrate_auto_review ?? state.orchestrateConfig?.orchestrate_auto_review),
+            orchestrate_auto_fix: !!(overrideOpts?.orchestrate_auto_fix ?? state.orchestrateConfig?.orchestrate_auto_fix),
+            orchestrate_approve_plan: Boolean(overrideOpts?.orchestrate_approve_plan ?? state.orchestrateConfig?.orchestrate_approve_plan),
+            orchestrate_skip_scout: Boolean(overrideOpts?.orchestrate_skip_scout),
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
@@ -5432,6 +5807,33 @@
             }
             if (data.title && runChat) runChat.title = data.title;
             updateRunningAgentsUI();
+        } else if (evt === 'orch_step') {
+            if (Array.isArray(data.steps)) {
+                liveAssistant.orchestrate_steps = data.steps;
+                // Auto-collapse finished Scout step once Implement starts (only once per step)
+                const hasImplStarted = data.steps.some(s => s && (s.kind === 'implement' || s.kind === 'fix'));
+                if (hasImplStarted && liveAssistant.id) {
+                    data.steps.forEach(s => {
+                        if (s && s.kind === 'scout' && s.status === 'done') {
+                            const k = `${liveAssistant.id}:${s.id}`;
+                            if (!state.autoCollapsedOrchSteps.has(k)) {
+                                state.autoCollapsedOrchSteps.add(k);
+                                state.collapsedOrchSteps.add(k);
+                            }
+                        }
+                    });
+                }
+            }
+            if (data.active_model) liveAssistant.active_model = data.active_model;
+            if (data.active_provider) liveAssistant.active_provider = data.active_provider;
+            if (data.active_step_label) liveAssistant.active_step_label = data.active_step_label;
+            if (runState) {
+                if (data.active_model) runState.model = data.active_model;
+                if (data.active_provider) runState.provider = data.active_provider;
+            }
+            updateAssistantMetaBadgeDom(liveAssistant);
+            scheduleRender();
+            if (state.runningPopoverOpen) updateRunningAgentsUI();
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
@@ -7180,6 +7582,34 @@
                 await mutateTurnCheckpoint(cpRedoBtn.dataset.cpRedo, 'redo');
                 return;
             }
+            const orchToggleBtn = e.target.closest('[data-orch-toggle-step]');
+            if (orchToggleBtn) {
+                const sid = orchToggleBtn.dataset.orchToggleStep;
+                const mid = orchToggleBtn.dataset.orchMsg;
+                const sec = document.querySelector(`details.tchat-orch-step-sec[data-orch-msg="${CSS.escape(mid)}"][data-orch-step-id="${CSS.escape(sid)}"]`);
+                if (sec) {
+                    sec.open = !sec.open;
+                    const k = `${mid}:${sid}`;
+                    if (sec.open) state.collapsedOrchSteps.delete(k);
+                    else state.collapsedOrchSteps.add(k);
+                    if (sec.open) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                return;
+            }
+            const orchFixBtn = e.target.closest('[data-orch-fix-msg]');
+            if (orchFixBtn && state.activeChat && !isActiveChatStreaming()) {
+                const targetMsg = (state.activeChat.messages || []).find(x => x.id === orchFixBtn.dataset.orchFixMsg);
+                const reviewText = String(targetMsg?.last_review_feedback || '').trim();
+                if (!reviewText) return;
+                await sendMessage({
+                    orchestrate: true,
+                    orchestrate_skip_scout: true,
+                    orchestrate_auto_review: true,
+                    orchestrate_approve_plan: false,
+                    text: `Fix the issues reported in the code review:\n\n${reviewText}`,
+                });
+                return;
+            }
             const forkBtn = e.target.closest('[data-msg-fork]');
             if (forkBtn && state.activeChat) {
                 await forkChatThread(state.activeChat.id, forkBtn.dataset.msgFork, e);
@@ -7194,6 +7624,18 @@
                 await patchActiveChat({ delete_message_id: id });
             }
         });
+
+        // Persist manual expand/collapse state on orchestrated step sections
+        $('tchat-messages')?.addEventListener('toggle', (e) => {
+            const sec = e.target;
+            if (!(sec instanceof HTMLDetailsElement) || !sec.classList.contains('tchat-orch-step-sec')) return;
+            const mid = sec.dataset.orchMsg || '';
+            const sid = sec.dataset.orchStepId || '';
+            if (!mid || !sid) return;
+            const k = `${mid}:${sid}`;
+            if (sec.open) state.collapsedOrchSteps.delete(k);
+            else state.collapsedOrchSteps.add(k);
+        }, true);
 
         // Support attach, paste, and drag-and-drop inside inline message editor
         $('tchat-messages')?.addEventListener('change', (e) => {
