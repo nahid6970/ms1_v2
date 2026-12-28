@@ -1787,7 +1787,7 @@ def api_browser_aistudio_projects():
                 "path": os.path.expanduser(str(raw_path or "")),
                 "pinned": bool(p.get("pinned", False)),
             })
-    items.sort(key=lambda x: (not x["pinned"], x["name"].lower()))
+    items.sort(key=lambda x: not x["pinned"])
     return jsonify({"projects": items})
 
 

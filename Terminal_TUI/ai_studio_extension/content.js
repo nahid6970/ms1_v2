@@ -489,14 +489,14 @@
     const listEl = container.querySelector('#proj-dd-list');
     if (!listEl) return;
     const filtered = getFilteredProjects();
-    if (st.projKbIdx >= filtered.length) st.projKbIdx = Math.max(0, filtered.length - 1);
+    if (st.projKbIdx >= filtered.length) st.projKbIdx = filtered.length - 1;
     if (!filtered.length) {
       listEl.innerHTML = `<div class="cm-empty">${st.connected ? 'No matching projects' : 'Terminal TUI offline'}</div>`;
       return;
     }
     listEl.innerHTML = filtered.map((p, idx) => {
       const isCur = p.name === st.project;
-      const isKb = idx === st.projKbIdx;
+      const isKb = st.projKbIdx >= 0 && idx === st.projKbIdx;
       return `
         <button type="button" class="proj-dd-item ${isCur ? 'active' : ''} ${isKb ? 'kb' : ''}" data-pick-proj="${escHtml(p.name)}" title="${escHtml(p.path || p.name)}">
           <span class="proj-dd-name">${p.pinned ? '<span class="star">★</span>' : ''}${escHtml(p.name)}</span>
@@ -506,8 +506,10 @@
     listEl.querySelectorAll('[data-pick-proj]').forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); selectProjectByName(b.dataset.pickProj); };
     });
-    const kbEl = listEl.children[st.projKbIdx];
-    if (kbEl?.scrollIntoView) kbEl.scrollIntoView({ block: 'nearest' });
+    if (st.projKbIdx >= 0) {
+      const kbEl = listEl.children[st.projKbIdx];
+      if (kbEl?.scrollIntoView) kbEl.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   // ---- Code Merger feature (separate from Bridge) ----
@@ -1337,23 +1339,43 @@
       min-width: 0;
       display: flex;
       align-items: center;
-      height: 29px;
-      padding: 0 7px 0 9px;
-      gap: 7px;
-      border-radius: 8px;
-      background: rgba(15, 23, 38, 0.88);
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
-      transition: border-color .14s ease, box-shadow .14s ease, background .14s ease;
+      height: 27px;
+      padding: 0 7px 0 8px;
+      gap: 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: none;
+      transition: border-color .12s ease, background .12s ease;
     }
     .search-wrap:hover {
-      border-color: rgba(148, 163, 184, 0.38);
-      background: rgba(18, 28, 46, 0.92);
+      border-color: rgba(148, 163, 184, 0.28);
     }
     .search-wrap:focus-within {
-      background: #0c1422;
-      border-color: rgba(56, 189, 248, 0.7);
-      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 2px rgba(56, 189, 248, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(56, 189, 248, 0.55);
+      box-shadow: none;
+    }
+    .proj-dd .search-wrap,
+    .mp-dd .search-wrap {
+      height: 28px;
+      padding: 0 6px 2px;
+      gap: 7px;
+      border: none;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .proj-dd .search-wrap:hover,
+    .mp-dd .search-wrap:hover {
+      border-color: rgba(148, 163, 184, 0.3);
+    }
+    .proj-dd .search-wrap:focus-within,
+    .mp-dd .search-wrap:focus-within {
+      background: transparent;
+      border-bottom-color: #38bdf8;
+      box-shadow: none;
     }
     .search-ico {
       width: 13px;
@@ -1366,7 +1388,7 @@
       pointer-events: none;
     }
     .search-wrap:focus-within .search-ico {
-      color: #38bdf8;
+      color: #94a3b8;
     }
     .search-ico svg {
       width: 13px;
@@ -1390,7 +1412,7 @@
       font-size: 11.5px;
     }
     .search-wrap input[type="text"]::placeholder {
-      color: #64748b;
+      color: #5b6b80;
     }
     .search-clear {
       width: 16px;
@@ -1599,8 +1621,8 @@
     .star { color: #fbbf24; margin-right: 4px; }
     .proj-dd {
       position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20;
-      background: #0b111c; border: 1px solid rgba(56,189,248,.42);
-      border-radius: 8px; padding: 5px; box-shadow: 0 14px 32px rgba(0,0,0,.78);
+      background: #10141c; border: 1px solid rgba(148,163,184,.22);
+      border-radius: 9px; padding: 4px 5px 5px; box-shadow: 0 14px 34px rgba(0,0,0,.82);
       display: flex; flex-direction: column; gap: 4px;
     }
     .proj-dd-list {
@@ -1761,8 +1783,8 @@
     .mp-count { font-size: 9.5px; color: #64748b; margin-left: auto; flex-shrink: 0; }
     .mp-dd {
       position: absolute; right: 0; left: auto; bottom: calc(100% + 5px); z-index: 25;
-      background: #0b111c; border: 1px solid rgba(56,189,248,.45);
-      border-radius: 9px; padding: 6px; box-shadow: 0 16px 38px rgba(0,0,0,.85);
+      background: #10141c; border: 1px solid rgba(148,163,184,.22);
+      border-radius: 9px; padding: 4px 6px 6px; box-shadow: 0 16px 38px rgba(0,0,0,.85);
       display: flex; flex-direction: column; gap: 5px; width: 250px;
     }
     .cm-ok-banner {
@@ -2001,7 +2023,7 @@
 
       const modelDdHtml = cm.modelPickerOpen ? `
         <div class="mp-dd" id="cm-model-dd">
-          <div class="search-wrap" style="height:26px;">
+          <div class="search-wrap">
             <span class="search-ico">${searchSvg}</span>
             <input type="text" id="cm-model-search" value="${escHtml(cm.modelSearch)}" placeholder="Search ${escHtml(cmProviderLabel(activeProv))} models…" autocomplete="off" />
           </div>
@@ -2250,7 +2272,7 @@
     const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
     const projDropdownHtml = st.projPickerOpen ? `
       <div class="proj-dd" id="proj-dd">
-        <div class="search-wrap" style="height:26px;">
+        <div class="search-wrap">
           <span class="search-ico">${projSearchSvg}</span>
           <input type="text" id="proj-search" value="${escHtml(st.projSearch)}" placeholder="Search projects…" autocomplete="off" />
         </div>
@@ -2311,7 +2333,7 @@
       e.stopPropagation();
       st.projPickerOpen = !st.projPickerOpen;
       st.projSearch = '';
-      st.projKbIdx = 0;
+      st.projKbIdx = -1;
       render();
       if (st.projPickerOpen) {
         setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
@@ -2323,7 +2345,7 @@
       if (projSearchEl) {
         projSearchEl.oninput = (e) => {
           st.projSearch = e.target.value;
-          st.projKbIdx = 0;
+          st.projKbIdx = st.projSearch.trim() ? 0 : -1;
           updateProjPickerListDom();
         };
         projSearchEl.onkeydown = (e) => {
@@ -2334,11 +2356,12 @@
             updateProjPickerListDom();
           } else if (e.key === 'ArrowUp' && filtered.length) {
             e.preventDefault();
-            st.projKbIdx = (st.projKbIdx - 1 + filtered.length) % filtered.length;
+            st.projKbIdx = st.projKbIdx <= 0 ? filtered.length - 1 : st.projKbIdx - 1;
             updateProjPickerListDom();
-          } else if (e.key === 'Enter' && filtered[st.projKbIdx]) {
+          } else if (e.key === 'Enter' && filtered.length) {
             e.preventDefault();
-            selectProjectByName(filtered[st.projKbIdx].name);
+            const pick = filtered[st.projKbIdx >= 0 ? st.projKbIdx : 0];
+            if (pick) selectProjectByName(pick.name);
           } else if (e.key === 'Escape') {
             e.preventDefault();
             st.projPickerOpen = false;
