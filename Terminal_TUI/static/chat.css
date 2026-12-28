@@ -7,6 +7,13 @@
     box-shadow: 0 0 12px rgba(56,189,248,.22);
 }
 
+#codex-usage-comparison-modal .tui-kiro-last-clicked {
+    border-color: rgba(192, 132, 252, 0.9) !important;
+    background: rgba(144, 70, 255, 0.24) !important;
+    color: #f3e8ff !important;
+    box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.48), 0 0 12px rgba(144, 70, 255, 0.38) !important;
+}
+
 #git-modal-ai-suggest-commit-btn {
     box-sizing: border-box;
     width: 32px;

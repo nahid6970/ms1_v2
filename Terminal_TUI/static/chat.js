@@ -7967,8 +7967,128 @@
         }
     }
 
+    const KIRO_LAST_CLICKED_KEY = 'tui-kiro-last-clicked';
+
+    function findKiroButtonsInComparisonModal(modal) {
+        if (!modal) return [];
+        return [...modal.querySelectorAll('button')].filter((btn) => {
+            if (btn.closest('#codex-usage-extra-accounts-modal')) return false;
+            const sig = [
+                btn.id,
+                btn.className,
+                btn.dataset?.tuiOrigTitle || btn.getAttribute('title'),
+                btn.getAttribute('aria-label'),
+                btn.getAttribute('onclick'),
+                btn.dataset?.action,
+                btn.dataset?.provider,
+                btn.textContent?.trim(),
+                btn.querySelector('svg title')?.textContent,
+                btn.querySelector('img')?.getAttribute('alt'),
+            ].filter(Boolean).join(' ').toLowerCase();
+            if (!sig.includes('kiro')) return false;
+            if (/\b(manage|extra|add|remove|delete|close)\b/.test(sig)) return false;
+            return true;
+        });
+    }
+
+    function getKiroButtonIdentity(btn, allButtons) {
+        const row = btn.closest('[data-account-id], [data-id], [data-email], tr') || btn.parentElement?.parentElement || btn.parentElement;
+        const ds = btn.dataset || {};
+        const rds = row?.dataset || {};
+        const onclick = String(btn.getAttribute('onclick') || '').trim();
+        const origTitle = String(ds.tuiOrigTitle || btn.getAttribute('title') || '');
+        const rowText = String(row?.textContent || '');
+        const email = String(
+            ds.email || rds.email ||
+            onclick.match(/[^\s'"@]+@[^\s'"@]+\.[^\s'"@]+/)?.[0] ||
+            origTitle.match(/[^\s'"@]+@[^\s'"@]+\.[^\s'"@]+/)?.[0] ||
+            rowText.match(/[^\s@]+@[^\s@]+\.[^\s@]+/)?.[0] ||
+            ''
+        ).trim().toLowerCase();
+        const accountId = String(ds.accountId || rds.accountId || ds.id || rds.id || '').trim();
+        const index = Array.isArray(allButtons) ? allButtons.indexOf(btn) : -1;
+        return { email, accountId, onclick, index };
+    }
+
+    function syncLastClickedKiroBtn() {
+        const modal = $('codex-usage-comparison-modal');
+        if (!modal) return;
+        const buttons = findKiroButtonsInComparisonModal(modal);
+        if (!buttons.length) return;
+
+        let saved = null;
+        try {
+            const raw = localStorage.getItem(KIRO_LAST_CLICKED_KEY);
+            if (raw) saved = JSON.parse(raw);
+        } catch (_) {}
+
+        const identities = buttons.map((btn) => getKiroButtonIdentity(btn, buttons));
+        let matchedBtn = null;
+        if (saved && typeof saved === 'object') {
+            if (saved.accountId) {
+                const idx = identities.findIndex((id) => id.accountId && id.accountId === saved.accountId);
+                if (idx >= 0) matchedBtn = buttons[idx];
+            }
+            if (!matchedBtn && saved.email) {
+                const idx = identities.findIndex((id) => id.email && id.email === saved.email);
+                if (idx >= 0) matchedBtn = buttons[idx];
+            }
+            if (!matchedBtn && saved.onclick) {
+                const idx = identities.findIndex((id) => id.onclick && id.onclick === saved.onclick);
+                if (idx >= 0) matchedBtn = buttons[idx];
+            }
+            if (!matchedBtn && typeof saved.index === 'number' && saved.index >= 0 && saved.index < buttons.length) {
+                const anyEmailsLoaded = identities.some((id) => Boolean(id.email));
+                if (!saved.email || !anyEmailsLoaded) {
+                    matchedBtn = buttons[saved.index];
+                }
+            }
+        }
+
+        buttons.forEach((btn) => {
+            if (btn.dataset.tuiOrigTitle === undefined) {
+                btn.dataset.tuiOrigTitle = btn.getAttribute('title') || '';
+            }
+            const isMatch = btn === matchedBtn;
+            btn.classList.toggle('tui-kiro-last-clicked', isMatch);
+            const baseTitle = btn.dataset.tuiOrigTitle;
+            if (isMatch) {
+                btn.title = baseTitle ? `${baseTitle} (Last opened)` : 'Kiro login (Last opened)';
+            } else if (baseTitle) {
+                btn.title = baseTitle;
+            } else {
+                btn.removeAttribute('title');
+            }
+        });
+    }
+
+    function initKiroComparisonHighlight() {
+        const modal = $('codex-usage-comparison-modal');
+        if (!modal || modal.dataset.kiroLastBound) return;
+        modal.dataset.kiroLastBound = '1';
+
+        modal.addEventListener('click', (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const buttons = findKiroButtonsInComparisonModal(modal);
+            if (!buttons.includes(btn)) return;
+            const identity = getKiroButtonIdentity(btn, buttons);
+            try {
+                localStorage.setItem(KIRO_LAST_CLICKED_KEY, JSON.stringify({ ...identity, ts: Date.now() }));
+            } catch (_) {}
+            syncLastClickedKiroBtn();
+        }, true);
+
+        if (typeof MutationObserver === 'function') {
+            const mo = new MutationObserver(() => syncLastClickedKiroBtn());
+            mo.observe(modal, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        }
+        syncLastClickedKiroBtn();
+    }
+
     function bindEvents() {
         initGitSuggestAndCommitBtn();
+        initKiroComparisonHighlight();
         syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();
