@@ -3090,8 +3090,7 @@ body.tui-chat-open #terminal-wrapper {
     cursor: pointer;
     transition: color 0.14s, background 0.14s, opacity 0.14s;
 }
-.tchat-mp-rail-btn[draggable="true"] { cursor: grab; }
-.tchat-mp-rail-btn[draggable="true"]:active { cursor: grabbing; }
+
 .tchat-mp-rail-btn.dragging { opacity: 0.4; }
 .tchat-mp-rail-btn.drag-over-top { box-shadow: inset 0 2px 0 #60a5fa; }
 .tchat-mp-rail-btn.drag-over-bottom { box-shadow: inset 0 -2px 0 #60a5fa; }
