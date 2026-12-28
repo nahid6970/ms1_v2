@@ -5752,6 +5752,128 @@ def api_chat_thread_detail(project: str, chat_id: str):
     })
 
 
+def run_oneshot_model_prompt(
+    project_name: str,
+    model: str,
+    prompt: str,
+    system_instruction: str = "",
+    cwd: str = "",
+    timeout: int = 120,
+) -> str:
+    """Run a single read-only prompt against Pi, Kiro, Ollama, Live, or Codex."""
+    model_id = str(model or "").strip()
+    provider = _provider_for_model(model_id)
+    target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
+    sys_inst = system_instruction or "Respond directly and follow the requested format exactly."
+
+    if provider == "ollama":
+        return _call_ollama_generate(
+            model_id.split(":", 1)[1].strip(),
+            prompt,
+            system_instruction=sys_inst,
+            timeout=timeout,
+        )
+
+    dummy_chat: Dict[str, Any] = {
+        "id": f"oneshot_{uuid.uuid4().hex[:10]}",
+        "project": project_name or "project",
+        "model": model_id,
+        "messages": [],
+        "summary": "",
+        "codex_thread_id": "",
+        "pi_session_id": "",
+        "kiro_session_id": "",
+        "effort": "low",
+        "access_mode": "read",
+        "enabled_tools": [],
+    }
+    assistant_msg: Dict[str, Any] = {"content": "", "tool_calls": [], "segments": []}
+    cancel_event = threading.Event()
+    run_state: Dict[str, Any] = {"cancel": cancel_event, "approvals": {}, "allow_all": False}
+    checkpoint = lambda force=False: None
+    status_event = lambda text: ""
+
+    if provider == "pi":
+        generator = _run_pi_rpc_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_ref=model_id.split(":", 1)[1].strip(),
+            effort="low",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=prompt,
+            attachments=[],
+            system_instruction=sys_inst,
+            auto_continue_truncated=False,
+            auto_continue_overload=False,
+            run_id=dummy_chat["id"],
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+        )
+    elif provider == "kiro":
+        generator = _run_kiro_acp_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=model_id.split(":", 1)[1].strip(),
+            effort="low",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=f"{sys_inst}\n\n{prompt}",
+            attachments=[],
+            skill_blocks=[],
+            run_id=dummy_chat["id"],
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=lambda _chat: None,
+        )
+    elif provider == "live":
+        generator = _run_live_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=model_id.split(":", 1)[1].strip(),
+            effort="off",
+            access_mode="read",
+            cwd=target_cwd,
+            sys_inst=sys_inst,
+            history_messages=[{"role": "user", "content": prompt}],
+            enabled_tools=[],
+            run_id=dummy_chat["id"],
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+        )
+    elif provider == "codex":
+        generator = _run_codex_app_server_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=model_id.split(":", 1)[1].strip(),
+            effort="low",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=f"{sys_inst}\n\n{prompt}",
+            attachments=[],
+            skill_blocks=[],
+            codex_account_id="",
+            run_id=dummy_chat["id"],
+            run_state=run_state,
+            cancel_event=cancel_event,
+            checkpoint=checkpoint,
+            status_event=status_event,
+            save_chat_fn=lambda _chat: None,
+        )
+    else:
+        raise RuntimeError(f"Unsupported oneshot provider: {provider}")
+
+    for _ev in generator:
+        pass
+    return str(assistant_msg.get("content") or "").strip()
+
+
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/regenerate-title", methods=["POST"])
 def api_chat_regenerate_title(project: str, chat_id: str):
     proj = _find_project(project)

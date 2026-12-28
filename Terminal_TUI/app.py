@@ -9519,10 +9519,15 @@ def api_project_code_merger_suggest_files(project):
     task = str(data.get('task', '')).strip()
     include_md = bool(data.get('include_md', False))
 
-    if not _has_ai_proxy_or_key(api_key):
-        return jsonify({'error': 'No Gemini proxy key or API key provided'}), 400
-    if not _is_valid_ai_model_name(model):
-        return jsonify({'error': 'Invalid model name'}), 400
+    is_chat_provider_model = bool(_re.match(r'^(?:pi|kiro|ollama|live):', model, _re.IGNORECASE))
+    if is_chat_provider_model:
+        if not _re.fullmatch(r'(?:pi|kiro|ollama|live):[A-Za-z0-9._:/-]{1,180}', model):
+            return jsonify({'error': 'Invalid model name'}), 400
+    else:
+        if not _has_ai_proxy_or_key(api_key):
+            return jsonify({'error': 'No Gemini proxy key or API key provided'}), 400
+        if not _is_valid_ai_model_name(model):
+            return jsonify({'error': 'Invalid model name'}), 400
     if not isinstance(raw_files, list) or not raw_files:
         return jsonify({'error': 'No files provided'}), 400
 
@@ -9781,24 +9786,39 @@ def api_project_code_merger_suggest_files(project):
     )
 
     try:
-        import requests
+        if is_chat_provider_model:
+            from chat_backend import run_oneshot_model_prompt
 
-        url, _use_proxy = _build_gemini_generate_url(model, api_key)
-        payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        res = requests.post(
-            url,
-            json=payload,
-            timeout=120 if model.lower().startswith('codex:') else (45 if (include_md or matched_files) else 30),
-        )
-        if res.status_code != 200:
-            try:
-                err = res.json().get('error', {}).get('message', res.text)
-            except Exception:
-                err = res.text
-            return jsonify({'error': err}), res.status_code
+            text = run_oneshot_model_prompt(
+                project_name=project,
+                model=model,
+                prompt=prompt,
+                system_instruction=(
+                    "Output ONLY a valid JSON array of exact relative file path strings "
+                    "copied verbatim from the candidate list. No markdown fences or explanation."
+                ),
+                cwd=base_path,
+                timeout=120,
+            ).strip()
+        else:
+            import requests
 
-        result = res.json()
-        text = result['candidates'][0]['content']['parts'][0]['text'].strip()
+            url, _use_proxy = _build_gemini_generate_url(model, api_key)
+            payload = {"contents": [{"parts": [{"text": prompt}]}]}
+            res = requests.post(
+                url,
+                json=payload,
+                timeout=120 if model.lower().startswith('codex:') else (45 if (include_md or matched_files) else 30),
+            )
+            if res.status_code != 200:
+                try:
+                    err = res.json().get('error', {}).get('message', res.text)
+                except Exception:
+                    err = res.text
+                return jsonify({'error': err}), res.status_code
+
+            result = res.json()
+            text = result['candidates'][0]['content']['parts'][0]['text'].strip()
         if text.startswith('```'):
             text = '\n'.join(
                 line for line in text.splitlines()

@@ -69,9 +69,10 @@
     loadingFiles: false,
     task: '',
     models: [],
+    selectedProvider: '',
     selectedModel: '',
+    provPickerOpen: false,
     modelPickerOpen: false,
-    modelProviderTab: 'all',
     modelSearch: '',
     modelKbIdx: 0,
     includeMd: false,
@@ -137,7 +138,7 @@
           [
             'tui_ais_enabled', 'tui_ais_project', 'tui_ais_sync_proj',
             'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab',
-            'tui_ais_cm_model', 'tui_ais_cm_excludes',
+            'tui_ais_cm_provider', 'tui_ais_cm_model', 'tui_ais_cm_excludes',
             'tui_ais_skip_giant', 'tui_ais_max_tok_k',
           ],
           (res) => {
@@ -146,6 +147,7 @@
             if (res?.tui_ais_project) st.project = String(res.tui_ais_project);
             if (res?.tui_ais_mode && ['ask', 'full', 'read'].includes(res.tui_ais_mode)) st.accessMode = res.tui_ais_mode;
             if (res?.tui_ais_tab && ['merger', 'bridge'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
+            if (res?.tui_ais_cm_provider) cm.selectedProvider = String(res.tui_ais_cm_provider);
             if (res?.tui_ais_cm_model) cm.selectedModel = String(res.tui_ais_cm_model);
             if (Array.isArray(res?.tui_ais_cm_excludes)) cm.excludePatterns = res.tui_ais_cm_excludes.map(String);
             if (typeof res?.tui_ais_skip_giant === 'boolean') cm.skipGiantFiles = res.tui_ais_skip_giant;
@@ -170,6 +172,7 @@
         tui_ais_sync_proj: st.syncActiveProject,
         tui_ais_mode: st.accessMode,
         tui_ais_tab: st.tab,
+        tui_ais_cm_provider: cm.selectedProvider,
         tui_ais_cm_model: cm.selectedModel,
         tui_ais_cm_excludes: cm.excludePatterns,
         tui_ais_skip_giant: cm.skipGiantFiles,
@@ -554,29 +557,49 @@
     if (key === 'gemini') {
       return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>`;
     }
+    if (key === 'pi') {
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M9 6v13"/><path d="M16 6v10c0 1.8.8 3 2.5 3"/></svg>`;
+    }
+    if (key === 'kiro') {
+      return `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a7 7 0 0 0-7 7v8l2.5-2 2.5 2 2-2 2 2 2.5-2L19 18v-8a7 7 0 0 0-7-7zm-2.5 7.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm5 0a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></svg>`;
+    }
+    if (key === 'ollama') {
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 10V4.8a1.5 1.5 0 0 1 3 0V7.5h3V4.8a1.5 1.5 0 0 1 3 0V10"/><path d="M6 12.8c0-2.9 2.6-5.2 6-5.2s6 2.3 6 5.2v1.6c0 3.4-2.6 5.9-6 5.9s-6-2.5-6-5.9z"/></svg>`;
+    }
+    if (key === 'live') {
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M12 4v16M17 9v6M21 12h-2"/></svg>`;
+    }
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>`;
   }
 
   function cmGetModelProviders() {
+    const order = ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'];
     const seen = new Set();
     const out = [];
     for (const m of cm.models) {
       const p = cmModelProvider(m);
       if (!seen.has(p)) { seen.add(p); out.push(p); }
     }
+    out.sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
     return out;
+  }
+
+  function cmModelsForProvider(prov) {
+    return cm.models.filter((m) => cmModelProvider(m) === prov);
   }
 
   function cmGetFilteredModels() {
     const q = cm.modelSearch.trim().toLowerCase();
-    return cm.models.filter((m) => {
-      const p = cmModelProvider(m);
-      if (cm.modelProviderTab !== 'all' && p !== cm.modelProviderTab) return false;
-      if (!q) return true;
-      return String(m.label || '').toLowerCase().includes(q) ||
-        String(m.val || '').toLowerCase().includes(q) ||
-        p.includes(q);
-    });
+    const pool = cm.selectedProvider ? cmModelsForProvider(cm.selectedProvider) : cm.models;
+    if (!q) return pool;
+    return pool.filter((m) =>
+      String(m.label || '').toLowerCase().includes(q) ||
+      String(m.val || '').toLowerCase().includes(q)
+    );
   }
 
   function cmUpdateModelPickerDom() {
@@ -597,7 +620,6 @@
         <button type="button" class="mp-item ${isCur ? 'active' : ''} ${isKb ? 'kb' : ''}" data-pick-model="${escHtml(m.val)}" title="${escHtml(m.val)}">
           <span class="mp-ico ${escHtml(p)}">${cmProviderIcon(p)}</span>
           <span class="mp-name">${escHtml(cleanLabel)}</span>
-          <span class="mp-tag ${escHtml(p)}">${escHtml(cmProviderLabel(p))}</span>
           ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
         </button>`;
     }).join('');
@@ -605,6 +627,7 @@
       b.onclick = (e) => {
         e.stopPropagation();
         cm.selectedModel = b.dataset.pickModel;
+        cm.selectedProvider = cmModelProvider(cm.selectedModel);
         cm.modelPickerOpen = false;
         cm.modelSearch = '';
         savePrefs();
@@ -617,17 +640,33 @@
 
   async function cmLoadModels() {
     if (cm.models.length) return;
+    let list = [];
     try {
-      const data = await tuiApi('/api/ai/models');
-      cm.models = Array.isArray(data.models) ? data.models : [];
-      if (cm.models.length && !cm.models.some((m) => m.val === cm.selectedModel)) {
-        cm.selectedModel = cm.models[0].val;
+      const data = await tuiApi('/api/chat/models');
+      list = Array.isArray(data.models) ? data.models : [];
+    } catch (_) {
+      try {
+        const data = await tuiApi('/api/ai/models');
+        list = Array.isArray(data.models) ? data.models : [];
+      } catch (_e) {
+        list = [];
       }
-      if (st.expanded && st.tab === 'merger' && cm.subTab === 'prep') {
-        const curBtn = container.querySelector('#cm-model-btn');
-        if (curBtn) render();
+    }
+    cm.models = list;
+    const providers = cmGetModelProviders();
+    if (providers.length) {
+      if (!cm.selectedProvider || !providers.includes(cm.selectedProvider)) {
+        const fromModel = cm.selectedModel ? cmModelProvider(cm.selectedModel) : '';
+        cm.selectedProvider = providers.includes(fromModel) ? fromModel : providers[0];
       }
-    } catch (_) {}
+      const provModels = cmModelsForProvider(cm.selectedProvider);
+      if (provModels.length && !provModels.some((m) => m.val === cm.selectedModel)) {
+        cm.selectedModel = provModels[0].val;
+      }
+    }
+    if (st.expanded && st.tab === 'merger' && cm.subTab === 'prep') {
+      render();
+    }
   }
 
   function cmMaxFileTokens() {
@@ -1680,11 +1719,67 @@
     .mp-ico svg { width: 13px; height: 13px; display: block; }
     .mp-ico.gemini { color: #a78bfa; }
     .mp-ico.codex { color: #22d3ee; }
+    .mp-ico.pi { color: #f0abfc; }
+    .mp-ico.kiro { color: #c084fc; }
+    .mp-ico.ollama { color: #34d399; }
+    .mp-ico.live { color: #6ee7b7; }
+    .prov-wrap { flex: 0 0 92px; }
+    .prov-dd {
+      position: absolute; left: 0; bottom: calc(100% + 5px); z-index: 26;
+      background: #0b111c; border: 1px solid rgba(56,189,248,.45);
+      border-radius: 9px; padding: 4px; box-shadow: 0 16px 38px rgba(0,0,0,.85);
+      display: flex; flex-direction: column; gap: 2px; min-width: 145px;
+    }
+    .mp-count { font-size: 9.5px; color: #64748b; margin-left: auto; flex-shrink: 0; }
     .mp-dd {
-      position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 25;
+      position: absolute; right: 0; left: auto; bottom: calc(100% + 5px); z-index: 25;
       background: #0b111c; border: 1px solid rgba(56,189,248,.45);
       border-radius: 9px; padding: 6px; box-shadow: 0 16px 38px rgba(0,0,0,.85);
-      display: flex; flex-direction: column; gap: 5px; min-width: 240px;
+      display: flex; flex-direction: column; gap: 5px; width: 250px;
+    }
+    .cm-ok-banner {
+      border-radius: 8px;
+      background: rgba(16,185,129,.12);
+      border: 1px solid rgba(52,211,153,.4);
+      overflow: hidden;
+    }
+    .cm-ok-banner summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #a7f3d0;
+      user-select: none;
+    }
+    .cm-ok-banner summary::-webkit-details-marker { display: none; }
+    .cm-ok-hint {
+      margin-left: auto;
+      font-size: 9.5px;
+      font-weight: 500;
+      color: #6ee7b7;
+      opacity: .75;
+    }
+    .cm-ok-list {
+      border-top: 1px solid rgba(52,211,153,.2);
+      padding: 5px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 110px;
+      overflow-y: auto;
+      background: rgba(6,15,12,.5);
+    }
+    .cm-ok-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      color: #d1fae5;
     }
     .mp-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
     .mp-tab {
@@ -1846,28 +1941,41 @@
           </div>
         </div>` : '';
 
-      const curModelObj = cm.models.find((m) => m.val === cm.selectedModel) || null;
-      const curModelProv = curModelObj ? cmModelProvider(curModelObj) : (cm.selectedModel ? cmModelProvider(cm.selectedModel) : 'gemini');
+      const providers = cmGetModelProviders();
+      if (providers.length && (!cm.selectedProvider || !providers.includes(cm.selectedProvider))) {
+        const fromModel = cm.selectedModel ? cmModelProvider(cm.selectedModel) : '';
+        cm.selectedProvider = providers.includes(fromModel) ? fromModel : providers[0];
+      }
+      const activeProv = cm.selectedProvider || 'gemini';
+      const provModels = cmModelsForProvider(activeProv);
+      const curModelObj = provModels.find((m) => m.val === cm.selectedModel) || provModels[0] || null;
       const curModelLabel = curModelObj
         ? String(curModelObj.label || curModelObj.val).replace(/\s*\(Codex\)\s*$/i, '').trim()
-        : (cm.models.length ? 'Select model…' : 'Loading models…');
-
-      const providers = cmGetModelProviders();
-      if (cm.modelProviderTab !== 'all' && !providers.includes(cm.modelProviderTab)) {
-        cm.modelProviderTab = 'all';
-      }
-      const mpTabsHtml = ['all', ...providers].map((p) => {
-        const cnt = p === 'all' ? cm.models.length : cm.models.filter((m) => cmModelProvider(m) === p).length;
-        return `<button type="button" class="mp-tab ${escHtml(p)} ${cm.modelProviderTab === p ? 'active' : ''}" data-mp-prov="${escHtml(p)}">${escHtml(cmProviderLabel(p))}${cnt ? ` (${cnt})` : ''}</button>`;
-      }).join('');
+        : (cm.models.length ? 'Select model…' : 'Loading…');
 
       const searchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
+      const provDdHtml = cm.provPickerOpen ? `
+        <div class="prov-dd" id="cm-prov-dd">
+          ${providers.length
+            ? providers.map((p) => {
+                const cnt = cmModelsForProvider(p).length;
+                const isCur = p === activeProv;
+                return `
+                  <button type="button" class="mp-item ${isCur ? 'active' : ''}" data-pick-prov="${escHtml(p)}">
+                    <span class="mp-ico ${escHtml(p)}">${cmProviderIcon(p)}</span>
+                    <span class="mp-name">${escHtml(cmProviderLabel(p))}</span>
+                    <span class="mp-count">${cnt}</span>
+                    ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
+                  </button>`;
+              }).join('')
+            : `<div class="cm-empty">No providers</div>`}
+        </div>` : '';
+
       const modelDdHtml = cm.modelPickerOpen ? `
         <div class="mp-dd" id="cm-model-dd">
-          <div class="mp-tabs">${mpTabsHtml}</div>
           <div class="search-wrap" style="height:26px;">
             <span class="search-ico">${searchSvg}</span>
-            <input type="text" id="cm-model-search" value="${escHtml(cm.modelSearch)}" placeholder="Search models…" autocomplete="off" />
+            <input type="text" id="cm-model-search" value="${escHtml(cm.modelSearch)}" placeholder="Search ${escHtml(cmProviderLabel(activeProv))} models…" autocomplete="off" />
           </div>
           <div class="mp-list" id="cm-model-list"></div>
         </div>` : '';
@@ -1905,16 +2013,23 @@
         <div class="cm-files" id="cm-file-list"></div>
         <textarea id="cm-task" rows="2" placeholder="Task / instructions (optional)…">${escHtml(cm.task)}</textarea>
         <div class="row">
+          <div class="mp-wrap prov-wrap" id="cm-prov-wrap">
+            <button type="button" class="mp-btn ${cm.provPickerOpen ? 'open' : ''}" id="cm-prov-btn" title="Select AI provider">
+              <span class="mp-ico ${escHtml(activeProv)}">${cmProviderIcon(activeProv)}</span>
+              <span class="mp-btn-lbl">${escHtml(cmProviderLabel(activeProv))}</span>
+              <span class="proj-btn-chev">▾</span>
+            </button>
+            ${provDdHtml}
+          </div>
           <div class="mp-wrap" id="cm-model-wrap">
-            <button type="button" class="mp-btn ${cm.modelPickerOpen ? 'open' : ''}" id="cm-model-btn" title="${escHtml(cm.selectedModel || 'Choose model & provider')}">
-              <span class="mp-ico ${escHtml(curModelProv)}">${cmProviderIcon(curModelProv)}</span>
+            <button type="button" class="mp-btn ${cm.modelPickerOpen ? 'open' : ''}" id="cm-model-btn" title="${escHtml(cm.selectedModel || 'Select model')}">
               <span class="mp-btn-lbl">${escHtml(curModelLabel)}</span>
               <span class="proj-btn-chev">▾</span>
             </button>
             ${modelDdHtml}
           </div>
           <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">MD</button>
-          <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''}>${cm.suggesting ? 'Picking…' : '✨ Suggest'}</button>
+          <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 6px;flex-shrink:0;">${cm.suggesting ? '…' : '✨ Suggest'}</button>
         </div>
         <div class="btns cm-prep-actions">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
@@ -1965,12 +2080,31 @@
           : `<div class="cm-empty">No ${escHtml(CM_FILE)} blocks detected</div>`}
       </div>` : '';
 
-    const hasMergeErrors = Boolean(cm.applyResults && cm.applyResults.some((r) => r.status !== 'ok'));
-    const resultsHtml = cm.applyResults ? `
-      <div class="cm-res-list">
-        ${cm.applyResults.map((r) => r.status === 'ok'
-          ? `<div class="cm-res-row ok"><span>✅</span><span class="cm-res-mode">${escHtml(r.mode || 'ok')}</span><span class="cm-file-path">${escHtml(r.file)}</span></div>`
-          : `<div class="cm-res-row err">
+    const resultsHtml = cm.applyResults ? (() => {
+      if (!cm.applyResults.length) {
+        return `<div class="cm-empty">No merge blocks applied.</div>`;
+      }
+      const okCount = cm.applyResults.filter((r) => r.status === 'ok').length;
+      const failed = cm.applyResults.filter((r) => r.status !== 'ok');
+      const uniqueFiles = new Set(cm.applyResults.map((r) => r.file)).size;
+      if (!failed.length) {
+        return `
+          <details class="cm-ok-banner">
+            <summary>
+              <span>✅</span>
+              <span>Applied ${okCount} change${okCount === 1 ? '' : 's'} across ${uniqueFiles} file${uniqueFiles === 1 ? '' : 's'}</span>
+              <span class="cm-ok-hint">details</span>
+            </summary>
+            <div class="cm-ok-list">
+              ${cm.applyResults.map((r) => `<div class="cm-ok-sub"><span class="cm-res-mode">${escHtml(r.mode || 'ok')}</span><span class="cm-file-path">${escHtml(r.file)}</span></div>`).join('')}
+            </div>
+          </details>`;
+      }
+      return `
+        <div class="cm-res-list">
+          ${okCount ? `<div class="cm-res-row ok"><span>✅</span><span>${okCount} change${okCount === 1 ? '' : 's'} applied</span></div>` : ''}
+          ${failed.map((r) => `
+            <div class="cm-res-row err">
               <div>❌ ${escHtml(r.file)} — ${escHtml(r.message || 'error')}</div>
               ${(r.detail?.closest_match?.context_snippet || r.detail?.anchor_text) ? `
                 <details class="cm-err-det">
@@ -1979,13 +2113,13 @@
                   ${r.detail?.anchor_text ? `<pre class="cm-err-pre" style="border-color:rgba(148,163,184,.22);color:#94a3b8;">${escHtml(r.detail.anchor_text)}</pre>` : ''}
                 </details>` : ''}
             </div>`
-        ).join('')}
-      </div>
-      ${hasMergeErrors ? `
+          ).join('')}
+        </div>
         <div class="btns">
           <button type="button" class="btn accent" id="cm-send-errs-btn" title="Send failed patch details &amp; closest lines back to AI Studio">Send Errors to AI</button>
           <button type="button" class="btn" id="cm-copy-errs-btn">Copy Errors</button>
-        </div>` : ''}` : '';
+        </div>`;
+    })() : '';
 
     return `
       <div class="seg">
@@ -2266,9 +2400,34 @@
           };
         });
         container.querySelector('#cm-task').oninput = (e) => { cm.task = e.target.value; };
+        container.querySelector('#cm-prov-btn').onclick = (e) => {
+          e.stopPropagation();
+          st.projPickerOpen = false;
+          cm.modelPickerOpen = false;
+          cm.provPickerOpen = !cm.provPickerOpen;
+          if (cm.provPickerOpen && !cm.models.length) cmLoadModels();
+          render();
+        };
+        if (cm.provPickerOpen) {
+          container.querySelectorAll('[data-pick-prov]').forEach((b) => {
+            b.onclick = (e) => {
+              e.stopPropagation();
+              const nextProv = b.dataset.pickProv;
+              cm.selectedProvider = nextProv;
+              cm.provPickerOpen = false;
+              const pModels = cmModelsForProvider(nextProv);
+              if (pModels.length && !pModels.some((m) => m.val === cm.selectedModel)) {
+                cm.selectedModel = pModels[0].val;
+              }
+              savePrefs();
+              render();
+            };
+          });
+        }
         container.querySelector('#cm-model-btn').onclick = (e) => {
           e.stopPropagation();
           st.projPickerOpen = false;
+          cm.provPickerOpen = false;
           cm.modelPickerOpen = !cm.modelPickerOpen;
           cm.modelSearch = '';
           cm.modelKbIdx = 0;
@@ -2280,16 +2439,6 @@
         };
         if (cm.modelPickerOpen) {
           cmUpdateModelPickerDom();
-          container.querySelectorAll('[data-mp-prov]').forEach((b) => {
-            b.onclick = (e) => {
-              e.stopPropagation();
-              cm.modelProviderTab = b.dataset.mpProv;
-              cm.modelKbIdx = 0;
-              container.querySelectorAll('[data-mp-prov]').forEach((x) => x.classList.toggle('active', x === b));
-              cmUpdateModelPickerDom();
-              container.querySelector('#cm-model-search')?.focus();
-            };
-          });
           const mSearchEl = container.querySelector('#cm-model-search');
           if (mSearchEl) {
             mSearchEl.oninput = (e) => {
@@ -2310,6 +2459,7 @@
               } else if (e.key === 'Enter' && items[cm.modelKbIdx]) {
                 e.preventDefault();
                 cm.selectedModel = items[cm.modelKbIdx].val;
+                cm.selectedProvider = cmModelProvider(cm.selectedModel);
                 cm.modelPickerOpen = false;
                 cm.modelSearch = '';
                 savePrefs();
@@ -2446,6 +2596,10 @@
     let changed = false;
     if (st.projPickerOpen && !e.target.closest('#proj-wrap')) {
       st.projPickerOpen = false;
+      changed = true;
+    }
+    if (cm.provPickerOpen && !e.target.closest('#cm-prov-wrap')) {
+      cm.provPickerOpen = false;
       changed = true;
     }
     if (cm.modelPickerOpen && !e.target.closest('#cm-model-wrap')) {
