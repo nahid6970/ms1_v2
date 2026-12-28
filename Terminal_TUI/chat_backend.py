@@ -5366,6 +5366,107 @@ def api_chat_threads(project: str):
     })
 
 
+@chat_bp.route("/api/chat/prompt-history", methods=["GET"])
+def api_chat_prompt_history():
+    """Return recent user prompts across all workspaces and threads, newest first."""
+    active_proj = str(request.args.get("project") or "").strip()
+    exclude_chat_id = str(request.args.get("exclude_chat_id") or "").strip()
+    try:
+        limit = max(1, min(200, int(request.args.get("limit", "100"))))
+    except (TypeError, ValueError):
+        limit = 100
+
+    candidates: List[Tuple[int, str, str, bool]] = []
+    seen_dirs = set()
+    for p in _projects_list():
+        pname = p["name"]
+        cdir = _project_chat_dir(pname)
+        try:
+            key = str(cdir.resolve())
+        except OSError:
+            key = str(cdir)
+        if key in seen_dirs:
+            continue
+        seen_dirs.add(key)
+        is_same = bool(active_proj and pname.casefold() == active_proj.casefold())
+        try:
+            with os.scandir(cdir) as entries:
+                for entry in entries:
+                    if not entry.name.endswith(".json") or entry.name.startswith("_"):
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    candidates.append((st.st_mtime_ns, pname, entry.path, is_same))
+        except OSError:
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    # Scan the newest 80 chat files globally plus up to 25 from the active project
+    selected_paths = set()
+    scan_list: List[Tuple[int, str, str, bool]] = []
+    for item in candidates[:80]:
+        selected_paths.add(item[2])
+        scan_list.append(item)
+    if active_proj:
+        active_added = 0
+        for item in candidates:
+            if not item[3] or item[2] in selected_paths:
+                continue
+            selected_paths.add(item[2])
+            scan_list.append(item)
+            active_added += 1
+            if active_added >= 25:
+                break
+
+    collected: List[Dict[str, Any]] = []
+    for mtime_ns, pname, fpath, is_same in scan_list:
+        data = _read_json(Path(fpath))
+        if not isinstance(data, dict) or not data.get("id"):
+            continue
+        cid = str(data.get("id") or "")
+        if is_same and exclude_chat_id and cid == exclude_chat_id:
+            continue
+        ctitle = str(data.get("title") or "New chat")
+        fallback_iso = str(data.get("updated_at") or "")
+        if not fallback_iso:
+            try:
+                fallback_iso = dt.datetime.fromtimestamp(mtime_ns / 1_000_000_000).isoformat(timespec="seconds")
+            except Exception:
+                fallback_iso = ""
+        for msg in (data.get("messages") or []):
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            txt = str(msg.get("content") or "").strip()
+            if not txt:
+                continue
+            ts = str(msg.get("created_at") or fallback_iso)
+            collected.append({
+                "text": txt,
+                "project": pname,
+                "chat_id": cid,
+                "chat_title": ctitle,
+                "created_at": ts,
+                "same_project": is_same,
+            })
+
+    collected.sort(key=lambda item: item["created_at"], reverse=True)
+    seen_texts = set()
+    prompts: List[Dict[str, Any]] = []
+    for item in collected:
+        if item["text"] in seen_texts:
+            continue
+        seen_texts.add(item["text"])
+        prompts.append(item)
+        if len(prompts) >= limit:
+            break
+
+    return jsonify({"prompts": prompts})
+
+
 @chat_bp.route("/api/chat/projects/<project>/threads/trash", methods=["GET"])
 def api_chat_trash_threads(project: str):
     proj = _find_project(project)

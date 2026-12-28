@@ -77,6 +77,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ### Integrated Chat View
 - Header toggle button (`#tui-chat-toggle-btn`, next to `#agent-session-picker-btn`) swaps between `#terminal-wrapper` and `#tui-chat-panel` for the active workspace.
 - Layout: collapsible per-project thread rail (`.tchat-threads`), top bar with model refresh / Summarize / back-to-terminal controls, scrollable message stream with Markdown and collapsible tool-call cards (`.tchat-tool-card`), and a compact bottom composer supporting `@` files, `$` skills, `/` commands, attachments, access-mode coloring (red Full access, amber Ask approval, blue Read-only), model/effort selectors, context `%` pill, daily usage pill, and inline approval bars.
+- In the composer, `Ctrl+↑` and `Ctrl+↓` browse recent prompts across workspaces; a toast identifies each prompt's source project/chat and age, and browsing back restores the draft text.
 - Assistant answers and pending plan approvals can show an inline multiple-choice panel. Users can select options, fill an Other field or additional note, clear selections, and send answers or feed them back to plan approval.
 - Thread cards show provider icons (Gemini, Codex, Pi, Kiro) instead of text badges, with no background or border styling—just the clean icon.
 - Message footers display the same provider icons next to the model name and elapsed time.

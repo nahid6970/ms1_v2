@@ -63,6 +63,11 @@
         historyIndex: -1,
         historyDraft: null,
         historyFastBrowse: false,
+        globalHistory: [],
+        globalHistoryIndex: -1,
+        globalHistoryDraft: null,
+        globalHistoryFetching: false,
+        globalHistorySeq: 0,
         openChatSeq: 0,
         liveDictation: null,
         queuedSend: null,
@@ -5173,6 +5178,88 @@
         state.historyIndex = -1;
         state.historyDraft = null;
         state.historyFastBrowse = false;
+        state.globalHistoryIndex = -1;
+        state.globalHistoryDraft = null;
+        state.globalHistorySeq += 1;
+    }
+
+    function formatPromptAge(iso) {
+        if (!iso) return '';
+        const t = new Date(iso).getTime();
+        if (Number.isNaN(t)) return '';
+        const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+        if (sec < 60) return `${sec}s ago`;
+        if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+        if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+        return `${Math.floor(sec / 86400)}d ago`;
+    }
+
+    async function fetchGlobalPromptHistory() {
+        const params = new URLSearchParams({ limit: '100' });
+        if (state.project) params.set('project', state.project);
+        if (state.activeChat?.id) params.set('exclude_chat_id', state.activeChat.id);
+        const res = await fetch('/api/chat/prompt-history?' + params.toString(), { cache: 'no-store' });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data.prompts) ? data.prompts : [];
+    }
+
+    async function stepGlobalPromptHistory(delta) {
+        const input = $('tchat-input');
+        if (!input || state.globalHistoryFetching) return;
+        if (delta > 0 && state.globalHistoryIndex < 0) {
+            state.globalHistoryFetching = true;
+            const seq = ++state.globalHistorySeq;
+            const draft = state.historyDraft !== null ? state.historyDraft : getComposerDraftRaw();
+            try {
+                const list = await fetchGlobalPromptHistory();
+                if (seq !== state.globalHistorySeq) return;
+                if (!list.length) {
+                    showChatToast('No recent prompts found in other chats or workspaces');
+                    return;
+                }
+                state.historyIndex = -1;
+                state.historyDraft = null;
+                state.historyFastBrowse = false;
+                state.globalHistory = list;
+                state.globalHistoryDraft = draft;
+                state.globalHistoryIndex = 0;
+            } catch (_) {
+                showChatToast('Could not load cross-workspace prompt history');
+                return;
+            } finally {
+                state.globalHistoryFetching = false;
+            }
+        } else if (state.globalHistoryIndex < 0) {
+            return;
+        } else if (delta > 0) {
+            if (state.globalHistoryIndex < state.globalHistory.length - 1) {
+                state.globalHistoryIndex += 1;
+            }
+        } else {
+            if (state.globalHistoryIndex > 0) {
+                state.globalHistoryIndex -= 1;
+            } else {
+                const saved = state.globalHistoryDraft || '';
+                resetPromptHistory();
+                applyComposerDraftRaw(saved);
+                persistComposerDraft();
+                autoResizeInput();
+                placeCaretAtEnd(input);
+                hideAC();
+                return;
+            }
+        }
+
+        const item = state.globalHistory[state.globalHistoryIndex];
+        if (!item) return;
+        setComposerTextOnly(item.text);
+        autoResizeInput();
+        placeCaretAtEnd(input);
+        hideAC();
+        const age = formatPromptAge(item.created_at);
+        const parts = [item.project, item.chat_title, age].filter(Boolean);
+        showChatToast(parts.join(' · '));
     }
 
     function getSentPromptHistory() {
@@ -8239,6 +8326,13 @@
                 }
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
                     state.historyFastBrowse = false;
+                }
+                if (!e.isComposing && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        stepGlobalPromptHistory(e.key === 'ArrowUp' ? 1 : -1);
+                        return;
+                    }
                 }
                 if (!e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
                     if (e.key === 'ArrowUp' && ((state.historyFastBrowse && state.historyIndex >= 0) || isCaretOnEdgeLine(input, 'start'))) {
