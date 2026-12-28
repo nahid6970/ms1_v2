@@ -1888,15 +1888,32 @@ body.tui-chat-open #terminal-wrapper {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
 }
 
 .tchat-footer-left, .tchat-footer-right {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    min-width: 0;
+}
+
+.tchat-composer-footer .tchat-icon-ctrl,
+.tchat-composer-footer .tchat-select-btn,
+.tchat-composer-footer .tchat-pill,
+.tchat-composer-footer .tchat-send-btn,
+.tchat-composer-footer .tchat-ollama-eject-btn,
+.tchat-composer-footer .tchat-live-voice-btn {
+    flex-shrink: 0;
+}
+
+.tchat-footer-tight-hide {
+    display: none !important;
 }
 
 .tchat-icon-ctrl {

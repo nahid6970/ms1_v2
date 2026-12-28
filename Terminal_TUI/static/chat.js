@@ -2174,6 +2174,64 @@
         }) || null;
     }
 
+    let _lastFooterFitWidth = -1;
+    let _footerFitRaf = null;
+
+    function fitComposerFooterSingleLine(force = false) {
+        const footer = document.querySelector('.tchat-composer-footer');
+        if (!footer) return;
+        const avail = footer.clientWidth;
+        if (avail <= 0) return;
+        if (!force && Math.abs(avail - _lastFooterFitWidth) < 1) return;
+        _lastFooterFitWidth = avail;
+
+        // Hide lowest-priority controls first so higher-priority ones fit on one line:
+        // #tchat-send-btn > #tchat-live-mic-btn > #tchat-model-btn >
+        // #tchat-mode-btn > #tchat-orchestrate-btn > #tchat-effort-btn > everything else
+        const hideOrder = [
+            'tchat-usage-pill',
+            'tchat-ctx-pill',
+            'tchat-tools-btn',
+            'tchat-open-chats-folder-btn',
+            'tchat-attach-btn',
+            'tchat-ollama-eject-btn',
+            'tchat-live-voice-btn',
+            'tchat-effort-btn',
+            'tchat-orchestrate-btn',
+            'tchat-mode-btn',
+            'tchat-model-btn',
+            'tchat-live-mic-btn',
+        ];
+
+        footer.querySelectorAll('.tchat-footer-tight-hide').forEach(el => el.classList.remove('tchat-footer-tight-hide'));
+
+        if (footer.scrollWidth <= avail + 1) return;
+
+        for (const id of hideOrder) {
+            const el = $(id);
+            if (!el || el.hidden) continue;
+            el.classList.add('tchat-footer-tight-hide');
+            if (footer.scrollWidth <= avail + 1) return;
+        }
+    }
+
+    function initComposerFooterFit() {
+        const footer = document.querySelector('.tchat-composer-footer');
+        if (!footer || footer.dataset.fitBound) return;
+        footer.dataset.fitBound = '1';
+        if (typeof ResizeObserver === 'function') {
+            const ro = new ResizeObserver(() => {
+                if (_footerFitRaf) cancelAnimationFrame(_footerFitRaf);
+                _footerFitRaf = requestAnimationFrame(() => {
+                    _footerFitRaf = null;
+                    fitComposerFooterSingleLine(false);
+                });
+            });
+            ro.observe(footer);
+        }
+        fitComposerFooterSingleLine(true);
+    }
+
     function syncComposerEjectButton() {
         const btn = $('tchat-ollama-eject-btn');
         if (!btn) return;
@@ -2186,6 +2244,7 @@
             btn.title = `Eject ${loaded.name} from memory${mem ? ` (${mem})` : ''}`;
             btn.setAttribute('aria-label', btn.title);
         }
+        fitComposerFooterSingleLine(true);
     }
 
     async function refreshOllamaLoaded() {
@@ -3690,6 +3749,7 @@
         }
         syncComposerEjectButton();
         syncLiveVoiceButton();
+        fitComposerFooterSingleLine(true);
     }
 
     function toolStatusIconSvg(status) {
@@ -7843,6 +7903,7 @@
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         initChatFolderButton();
+        initComposerFooterFit();
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
             e.target.value = '';
