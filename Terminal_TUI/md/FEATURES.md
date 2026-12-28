@@ -15,6 +15,7 @@
 **Implementation:** `browser_backend.py` provides project resolution, protocol/schema generation, active-tab polling, workspace tool execution, file inventory, and merge-apply routes. `ai_studio_extension/content.js` implements the draggable panel, persistent project/file selections, model and exclude controls, prompt generation, response capture, preview, and apply workflow. The Manifest V3 extension can connect to AI Studio tabs, including Incognito windows.
 
 **Browser extension bridge:** `ai_studio_extension/` contains a Manifest V3 Chrome extension for AI Studio tabs, including Incognito windows. Its toolbar popup toggles the page widget on/off and can reset its position. The widget has a searchable, keyboard-navigable project picker; project, tab, model, exclusion, and selected-file preferences persist in Chrome storage. It connects to the local Terminal TUI API on port `5577` and uses the `/api/browser/aistudio/*` protocol, execution, and merger endpoints. The backend allows CORS only from AI Studio, localhost, and Chrome extension origins; local port discovery filters common ephemeral/system ports while retaining recognized development runtimes.
+The Merger model picker includes a **Starred** provider tab that combines models bookmarked in Chat and AI Copilot. Both UIs synchronize bookmark lists to the browser backend so the extension can use the same starred models.
 
 ## Gemini Live chat dictation
 **Status:** ✅ Implemented; requires Node.js, installed bridge dependencies, and browser microphone permission.
