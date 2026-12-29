@@ -6303,7 +6303,7 @@ def api_chat_regenerate_title(project: str, chat_id: str):
             if not proxy_enabled:
                 raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
             if ensure_proxy:
-                running, status = ensure_proxy()
+                running, status = ensure_proxy(on_use=True)
                 if not running:
                     raise RuntimeError(f"Gemini CLI proxy could not be reached ({status}).")
             url = f"{proxy_url}/v1beta/models/{quote(model, safe='')}:generateContent"
@@ -6994,7 +6994,7 @@ def api_chat_summarize(project: str, chat_id: str):
             if not proxy_enabled:
                 raise RuntimeError("Gemini proxy is disabled")
             if ensure_proxy:
-                running, proxy_status = ensure_proxy()
+                running, proxy_status = ensure_proxy(on_use=True)
                 if not running:
                     raise RuntimeError(f"Gemini proxy unavailable: {proxy_status}")
             url = f"{proxy_url}/v1beta/models/{quote(model, safe='')}:generateContent"
@@ -7223,7 +7223,7 @@ def _run_gemini_readonly_step(
     if not proxy_enabled:
         raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
     if ensure_proxy:
-        running, st = ensure_proxy()
+        running, st = ensure_proxy(on_use=True)
         if not running:
             raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
 
@@ -7441,7 +7441,7 @@ def _run_gemini_turn(
     if not proxy_enabled:
         raise RuntimeError("Gemini CLI proxy is disabled in tui_config.json.")
     if ensure_proxy:
-        running, st = ensure_proxy()
+        running, st = ensure_proxy(on_use=True)
         if not running:
             raise RuntimeError(f"Gemini CLI proxy could not be reached ({st}).")
 

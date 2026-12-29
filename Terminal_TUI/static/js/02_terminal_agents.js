@@ -104,14 +104,16 @@
         }
 
         async function loadGeminiProxySettings() {
-            const checkbox = document.getElementById('settings-gemini-proxy-auto-start');
+            const checkboxStart = document.getElementById('settings-gemini-proxy-auto-start');
+            const checkboxOnUse = document.getElementById('settings-gemini-proxy-auto-start-on-use');
             const status = document.getElementById('settings-gemini-proxy-status');
-            if (!checkbox) return;
+            if (!checkboxStart) return;
             try {
                 const response = await fetch('/api/ai/proxy-status', { cache: 'no-store' });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not load Gemini CLI proxy settings.');
-                checkbox.checked = data.autoStart !== false;
+                checkboxStart.checked = data.autoStart !== false;
+                if (checkboxOnUse) checkboxOnUse.checked = data.autoStartOnUse !== false;
                 if (status) status.textContent = _formatGeminiProxyStatusText(data);
             } catch (error) {
                 if (status) status.textContent = `Gemini CLI proxy status unavailable: ${String(error.message || error)}`;
@@ -131,6 +133,30 @@
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not save Gemini CLI proxy setting.');
                 if (checkbox) checkbox.checked = data.autoStart !== false;
+                if (status) status.textContent = _formatGeminiProxyStatusText(data);
+            } catch (error) {
+                if (checkbox) checkbox.checked = !enabled;
+                if (status) status.textContent = `Could not save setting: ${String(error.message || error)}`;
+            } finally {
+                if (checkbox) checkbox.disabled = false;
+            }
+        }
+
+        async function saveGeminiProxyAutoStartOnUse(enabled) {
+            const checkbox = document.getElementById('settings-gemini-proxy-auto-start-on-use');
+            const status = document.getElementById('settings-gemini-proxy-status');
+            if (checkbox) checkbox.disabled = true;
+            try {
+                const response = await fetch('/api/ai/proxy-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ autoStartOnUse: Boolean(enabled) }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not save Gemini CLI proxy setting.');
+                if (checkbox) checkbox.checked = data.autoStartOnUse !== false;
+                const checkboxStart = document.getElementById('settings-gemini-proxy-auto-start');
+                if (checkboxStart) checkboxStart.checked = data.autoStart !== false;
                 if (status) status.textContent = _formatGeminiProxyStatusText(data);
             } catch (error) {
                 if (checkbox) checkbox.checked = !enabled;
