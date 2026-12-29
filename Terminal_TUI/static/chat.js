@@ -172,6 +172,7 @@
     const EDIT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`;
     const RETRY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
     const FORK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>`;
+    const HISTORY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`;
     const LOCK_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>`;
     const SETTLE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.4 2.4 4.8-5.1"/></svg>`;
     const RESTORE_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
@@ -4485,6 +4486,215 @@
             </details>`;
     }
 
+    function openMessageHistoryModal(msgId) {
+        if (!state.activeChat || !msgId) return;
+        const msg = (state.activeChat.messages || []).find(m => m && m.id === msgId);
+        const history = Array.isArray(msg?.edit_history) ? msg.edit_history : [];
+        if (!msg || !history.length) return;
+
+        let modal = $('tchat-history-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-history-modal';
+            modal.className = 'tchat-cp-modal';
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.classList.remove('show');
+            });
+            document.body.appendChild(modal);
+        }
+
+        // Display newest saved version first
+        const versions = [...history].reverse();
+        let selectedIdx = 0;
+
+        const kindLabel = (kind) => {
+            if (kind === 'save') return 'Edited';
+            if (kind === 'retry') return 'Retried';
+            if (kind === 'restore_backup') return 'Replaced branch';
+            return 'Resent';
+        };
+
+        const renderVersionMsg = (vm) => {
+            if (!vm || typeof vm !== 'object') return '';
+            const role = vm.role === 'user' ? 'user' : 'assistant';
+            const content = String(vm.content || '');
+            const atts = Array.isArray(vm.attachments) ? vm.attachments : [];
+            const chips = [];
+            atts.forEach(a => {
+                if (!a) return;
+                if (a.type === 'image' && imageSrcFromAtt(a)) {
+                    const src = imageSrcFromAtt(a);
+                    chips.push(`<img class="tchat-msg-img tchat-hist-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" />`);
+                } else {
+                    chips.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                }
+            });
+            (vm.skills || []).forEach(s => chips.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
+            const tcs = Array.isArray(vm.tool_calls) ? vm.tool_calls : [];
+            const toolMeta = tcs.length
+                ? `<div class="tchat-hist-tool-note">${tcs.length} tool call${tcs.length === 1 ? '' : 's'}</div>`
+                : '';
+            const bodyHtml = role === 'user'
+                ? `<div class="tchat-hist-user-text">${escHtml(content)}</div>`
+                : (content ? `<div class="tchat-md">${renderMarkdown(content)}</div>` : '');
+            const errHtml = vm.error ? `<div class="tchat-error-box">${escHtml(vm.error)}</div>` : '';
+            const modelLbl = role === 'assistant' && vm.model ? ` · ${escHtml(vm.model)}` : '';
+            return `
+                <div class="tchat-hist-msg ${role}">
+                    <div class="tchat-hist-msg-role">${role === 'user' ? 'User' : 'Assistant'}${modelLbl}</div>
+                    ${chips.length ? `<div class="tchat-chips" style="margin-bottom:6px;">${chips.join('')}</div>` : ''}
+                    ${toolMeta}
+                    ${bodyHtml}
+                    ${errHtml}
+                </div>`;
+        };
+
+        const paint = () => {
+            const active = versions[selectedIdx] || versions[0];
+            if (!active) { modal.classList.remove('show'); return; }
+            const trailing = Array.isArray(active.trailing_messages) ? active.trailing_messages : [];
+            const streaming = isActiveChatStreaming();
+            modal.innerHTML = `
+                <div class="tchat-cp-dialog tchat-hist-dialog">
+                    <div class="tchat-cp-modal-head">
+                        <div class="tchat-cp-modal-title">
+                            ${HISTORY_ICON_SVG}
+                            <span>Edit History · ${versions.length} prior version${versions.length === 1 ? '' : 's'}</span>
+                        </div>
+                        <button type="button" class="tbr-icon-btn" id="tchat-hist-close" aria-label="Close">×</button>
+                    </div>
+                    <div class="tchat-cp-modal-body">
+                        <div class="tchat-cp-filelist tchat-hist-list">
+                            ${versions.map((v, i) => {
+                                const orig = v.original_message || {};
+                                const preview = String(orig.content || '').replace(/\s+/g, ' ').trim().slice(0, 72) || '(attachment)';
+                                const tCount = Array.isArray(v.trailing_messages) ? v.trailing_messages.length : (Number(v.trailing_count) || 0);
+                                const verNum = versions.length - i;
+                                return `
+                                    <button type="button" class="tchat-hist-item ${i === selectedIdx ? 'active' : ''}" data-hist-idx="${i}">
+                                        <div class="tchat-hist-item-top">
+                                            <span class="tchat-hist-ver">v${verNum}</span>
+                                            <span class="tchat-hist-kind">${escHtml(kindLabel(v.kind))}</span>
+                                            <span class="tchat-hist-time">${escHtml(formatTime(v.saved_at))}</span>
+                                        </div>
+                                        <div class="tchat-hist-item-preview">${escHtml(preview)}</div>
+                                        ${tCount > 0 ? `<div class="tchat-hist-item-meta">+${tCount} removed message${tCount === 1 ? '' : 's'}</div>` : ''}
+                                    </button>`;
+                            }).join('')}
+                        </div>
+                        <div class="tchat-cp-diffview tchat-hist-preview">
+                            <div class="tchat-cp-diffhead">
+                                <span>Saved ${escHtml(formatTime(active.saved_at))}${trailing.length ? ` · includes ${trailing.length} removed message${trailing.length === 1 ? '' : 's'}` : ''}</span>
+                                <div class="tchat-cp-actions">
+                                    <button type="button" class="tchat-cp-btn" id="tchat-hist-fork-btn" title="Open this preserved version in a new forked chat thread">Fork as new chat</button>
+                                    <button type="button" class="tchat-cp-btn redo" id="tchat-hist-restore-btn" ${streaming ? 'disabled title="Stop the active run first"' : 'title="Restore this version here (current branch is kept in history)"'}>Restore here</button>
+                                    <button type="button" class="tchat-cp-btn undo" id="tchat-hist-del-btn" title="Delete this saved version">Delete</button>
+                                </div>
+                            </div>
+                            <div class="tchat-hist-thread">
+                                ${renderVersionMsg(active.original_message)}
+                                ${trailing.length ? `<div class="tchat-hist-divider"><span>${trailing.length} preserved message${trailing.length === 1 ? '' : 's'} below</span></div>` : ''}
+                                ${trailing.map(renderVersionMsg).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+
+            modal.querySelector('#tchat-hist-close').onclick = () => modal.classList.remove('show');
+            modal.querySelectorAll('[data-hist-idx]').forEach(btn => {
+                btn.onclick = () => { selectedIdx = Number(btn.dataset.histIdx); paint(); };
+            });
+            modal.querySelectorAll('[data-preview-src]').forEach(img => {
+                img.onclick = () => openLightbox(img.dataset.previewSrc, img.alt);
+            });
+            modal.querySelector('#tchat-hist-fork-btn')?.addEventListener('click', async () => {
+                try {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/messages/${encodeURIComponent(msgId)}/restore-version`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ version_id: active.id, mode: 'fork' }),
+                        }
+                    );
+                    const data = await res.json();
+                    if (!res.ok || !data.chat) throw new Error(data.error || 'Could not fork version');
+                    modal.classList.remove('show');
+                    state.activeChat = data.chat;
+                    try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
+                    await refreshThreadListOnly();
+                    renderActiveChat(true);
+                    showChatToast('Opened prior version as a new forked chat');
+                } catch (err) {
+                    showChatToast(err.message || 'Could not fork version');
+                }
+            });
+            modal.querySelector('#tchat-hist-restore-btn')?.addEventListener('click', async () => {
+                if (isActiveChatStreaming()) return;
+                const ok = await showConfirmDialog(
+                    'Restore Prior Version',
+                    trailing.length
+                        ? `Restore this message and its ${trailing.length} removed message${trailing.length === 1 ? '' : 's'}? Your current branch will be saved in history so you can switch back.`
+                        : 'Restore this prior version? Your current version will be saved in history.',
+                    'Restore',
+                    'Cancel'
+                );
+                if (!ok) return;
+                try {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/messages/${encodeURIComponent(msgId)}/restore-version`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ version_id: active.id, mode: 'restore' }),
+                        }
+                    );
+                    const data = await res.json();
+                    if (!res.ok || !data.chat) throw new Error(data.error || 'Could not restore version');
+                    modal.classList.remove('show');
+                    state.activeChat = data.chat;
+                    await refreshThreadListOnly();
+                    renderActiveChat(true);
+                    showChatToast('Restored prior version');
+                } catch (err) {
+                    showChatToast(err.message || 'Could not restore version');
+                }
+            });
+            modal.querySelector('#tchat-hist-del-btn')?.addEventListener('click', async () => {
+                const ok = await showConfirmDialog(
+                    'Delete Saved Version',
+                    'Delete this saved version from edit history? This cannot be undone.',
+                    'Delete',
+                    'Cancel'
+                );
+                if (!ok) return;
+                try {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/messages/${encodeURIComponent(msgId)}/versions/${encodeURIComponent(active.id)}`,
+                        { method: 'DELETE' }
+                    );
+                    const data = await res.json();
+                    if (!res.ok || !data.chat) throw new Error(data.error || 'Could not delete version');
+                    state.activeChat = data.chat;
+                    versions.splice(selectedIdx, 1);
+                    if (selectedIdx >= versions.length) selectedIdx = Math.max(0, versions.length - 1);
+                    renderActiveChat(false);
+                    if (!versions.length) {
+                        modal.classList.remove('show');
+                        showChatToast('Deleted saved version');
+                    } else {
+                        paint();
+                    }
+                } catch (err) {
+                    showChatToast(err.message || 'Could not delete version');
+                }
+            });
+        };
+
+        paint();
+        modal.classList.add('show');
+    }
+
     function openElementPreviewModal(el) {
         if (!el) return;
         let modal = $('tchat-el-preview-modal');
@@ -4753,6 +4963,10 @@
                     <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message" aria-label="Delete message">${TRASH_ICON_SVG}</button>
                 </div>` : '';
+            const userHistCount = Array.isArray(m.edit_history) ? m.edit_history.length : 0;
+            const userHistBtnHtml = userHistCount > 0 && m.id
+                ? `<button type="button" class="tchat-msg-hist-btn" data-msg-history="${escHtml(m.id)}" title="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'} &amp; removed replies" aria-label="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'}">${HISTORY_ICON_SVG}<span>${userHistCount}</span></button>`
+                : '';
             return `
                 <div class="tchat-msg user" data-msg-id="${escHtml(m.id || '')}">
                     ${imgParts.length ? `<div class="tchat-msg-imgs">${imgParts.join('')}</div>` : ''}
@@ -4760,6 +4974,7 @@
                     ${bubbleHtml}
                     <div class="tchat-msg-meta">
                         ${m.edited_at ? '<span>edited</span>' : ''}
+                        ${userHistBtnHtml}
                         ${actionsHtml}
                     </div>
                 </div>`;
@@ -4819,6 +5034,7 @@
                     ${metaSpinHtml}
                     <span class="tchat-badge tchat-meta-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
                     <span title="${escHtml(modelTitle)}"><span class="tchat-meta-model">${escHtml(displayModel)}</span><span class="tchat-elapsed">${escHtml(sec)}</span>${finishedHtml}${m.edited_at ? ' · edited' : ''}</span>
+                    ${(Array.isArray(m.edit_history) && m.edit_history.length && m.id) ? `<button type="button" class="tchat-msg-hist-btn" data-msg-history="${escHtml(m.id)}" title="View ${m.edit_history.length} prior version${m.edit_history.length === 1 ? '' : 's'}" aria-label="View ${m.edit_history.length} prior version${m.edit_history.length === 1 ? '' : 's'}">${HISTORY_ICON_SVG}<span>${m.edit_history.length}</span></button>` : ''}
                     ${actionsHtml}
                 </div>
             </div>`;
@@ -6469,11 +6685,24 @@
             browser_pane_open: Boolean(br.open),
             live_text_only: providerForModelId(model) === 'live' && state.liveVoiceMode === 'text',
         };
+        let optimisticEditHistory = null;
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
             if (overrideOpts.replaceAttachments) payload.replace_attachments = true;
             const idx = (state.activeChat.messages || []).findIndex(m => m.id === overrideOpts.replaceFromId);
             if (idx >= 0) {
+                const oldMsg = state.activeChat.messages[idx];
+                const priorHist = Array.isArray(oldMsg?.edit_history) ? [...oldMsg.edit_history] : [];
+                const trailing = state.activeChat.messages.slice(idx + 1);
+                const snap = {
+                    id: 'tmp_v_' + Date.now(),
+                    saved_at: new Date().toISOString(),
+                    kind: (overrideOpts.replaceAttachments || text !== String(oldMsg?.content || '').trim()) ? 'resend' : 'retry',
+                    original_message: { ...oldMsg, edit_history: undefined },
+                    trailing_messages: trailing.map(t => ({ ...t, edit_history: undefined })),
+                    trailing_count: trailing.length,
+                };
+                optimisticEditHistory = [...priorHist, snap].slice(-20);
                 state.activeChat.messages = state.activeChat.messages.slice(0, idx);
                 state.activeChat.codex_thread_id = '';
             }
@@ -6501,6 +6730,7 @@
             ],
             segments: segsToSend.length ? segsToSend : undefined,
             skills: skillsToSend,
+            ...(optimisticEditHistory ? { edit_history: optimisticEditHistory } : {}),
         };
         state.activeChat.messages.push(liveUser);
         const liveAssistant = {
@@ -9842,6 +10072,11 @@
                 fileInput?.click();
                 return;
             }
+            const histBtn = e.target.closest('[data-msg-history]');
+            if (histBtn && state.activeChat) {
+                openMessageHistoryModal(histBtn.dataset.msgHistory);
+                return;
+            }
             const editBtn = e.target.closest('[data-msg-edit]');
             if (editBtn && state.activeChat) {
                 const msg = (state.activeChat.messages || []).find(m => m.id === editBtn.dataset.msgEdit);
@@ -9879,7 +10114,22 @@
                 state.editingMsgId = null;
                 state.editingDraft = null;
                 renderActiveChat(false);
-                await patchActiveChat({ edit_message: patchPayload });
+                if (state.project && state.activeChat) {
+                    try {
+                        const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ edit_message: patchPayload }),
+                        });
+                        if (res.ok) {
+                            const data = await res.json().catch(() => null);
+                            if (data?.chat) {
+                                state.activeChat = data.chat;
+                                renderActiveChat(false);
+                            }
+                        }
+                    } catch (_) {}
+                }
                 return;
             }
             const resendBtn = e.target.closest('[data-edit-resend]');
@@ -10177,6 +10427,10 @@
             }
             if (e.key === 'Escape' && state.runningPopoverOpen) {
                 closeRunningAgentsPopover();
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-history-modal')?.classList.contains('show')) {
+                $('tchat-history-modal').classList.remove('show');
                 return;
             }
             if (e.key === 'Escape' && $('tchat-cp-diff-modal')?.classList.contains('show')) {

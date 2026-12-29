@@ -5989,6 +5989,158 @@ def api_chat_thread_debug_flag(project: str, chat_id: str):
     return jsonify({"chat": chat, "chats": _list_chats(proj["name"])})
 
 
+_MAX_EDIT_HISTORY = 20
+
+
+def _sanitize_msg_for_history(msg: Dict[str, Any]) -> Dict[str, Any]:
+    """Deep-copy a message for edit history without recursive history or inline image base64."""
+    cloned = copy.deepcopy(msg)
+    cloned.pop("edit_history", None)
+    cloned.pop("in_progress", None)
+    cloned.pop("status_text", None)
+    atts = cloned.get("attachments")
+    if isinstance(atts, list):
+        cleaned_atts = []
+        for att in atts:
+            if isinstance(att, dict) and att.get("type") == "image" and att.get("url") and "data" in att:
+                cleaned_atts.append({k: v for k, v in att.items() if k != "data"})
+            else:
+                cleaned_atts.append(att)
+        cloned["attachments"] = cleaned_atts
+    return cloned
+
+
+def _build_edit_snapshot(
+    old_msg: Dict[str, Any],
+    trailing_msgs: List[Dict[str, Any]],
+    kind: str = "resend",
+) -> Dict[str, Any]:
+    """Create a snapshot of a replaced/edited message and any trailing replies removed with it."""
+    orig_copy = _sanitize_msg_for_history(old_msg)
+    trailing_copies = [_sanitize_msg_for_history(m) for m in trailing_msgs if isinstance(m, dict)]
+    return {
+        "id": f"v_{uuid.uuid4().hex[:8]}",
+        "saved_at": _now_iso(),
+        "kind": kind,
+        "original_message": orig_copy,
+        "trailing_messages": trailing_copies,
+        "trailing_count": len(trailing_copies),
+    }
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/messages/<msg_id>/restore-version", methods=["POST"])
+def api_chat_restore_message_version(project: str, chat_id: str, msg_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    version_id = str(data.get("version_id") or "").strip()
+    mode = str(data.get("mode") or "restore").strip().lower()
+    if mode not in ("restore", "fork"):
+        return jsonify({"error": "Invalid mode"}), 400
+    if mode == "restore" and _get_active_run_state(proj["name"], chat_id):
+        return jsonify({"error": "Stop the active response before restoring a prior version."}), 409
+
+    msgs = chat.get("messages") or []
+    idx = next((i for i, m in enumerate(msgs) if str(m.get("id") or "") == msg_id), -1)
+    if idx < 0:
+        return jsonify({"error": "Message not found"}), 404
+
+    target_msg = msgs[idx]
+    history = list(target_msg.get("edit_history") or [])
+    snap_idx = next((i for i, s in enumerate(history) if str(s.get("id") or "") == version_id), -1)
+    if snap_idx < 0:
+        return jsonify({"error": "Version not found"}), 404
+
+    snap = history[snap_idx]
+    orig = copy.deepcopy(snap.get("original_message") or {})
+    trailing = copy.deepcopy(snap.get("trailing_messages") or [])
+    if not isinstance(orig, dict):
+        return jsonify({"error": "Invalid snapshot"}), 500
+
+    if mode == "fork":
+        prefix = [copy.deepcopy(m) for m in msgs[:idx]]
+        restored_msgs = prefix + [orig] + [m for m in trailing if isinstance(m, dict)]
+        for m in restored_msgs:
+            if isinstance(m, dict):
+                m["id"] = f"m_{uuid.uuid4().hex[:10]}"
+                m.pop("in_progress", None)
+                m.pop("status_text", None)
+                m.pop("edit_history", None)
+        base_title = re.sub(r"\s*\((?:fork|history)\)\s*$", "", str(chat.get("title") or "New chat").strip(), flags=re.IGNORECASE).strip() or "New chat"
+        now = _now_iso()
+        cfg = _load_chat_config()
+        forked = {
+            "id": f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}",
+            "project": proj["name"],
+            "title": f"{base_title[:105]} (history)",
+            "model": str(chat.get("model") or cfg["default_model"]),
+            "effort": str(chat.get("effort") or cfg["default_effort"]),
+            "access_mode": str(chat.get("access_mode") or cfg["default_access_mode"]),
+            "enabled_tools": list(chat.get("enabled_tools") if isinstance(chat.get("enabled_tools"), list) else cfg["default_enabled_tools"]),
+            "order_locked": False,
+            "needs_debug": False,
+            "codex_thread_id": "",
+            "pi_session_id": "",
+            "kiro_session_id": "",
+            "summary": str(chat.get("summary") or ""),
+            "forked_from": {
+                "chat_id": str(chat.get("id") or chat_id),
+                "title": str(chat.get("title") or ""),
+                "message_id": msg_id,
+            },
+            "created_at": now,
+            "updated_at": now,
+            "context_tokens": 0,
+            "messages": restored_msgs,
+        }
+        _save_chat(forked, persist_index=True)
+        _register_new_chat_in_order(proj["name"], forked["id"])
+        return jsonify({"ok": True, "forked": True, "chat": forked})
+
+    # Restore in place while archiving the currently active branch so nothing is ever lost.
+    remaining_history = [s for i, s in enumerate(history) if i != snap_idx]
+    current_snap = _build_edit_snapshot(target_msg, msgs[idx + 1:], kind="restore_backup")
+    next_history = (remaining_history + [current_snap])[-_MAX_EDIT_HISTORY:]
+    orig["id"] = str(target_msg.get("id") or orig.get("id") or f"m_{uuid.uuid4().hex[:8]}")
+    orig["edit_history"] = next_history
+    orig.pop("_tokens", None)
+
+    chat["messages"] = msgs[:idx] + [orig] + [m for m in trailing if isinstance(m, dict)]
+    chat["codex_thread_id"] = ""
+    chat["pi_session_id"] = ""
+    chat["kiro_session_id"] = ""
+    _save_chat(chat, persist_index=True)
+    return jsonify({"ok": True, "forked": False, "chat": chat})
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/messages/<msg_id>/versions/<version_id>", methods=["DELETE"])
+def api_chat_delete_message_version(project: str, chat_id: str, msg_id: str, version_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    chat = _load_chat(proj["name"], chat_id)
+    if not chat:
+        return jsonify({"error": "Chat not found"}), 404
+    target = next((m for m in (chat.get("messages") or []) if str(m.get("id") or "") == msg_id), None)
+    if not target:
+        return jsonify({"error": "Message not found"}), 404
+    history = list(target.get("edit_history") or [])
+    filtered = [s for s in history if str(s.get("id") or "") != version_id]
+    if len(filtered) == len(history):
+        return jsonify({"error": "Version not found"}), 404
+    if filtered:
+        target["edit_history"] = filtered
+    else:
+        target.pop("edit_history", None)
+    _save_chat(chat, persist_index=True)
+    return jsonify({"ok": True, "chat": chat})
+
+
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>", methods=["GET", "PATCH", "DELETE"])
 def api_chat_thread_detail(project: str, chat_id: str):
     proj = _find_project(project)
@@ -6122,7 +6274,11 @@ def api_chat_thread_detail(project: str, chat_id: str):
             em_text = str(em.get("content") or "")
             for m in (chat.get("messages") or []):
                 if m.get("id") == em_id:
-                    m["content"] = em_text
+                    prev_content = str(m.get("content") or "")
+                    prev_atts = m.get("attachments") or []
+                    prev_skills = m.get("skills") or []
+                    prev_segs = m.get("segments") or []
+                    new_atts = prev_atts
                     if "attachments" in em and isinstance(em["attachments"], list):
                         saved_atts = []
                         for att in em["attachments"]:
@@ -6135,12 +6291,31 @@ def api_chat_thread_detail(project: str, chat_id: str):
                                 saved_atts.append(_normalize_element_descriptor(att))
                             elif atype in ("text", "thread"):
                                 saved_atts.append(att)
-                        m["attachments"] = saved_atts
+                        new_atts = saved_atts
+                    new_skills = [str(s) for s in em["skills"] if isinstance(s, str)] if ("skills" in em and isinstance(em["skills"], list)) else prev_skills
+                    new_segs = (
+                        [s for s in em["segments"] if isinstance(s, dict)]
+                        if ("segments" in em and isinstance(em["segments"], list) and em["segments"])
+                        else ([] if "segments" in em else prev_segs)
+                    )
+                    changed = (
+                        em_text != prev_content
+                        or new_atts != prev_atts
+                        or new_skills != prev_skills
+                        or new_segs != prev_segs
+                    )
+                    if changed:
+                        prior_hist = list(m.get("edit_history") or [])
+                        snap = _build_edit_snapshot(m, [], kind="save")
+                        m["edit_history"] = (prior_hist + [snap])[-_MAX_EDIT_HISTORY:]
+                    m["content"] = em_text
+                    if "attachments" in em and isinstance(em["attachments"], list):
+                        m["attachments"] = new_atts
                     if "skills" in em and isinstance(em["skills"], list):
-                        m["skills"] = [str(s) for s in em["skills"] if isinstance(s, str)]
+                        m["skills"] = new_skills
                     if "segments" in em:
-                        if isinstance(em["segments"], list) and em["segments"]:
-                            m["segments"] = [s for s in em["segments"] if isinstance(s, dict)]
+                        if new_segs:
+                            m["segments"] = new_segs
                         else:
                             m.pop("segments", None)
                     m["edited_at"] = _now_iso()
@@ -8002,11 +8177,21 @@ def api_chat_stream():
     rewrote_history = False
     preserved_attachments: List[Dict[str, Any]] = []
     preserved_segments: List[Dict[str, Any]] = []
+    archived_edit_history: List[Dict[str, Any]] = []
     if replace_from_id:
         msgs = chat.get("messages") or []
         idx = next((i for i, m in enumerate(msgs) if m.get("id") == replace_from_id), -1)
         if idx >= 0:
             old_msg = msgs[idx]
+            prior_history = list(old_msg.get("edit_history") or [])
+            trailing_msgs = msgs[idx + 1:]
+            snap_kind = (
+                "resend"
+                if (replace_attachments or user_text != str(old_msg.get("content") or "").strip())
+                else "retry"
+            )
+            snapshot = _build_edit_snapshot(old_msg, trailing_msgs, kind=snap_kind)
+            archived_edit_history = (prior_history + [snapshot])[-_MAX_EDIT_HISTORY:]
             if old_msg.get("role") == "user" and not replace_attachments and not attachments_in:
                 preserved_attachments = [a for a in (old_msg.get("attachments") or []) if isinstance(a, dict)]
                 if not segments_in and isinstance(old_msg.get("segments"), list):
@@ -8207,6 +8392,8 @@ def api_chat_stream():
     }
     if user_segments:
         user_msg["segments"] = user_segments
+    if archived_edit_history:
+        user_msg["edit_history"] = archived_edit_history
     chat["messages"].append(user_msg)
     if chat.get("title") in ("", "New chat") and user_text:
         chat["title"] = _extract_auto_title(user_text)
