@@ -1901,6 +1901,7 @@ body.tui-chat-open #terminal-wrapper {
     border-color: rgba(167, 139, 250, 0.55);
     background: rgba(15, 23, 42, 0.95);
 }
+#tchat-agent-provider-btn-content,
 #tchat-agent-model-btn-content {
     display: inline-flex;
     align-items: center;

@@ -611,14 +611,20 @@
                 <div class="tchat-agent-picker-grid">
                     <div class="tchat-agent-field">
                         <span class="tchat-agent-field-label">Provider</span>
-                        <div class="tchat-agent-pills" id="tchat-agent-provider-pills"></div>
+                        <div class="tchat-agent-model-wrap" id="tchat-agent-provider-wrap">
+                            <button type="button" class="tchat-agent-model-trigger" id="tchat-agent-provider-btn" aria-haspopup="listbox" aria-expanded="false">
+                                <span id="tchat-agent-provider-btn-content">Select provider</span>
+                                <span class="tchat-agent-chevron" aria-hidden="true">▾</span>
+                            </button>
+                            <div class="tchat-agent-model-menu" id="tchat-agent-provider-menu" role="listbox" hidden></div>
+                        </div>
                     </div>
                     <div class="tchat-agent-field">
                         <span class="tchat-agent-field-label">Model</span>
                         <div class="tchat-agent-model-wrap" id="tchat-agent-model-wrap">
                             <input type="hidden" id="tchat-agent-model" value="" />
                             <button type="button" class="tchat-agent-model-trigger" id="tchat-agent-model-btn" aria-haspopup="listbox" aria-expanded="false">
-                                <span id="tchat-agent-model-btn-content">Keep current model</span>
+                                <span id="tchat-agent-model-btn-content">Select model</span>
                                 <span class="tchat-agent-chevron" aria-hidden="true">▾</span>
                             </button>
                             <div class="tchat-agent-model-menu" id="tchat-agent-model-menu" role="listbox" hidden></div>

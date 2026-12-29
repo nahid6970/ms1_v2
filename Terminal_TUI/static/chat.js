@@ -6966,6 +6966,13 @@
         });
     }
 
+    function _closeAgentProviderMenu() {
+        const menu = $('tchat-agent-provider-menu');
+        const btn = $('tchat-agent-provider-btn');
+        if (menu) menu.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     function _closeAgentModelMenu() {
         const menu = $('tchat-agent-model-menu');
         const btn = $('tchat-agent-model-btn');
@@ -6973,12 +6980,23 @@
         if (btn) btn.setAttribute('aria-expanded', 'false');
     }
 
+    function _updateAgentProviderTrigger() {
+        const content = $('tchat-agent-provider-btn-content');
+        if (!content) return;
+        if (!_agentPickerProvider) {
+            content.innerHTML = `<span class="tchat-agent-model-placeholder">Select provider</span>`;
+            return;
+        }
+        const icon = typeof providerIconHtml === 'function' ? providerIconHtml(_agentPickerProvider) : (PROVIDER_ICONS[_agentPickerProvider] || '');
+        content.innerHTML = `<span class="tchat-agent-prov-icon">${icon}</span><span class="tchat-agent-model-name">${escHtml(providerBadgeText(_agentPickerProvider))}</span>`;
+    }
+
     function _updateAgentModelTrigger() {
         const modelId = ($('tchat-agent-model')?.value || '').trim();
         const content = $('tchat-agent-model-btn-content');
         if (!content) return;
         if (!modelId) {
-            content.innerHTML = `<span class="tchat-agent-model-placeholder">Keep current model</span>`;
+            content.innerHTML = `<span class="tchat-agent-model-placeholder">Select model</span>`;
             return;
         }
         const prov = providerForModelId(modelId);
@@ -6987,28 +7005,36 @@
     }
 
     function _renderAgentProviderPills() {
-        const wrap = $('tchat-agent-provider-pills');
-        if (!wrap) return;
+        const menu = $('tchat-agent-provider-menu');
+        if (!menu) return;
         const providers = _availableAgentProviders();
-        const anyBtn = `<button type="button" class="tchat-agent-pill${!_agentPickerProvider ? ' is-active' : ''}" data-agent-prov="">Any</button>`;
-        const provBtns = providers.map(p => {
+        menu.innerHTML = providers.map(p => {
             const icon = typeof providerIconHtml === 'function' ? providerIconHtml(p) : (PROVIDER_ICONS[p] || '');
             const active = _agentPickerProvider === p ? ' is-active' : '';
-            return `<button type="button" class="tchat-agent-pill${active}" data-agent-prov="${escHtml(p)}" title="${escHtml(providerBadgeText(p))}"><span class="tchat-agent-prov-icon">${icon}</span><span>${escHtml(providerBadgeText(p))}</span></button>`;
+            const count = (state.models || []).filter(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === p).length;
+            return `<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-prov="${escHtml(p)}">
+                <span class="tchat-agent-prov-icon">${icon}</span>
+                <span class="tchat-agent-model-opt-label">${escHtml(providerBadgeText(p))}</span>
+                <span class="tchat-agent-model-opt-prov">${count}</span>
+            </button>`;
         }).join('');
-        wrap.innerHTML = anyBtn + provBtns;
-        wrap.querySelectorAll('[data-agent-prov]').forEach(btn => {
+        menu.querySelectorAll('[data-agent-prov]').forEach(btn => {
             btn.onclick = () => {
-                _agentPickerProvider = btn.dataset.agentProv || '';
+                const prov = btn.dataset.agentProv || '';
+                _agentPickerProvider = prov;
+                const provModels = (state.models || []).filter(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === prov);
                 const curModel = ($('tchat-agent-model')?.value || '').trim();
-                if (_agentPickerProvider && curModel && providerForModelId(curModel) !== _agentPickerProvider) {
-                    if ($('tchat-agent-model')) $('tchat-agent-model').value = '';
+                if (!curModel || providerForModelId(curModel) !== prov) {
+                    if ($('tchat-agent-model')) $('tchat-agent-model').value = provModels[0]?.id || '';
                 }
+                _updateAgentProviderTrigger();
                 _renderAgentProviderPills();
                 _renderAgentModelMenu();
                 _updateAgentModelTrigger();
+                _closeAgentProviderMenu();
             };
         });
+        _updateAgentProviderTrigger();
     }
 
     function _renderAgentModelMenu() {
@@ -7020,22 +7046,19 @@
             if (!_agentPickerProvider) return true;
             return String(m.provider || providerForModelId(m.id)).toLowerCase() === _agentPickerProvider;
         });
-        const items = [
-            `<button type="button" class="tchat-agent-model-opt${!currentVal ? ' is-active' : ''}" role="option" data-agent-model-val="">
-                <span class="tchat-agent-model-placeholder">Keep current model</span>
-            </button>`,
-        ];
-        for (const m of pool) {
+        if (!pool.length) {
+            menu.innerHTML = `<div style="padding:8px 10px;font-size:0.74rem;color:var(--text-muted);">No models available for this provider.</div>`;
+            return;
+        }
+        menu.innerHTML = pool.map(m => {
             const prov = String(m.provider || providerForModelId(m.id)).toLowerCase();
             const icon = typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '');
             const active = m.id === currentVal ? ' is-active' : '';
-            items.push(`<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-model-val="${escHtml(m.id)}">
+            return `<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-model-val="${escHtml(m.id)}">
                 <span class="tchat-agent-prov-icon">${icon}</span>
                 <span class="tchat-agent-model-opt-label">${escHtml(m.label || m.name || m.id)}</span>
-                <span class="tchat-agent-model-opt-prov">${escHtml(providerBadgeText(prov))}</span>
-            </button>`);
-        }
-        menu.innerHTML = items.join('');
+            </button>`;
+        }).join('');
         menu.querySelectorAll('[data-agent-model-val]').forEach(opt => {
             opt.onclick = () => {
                 const val = opt.dataset.agentModelVal || '';
@@ -7051,12 +7074,24 @@
     }
 
     function populateAgentModelSelect(selectedModel = '') {
-        const clean = String(selectedModel || '').trim();
+        let clean = String(selectedModel || '').trim();
+        if (!clean) {
+            const activeM = state.activeChat?.model || state.selectedModel || '';
+            const providers = _availableAgentProviders();
+            if (activeM && (state.models || []).some(m => m && m.id === activeM)) {
+                clean = activeM;
+            } else if (providers.length) {
+                const firstProv = providers[0];
+                const firstM = (state.models || []).find(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === firstProv);
+                clean = firstM?.id || '';
+            }
+        }
         if ($('tchat-agent-model')) $('tchat-agent-model').value = clean;
-        _agentPickerProvider = clean ? providerForModelId(clean) : '';
+        _agentPickerProvider = clean ? providerForModelId(clean) : (_availableAgentProviders()[0] || '');
         _renderAgentProviderPills();
         _renderAgentModelMenu();
         _updateAgentModelTrigger();
+        _closeAgentProviderMenu();
         _closeAgentModelMenu();
     }
 
@@ -8994,13 +9029,27 @@
         $('tchat-agent-reset-btn')?.addEventListener('click', resetAgentForm);
         $('tchat-agents-modal')?.addEventListener('click', (e) => {
             if (e.target.id === 'tchat-agents-modal') closeAgentsModal();
-            else if (!e.target.closest?.('#tchat-agent-model-wrap')) _closeAgentModelMenu();
+            else {
+                if (!e.target.closest?.('#tchat-agent-provider-wrap')) _closeAgentProviderMenu();
+                if (!e.target.closest?.('#tchat-agent-model-wrap')) _closeAgentModelMenu();
+            }
+        });
+        $('tchat-agent-provider-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const menu = $('tchat-agent-provider-menu');
+            const btn = $('tchat-agent-provider-btn');
+            if (!menu || !btn) return;
+            _closeAgentModelMenu();
+            const opening = menu.hidden;
+            menu.hidden = !opening;
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
         });
         $('tchat-agent-model-btn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             const menu = $('tchat-agent-model-menu');
             const btn = $('tchat-agent-model-btn');
             if (!menu || !btn) return;
+            _closeAgentProviderMenu();
             const opening = menu.hidden;
             menu.hidden = !opening;
             btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
