@@ -1,7 +1,7 @@
 # Feature Specifications
 
 ## Workspace Todo & Markdown Notes
-Each workspace has a shared checklist and Markdown notes stored in `Project_data/<workspace>/todo.json`. The sidebar Todo panel supports adding, completing, deleting, reordering, and sectioning tasks, editing notes, importing Markdown checklists, and copying the rendered list as Markdown. A badge shows pending task count (or a note indicator when no tasks remain). Existing browser-local scratchpad notes are migrated into the workspace file when opened.
+Each workspace has a shared checklist and Markdown notes stored in `Project_data/<workspace>/todo.json`. The sidebar Todo panel supports adding, completing, deleting, reordering, and sectioning tasks, editing notes, importing Markdown checklists, and copying the rendered list as Markdown. While adding a task, section chips select General or an existing section; **+ Section** opens an inline field to create and select a new section. A badge shows pending task count (or a note indicator when no tasks remain). Existing browser-local scratchpad notes are migrated into the workspace file when opened.
 
 Agents can read and update the same workspace todo through the `tui_todo.py` CLI or `/api/todo/<project>` routes. Supported CLI operations include list/Markdown output, add, done/undone, remove, clear completed, notes set/append, Markdown import, and agent-readable summaries. Chat agent system instructions include the current workspace todo summary.
 

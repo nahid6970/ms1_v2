@@ -4,7 +4,7 @@
 - [INACTIVE] — This rule is disabled. The AI agent MUST ignore it completely as if it doesn't exist.
 - To enable or disable a rule, change its tag between [ACTIVE] and [INACTIVE].
 
-# Notification Rules [ACTIVE]
+# Notification Rules [INACTIVE]
 - When you have completely finished helping the user, run `python C:\@delta\ms1\asset\Prompting\update_notification.py` EXACTLY ONCE as your final action.
 - This triggers a desktop notification popup via the daemon running in the background.
 - Do this for both complex tasks and simple conversations (hi, hello, thanks, etc.)

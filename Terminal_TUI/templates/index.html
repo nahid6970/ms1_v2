@@ -6472,9 +6472,13 @@ kiro-cli whoami --format json</code></pre>
                     <button type="submit" style="padding: 0 12px; border-radius: 7px; border: 1px solid rgba(59,130,246,0.45); background: rgba(59,130,246,0.18); color: #93c5fd; font-size: 0.78rem; font-weight: 600; cursor: pointer;">Add</button>
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px;">
-                    <input id="todo-new-section" type="text" placeholder="Section (optional, e.g. Features)" list="todo-section-suggestions" autocomplete="off" style="flex: 1; min-width: 0; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-secondary); padding: 4px 8px; font-size: 0.71rem; outline: none;">
-                    <datalist id="todo-section-suggestions"></datalist>
-                    <button type="button" onclick="clearCompletedTodos()" title="Remove all checked items" style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.69rem; cursor: pointer; white-space: nowrap;">Clear done</button>
+                    <div id="todo-section-picker" style="position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; flex-wrap: nowrap;">
+                        <input id="todo-new-section" type="hidden" value="">
+                        <div id="todo-section-chips" style="display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; padding: 1px 0;"></div>
+                        <button type="button" id="todo-section-add-btn" onclick="toggleTodoSectionCustomInput()" title="Create a new section" style="flex-shrink: 0; padding: 3px 7px; border-radius: 999px; border: 1px dashed var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.68rem; font-weight: 600; cursor: pointer; white-space: nowrap; transition: border-color 0.15s, color 0.15s, background 0.15s;" onmouseenter="this.style.borderColor='var(--accent-color)'; this.style.color='var(--text-primary)'" onmouseleave="this.style.borderColor='var(--border-color)'; this.style.color='var(--text-secondary)'">+ Section</button>
+                        <input id="todo-new-section-custom" type="text" placeholder="Section name..." autocomplete="off" style="display: none; flex: 1; min-width: 90px; background: var(--bg-main); border: 1px solid var(--accent-color); border-radius: 999px; color: var(--text-primary); padding: 3px 9px; font-size: 0.7rem; outline: none;" onkeydown="handleTodoCustomSectionKey(event)" onblur="commitTodoCustomSection()">
+                    </div>
+                    <button type="button" onclick="clearCompletedTodos()" title="Remove all checked items" style="flex-shrink: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.69rem; cursor: pointer; white-space: nowrap;">Clear done</button>
                 </div>
             </form>
             <div id="todo-items-container" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding-right: 2px;"></div>
@@ -19710,9 +19714,87 @@ npm run build:app</pre>
             updateScratchpadBadge();
         }
 
+        let _todoSelectedSection = '';
+        let _todoCustomSections = [];
+
+        function renderTodoSectionChips(sectionsFromItems) {
+            const chipsEl = document.getElementById('todo-section-chips');
+            const hiddenInput = document.getElementById('todo-new-section');
+            if (!chipsEl) return;
+
+            const allSections = [...new Set([...(sectionsFromItems || []), ..._todoCustomSections].filter(Boolean))];
+            if (_todoSelectedSection && !allSections.includes(_todoSelectedSection)) {
+                allSections.push(_todoSelectedSection);
+            }
+            if (hiddenInput) hiddenInput.value = _todoSelectedSection;
+
+            const makeChip = (label, value, isSelected) => {
+                const bg = isSelected ? 'rgba(59,130,246,0.22)' : 'var(--bg-main)';
+                const border = isSelected ? 'rgba(59,130,246,0.6)' : 'var(--border-color)';
+                const color = isSelected ? '#93c5fd' : 'var(--text-secondary)';
+                const escapedVal = _todoEscHtml(value).replace(/'/g, '&#39;');
+                return `<button type="button" onclick="selectTodoSection('${escapedVal}')" title="${isSelected ? 'Selected section' : 'Add new todos to ' + _todoEscHtml(label)}" style="flex-shrink:0; padding:3px 9px; border-radius:999px; border:1px solid ${border}; background:${bg}; color:${color}; font-size:0.69rem; font-weight:${isSelected ? '600' : '500'}; cursor:pointer; white-space:nowrap; transition:all 0.15s;">${_todoEscHtml(label)}</button>`;
+            };
+
+            chipsEl.innerHTML =
+                makeChip('General', '', _todoSelectedSection === '') +
+                allSections.map(s => makeChip(s, s, _todoSelectedSection === s)).join('');
+        }
+
+        function selectTodoSection(section) {
+            _todoSelectedSection = (section || '').trim();
+            const hiddenInput = document.getElementById('todo-new-section');
+            if (hiddenInput) hiddenInput.value = _todoSelectedSection;
+            const sections = [...new Set((_todoState.items || []).map(it => (it.section || '').trim()).filter(Boolean))];
+            renderTodoSectionChips(sections);
+            document.getElementById('todo-new-input')?.focus();
+        }
+
+        function toggleTodoSectionCustomInput() {
+            const customInput = document.getElementById('todo-new-section-custom');
+            const chipsEl = document.getElementById('todo-section-chips');
+            const addBtn = document.getElementById('todo-section-add-btn');
+            if (!customInput) return;
+            const opening = customInput.style.display === 'none';
+            customInput.style.display = opening ? 'block' : 'none';
+            if (chipsEl) chipsEl.style.display = opening ? 'none' : 'flex';
+            if (addBtn) addBtn.style.display = opening ? 'none' : 'inline-flex';
+            if (opening) {
+                customInput.value = '';
+                customInput.focus();
+            }
+        }
+
+        function commitTodoCustomSection() {
+            const customInput = document.getElementById('todo-new-section-custom');
+            const chipsEl = document.getElementById('todo-section-chips');
+            const addBtn = document.getElementById('todo-section-add-btn');
+            if (!customInput || customInput.style.display === 'none') return;
+            const val = customInput.value.trim();
+            customInput.style.display = 'none';
+            if (chipsEl) chipsEl.style.display = 'flex';
+            if (addBtn) addBtn.style.display = 'inline-flex';
+            if (val) {
+                if (!_todoCustomSections.includes(val)) _todoCustomSections.push(val);
+                selectTodoSection(val);
+            }
+        }
+
+        function handleTodoCustomSectionKey(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                commitTodoCustomSection();
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                const customInput = document.getElementById('todo-new-section-custom');
+                if (customInput) customInput.value = '';
+                commitTodoCustomSection();
+            }
+        }
+
         function renderTodoItems() {
             const container = document.getElementById('todo-items-container');
-            const suggestions = document.getElementById('todo-section-suggestions');
             const countsPill = document.getElementById('todo-counts-pill');
             if (!container) return;
 
@@ -19721,11 +19803,9 @@ npm run build:app</pre>
             const done = items.filter(it => it.done).length;
             if (countsPill) countsPill.textContent = `${done}/${total}`;
 
-            // Update section autocomplete
+            // Update section chips
             const sections = [...new Set(items.map(it => (it.section || '').trim()).filter(Boolean))];
-            if (suggestions) {
-                suggestions.innerHTML = sections.map(s => `<option value="${_todoEscHtml(s)}"></option>`).join('');
-            }
+            renderTodoSectionChips(sections);
 
             if (!activeProject) {
                 container.innerHTML = '<div style="color:var(--text-secondary);font-size:0.78rem;text-align:center;padding:24px 10px;">Select a workspace to view its todo list.</div>';
