@@ -6924,10 +6924,14 @@
     // ── Custom Reusable Agents (/agent modal & invocation) ───────────────────
     let _agentPickerProvider = '';
 
+    function _agentModelVal(m) {
+        return String((m && (m.val || m.id)) || '').trim();
+    }
+
     function _shortModelLabel(modelId) {
         const s = String(modelId || '');
         if (!s) return '';
-        const found = (state.models || []).find(m => m && m.id === s);
+        const found = _getAllAgentModels().find(m => _agentModelVal(m) === s);
         if (found && (found.label || found.name)) return found.label || found.name;
         return s.includes(':') ? s.split(':').slice(1).join(':') : s;
     }
@@ -6935,15 +6939,35 @@
     function _availableAgentProviders() {
         const seen = new Set();
         const order = [];
-        for (const m of (state.models || [])) {
-            if (!m || !m.id) continue;
-            const prov = String(m.provider || providerForModelId(m.id) || 'gemini').toLowerCase();
+        for (const m of _getAllAgentModels()) {
+            const val = _agentModelVal(m);
+            if (!val) continue;
+            const prov = String(m.provider || providerForModelId(val) || 'gemini').toLowerCase();
             if (!seen.has(prov)) {
                 seen.add(prov);
                 order.push(prov);
             }
         }
         return order;
+    }
+
+    function _getAllAgentModels() {
+        if (Array.isArray(state.models) && state.models.length) return state.models;
+        const fallback = [];
+        for (const [prov, arr] of [
+            ['gemini', state.geminiModels],
+            ['codex', state.codexModels],
+            ['pi', state.piModels],
+            ['kiro', state.kiroModels],
+            ['ollama', state.ollamaModels],
+            ['live', state.liveModels],
+        ]) {
+            if (!Array.isArray(arr)) continue;
+            for (const m of arr) {
+                if (m && (m.val || m.id)) fallback.push({ ...m, provider: m.provider || prov });
+            }
+        }
+        return fallback;
     }
 
     function _setAgentEffortPill(val) {
@@ -7013,10 +7037,14 @@
             _updateAgentProviderTrigger();
             return;
         }
+        const allModels = _getAllAgentModels();
         menu.innerHTML = providers.map(p => {
             const icon = typeof providerIconHtml === 'function' ? providerIconHtml(p) : (PROVIDER_ICONS[p] || '');
             const active = _agentPickerProvider === p ? ' is-active' : '';
-            const count = (state.models || []).filter(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === p).length;
+            const count = allModels.filter(m => {
+                const v = _agentModelVal(m);
+                return v && String(m.provider || providerForModelId(v)).toLowerCase() === p;
+            }).length;
             return `<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-prov="${escHtml(p)}">
                 <span class="tchat-agent-prov-icon">${icon}</span>
                 <span class="tchat-agent-model-opt-label">${escHtml(providerBadgeText(p))}</span>
@@ -7027,12 +7055,15 @@
             btn.onclick = () => {
                 const prov = btn.dataset.agentProv || '';
                 _agentPickerProvider = prov;
-                const provModels = (state.models || []).filter(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === prov);
+                const provModels = _getAllAgentModels().filter(m => {
+                    const v = _agentModelVal(m);
+                    return v && String(m.provider || providerForModelId(v)).toLowerCase() === prov;
+                });
                 const curModel = ($('tchat-agent-model')?.value || '').trim();
-                const curObj = curModel ? (state.models || []).find(m => m && m.id === curModel) : null;
+                const curObj = curModel ? _getAllAgentModels().find(m => _agentModelVal(m) === curModel) : null;
                 const curProv = curObj ? String(curObj.provider || providerForModelId(curModel)).toLowerCase() : providerForModelId(curModel);
                 if (!curModel || curProv !== prov) {
-                    if ($('tchat-agent-model')) $('tchat-agent-model').value = provModels[0]?.id || '';
+                    if ($('tchat-agent-model')) $('tchat-agent-model').value = _agentModelVal(provModels[0]);
                 }
                 _updateAgentProviderTrigger();
                 _renderAgentProviderPills();
@@ -7048,22 +7079,24 @@
         const menu = $('tchat-agent-model-menu');
         if (!menu) return;
         const currentVal = ($('tchat-agent-model')?.value || '').trim();
-        const pool = (state.models || []).filter(m => {
-            if (!m || !m.id) return false;
+        const pool = _getAllAgentModels().filter(m => {
+            const v = _agentModelVal(m);
+            if (!v) return false;
             if (!_agentPickerProvider) return true;
-            return String(m.provider || providerForModelId(m.id)).toLowerCase() === _agentPickerProvider;
+            return String(m.provider || providerForModelId(v)).toLowerCase() === _agentPickerProvider;
         });
         if (!pool.length) {
             menu.innerHTML = `<div style="padding:8px 10px;font-size:0.74rem;color:var(--text-muted);">No models available for this provider.</div>`;
             return;
         }
         menu.innerHTML = pool.map(m => {
-            const prov = String(m.provider || providerForModelId(m.id)).toLowerCase();
+            const val = _agentModelVal(m);
+            const prov = String(m.provider || providerForModelId(val)).toLowerCase();
             const icon = typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '');
-            const active = m.id === currentVal ? ' is-active' : '';
-            return `<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-model-val="${escHtml(m.id)}">
+            const active = val === currentVal ? ' is-active' : '';
+            return `<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-model-val="${escHtml(val)}">
                 <span class="tchat-agent-prov-icon">${icon}</span>
-                <span class="tchat-agent-model-opt-label">${escHtml(m.label || m.name || m.id)}</span>
+                <span class="tchat-agent-model-opt-label">${escHtml(m.label || m.name || val)}</span>
             </button>`;
         }).join('');
         menu.querySelectorAll('[data-agent-model-val]').forEach(opt => {
@@ -7071,7 +7104,7 @@
                 const val = opt.dataset.agentModelVal || '';
                 if ($('tchat-agent-model')) $('tchat-agent-model').value = val;
                 if (val) {
-                    const found = (state.models || []).find(m => m && m.id === val);
+                    const found = _getAllAgentModels().find(m => _agentModelVal(m) === val);
                     _agentPickerProvider = String(found?.provider || providerForModelId(val)).toLowerCase();
                     _renderAgentProviderPills();
                 }
@@ -7083,18 +7116,22 @@
 
     function populateAgentModelSelect(selectedModel = '') {
         let clean = String(selectedModel || '').trim();
+        const allModels = _getAllAgentModels();
         if (!clean) {
             const activeM = state.activeChat?.model || state.selectedModel || '';
             const providers = _availableAgentProviders();
-            if (activeM && (state.models || []).some(m => m && m.id === activeM)) {
+            if (activeM && allModels.some(m => _agentModelVal(m) === activeM)) {
                 clean = activeM;
             } else if (providers.length) {
                 const firstProv = providers[0];
-                const firstM = (state.models || []).find(m => m && m.id && String(m.provider || providerForModelId(m.id)).toLowerCase() === firstProv);
-                clean = firstM?.id || '';
+                const firstM = allModels.find(m => {
+                    const v = _agentModelVal(m);
+                    return v && String(m.provider || providerForModelId(v)).toLowerCase() === firstProv;
+                });
+                clean = _agentModelVal(firstM);
             }
         }
-        const matched = clean ? (state.models || []).find(m => m && m.id === clean) : null;
+        const matched = clean ? allModels.find(m => _agentModelVal(m) === clean) : null;
         if ($('tchat-agent-model')) $('tchat-agent-model').value = clean;
         _agentPickerProvider = clean
             ? String(matched?.provider || providerForModelId(clean)).toLowerCase()
@@ -7239,7 +7276,7 @@
         modal.classList.add('show');
         await Promise.all([
             loadCustomAgents(),
-            (!state.models?.length ? loadModels(false) : Promise.resolve()),
+            (!_getAllAgentModels().length ? loadModels(false) : Promise.resolve()),
         ]);
         resetAgentForm();
         renderAgentsModalList();
@@ -9191,23 +9228,29 @@
                 closeConversationSwitcher();
             }
         });
-        $('tchat-agent-provider-btn')?.addEventListener('click', (e) => {
+        $('tchat-agent-provider-btn')?.addEventListener('click', async (e) => {
             e.stopPropagation();
             const menu = $('tchat-agent-provider-menu');
             const btn = $('tchat-agent-provider-btn');
             if (!menu || !btn) return;
             _closeAgentModelMenu();
+            if (!_availableAgentProviders().length) {
+                await loadModels(false);
+            }
             _renderAgentProviderPills();
             const opening = menu.hidden;
             menu.hidden = !opening;
             btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
         });
-        $('tchat-agent-model-btn')?.addEventListener('click', (e) => {
+        $('tchat-agent-model-btn')?.addEventListener('click', async (e) => {
             e.stopPropagation();
             const menu = $('tchat-agent-model-menu');
             const btn = $('tchat-agent-model-btn');
             if (!menu || !btn) return;
             _closeAgentProviderMenu();
+            if (!_getAllAgentModels().length) {
+                await loadModels(false);
+            }
             _renderAgentModelMenu();
             const opening = menu.hidden;
             menu.hidden = !opening;
