@@ -1,5 +1,14 @@
 # Recent Development Log
 
+## [2026-12-29] - Improve Scratchpad Markdown Preview
+- Improved Markdown rendering in the floating scratchpad, including formatted code blocks, tables, lists, links, and inline code.
+- Added preview styling and safer handling for rendered links and code content.
+
+## [2026-12-29] - Multi-Select Todo Tasks and Refine Controls
+- Workspace Todo now supports selecting multiple items for agent chat, persists selections per workspace, and preserves existing single-item selections when migrating storage.
+- Todo sections use consistent colors, and selection/delete controls use a compact hover or keyboard-focus reveal.
+- Refined the other-thread changes handoff indicator styling in chat.
+
 ## [2026-12-29] - Review Changes from Other Chat Threads
 - Added a chat composer indicator for files changed in other or forked threads, plus `/sync` and `/changes` commands to review them.
 - The review modal lists thread and file summaries, supports showing all project threads with edits, and lets users select changes to include in the next message. An Include action attaches the selected summaries to the composer.

@@ -160,6 +160,7 @@ def _empty_doc(project_name: str) -> Dict[str, Any]:
         "updated_at": _now_iso(),
         "notes": "",
         "items": [],
+        "deleted_items": [],
     }
 
 
@@ -176,12 +177,19 @@ def _load_doc_unlocked(project_name: str) -> Dict[str, Any]:
             norm = _normalize_item(raw_item)
             if norm:
                 items.append(norm)
+        deleted_items: List[Dict[str, Any]] = []
+        for raw_item in data.get("deleted_items") or []:
+            norm = _normalize_item(raw_item)
+            if norm:
+                norm["deleted_at"] = str(raw_item.get("deleted_at") or _now_iso())
+                deleted_items.append(norm)
         return {
             "version": int(data.get("version") or 1),
             "project": str(data.get("project") or project_name),
             "updated_at": str(data.get("updated_at") or _now_iso()),
             "notes": str(data.get("notes") or ""),
             "items": items,
+            "deleted_items": deleted_items,
         }
     except Exception:
         return _empty_doc(project_name)
@@ -528,16 +536,77 @@ def api_todo_delete_item(project: str, item_id: str):
     pname = _resolve_project_name(project)
     if not pname:
         return jsonify({"error": "Project name is required."}), 400
+    permanent = str(request.args.get("permanent") or "").strip().lower() in {"1", "true", "yes"}
     with _get_lock(pname):
         doc = _load_doc_unlocked(pname)
         idx = _find_item_index(doc["items"], item_id)
         if idx is None:
             return jsonify({"error": f"Todo item not found or ambiguous: {item_id}"}), 404
         removed = doc["items"].pop(idx)
+        if not permanent:
+            removed["deleted_at"] = _now_iso()
+            doc.setdefault("deleted_items", []).append(removed)
         _save_doc_unlocked(pname, doc)
     _emit_todo_updated(pname, doc)
     payload = _response_payload(pname, doc)
     payload["removed"] = removed
+    return jsonify(payload)
+
+
+@todo_bp.route("/api/todo/<project>/deleted/<item_id>/restore", methods=["POST"])
+def api_todo_restore_deleted_item(project: str, item_id: str):
+    pname = _resolve_project_name(project)
+    if not pname:
+        return jsonify({"error": "Project name is required."}), 400
+    with _get_lock(pname):
+        doc = _load_doc_unlocked(pname)
+        deleted = doc.setdefault("deleted_items", [])
+        idx = _find_item_index(deleted, item_id)
+        if idx is None:
+            return jsonify({"error": f"Deleted todo item not found: {item_id}"}), 404
+        item = deleted.pop(idx)
+        item.pop("deleted_at", None)
+        item["updated_at"] = _now_iso()
+        doc["items"].append(item)
+        _save_doc_unlocked(pname, doc)
+    _emit_todo_updated(pname, doc)
+    payload = _response_payload(pname, doc)
+    payload["restored"] = item
+    return jsonify(payload)
+
+
+@todo_bp.route("/api/todo/<project>/deleted/<item_id>", methods=["DELETE"])
+def api_todo_permanently_delete_item(project: str, item_id: str):
+    pname = _resolve_project_name(project)
+    if not pname:
+        return jsonify({"error": "Project name is required."}), 400
+    with _get_lock(pname):
+        doc = _load_doc_unlocked(pname)
+        deleted = doc.setdefault("deleted_items", [])
+        idx = _find_item_index(deleted, item_id)
+        if idx is None:
+            return jsonify({"error": f"Deleted todo item not found: {item_id}"}), 404
+        removed = deleted.pop(idx)
+        _save_doc_unlocked(pname, doc)
+    _emit_todo_updated(pname, doc)
+    payload = _response_payload(pname, doc)
+    payload["removed"] = removed
+    return jsonify(payload)
+
+
+@todo_bp.route("/api/todo/<project>/deleted", methods=["DELETE"])
+def api_todo_empty_deleted(project: str):
+    pname = _resolve_project_name(project)
+    if not pname:
+        return jsonify({"error": "Project name is required."}), 400
+    with _get_lock(pname):
+        doc = _load_doc_unlocked(pname)
+        removed_count = len(doc.get("deleted_items") or [])
+        doc["deleted_items"] = []
+        _save_doc_unlocked(pname, doc)
+    _emit_todo_updated(pname, doc)
+    payload = _response_payload(pname, doc)
+    payload["removed"] = removed_count
     return jsonify(payload)
 
 

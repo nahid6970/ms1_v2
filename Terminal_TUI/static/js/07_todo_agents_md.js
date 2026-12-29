@@ -103,6 +103,7 @@
             _todoState = {
                 project: data.project || activeProject || '',
                 items: Array.isArray(data.items) ? data.items : [],
+                deleted_items: Array.isArray(data.deleted_items) ? data.deleted_items : [],
                 notes: typeof data.notes === 'string' ? data.notes : '',
                 path: data.path || '',
                 markdown: data.markdown || '',
@@ -126,6 +127,7 @@
         let _todoCustomSections = [];
         let _todoSelectedItemIds = [];
         let _todoSelectedProject = '';
+        let _todoTrashExpanded = true;
 
         const _TODO_SECTION_COLORS = {
             improvements: { text: '#38bdf8', bg: 'rgba(56,189,248,0.14)', border: 'rgba(56,189,248,0.35)' },
@@ -386,7 +388,8 @@
                 container.innerHTML = '<div style="color:var(--text-secondary);font-size:0.78rem;text-align:center;padding:24px 10px;">Select a workspace to view its todo list.</div>';
                 return;
             }
-            if (!items.length) {
+            const deletedItems = Array.isArray(_todoState.deleted_items) ? _todoState.deleted_items : [];
+            if (!items.length && !deletedItems.length) {
                 container.innerHTML = '<div style="color:var(--text-secondary);font-size:0.76rem;text-align:center;padding:24px 12px;line-height:1.5;">No todo items yet.<br>Add one above or ask an AI agent to add feature options to the workspace todo list.</div>';
                 return;
             }
@@ -427,6 +430,35 @@
                         </div>
                     `);
                 }
+            }
+            if (deletedItems.length) {
+                const arrow = _todoTrashExpanded ? '▾' : '▸';
+                const trashRows = _todoTrashExpanded ? deletedItems.map(it => {
+                    const safeId = _todoEscHtml(it.id);
+                    const secTag = (it.section || '').trim();
+                    const secBadge = secTag ? `<span class="todo-trash-sec">${_todoEscHtml(secTag)}</span>` : '';
+                    return `
+                        <div class="todo-trash-item" data-testid="todo-trash-item" data-todo-id="${safeId}">
+                            <div class="todo-trash-text">${_todoInlineMarkdown(it.text)}${secBadge}</div>
+                            <div class="todo-trash-item-actions">
+                                <button type="button" class="todo-restore-btn" data-testid="todo-restore-btn" onclick="restoreDeletedTodoItem('${safeId}')" title="Restore this item">Restore</button>
+                                <button type="button" class="todo-perm-del-btn" data-testid="todo-perm-del-btn" onclick="permanentlyDeleteTodoItem('${safeId}')" title="Delete permanently" aria-label="Delete permanently">×</button>
+                            </div>
+                        </div>`;
+                }).join('') : '';
+                htmlParts.push(`
+                    <div class="todo-trash-section" id="todo-trash-section">
+                        <div class="todo-trash-header">
+                            <button type="button" class="todo-trash-toggle" id="todo-trash-toggle" onclick="toggleTodoTrashSection()" aria-expanded="${_todoTrashExpanded ? 'true' : 'false'}">
+                                <span class="todo-trash-arrow">${arrow}</span>
+                                <span>Deleted</span>
+                                <span class="todo-trash-count">${deletedItems.length}</span>
+                            </button>
+                            <button type="button" class="todo-trash-empty-btn" id="todo-empty-trash-btn" onclick="emptyTodoTrash()" title="Permanently delete all items in Deleted">Delete all</button>
+                        </div>
+                        ${_todoTrashExpanded ? `<div class="todo-trash-list" id="todo-trash-list">${trashRows}</div>` : ''}
+                    </div>
+                `);
             }
             container.innerHTML = htmlParts.join('');
         }
@@ -493,6 +525,11 @@
             }
         }
 
+        function toggleTodoTrashSection() {
+            _todoTrashExpanded = !_todoTrashExpanded;
+            renderTodoItems();
+        }
+
         async function deleteTodoItem(itemId) {
             if (!activeProject) return;
             try {
@@ -500,9 +537,63 @@
                     method: 'DELETE',
                 });
                 const data = await resp.json();
-                if (resp.ok) _applyTodoDoc(data);
+                if (resp.ok) {
+                    _todoTrashExpanded = true;
+                    _applyTodoDoc(data);
+                    _setTodoStatus('Moved to Deleted', true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+                }
             } catch (err) {
                 console.error('Failed to delete todo item:', err);
+            }
+        }
+
+        async function restoreDeletedTodoItem(itemId) {
+            if (!activeProject) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/deleted/${encodeURIComponent(itemId)}/restore`, {
+                    method: 'POST',
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    _applyTodoDoc(data);
+                    _setTodoStatus('Restored item', true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+                }
+            } catch (err) {
+                console.error('Failed to restore todo item:', err);
+            }
+        }
+
+        async function permanentlyDeleteTodoItem(itemId) {
+            if (!activeProject) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/deleted/${encodeURIComponent(itemId)}`, {
+                    method: 'DELETE',
+                });
+                const data = await resp.json();
+                if (resp.ok) _applyTodoDoc(data);
+            } catch (err) {
+                console.error('Failed to permanently delete todo item:', err);
+            }
+        }
+
+        async function emptyTodoTrash() {
+            if (!activeProject) return;
+            const trashCount = (_todoState.deleted_items || []).length;
+            if (!trashCount) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/deleted`, {
+                    method: 'DELETE',
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    _applyTodoDoc(data);
+                    _setTodoStatus('Deleted permanently', true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+                }
+            } catch (err) {
+                console.error('Failed to empty todo trash:', err);
             }
         }
 
