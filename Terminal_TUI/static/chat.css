@@ -1779,6 +1779,20 @@ body.tui-chat-open #terminal-wrapper {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.tchat-agent-model {
+    font-size: 0.64rem;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    color: #bae6fd;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
 .tchat-agent-effort {
     font-size: 0.64rem;
     font-weight: 600;

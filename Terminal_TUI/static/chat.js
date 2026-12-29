@@ -6928,14 +6928,53 @@
             state.referencedAgents.push({ id: agent.id, name: agent.name, description: agent.description || '' });
         }
         renderAttachmentChips();
+        let metaChanged = false;
+        if (agent.model && typeof agent.model === 'string') {
+            if (state.activeChat) {
+                state.activeChat.model = agent.model;
+            }
+            state.selectedModel = agent.model;
+            metaChanged = true;
+        }
         if (agent.effort && ['low', 'medium', 'high', 'xhigh', 'max'].includes(agent.effort)) {
             if (state.activeChat) {
                 state.activeChat.effort = agent.effort;
             }
             state.selectedEffort = agent.effort;
-            updateComposerMeta();
+            metaChanged = true;
         }
+        if (metaChanged) updateComposerMeta();
         $('tchat-input')?.focus();
+    }
+
+    function populateAgentModelSelect(selectedModel = '') {
+        const sel = $('tchat-agent-model');
+        if (!sel) return;
+        const models = Array.isArray(state.models) ? state.models : [];
+        const groups = new Map();
+        for (const m of models) {
+            if (!m || !m.id) continue;
+            const prov = String(m.provider || providerForModelId(m.id) || 'gemini').toLowerCase();
+            if (!groups.has(prov)) groups.set(prov, []);
+            groups.get(prov).push(m);
+        }
+        const parts = ['<option value="">Model: keep current</option>'];
+        let foundSelected = !selectedModel;
+        for (const [prov, list] of groups.entries()) {
+            const label = providerBadgeText(prov);
+            const opts = list.map(m => {
+                const isSel = m.id === selectedModel;
+                if (isSel) foundSelected = true;
+                const display = m.label || m.name || m.id;
+                return `<option value="${escHtml(m.id)}"${isSel ? ' selected' : ''}>${escHtml(display)}</option>`;
+            }).join('');
+            parts.push(`<optgroup label="${escHtml(label)}">${opts}</optgroup>`);
+        }
+        if (!foundSelected && selectedModel) {
+            parts.push(`<option value="${escHtml(selectedModel)}" selected>${escHtml(selectedModel)}</option>`);
+        }
+        sel.innerHTML = parts.join('');
+        sel.value = selectedModel || '';
     }
 
     function resetAgentForm() {
@@ -6943,6 +6982,7 @@
         const nameEl = $('tchat-agent-name');
         const descEl = $('tchat-agent-desc');
         const instEl = $('tchat-agent-instructions');
+        const modelEl = $('tchat-agent-model');
         const effEl = $('tchat-agent-effort');
         const titleEl = $('tchat-agent-form-title');
         const resetBtn = $('tchat-agent-reset-btn');
@@ -6950,6 +6990,7 @@
         if (nameEl) nameEl.value = '';
         if (descEl) descEl.value = '';
         if (instEl) instEl.value = '';
+        if (modelEl) modelEl.value = '';
         if (effEl) effEl.value = '';
         if (titleEl) titleEl.textContent = 'New Agent';
         if (resetBtn) resetBtn.hidden = true;
@@ -6964,6 +7005,9 @@
             return;
         }
         listEl.innerHTML = agents.map(ag => {
+            const modelBadge = ag.model
+                ? `<span class="tchat-agent-model" title="${escHtml(ag.model)}">${escHtml(providerBadgeText(providerForModelId(ag.model)))} · ${escHtml(String(ag.model).includes(':') ? String(ag.model).split(':').slice(1).join(':') : ag.model)}</span>`
+                : '';
             const effBadge = ag.effort ? `<span class="tchat-agent-effort">${escHtml(ag.effort)}</span>` : '';
             const descHtml = ag.description ? `<div class="tchat-agent-desc">${escHtml(ag.description)}</div>` : '';
             const preview = String(ag.instructions || '').replace(/\s+/g, ' ').trim();
@@ -6972,6 +7016,7 @@
                 <div class="tchat-agent-card" data-agent-id="${escHtml(ag.id)}">
                     <div class="tchat-agent-card-head">
                         <span class="tchat-agent-name">🤖 ${escHtml(ag.name)}</span>
+                        ${modelBadge}
                         ${effBadge}
                         <div class="tchat-agent-actions">
                             <button type="button" class="tchat-agent-btn use" data-agent-use="${escHtml(ag.id)}" title="Attach this agent to your next message">Use</button>
@@ -7000,6 +7045,7 @@
                 if ($('tchat-agent-name')) $('tchat-agent-name').value = ag.name;
                 if ($('tchat-agent-desc')) $('tchat-agent-desc').value = ag.description || '';
                 if ($('tchat-agent-instructions')) $('tchat-agent-instructions').value = ag.instructions;
+                populateAgentModelSelect(ag.model || '');
                 if ($('tchat-agent-effort')) $('tchat-agent-effort').value = ag.effort || '';
                 if ($('tchat-agent-form-title')) $('tchat-agent-form-title').textContent = `Edit Agent: ${ag.name}`;
                 if ($('tchat-agent-reset-btn')) $('tchat-agent-reset-btn').hidden = false;
@@ -7028,6 +7074,8 @@
         resetAgentForm();
         modal.classList.add('show');
         await loadCustomAgents();
+        if (!state.models?.length) await loadModels(false);
+        populateAgentModelSelect('');
         renderAgentsModalList();
     }
 
@@ -8835,6 +8883,7 @@
                 name: ($('tchat-agent-name')?.value || '').trim(),
                 description: ($('tchat-agent-desc')?.value || '').trim(),
                 instructions: ($('tchat-agent-instructions')?.value || '').trim(),
+                model: ($('tchat-agent-model')?.value || '').trim(),
                 effort: ($('tchat-agent-effort')?.value || '').trim(),
             };
             if (!payload.name || !payload.instructions) return;
