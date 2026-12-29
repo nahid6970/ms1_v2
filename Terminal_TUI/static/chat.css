@@ -1532,40 +1532,78 @@ body.tui-chat-open #terminal-wrapper {
     display: inline-flex;
     align-self: flex-start;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    box-sizing: border-box;
+    gap: 0;
+    min-width: 24px;
+    height: 24px;
     max-width: 100%;
-    padding: 3px 4px 3px 9px;
+    padding: 0 7px;
     margin: 0 0 -2px 0;
     border-radius: 999px;
     background: rgba(245, 158, 11, 0.08);
-    border: 1px solid rgba(245, 158, 11, 0.28);
+    border: 1.5px solid rgba(245, 158, 11, 0.38);
     color: #fcd34d;
     font-size: 0.7rem;
     line-height: 1.2;
+    cursor: pointer;
+    transition: padding 0.2s ease, gap 0.2s ease, min-width 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 #tchat-other-changes-bar[hidden] { display: none !important; }
+#tchat-other-changes-bar:hover,
+#tchat-other-changes-bar:focus-within {
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0 4px 0 9px;
+    background: rgba(245, 158, 11, 0.11);
+    border-color: rgba(245, 158, 11, 0.5);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
 #tchat-other-changes-dot {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: #fbbf24;
     flex: 0 0 auto;
-    box-shadow: 0 0 5px rgba(251, 191, 36, 0.55);
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
 }
 #tchat-other-changes-summary {
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 0;
+    opacity: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     letter-spacing: 0.01em;
+    pointer-events: none;
+    transition: max-width 0.24s ease, opacity 0.18s ease;
 }
 #tchat-other-changes-actions {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    margin-left: 2px;
+    margin-left: 0;
     flex: 0 0 auto;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: max-width 0.24s ease, opacity 0.18s ease, margin-left 0.2s ease;
+}
+#tchat-other-changes-bar:hover #tchat-other-changes-summary,
+#tchat-other-changes-bar:focus-within #tchat-other-changes-summary {
+    max-width: 340px;
+    opacity: 1;
+    pointer-events: auto;
+}
+#tchat-other-changes-bar:hover #tchat-other-changes-actions,
+#tchat-other-changes-bar:focus-within #tchat-other-changes-actions {
+    max-width: 180px;
+    opacity: 1;
+    margin-left: 2px;
+    pointer-events: auto;
 }
 #tchat-other-changes-review-btn,
 #tchat-other-changes-attach-btn,
