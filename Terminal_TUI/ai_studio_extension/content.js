@@ -983,7 +983,8 @@
       CM_END,
       '```',
       '',
-      'Always wrap your entire response in a single markdown code block.',
+      `Put ALL \`${CM_FILE}\` / \`${CM_MODE}\` / \`${CM_END}\` patch blocks together inside a single markdown code block.`,
+      `Outside the code block (after it), include a brief, helpful summary of what changed and anything the user should know (important caveats, edge cases, restart/refresh steps, or follow-up actions). Never start a prose line outside the code block with \`${CM_FILE}\`.`,
     ].join('\n');
   }
 

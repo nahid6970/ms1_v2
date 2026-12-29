@@ -3119,11 +3119,15 @@
         const positionPopover = () => {
             if (!orchPopoverEl) return;
             const rect = anchorEl.getBoundingClientRect();
-            const popW = orchPopoverEl.offsetWidth || 376;
-            const popH = orchPopoverEl.offsetHeight || 380;
-            let left = rect.right - popW;
-            if (left < 10) left = 10;
+            const refEl = anchorEl.closest('.tchat-composer') || anchorEl.closest('.tchat-main');
+            const refRect = refEl ? refEl.getBoundingClientRect() : null;
+            const popW = orchPopoverEl.offsetWidth || 620;
+            const popH = orchPopoverEl.offsetHeight || 340;
+            let left = refRect
+                ? (refRect.left + (refRect.width - popW) / 2)
+                : ((window.innerWidth - popW) / 2);
             if (left + popW > window.innerWidth - 10) left = window.innerWidth - popW - 10;
+            if (left < 10) left = 10;
             let top = rect.top - popH - 8;
             if (top < 10) top = Math.min(window.innerHeight - popH - 10, rect.bottom + 8);
             orchPopoverEl.style.left = `${Math.round(left)}px`;

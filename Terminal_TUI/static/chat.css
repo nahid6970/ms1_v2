@@ -3150,7 +3150,7 @@ body.tui-chat-open #terminal-wrapper {
 /* Orchestrate right-click settings popover */
 .tchat-orch-popover {
     position: fixed;
-    width: 424px;
+    width: 620px;
     max-width: calc(100vw - 20px);
     background: linear-gradient(180deg, #131823 0%, #0f131c 100%);
     border: 1px solid #283244;
@@ -3323,7 +3323,7 @@ body.tui-chat-open #terminal-wrapper {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    max-width: 145px;
+    max-width: 185px;
     padding: 2px 7px;
     border-radius: 6px;
     background: rgba(9, 13, 21, 0.72);
@@ -3586,7 +3586,7 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-orch-auto-agents-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     padding: 5px 6px 2px;
     margin-top: 2px;
@@ -3597,16 +3597,21 @@ body.tui-chat-open #terminal-wrapper {
     line-height: 1.3;
 }
 .tchat-orch-auto-agents-row input {
-    margin-top: 2px;
+    margin: 0;
     accent-color: #10b981;
     cursor: pointer;
     flex-shrink: 0;
 }
 .tchat-orch-auto-agents-row small {
-    display: block;
+    display: inline;
     color: #64748b;
     font-size: 0.61rem;
-    margin-top: 1px;
+    margin-left: 5px;
+    margin-top: 0;
+}
+.tchat-orch-auto-agents-row small::before {
+    content: "— ";
+    color: #475569;
 }
 
 /* Custom floating dropdown menu for Orchestration Agent & Model pickers */
@@ -3755,24 +3760,30 @@ body.tui-chat-open #terminal-wrapper {
 }
 .tchat-orch-check {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
-    margin: 4px 0;
+    margin: 3px 0;
     cursor: pointer;
     color: #cbd5e1;
     font-size: 0.71rem;
     line-height: 1.35;
 }
 .tchat-orch-check input {
-    margin-top: 2px;
+    margin: 0;
     accent-color: #10b981;
     cursor: pointer;
+    flex-shrink: 0;
 }
 .tchat-orch-check small {
-    display: block;
+    display: inline;
     color: #64748b;
     font-size: 0.63rem;
-    margin-top: 1px;
+    margin-left: 5px;
+    margin-top: 0;
+}
+.tchat-orch-check small::before {
+    content: "— ";
+    color: #475569;
 }
 .tchat-orch-foot {
     margin-top: 9px;
