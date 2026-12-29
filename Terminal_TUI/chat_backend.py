@@ -1934,6 +1934,7 @@ def _run_live_turn(
     checkpoint: Callable[..., None],
     status_event: Callable[[str], str],
     on_before_mutating_tool: Optional[Callable[[], None]] = None,
+    text_only: bool = False,
 ) -> Generator[str, None, None]:
     """Stream one turn from a Gemini Live model via the local Live bridge with shared tool calls."""
     _ensure_live_bridge_running()
@@ -1967,6 +1968,11 @@ def _run_live_turn(
     thinking_map = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH", "max": "HIGH"}
     thinking_level = thinking_map.get((effort or "").lower(), "")
 
+    text_only_rule = (
+        "\n- TEXT-ONLY MODE IS ENABLED: Do NOT speak conversationally or narrate aloud. Output only concise, structured text/data/tables/code."
+        if text_only
+        else ""
+    )
     live_sys_inst = "\n\n".join([
         sys_inst,
         (
@@ -1975,7 +1981,9 @@ def _run_live_turn(
             "- For code discovery, prefer search_file and list_directory. Use read_file_lines for relevant sections; read_file only when the full file is needed.\n"
             "- For current or time-sensitive web questions, call search_tavily first when available, then cite the URLs returned by the tool.\n"
             "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified.\n"
+            "- Whenever writing Markdown tables, ALWAYS put a pipe `|` between every separator cell on the second row matching the header column count (e.g. `| :--- | :--- |`, never `| :--- --- |`).\n"
             "- Whenever writing mathematics, equations, expressions, variables, or numeric sequences, format them in LaTeX/KaTeX ($...$ for inline, $$...$$ for display equations) rather than spelling them out in words."
+            + text_only_rule
         ),
     ]).strip()
 
@@ -7882,6 +7890,7 @@ def api_chat_stream():
     orchestrate_skip_scout = bool(data.get("orchestrate_skip_scout", False))
     orchestrate_attach_browser_errors_req = data.get("orchestrate_attach_browser_errors")
     browser_pane_open = bool(data.get("browser_pane_open", False))
+    live_text_only = bool(data.get("live_text_only", False))
 
     proj = _find_project(proj_name)
     if not proj:
@@ -9052,6 +9061,7 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     on_before_mutating_tool=ensure_turn_baseline,
+                    text_only=live_text_only,
                 )
             else:
                 sys_inst = _build_system_instruction(proj, chat, skill_blocks)

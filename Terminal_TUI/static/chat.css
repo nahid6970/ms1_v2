@@ -6845,6 +6845,11 @@ button.tchat-thread-running-icon.error:hover {
     background: rgba(16, 185, 129, 0.16);
     color: #6ee7b7;
 }
+.tchat-live-voice-btn.text-only {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Standalone Gemini Live Agent Pane

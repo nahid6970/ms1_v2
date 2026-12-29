@@ -35,9 +35,19 @@
         kiroModels: [],
         ollamaModels: [],
         liveModels: [],
+        liveVoiceMode: (() => {
+            try {
+                const m = localStorage.getItem('tui-chat-live-voice-mode');
+                if (m === 'mute' || m === 'speak' || m === 'text') return m;
+                return localStorage.getItem('tui-chat-live-voice') === '1' ? 'speak' : 'mute';
+            } catch (_) { return 'mute'; }
+        })(),
         liveVoiceOn: (() => {
-            try { return localStorage.getItem('tui-chat-live-voice') === '1'; }
-            catch (_) { return false; }
+            try {
+                const m = localStorage.getItem('tui-chat-live-voice-mode');
+                if (m) return m === 'speak';
+                return localStorage.getItem('tui-chat-live-voice') === '1';
+            } catch (_) { return false; }
         })(),
         ollamaLoaded: [],
         ollamaRunning: null,
@@ -290,10 +300,52 @@
         }).join('');
     }
 
+    function normalizeMarkdownTables(text) {
+        const lines = String(text || '').split('\n');
+        let inFence = false;
+        const countCells = (line) => {
+            const trimmed = line.trim();
+            if (!trimmed.includes('|')) return 0;
+            const inner = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+            return inner.split('|').length;
+        };
+        for (let i = 0; i < lines.length - 1; i++) {
+            const cur = lines[i];
+            if (/^\s*(```|~~~)/.test(cur)) {
+                inFence = !inFence;
+                continue;
+            }
+            if (inFence) continue;
+            const cols = countCells(cur);
+            if (cols < 2) continue;
+            const nextRaw = lines[i + 1];
+            const nextTrim = nextRaw.trim();
+            if (!nextTrim || !nextTrim.includes('|')) continue;
+            // Must look like a separator row (only pipes, colons, dashes, and whitespace)
+            if (!/^[|:\-\s]+$/.test(nextTrim) || !nextTrim.includes('-')) continue;
+            // Already valid GFM separator with matching column count? Leave untouched.
+            const sepCells = nextTrim.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+            const allValid = sepCells.length === cols && sepCells.every(c => /^:?-{3,}:?$/.test(c));
+            if (allValid) continue;
+            // Extract individual alignment tokens (e.g. ":---", "---:", ":---:", "---") separated by spaces or pipes
+            const tokens = nextTrim.match(/:?-{2,}:?/g) || [];
+            if (!tokens.length) continue;
+            const normCells = [];
+            for (let c = 0; c < cols; c++) {
+                const tok = tokens[c] || '---';
+                const leftColon = tok.startsWith(':') ? ':' : '';
+                const rightColon = tok.endsWith(':') ? ':' : '';
+                normCells.push(`${leftColon}---${rightColon}`);
+            }
+            lines[i + 1] = `| ${normCells.join(' | ')} |`;
+        }
+        return lines.join('\n');
+    }
+
     function renderMarkdown(text) {
         const raw = String(text || '');
         if (!raw) return '';
-        const source = normalizeMathDelimiters(raw);
+        const source = normalizeMarkdownTables(normalizeMathDelimiters(raw));
         const mathHtml = [];
         const protectedSource = source.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`)/g).map((part, partIndex) => {
             if (partIndex % 2) return part;
@@ -6188,6 +6240,7 @@
             orchestrate_skip_scout: Boolean(overrideOpts?.orchestrate_skip_scout),
             orchestrate_attach_browser_errors: Boolean(overrideOpts?.orchestrate_attach_browser_errors ?? state.orchestrateConfig?.orchestrate_attach_browser_errors),
             browser_pane_open: Boolean(br.open),
+            live_text_only: providerForModelId(model) === 'live' && state.liveVoiceMode === 'text',
         };
         if (isOverride) {
             payload.replace_from_id = overrideOpts.replaceFromId;
@@ -8402,11 +8455,23 @@
                 voiceBtn.className = 'tchat-live-voice-btn';
                 voiceBtn.hidden = true;
                 voiceBtn.addEventListener('click', () => {
-                    state.liveVoiceOn = !state.liveVoiceOn;
-                    try { localStorage.setItem('tui-chat-live-voice', state.liveVoiceOn ? '1' : '0'); } catch (_) {}
-                    if (!state.liveVoiceOn) stopLiveAudioPlayback();
+                    const order = ['mute', 'speak', 'text'];
+                    const curIdx = order.indexOf(state.liveVoiceMode);
+                    const nextMode = order[(curIdx + 1) % order.length];
+                    state.liveVoiceMode = nextMode;
+                    state.liveVoiceOn = nextMode === 'speak';
+                    try {
+                        localStorage.setItem('tui-chat-live-voice-mode', nextMode);
+                        localStorage.setItem('tui-chat-live-voice', state.liveVoiceOn ? '1' : '0');
+                    } catch (_) {}
+                    if (nextMode !== 'speak') stopLiveAudioPlayback();
                     syncLiveVoiceButton();
-                    showChatToast(state.liveVoiceOn ? 'Gemini Live voice output unmuted' : 'Gemini Live voice output muted');
+                    const toastMsg = nextMode === 'speak'
+                        ? 'Gemini Live: Speak (voice output ON)'
+                        : nextMode === 'text'
+                            ? 'Gemini Live: Text only (no speaking, text/data only)'
+                            : 'Gemini Live: Mute (voice output OFF)';
+                    showChatToast(toastMsg);
                 });
                 modelBtn.parentNode.insertBefore(voiceBtn, ejectBtn.nextSibling);
                 syncLiveVoiceButton();
@@ -8421,12 +8486,20 @@
         const isLive = providerForModelId(selectedModel) === 'live';
         btn.hidden = !isLive;
         if (isLive) {
-            btn.classList.toggle('active', Boolean(state.liveVoiceOn));
-            btn.title = state.liveVoiceOn ? 'Gemini Live voice output: ON (click to mute)' : 'Gemini Live voice output: OFF (click to hear voice)';
+            const mode = ['mute', 'speak', 'text'].includes(state.liveVoiceMode) ? state.liveVoiceMode : (state.liveVoiceOn ? 'speak' : 'mute');
+            btn.classList.toggle('active', mode === 'speak');
+            btn.classList.toggle('text-only', mode === 'text');
+            if (mode === 'speak') {
+                btn.title = 'Gemini Live: Speak (voice ON · click for Text only)';
+                btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+            } else if (mode === 'text') {
+                btn.title = 'Gemini Live: Text only (instructs model not to speak · click to Mute)';
+                btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+            } else {
+                btn.title = 'Gemini Live: Mute (voice OFF · click to Speak)';
+                btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+            }
             btn.setAttribute('aria-label', btn.title);
-            btn.innerHTML = state.liveVoiceOn
-                ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`
-                : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
         }
     }
 
