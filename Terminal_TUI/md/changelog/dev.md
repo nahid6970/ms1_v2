@@ -26,8 +26,10 @@ python app.py
 terminal_tui/
 ├── app.py                          # Flask server — all REST API + WebSocket handlers
 ├── templates/
-│   └── index.html                  # Single-page frontend (HTML + CSS + JS inline)
+│   └── index.html                  # Single-page frontend markup and template-specific styles/scripts
 ├── static/
+│   ├── app.css                     # Main application stylesheet
+│   ├── app.js                      # Main application behavior
 │   └── favicon.png
 ├── Project_data/                   # Auto-created per workspace
 │   └── <workspace_name>/

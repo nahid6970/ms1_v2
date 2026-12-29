@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-29] - Extract Main Frontend Assets
+- Moved the main application stylesheet from `templates/index.html` into `static/app.css` and the main application JavaScript into `static/app.js`.
+- Updated the template to load the extracted stylesheet and script through Flask's static URL helper. Template-specific inline styles and small bootstrap scripts remain in the HTML.
+
 ## [2026-12-28] - Add Kiro Login to Usage Comparison
 - Added a Kiro login action for the selected usage profile. It logs out the existing Kiro CLI session when needed, starts `kiro-cli login`, and routes the Kiro auth portal into Chrome Incognito when supported.
 - The extension helper assists with Google account selection/email entry; pending email hints expire, and the UI reports when portal interception is unavailable.

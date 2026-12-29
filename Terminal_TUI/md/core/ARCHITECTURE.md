@@ -17,9 +17,10 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 
 **Core Components:**
 1. `app.py` - Flask server with REST API and WebSocket handlers
-2. `templates/index.html` - Single-page app with terminal UI
-3. WinPTY on Windows or the POSIX PTY adapter on Termux - Creates persistent shell sessions per workspace
-4. Custom PowerShell profiles per workspace on Windows (stored in `Project_data/`)
+2. `templates/index.html` - Single-page app markup, template-specific styles/scripts, and references to the main static assets
+3. `static/app.css` and `static/app.js` - Main browser application stylesheet and JavaScript behavior loaded by the template
+4. WinPTY on Windows or the POSIX PTY adapter on Termux - Creates persistent shell sessions per workspace
+5. Custom PowerShell profiles per workspace on Windows (stored in `Project_data/`)
 
 ---
 
