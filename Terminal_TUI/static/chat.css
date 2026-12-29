@@ -2109,7 +2109,8 @@ body.tui-chat-open #terminal-wrapper {
     border-radius: 999px;
     background: transparent;
     border: none;
-    color: transparent;
+    /* Keep SVG provider marks visible; the Live icon uses currentColor. */
+    color: var(--text-muted);
 }
 .tchat-switcher-prov .tchat-agent-prov-icon {
     margin: 0;
