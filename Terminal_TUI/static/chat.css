@@ -7922,3 +7922,23 @@ button.tchat-thread-running-icon.error:hover {
         grid-template-rows: 1fr 1fr;
     }
 }
+
+/* Workspace icons in conversation switcher */
+.tchat-switcher-ws-icon {
+    width: 12px;
+    height: 12px;
+    object-fit: contain;
+    margin-right: 4px;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+/* Workspace icons in running agents popover */
+.tchat-running-ws-icon {
+    width: 11px;
+    height: 11px;
+    object-fit: contain;
+    margin-right: 3px;
+    vertical-align: middle;
+    flex-shrink: 0;
+}

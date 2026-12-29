@@ -7411,6 +7411,11 @@
             const provIcon = prov ? (typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '')) : '';
             const modelTxt = it.model ? _shortModelLabel(it.model) : '';
             const when = _relativeTimeShort(it.updated_at);
+            const wsInfo = _wsIconMap.get(String(it.project || '').toLowerCase());
+            const wsIconPath = wsInfo?.iconPath || '';
+            const wsIconHtml = wsIconPath 
+                ? `<img src="/api/project/${encodeURIComponent(it.project)}/icon?path=${encodeURIComponent(wsIconPath)}" alt="" class="tchat-switcher-ws-icon" onerror="this.style.display='none'">` 
+                : '';
             return `
                 <button type="button" class="tchat-switcher-row${active}${isCurrent ? ' is-current' : ''}" role="option" data-sw-idx="${idx}" aria-selected="${idx === _switcherActiveIdx ? 'true' : 'false'}">
                     <div class="tchat-switcher-row-top">
@@ -7419,7 +7424,7 @@
                         <span class="tchat-switcher-time">${escHtml(when)}</span>
                     </div>
                     <div class="tchat-switcher-row-meta">
-                        <span class="tchat-switcher-ws">${escHtml(it.project)}</span>
+                        <span class="tchat-switcher-ws">${wsIconHtml}${escHtml(it.project)}</span>
                         ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span>${escHtml(providerBadgeText(prov))}</span>` : ''}
                         ${modelTxt ? `<span class="tchat-switcher-model">${escHtml(modelTxt)}</span>` : ''}
                         ${Number(it.message_count) > 0 ? `<span class="tchat-switcher-msgs">${Number(it.message_count)} msgs</span>` : ''}
@@ -7478,6 +7483,7 @@
             input.value = '';
             setTimeout(() => input.focus(), 20);
         }
+        await loadWorkspaceIconMap();
         await _loadSwitcherThreads('');
     }
 
@@ -8127,6 +8133,11 @@
             const statusLabel = r.waiting_approval
                 ? `Approval required${r.approval_count > 1 ? ` (${r.approval_count})` : ''}`
                 : (r.status_text || 'Running…');
+            const wsInfo = _wsIconMap.get(String(r.project || '').toLowerCase());
+            const wsIconPath = wsInfo?.iconPath || '';
+            const wsIconHtml = wsIconPath 
+                ? `<img src="/api/project/${encodeURIComponent(r.project)}/icon?path=${encodeURIComponent(wsIconPath)}" alt="" class="tchat-running-ws-icon" onerror="this.style.display='none'">` 
+                : '';
             return `
                 <div class="tchat-running-row ${isCurrent ? 'current' : ''} ${r.waiting_approval ? 'approval' : ''}" data-run-idx="${idx}" title="Jump to ${escHtml(r.project)} · ${escHtml(r.title)}">
                     <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
@@ -8136,7 +8147,7 @@
                             ${isCurrent ? '<span class="tchat-running-cur-dot" title="Current chat" aria-label="Current chat"></span>' : ''}
                         </div>
                         <div class="tchat-running-row-meta">
-                            <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
+                            <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${wsIconHtml}${escHtml(r.project)}</span>
                             <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
                             <span class="tchat-running-elapsed" data-run-started-ms="${r.startedAtMs || 0}">${escHtml(elapsed)}</span>
                         </div>
@@ -8160,6 +8171,11 @@
                 const detail = st === 'error' && r.error ? r.error : finClock;
                 const hasStatusLine = st !== 'completed';
                 const timeMeta = [elapsed, !hasStatusLine ? finClock : ''].filter(Boolean).join(' · ');
+                const wsInfo = _wsIconMap.get(String(r.project || '').toLowerCase());
+                const wsIconPath = wsInfo?.iconPath || '';
+                const wsIconHtml = wsIconPath 
+                    ? `<img src="/api/project/${encodeURIComponent(r.project)}/icon?path=${encodeURIComponent(wsIconPath)}" alt="" class="tchat-running-ws-icon" onerror="this.style.display='none'">` 
+                    : '';
                 return `
                     <div class="tchat-running-row finished ${st} ${isCurrent ? 'current' : ''}" data-recent-idx="${idx}" title="Open ${escHtml(r.project)} · ${escHtml(r.title)}">
                         <span class="tchat-running-row-icon">${providerIconHtml(r.provider)}</span>
@@ -8169,7 +8185,7 @@
                                 ${isCurrent ? '<span class="tchat-running-cur-dot" title="Current chat" aria-label="Current chat"></span>' : ''}
                             </div>
                             <div class="tchat-running-row-meta">
-                                <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${escHtml(r.project)}</span>
+                                <span class="tchat-running-ws-pill" title="${escHtml(r.project)}">${wsIconHtml}${escHtml(r.project)}</span>
                                 <span class="tchat-running-model" title="${escHtml(r.model)}">${escHtml(shortModelName(r.model))}</span>
                                 ${timeMeta ? `<span class="tchat-running-elapsed">${escHtml(timeMeta)}</span>` : ''}
                             </div>
@@ -8235,6 +8251,7 @@
     }
 
     function updateRunningAgentsUI() {
+        loadWorkspaceIconMap().catch(() => {});
         const runs = getMergedRunningAgents();
         const activeKeys = new Set(runs.map(r => `${String(r.project).toLowerCase()}::${r.chat_id}`));
         const recent = (state.recentRuns || []).filter(r => r && r.chat_id && !activeKeys.has(`${String(r.project).toLowerCase()}::${r.chat_id}`));
