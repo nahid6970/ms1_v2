@@ -2792,6 +2792,9 @@ def _run_codex_app_server_turn(
         todo_block = _get_todo_prompt_block(str(chat.get("project") or ""))
         if todo_block:
             dev_parts.append(todo_block)
+        agents_md_block = _get_agents_md_prompt_block()
+        if agents_md_block:
+            dev_parts.append(agents_md_block)
         if skill_blocks:
             for sk in skill_blocks:
                 dev_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
@@ -3897,6 +3900,9 @@ def _run_kiro_acp_turn(
             todo_block = _get_todo_prompt_block(str(chat.get("project") or ""))
             if todo_block:
                 prompt_parts.append(todo_block)
+            agents_md_block = _get_agents_md_prompt_block()
+            if agents_md_block:
+                prompt_parts.append(agents_md_block)
         if not loaded_existing and len(chat.get("messages") or []) > 2:
             prior_lines: List[str] = []
             if chat.get("summary"):
@@ -4151,6 +4157,14 @@ def _get_todo_prompt_block(project_name: str) -> str:
         return ""
 
 
+def _get_agents_md_prompt_block() -> str:
+    try:
+        from agents_md_backend import get_agents_md_for_prompt
+        return get_agents_md_for_prompt()
+    except Exception:
+        return ""
+
+
 def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], skill_blocks: List[Dict[str, str]]) -> str:
     cfg = _load_chat_config()
     base = str(cfg.get("system_prompt") or DEFAULT_CHAT_CONFIG["system_prompt"]).strip()
@@ -4174,6 +4188,9 @@ def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], ski
     todo_block = _get_todo_prompt_block(str(project.get("name") or ""))
     if todo_block:
         parts.append(todo_block)
+    agents_md_block = _get_agents_md_prompt_block()
+    if agents_md_block:
+        parts.append(agents_md_block)
     if chat.get("summary"):
         parts.append(f"Conversation summary so far:\n{chat['summary']}")
     for sk in skill_blocks:

@@ -5,6 +5,8 @@ Each workspace has a shared checklist and Markdown notes stored in `Project_data
 
 Agents can read and update the same workspace todo through the `tui_todo.py` CLI or `/api/todo/<project>` routes. Supported CLI operations include list/Markdown output, add, done/undone, remove, clear completed, notes set/append, Markdown import, and agent-readable summaries. Chat agent system instructions include the current workspace todo summary.
 
+The panel’s **Agent.md** tab edits a single shared global `AGENTS.md` at `Project_data/_shared/AGENTS.md` and syncs it to discovered Codex account homes, Pi Agent, and Kiro CLI instruction locations. Gemini, Live, Ollama, and chat providers that do not load global instructions natively receive the master text in their chat instructions. The tab shows per-target sync status and supports manual re-sync.
+
 ## Bounded File Line Reading Tool
 **Status:** ✅ Implemented
 **Description:** Gemini CLI models can inspect a one-based line range from a local text file without loading the entire file. The default range is lines 1–200, and each call returns at most 500 lines with line numbers.

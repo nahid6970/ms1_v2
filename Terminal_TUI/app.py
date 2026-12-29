@@ -14695,6 +14695,20 @@ try:
 except Exception as _todo_exc:
     print(f"Warning: Integrated todo backend could not be loaded: {_todo_exc}")
 
+# Integrated Unified AGENTS.md manager & multi-agent sync blueprint
+try:
+    from agents_md_backend import (
+        agents_md_bp as _tui_agents_md_bp,
+        init_agents_md_module as _init_tui_agents_md_module,
+    )
+    _init_tui_agents_md_module(
+        get_codex_profile_entries=_codex_profile_entries,
+        socketio=socketio,
+    )
+    app.register_blueprint(_tui_agents_md_bp)
+except Exception as _agents_md_exc:
+    print(f"Warning: Integrated AGENTS.md backend could not be loaded: {_agents_md_exc}")
+
 
 if __name__ == '__main__':
     _project_notification_template_lock = threading.Lock()

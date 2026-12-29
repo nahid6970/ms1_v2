@@ -67,6 +67,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Fixed width, collapsible via toggle button
 - Contains: workspace selector, toolbar buttons, workspace cards
 - Toolbar: explorer button (left-click toggles the panel; right-click opens the active project folder in Windows Explorer), workspace selector, branch info, bookmarks, split, search, scratchpad, settings, reset
+- The Workspace Todo panel has Checklist, Notes, Preview, and Agent.md tabs. Agent.md edits the shared `Project_data/_shared/AGENTS.md` master, with Save & Sync and Sync actions plus an expandable list of target paths and their sync status.
 - Agent Session Picker trigger (`#agent-session-picker-btn`): 34×34px icon button with a subtle violet→cyan gradient tint, purple-tinted border, glow/lift hover state, and a robot SVG (`fill="currentColor"`).
 - The active workspace selector displays its configured custom workspace icon when available, replacing the default leading icon; it restores the default if the custom icon cannot load.
 

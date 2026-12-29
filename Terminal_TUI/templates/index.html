@@ -6459,9 +6459,10 @@ kiro-cli whoami --format json</code></pre>
         </div>
         <!-- Mode Tabs -->
         <div style="display: flex; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; background: rgba(0,0,0,0.18);">
-            <button type="button" id="todo-tab-list" onclick="switchTodoTab('list')" style="flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card-hover); color: var(--text-primary); font-size: 0.76rem; font-weight: 600; cursor: pointer;">Checklist</button>
-            <button type="button" id="todo-tab-notes" onclick="switchTodoTab('notes')" style="flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; cursor: pointer;">Notes</button>
-            <button type="button" id="todo-tab-preview" onclick="switchTodoTab('preview')" style="flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; cursor: pointer;">Preview</button>
+            <button type="button" id="todo-tab-list" onclick="switchTodoTab('list')" style="flex: 1; padding: 6px 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card-hover); color: var(--text-primary); font-size: 0.74rem; font-weight: 600; cursor: pointer;">Checklist</button>
+            <button type="button" id="todo-tab-notes" onclick="switchTodoTab('notes')" style="flex: 1; padding: 6px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 0.74rem; font-weight: 600; cursor: pointer;">Notes</button>
+            <button type="button" id="todo-tab-preview" onclick="switchTodoTab('preview')" style="flex: 1; padding: 6px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 0.74rem; font-weight: 600; cursor: pointer;">Preview</button>
+            <button type="button" id="todo-tab-agents" onclick="switchTodoTab('agents')" style="flex: 1; padding: 6px 6px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 0.74rem; font-weight: 600; cursor: pointer;">Agent.md</button>
         </div>
         <!-- Checklist View -->
         <div id="todo-view-list" style="flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px 14px; gap: 10px;">
@@ -6496,6 +6497,21 @@ kiro-cli whoami --format json</code></pre>
         <!-- Rendered Markdown Preview View -->
         <div id="todo-view-preview" style="flex: 1; display: none; flex-direction: column; min-height: 0; padding: 14px; overflow-y: auto;">
             <div id="todo-markdown-preview" style="font-size: 0.8rem; line-height: 1.55; color: var(--text-primary); word-break: break-word;"></div>
+        </div>
+        <!-- Unified Global AGENTS.md Editor View -->
+        <div id="todo-view-agents" style="flex: 1; display: none; flex-direction: column; min-height: 0; padding: 12px 14px; gap: 8px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;">
+                <span id="agents-md-sync-summary" style="font-size: 0.71rem; color: var(--text-secondary); font-family: 'Fira Code', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Loading AGENTS.md...</span>
+                <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                    <button type="button" onclick="syncAgentsMdNow()" title="Re-sync master AGENTS.md to all Codex, Pi & Kiro targets" style="padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.7rem; cursor: pointer;">Sync</button>
+                    <button type="button" id="agents-md-save-btn" onclick="saveAgentsMd()" title="Save & sync to all agents (Ctrl+S)" style="padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(16,185,129,0.45); background: rgba(16,185,129,0.18); color: #34d399; font-size: 0.71rem; font-weight: 600; cursor: pointer;">Save &amp; Sync</button>
+                </div>
+            </div>
+            <textarea id="agents-md-textarea" placeholder="Write shared global instructions for Codex (all accounts), Pi, Kiro, Gemini, and other agents..." style="flex: 1; width: 100%; min-height: 160px; box-sizing: border-box; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); font-family: 'Fira Code', monospace; font-size: 0.76rem; line-height: 1.5; padding: 11px; resize: none; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();saveAgentsMd();}"></textarea>
+            <details id="agents-md-targets-details" style="flex-shrink: 0; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-main); padding: 6px 9px;">
+                <summary style="cursor: pointer; font-size: 0.71rem; font-weight: 600; color: var(--text-secondary); user-select: none;">Synced agent targets</summary>
+                <div id="agents-md-targets-list" style="margin-top: 6px; display: flex; flex-direction: column; gap: 4px; max-height: 135px; overflow-y: auto;"></div>
+            </details>
         </div>
         <div style="padding: 6px 14px; border-top: 1px solid var(--border-color); font-size: 0.65rem; color: var(--text-muted); font-family: 'Fira Code', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;" id="todo-file-path-hint">Project_data/&lt;workspace&gt;/todo.json</div>
     </div>
@@ -19525,7 +19541,7 @@ npm run build:app</pre>
 
         function switchTodoTab(tab) {
             _todoActiveTab = tab;
-            const tabs = ['list', 'notes', 'preview'];
+            const tabs = ['list', 'notes', 'preview', 'agents'];
             for (const t of tabs) {
                 const btn = document.getElementById(`todo-tab-${t}`);
                 const view = document.getElementById(`todo-view-${t}`);
@@ -19539,7 +19555,21 @@ npm run build:app</pre>
                     view.style.display = active ? 'flex' : 'none';
                 }
             }
-            if (tab === 'preview') renderTodoPreview();
+            const pathHint = document.getElementById('todo-file-path-hint');
+            if (tab === 'preview') {
+                renderTodoPreview();
+            } else if (tab === 'agents') {
+                loadAgentsMd();
+                if (pathHint) {
+                    pathHint.textContent = _agentsMdState.path || 'Project_data/_shared/AGENTS.md';
+                    pathHint.title = pathHint.textContent;
+                }
+                return;
+            }
+            if (pathHint) {
+                pathHint.textContent = _todoState.path || `Project_data/${activeProject || '<workspace>'}/todo.json`;
+                pathHint.title = pathHint.textContent;
+            }
         }
 
         function toggleScratchpad(event) {
@@ -19558,6 +19588,8 @@ npm run build:app</pre>
                         document.getElementById('todo-new-input')?.focus();
                     } else if (_todoActiveTab === 'notes') {
                         document.getElementById('scratchpad-textarea')?.focus();
+                    } else if (_todoActiveTab === 'agents') {
+                        document.getElementById('agents-md-textarea')?.focus();
                     }
                 }, 150);
             }
@@ -19886,6 +19918,130 @@ npm run build:app</pre>
             } else {
                 badge.style.display = 'none';
                 badge.textContent = '';
+            }
+        }
+
+        // ─────────────────────────────────────────────────────────────────────────────
+        // Unified Global AGENTS.md Editor & Multi-Agent Sync
+        // ─────────────────────────────────────────────────────────────────────────────
+        let _agentsMdState = { content: '', path: '', targets: [], syncedCount: 0, totalTargets: 0, loaded: false };
+
+        function _applyAgentsMdPayload(data, preserveTextarea = false) {
+            if (!data || typeof data !== 'object') return;
+            _agentsMdState = {
+                content: typeof data.content === 'string' ? data.content : '',
+                path: data.path || '',
+                targets: Array.isArray(data.targets) ? data.targets : [],
+                syncedCount: Number(data.syncedCount || 0),
+                totalTargets: Number(data.totalTargets || 0),
+                loaded: true,
+            };
+            const ta = document.getElementById('agents-md-textarea');
+            if (ta && !preserveTextarea) {
+                ta.value = _agentsMdState.content;
+            }
+            const summary = document.getElementById('agents-md-sync-summary');
+            if (summary) {
+                const errs = Array.isArray(data.syncErrors) ? data.syncErrors.length : 0;
+                if (errs > 0) {
+                    summary.textContent = `Synced ${_agentsMdState.syncedCount}/${_agentsMdState.totalTargets} (${errs} err)`;
+                    summary.style.color = '#fbbf24';
+                } else {
+                    summary.textContent = `Synced ${_agentsMdState.syncedCount}/${_agentsMdState.totalTargets} agents`;
+                    summary.style.color = (_agentsMdState.syncedCount === _agentsMdState.totalTargets && _agentsMdState.totalTargets > 0)
+                        ? 'var(--green-active)'
+                        : 'var(--text-secondary)';
+                }
+            }
+            if (_todoActiveTab === 'agents') {
+                const pathHint = document.getElementById('todo-file-path-hint');
+                if (pathHint && _agentsMdState.path) {
+                    pathHint.textContent = _agentsMdState.path;
+                    pathHint.title = _agentsMdState.path;
+                }
+            }
+            renderAgentsMdTargets();
+        }
+
+        function renderAgentsMdTargets() {
+            const list = document.getElementById('agents-md-targets-list');
+            if (!list) return;
+            const targets = _agentsMdState.targets || [];
+            if (!targets.length) {
+                list.innerHTML = '<div style="font-size:0.69rem;color:var(--text-muted);">No targets discovered.</div>';
+                return;
+            }
+            list.innerHTML = targets.map(t => {
+                const badgeColor = t.synced ? '#34d399' : (t.exists ? '#fbbf24' : '#94a3b8');
+                const badgeText = t.synced ? 'synced' : (t.exists ? 'out of sync' : 'not created');
+                const safeLabel = escapeHtml(t.label || t.id || '');
+                const safePath = escapeHtml(t.path || '');
+                return `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+                        <div style="min-width:0;">
+                            <div style="font-size:0.7rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeLabel}</div>
+                            <div style="font-size:0.62rem;color:var(--text-muted);font-family:'Fira Code',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${safePath}">${safePath}</div>
+                        </div>
+                        <span style="font-size:0.62rem;color:${badgeColor};font-family:'Fira Code',monospace;white-space:nowrap;flex-shrink:0;">${badgeText}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAgentsMd() {
+            const summary = document.getElementById('agents-md-sync-summary');
+            if (summary && !_agentsMdState.loaded) summary.textContent = 'Loading AGENTS.md...';
+            try {
+                const resp = await fetch('/api/agents-md', { cache: 'no-store' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                _applyAgentsMdPayload(data, false);
+            } catch (err) {
+                console.error('Failed to load AGENTS.md:', err);
+                if (summary) {
+                    summary.textContent = 'Load failed';
+                    summary.style.color = '#f87171';
+                }
+            }
+        }
+
+        async function saveAgentsMd() {
+            const ta = document.getElementById('agents-md-textarea');
+            const btn = document.getElementById('agents-md-save-btn');
+            const content = ta ? ta.value : '';
+            if (btn) btn.disabled = true;
+            _setTodoStatus('Syncing AGENTS.md...', true);
+            try {
+                const resp = await fetch('/api/agents-md', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content, sync: true }),
+                });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                _applyAgentsMdPayload(data, true);
+                _setTodoStatus(`Synced ${data.syncedCount}/${data.totalTargets} agents`, true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1800);
+            } catch (err) {
+                console.error('Failed to save AGENTS.md:', err);
+                _setTodoStatus('AGENTS.md save failed', false);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function syncAgentsMdNow() {
+            _setTodoStatus('Syncing targets...', true);
+            try {
+                const resp = await fetch('/api/agents-md/sync', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                _applyAgentsMdPayload(data, true);
+                _setTodoStatus(`Synced ${data.syncedCount}/${data.totalTargets} agents`, true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1500);
+            } catch (err) {
+                console.error('Failed to sync AGENTS.md:', err);
+                _setTodoStatus('Sync failed', false);
             }
         }
 
