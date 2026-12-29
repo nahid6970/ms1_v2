@@ -1,6 +1,11 @@
 # Recent Development Log
 
-> **Git documentation coverage:** Updated through commit `f36c938` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `d8ef646` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Run Parallel Orchestration Implementers
+- Added an orchestration setting to run one to five implementation agents after the Scout step, with the count saved in chat configuration and reusable orchestration presets.
+- Scout output can divide work into titled agent tasks with optional file assignments. Implementers run concurrently, stream step-tagged text and tool events into the chat, and report their completion status.
+- Updated orchestration controls and rendering to support the parallel implementation steps while retaining the single-implementer default.
 
 ## [2026-12-30] - Configure Gemini Proxy Auto-Start
 - Added a setting to control whether using Gemini chat can ensure the local `Gemini_CLI` proxy is running; the backend and chat startup path now honor the configured behavior.
