@@ -2205,7 +2205,7 @@
           <div class="pill-wrap">
             <div class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" role="button" tabindex="0" title="Click workspace name to open · drag to move">
               <span class="dot ${dotCls}"></span>
-              <span class="pill-label">TUI${st.project ? `: ${escHtml(st.project.slice(0, 16))}` : ''}${pendingTxt}</span>
+              <span class="pill-label">${st.project ? escHtml(st.project.slice(0, 16)) : 'Workspace'}${pendingTxt}</span>
               <span class="pill-sep" aria-hidden="true"></span>
               <button type="button" class="pill-act" id="mini-grab-btn" title="Grab latest AI Studio reply">Grab</button>
               <button type="button" class="pill-act apply ${miniApplyReady ? 'ready' : ''}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace'}">${miniApplyLabel}</button>
