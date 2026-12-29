@@ -351,6 +351,15 @@
                             <div id="tchat-queue-list" aria-label="Queued messages"></div>
                             <button type="button" id="tchat-cancel-queued-send" title="Cancel queued message" aria-label="Cancel queued message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
                         </div>
+                        <div id="tchat-other-changes-bar" role="status" aria-live="polite" hidden>
+                            <span id="tchat-other-changes-dot" aria-hidden="true"></span>
+                            <span id="tchat-other-changes-summary">Changes detected in other threads</span>
+                            <div id="tchat-other-changes-actions">
+                                <button type="button" id="tchat-other-changes-review-btn" title="Review and pick which thread changes to include (/sync)">Review</button>
+                                <button type="button" id="tchat-other-changes-attach-btn" title="Attach summary to your next message">Include</button>
+                                <button type="button" id="tchat-other-changes-dismiss-btn" title="Dismiss indicator" aria-label="Dismiss other thread changes indicator">✕</button>
+                            </div>
+                        </div>
                         <div class="tchat-ac" id="tchat-ac"></div>
                         <div class="tchat-chips" id="tchat-composer-chips"></div>
                         <div id="tchat-input" class="tchat-input-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Ask anything… (@ files, $ skills, / commands, Ctrl+V image)" spellcheck="true"></div>
@@ -555,6 +564,28 @@
                 <button type="button" class="action-btn" onclick="document.getElementById('tchat-context-modal').classList.remove('show')" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;">✕</button>
             </div>
             <div id="tchat-context-body"></div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="tchat-sync-modal" role="dialog" aria-modal="true" aria-label="Other Thread Changes">
+        <div class="modal-content" style="max-width:600px;width:94vw;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <h3 style="margin:0;font-size:1rem;">Changes in Other Threads</h3>
+                <button type="button" class="action-btn" id="tchat-sync-close-btn" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;" aria-label="Close">✕</button>
+            </div>
+            <p id="tchat-sync-subtitle" style="margin:0 0 10px 0;font-size:0.78rem;color:var(--text-secondary);">Select which forked or separate thread changes to include in your next message.</p>
+            <div id="tchat-sync-controls" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:0.76rem;">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-secondary);">
+                    <input type="checkbox" id="tchat-sync-show-all" />
+                    Show all project threads with file edits
+                </label>
+                <span id="tchat-sync-count-label" style="color:var(--text-muted);"></span>
+            </div>
+            <div id="tchat-sync-list" style="max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px;">
+                <button type="button" class="action-btn" id="tchat-sync-cancel-btn">Cancel</button>
+                <button type="button" class="action-btn" id="tchat-sync-include-btn" style="background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.45);color:#e0f2fe;">Include in Next Message</button>
+            </div>
         </div>
     </div>
 

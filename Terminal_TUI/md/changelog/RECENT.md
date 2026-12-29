@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-29] - Review Changes from Other Chat Threads
+- Added a chat composer indicator for files changed in other or forked threads, plus `/sync` and `/changes` commands to review them.
+- The review modal lists thread and file summaries, supports showing all project threads with edits, and lets users select changes to include in the next message. An Include action attaches the selected summaries to the composer.
+- Added `GET /api/chat/projects/<project>/threads/<chat_id>/other-changes` to collect per-thread file change summaries and identify edits newer than the active chat's last activity.
+
 ## [2026-12-29] - Select Todo Items for Agent Chat
 - Added per-workspace selection for a todo item, persisted in browser local storage, with a selected-task banner and clear action in the Workspace Todo panel.
 - Added a Send to Chat action that inserts the selected task prompt into the chat composer, and selection styling and controls on each todo row.

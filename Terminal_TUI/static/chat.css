@@ -1526,6 +1526,162 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-edit-chip.element { border-color: rgba(56, 189, 248, 0.5); color: #e0f2fe; font-family: 'Fira Code', monospace; }
 .tchat-edit-chip.thread { border-color: rgba(45, 212, 191, 0.45); background: rgba(20, 184, 166, 0.12); color: #99f6e4; }
 .tchat-edit-chip.skill { border-color: rgba(167, 139, 250, 0.45); color: #ddd6fe; }
+
+/* Other / forked thread changes handoff indicator & /sync modal */
+#tchat-other-changes-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    margin: 0 0 6px 0;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    color: #fde68a;
+    font-size: 0.76rem;
+    line-height: 1.3;
+}
+#tchat-other-changes-bar[hidden] { display: none !important; }
+#tchat-other-changes-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fbbf24;
+    flex: 0 0 auto;
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.6);
+}
+#tchat-other-changes-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#tchat-other-changes-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+}
+#tchat-other-changes-review-btn,
+#tchat-other-changes-attach-btn,
+#tchat-other-changes-dismiss-btn {
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.14);
+    color: #fef3c7;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 0.71rem;
+    cursor: pointer;
+    line-height: 1.35;
+}
+#tchat-other-changes-attach-btn {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #e0f2fe;
+}
+#tchat-other-changes-review-btn:hover,
+#tchat-other-changes-attach-btn:hover,
+#tchat-other-changes-dismiss-btn:hover {
+    filter: brightness(1.12);
+}
+.tchat-sync-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: rgba(15, 23, 42, 0.55);
+    cursor: pointer;
+}
+.tchat-sync-item:hover { border-color: rgba(56, 189, 248, 0.45); }
+.tchat-sync-item-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.tchat-sync-title {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1 1 auto;
+}
+.tchat-sync-badge {
+    font-size: 0.66rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    flex: 0 0 auto;
+}
+.tchat-sync-badge.fork {
+    background: rgba(167, 139, 250, 0.16);
+    border-color: rgba(167, 139, 250, 0.45);
+    color: #ddd6fe;
+}
+.tchat-sync-badge.other {
+    background: rgba(148, 163, 184, 0.14);
+    border-color: rgba(148, 163, 184, 0.35);
+    color: #cbd5e1;
+}
+.tchat-sync-badge.newer {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+}
+.tchat-sync-stats {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    flex: 0 0 auto;
+}
+.tchat-sync-meta {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    padding-left: 20px;
+}
+.tchat-sync-files {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 20px;
+    margin-top: 2px;
+}
+.tchat-sync-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.71rem;
+    color: #bae6fd;
+}
+.tchat-sync-file-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-sync-file-stat {
+    color: var(--text-muted);
+    flex: 0 0 auto;
+}
+.tchat-sync-file-more {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+.tchat-sync-excerpt {
+    margin-top: 3px;
+    padding: 4px 8px 4px 8px;
+    margin-left: 20px;
+    border-left: 2px solid rgba(56, 189, 248, 0.35);
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+}
 .tchat-edit-chip-label {
     overflow: hidden;
     text-overflow: ellipsis;

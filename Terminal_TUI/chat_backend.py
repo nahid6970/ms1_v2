@@ -6508,6 +6508,198 @@ def api_chat_fork(project: str, chat_id: str):
     return jsonify({"ok": True, "chat": forked})
 
 
+def _parse_iso_ts(val: str) -> float:
+    raw = str(val or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        return dt.datetime.fromisoformat(raw).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _chat_last_activity_iso(chat: Dict[str, Any]) -> str:
+    msgs = chat.get("messages") or []
+    best = ""
+    best_ts = 0.0
+    for m in reversed(msgs):
+        if not isinstance(m, dict):
+            continue
+        ts_str = str(m.get("timestamp") or m.get("created_at") or "").strip()
+        if ts_str:
+            ts = _parse_iso_ts(ts_str)
+            if ts > best_ts:
+                best_ts = ts
+                best = ts_str
+            break
+    if not best:
+        best = str(chat.get("updated_at") or chat.get("created_at") or "").strip()
+    return best
+
+
+def _last_assistant_excerpt(chat: Dict[str, Any], max_len: int = 220) -> str:
+    msgs = chat.get("messages") or []
+    for m in reversed(msgs):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        raw = str(m.get("content") or m.get("text") or "").strip()
+        if not raw:
+            continue
+        one_line = re.sub(r"\s+", " ", raw).strip()
+        if len(one_line) > max_len:
+            return one_line[: max_len - 1].rstrip() + "…"
+        return one_line
+    return ""
+
+
+@chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/other-changes", methods=["GET"])
+def api_chat_other_changes(project: str, chat_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    current_chat = _load_chat(proj["name"], chat_id)
+    if not current_chat:
+        return jsonify({"error": "Chat not found"}), 404
+
+    include_all = str(request.args.get("all") or "").strip().lower() in {"1", "true", "yes"}
+    since_iso = _chat_last_activity_iso(current_chat)
+    since_ts = _parse_iso_ts(since_iso)
+
+    cp_base = _cp_root(proj["name"])
+    threads_out: List[Dict[str, Any]] = []
+    newer_files_set = set()
+    newer_thread_count = 0
+
+    if cp_base.is_dir():
+        for entry in cp_base.iterdir():
+            if not entry.is_dir():
+                continue
+            other_id = entry.name
+            if other_id.startswith("_") or other_id == chat_id:
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", other_id):
+                continue
+
+            file_map: Dict[str, Dict[str, Any]] = {}
+            latest_change_iso = ""
+            latest_change_ts = 0.0
+            turn_count = 0
+            total_ins = 0
+            total_dels = 0
+            has_newer_turn = False
+
+            for tp in entry.glob("*.json"):
+                try:
+                    rec = json.loads(tp.read_text(encoding="utf-8", errors="replace"))
+                except Exception:
+                    continue
+                if not isinstance(rec, dict) or rec.get("reverted"):
+                    continue
+                rec_iso = str(rec.get("created_at") or "").strip()
+                rec_ts = _parse_iso_ts(rec_iso)
+                is_turn_newer = (since_ts <= 0.0) or (rec_ts > since_ts)
+                if not include_all and not is_turn_newer:
+                    continue
+                rec_files = rec.get("files") or []
+                active_files = [f for f in rec_files if isinstance(f, dict) and not f.get("reverted") and f.get("path")]
+                if not active_files:
+                    continue
+
+                turn_count += 1
+                if is_turn_newer:
+                    has_newer_turn = True
+                if rec_ts >= latest_change_ts:
+                    latest_change_ts = rec_ts
+                    latest_change_iso = rec_iso
+
+                for f in active_files:
+                    rel = str(f.get("path") or "").strip()
+                    ins = int(f.get("insertions") or 0)
+                    dels = int(f.get("deletions") or 0)
+                    total_ins += ins
+                    total_dels += dels
+                    prev = file_map.get(rel)
+                    if prev is None:
+                        file_map[rel] = {
+                            "path": rel,
+                            "status": str(f.get("status") or "modified"),
+                            "insertions": ins,
+                            "deletions": dels,
+                            "binary": bool(f.get("binary")),
+                            "latest_at": rec_iso,
+                            "latest_ts": rec_ts,
+                        }
+                    else:
+                        prev["insertions"] += ins
+                        prev["deletions"] += dels
+                        if rec_ts >= prev["latest_ts"]:
+                            prev["status"] = str(f.get("status") or prev["status"])
+                            prev["latest_at"] = rec_iso
+                            prev["latest_ts"] = rec_ts
+
+            if not file_map:
+                continue
+
+            other_chat = _load_chat(proj["name"], other_id) or {}
+            forked_from = other_chat.get("forked_from") if isinstance(other_chat.get("forked_from"), dict) else None
+            is_fork_of_current = bool(forked_from and str(forked_from.get("chat_id") or "") == chat_id)
+
+            files_list = [
+                {
+                    "path": item["path"],
+                    "status": item["status"],
+                    "insertions": item["insertions"],
+                    "deletions": item["deletions"],
+                    "binary": item["binary"],
+                }
+                for item in sorted(file_map.values(), key=lambda x: x["path"])
+            ]
+
+            if has_newer_turn:
+                newer_thread_count += 1
+                for item in files_list:
+                    newer_files_set.add(item["path"])
+
+            threads_out.append({
+                "chat_id": other_id,
+                "title": str(other_chat.get("title") or other_id),
+                "model": str(other_chat.get("model") or ""),
+                "is_fork_of_current": is_fork_of_current,
+                "forked_from": forked_from,
+                "is_newer": has_newer_turn,
+                "latest_change_at": latest_change_iso,
+                "latest_change_ts": latest_change_ts,
+                "turn_count": turn_count,
+                "total_insertions": total_ins,
+                "total_deletions": total_dels,
+                "files": files_list,
+                "last_assistant_excerpt": _last_assistant_excerpt(other_chat),
+            })
+
+    threads_out.sort(
+        key=lambda t: (
+            1 if t["is_fork_of_current"] else 0,
+            1 if t["is_newer"] else 0,
+            t["latest_change_ts"],
+        ),
+        reverse=True,
+    )
+    for t in threads_out:
+        t.pop("latest_change_ts", None)
+
+    return jsonify({
+        "ok": True,
+        "project": proj["name"],
+        "chat_id": chat_id,
+        "since_at": since_iso,
+        "newer_thread_count": newer_thread_count,
+        "newer_file_count": len(newer_files_set),
+        "threads": threads_out,
+    })
+
+
 @chat_bp.route("/api/chat/projects/<project>/threads/<chat_id>/summarize", methods=["POST"])
 def api_chat_summarize(project: str, chat_id: str):
     proj = _find_project(project)

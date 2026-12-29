@@ -176,6 +176,7 @@
         { cmd: '/new', desc: 'Start a new chat in this project' },
         { cmd: '/reset', desc: 'Clear messages in the current chat' },
         { cmd: '/summ', desc: 'Summarize older messages to save context' },
+        { cmd: '/sync', desc: 'Review & include file changes from other/forked threads' },
         { cmd: '/tool', desc: 'Open the Tools Manager modal' },
         { cmd: '/usage', desc: 'Open Gemini CLI usage summary' },
         { cmd: '/effort', desc: 'Set effort (/effort low|medium|high|xhigh)' },
@@ -4862,6 +4863,7 @@
             forkOrigin.title = source?.title ? `Forked from ${source.title} · open original` : 'Open original conversation';
             forkOrigin.dataset.chatId = source?.chat_id || '';
         }
+        refreshOtherChangesIndicator(false);
         const msgs = state.activeChat.messages || [];
         if (isActiveChatStreaming()) ensureLiveElapsedTimer();
         if (!msgs.length) {
@@ -6097,6 +6099,12 @@
                 await summarizeActiveChat();
                 return;
             }
+            if (cmd === '/sync' || cmd === '/changes') {
+                clearComposerEditor();
+                persistComposerDraft();
+                await openSyncChangesModal();
+                return;
+            }
         }
 
         if (!state.activeChat) {
@@ -6694,6 +6702,187 @@
     // ------------------------------------------------------------------
     // Tools Manager & Usage Modals
     // ------------------------------------------------------------------
+
+    // ── Other / Forked Thread Changes Handoff (indicator + /sync modal) ──────
+    let _otherChangesLastKey = '';
+    let _otherChangesData = null;
+    let _otherChangesDismissedKey = '';
+    let _otherChangesFetchSeq = 0;
+
+    function formatOtherChangesSummaryBlock(selectedThreads) {
+        if (!Array.isArray(selectedThreads) || !selectedThreads.length) return '';
+        const lines = ['[Recent project changes made in other thread(s)]'];
+        for (const t of selectedThreads) {
+            const kind = t.is_fork_of_current ? 'fork of this thread' : 'separate thread';
+            const modelTxt = t.model ? ` · model: ${t.model}` : '';
+            lines.push(`- **${t.title || t.chat_id}** (${kind}${modelTxt}, ${t.turn_count || 1} turn(s), +${t.total_insertions || 0}/-${t.total_deletions || 0})`);
+            const files = Array.isArray(t.files) ? t.files : [];
+            const shown = files.slice(0, 12);
+            for (const f of shown) {
+                lines.push(`  - \`${f.path}\` (${f.status || 'modified'}, +${f.insertions || 0}/-${f.deletions || 0})`);
+            }
+            if (files.length > shown.length) {
+                lines.push(`  - …and ${files.length - shown.length} more file(s)`);
+            }
+            if (t.last_assistant_excerpt) {
+                lines.push(`  - Last note: ${t.last_assistant_excerpt}`);
+            }
+        }
+        lines.push('[/Recent project changes]');
+        return lines.join('\n');
+    }
+
+    function insertOtherChangesIntoComposer(selectedThreads) {
+        const block = formatOtherChangesSummaryBlock(selectedThreads);
+        if (!block) return false;
+        const current = getComposerText().trim();
+        const combined = current ? `${block}\n\n${current}` : `${block}\n\n`;
+        setComposerTextOnly(combined);
+        persistComposerDraft();
+        autoResizeInput();
+        const input = $('tchat-input');
+        if (input) {
+            input.focus();
+            try {
+                const range = document.createRange();
+                range.selectNodeContents(input);
+                range.collapse(false);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+            } catch (_) {}
+        }
+        return true;
+    }
+
+    function renderOtherChangesBar(data) {
+        const bar = $('tchat-other-changes-bar');
+        const summaryEl = $('tchat-other-changes-summary');
+        if (!bar || !summaryEl) return;
+        const newerThreads = (data?.threads || []).filter(t => t.is_newer);
+        const fileCount = Number(data?.newer_file_count || 0);
+        const threadCount = Number(data?.newer_thread_count || newerThreads.length);
+        if (!threadCount || !fileCount) {
+            bar.hidden = true;
+            return;
+        }
+        const sigKey = `${state.project}:${state.activeChat?.id || ''}:${data?.since_at || ''}:${newerThreads.map(t => `${t.chat_id}@${t.latest_change_at}`).join(',')}`;
+        if (sigKey === _otherChangesDismissedKey) {
+            bar.hidden = true;
+            return;
+        }
+        const forkCount = newerThreads.filter(t => t.is_fork_of_current).length;
+        const forkNote = forkCount ? ` (${forkCount} fork${forkCount === 1 ? '' : 's'})` : '';
+        summaryEl.textContent = `${fileCount} file${fileCount === 1 ? '' : 's'} changed in ${threadCount} other thread${threadCount === 1 ? '' : 's'}${forkNote}`;
+        bar.dataset.sigKey = sigKey;
+        bar.hidden = false;
+    }
+
+    async function refreshOtherChangesIndicator(force = false) {
+        const bar = $('tchat-other-changes-bar');
+        if (!state.project || !state.activeChat?.id) {
+            if (bar) bar.hidden = true;
+            _otherChangesData = null;
+            _otherChangesLastKey = '';
+            return;
+        }
+        const lastActivity = (() => {
+            const msgs = state.activeChat.messages || [];
+            const last = msgs.length ? msgs[msgs.length - 1] : null;
+            return String(last?.id || last?.timestamp || state.activeChat.updated_at || '');
+        })();
+        const key = `${state.project}:${state.activeChat.id}:${lastActivity}`;
+        if (!force && key === _otherChangesLastKey) {
+            if (_otherChangesData) renderOtherChangesBar(_otherChangesData);
+            return;
+        }
+        _otherChangesLastKey = key;
+        const seq = ++_otherChangesFetchSeq;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/other-changes`);
+            if (!res.ok || seq !== _otherChangesFetchSeq) return;
+            const data = await res.json();
+            if (seq !== _otherChangesFetchSeq) return;
+            _otherChangesData = data;
+            renderOtherChangesBar(data);
+        } catch (_) {
+            if (bar && seq === _otherChangesFetchSeq) bar.hidden = true;
+        }
+    }
+
+    function renderSyncModalList(data) {
+        const listEl = $('tchat-sync-list');
+        const countEl = $('tchat-sync-count-label');
+        if (!listEl) return;
+        const threads = Array.isArray(data?.threads) ? data.threads : [];
+        if (countEl) {
+            countEl.textContent = threads.length ? `${threads.length} thread${threads.length === 1 ? '' : 's'}` : '';
+        }
+        if (!threads.length) {
+            listEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:0.82rem;">No other thread file changes found.</div>`;
+            return;
+        }
+        listEl.innerHTML = threads.map((t, idx) => {
+            const badge = t.is_fork_of_current
+                ? `<span class="tchat-sync-badge fork">Fork</span>`
+                : `<span class="tchat-sync-badge other">Other thread</span>`;
+            const newerBadge = t.is_newer ? `<span class="tchat-sync-badge newer">New</span>` : '';
+            const filesHtml = (t.files || []).slice(0, 8).map(f =>
+                `<div class="tchat-sync-file"><span class="tchat-sync-file-path">${escHtml(f.path)}</span><span class="tchat-sync-file-stat">+${Number(f.insertions || 0)}/-${Number(f.deletions || 0)}</span></div>`
+            ).join('');
+            const moreCount = Math.max(0, (t.files || []).length - 8);
+            const moreHtml = moreCount ? `<div class="tchat-sync-file-more">…and ${moreCount} more file${moreCount === 1 ? '' : 's'}</div>` : '';
+            const excerptHtml = t.last_assistant_excerpt
+                ? `<div class="tchat-sync-excerpt">${escHtml(t.last_assistant_excerpt)}</div>`
+                : '';
+            const checkedAttr = (t.is_newer || idx === 0) ? 'checked' : '';
+            return `
+                <label class="tchat-sync-item" data-sync-chat-id="${escHtml(t.chat_id)}">
+                    <div class="tchat-sync-item-head">
+                        <input type="checkbox" class="tchat-sync-check" data-sync-idx="${idx}" ${checkedAttr} />
+                        <span class="tchat-sync-title">${escHtml(t.title || t.chat_id)}</span>
+                        ${badge}${newerBadge}
+                        <span class="tchat-sync-stats">+${Number(t.total_insertions || 0)}/-${Number(t.total_deletions || 0)}</span>
+                    </div>
+                    <div class="tchat-sync-meta">${escHtml(t.model || 'unknown model')} · ${Number(t.turn_count || 1)} turn${Number(t.turn_count || 1) === 1 ? '' : 's'}${t.latest_change_at ? ' · ' + escHtml(String(t.latest_change_at).replace('T', ' ').slice(0, 16)) : ''}</div>
+                    <div class="tchat-sync-files">${filesHtml}${moreHtml}</div>
+                    ${excerptHtml}
+                </label>`;
+        }).join('');
+        listEl._threads = threads;
+    }
+
+    async function loadSyncModalData(showAll) {
+        const listEl = $('tchat-sync-list');
+        if (!state.project || !state.activeChat?.id || !listEl) return;
+        listEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:0.82rem;">Scanning other threads…</div>`;
+        try {
+            const url = `/api/chat/projects/${encodeURIComponent(state.project)}/threads/${encodeURIComponent(state.activeChat.id)}/other-changes${showAll ? '?all=1' : ''}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            if (!showAll) {
+                _otherChangesData = data;
+                renderOtherChangesBar(data);
+            }
+            renderSyncModalList(data);
+        } catch (err) {
+            listEl.innerHTML = `<div style="padding:18px;text-align:center;color:#f87171;font-size:0.82rem;">Failed to load other thread changes: ${escHtml(err.message || err)}</div>`;
+        }
+    }
+
+    async function openSyncChangesModal() {
+        const modal = $('tchat-sync-modal');
+        if (!modal) return;
+        const showAllEl = $('tchat-sync-show-all');
+        if (showAllEl) showAllEl.checked = false;
+        modal.classList.add('show');
+        await loadSyncModalData(false);
+    }
+
+    function closeSyncChangesModal() {
+        $('tchat-sync-modal')?.classList.remove('show');
+    }
 
     function openToolsModal() {
         const modal = $('tchat-tools-modal');
@@ -8434,6 +8623,49 @@
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);
         $('tchat-usage-pill')?.addEventListener('click', openUsageModal);
         $('tchat-ctx-pill')?.addEventListener('click', openContextDetailsModal);
+        $('tchat-other-changes-review-btn')?.addEventListener('click', openSyncChangesModal);
+        $('tchat-other-changes-attach-btn')?.addEventListener('click', () => {
+            const newer = (_otherChangesData?.threads || []).filter(t => t.is_newer);
+            if (newer.length && insertOtherChangesIntoComposer(newer)) {
+                const bar = $('tchat-other-changes-bar');
+                if (bar) {
+                    _otherChangesDismissedKey = bar.dataset.sigKey || '';
+                    bar.hidden = true;
+                }
+            } else {
+                openSyncChangesModal();
+            }
+        });
+        $('tchat-other-changes-dismiss-btn')?.addEventListener('click', () => {
+            const bar = $('tchat-other-changes-bar');
+            if (bar) {
+                _otherChangesDismissedKey = bar.dataset.sigKey || '';
+                bar.hidden = true;
+            }
+        });
+        $('tchat-sync-close-btn')?.addEventListener('click', closeSyncChangesModal);
+        $('tchat-sync-cancel-btn')?.addEventListener('click', closeSyncChangesModal);
+        $('tchat-sync-show-all')?.addEventListener('change', (e) => loadSyncModalData(!!e.target.checked));
+        $('tchat-sync-include-btn')?.addEventListener('click', () => {
+            const listEl = $('tchat-sync-list');
+            const threads = listEl?._threads || [];
+            const selected = [];
+            listEl?.querySelectorAll('.tchat-sync-check:checked').forEach(cb => {
+                const idx = Number(cb.dataset.syncIdx);
+                if (!Number.isNaN(idx) && threads[idx]) selected.push(threads[idx]);
+            });
+            if (!selected.length) { closeSyncChangesModal(); return; }
+            insertOtherChangesIntoComposer(selected);
+            const bar = $('tchat-other-changes-bar');
+            if (bar) {
+                _otherChangesDismissedKey = bar.dataset.sigKey || '';
+                bar.hidden = true;
+            }
+            closeSyncChangesModal();
+        });
+        $('tchat-sync-modal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'tchat-sync-modal') closeSyncChangesModal();
+        });
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
         $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);
         $('tchat-cancel-queued-send')?.addEventListener('click', () => {
