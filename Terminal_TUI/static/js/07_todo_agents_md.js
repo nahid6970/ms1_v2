@@ -124,6 +124,104 @@
 
         let _todoSelectedSection = '';
         let _todoCustomSections = [];
+        let _todoSelectedItemId = '';
+        let _todoSelectedProject = '';
+
+        function _getSelectedTodoStorageKey(project) {
+            return `todo-selected-item-${project || ''}`;
+        }
+
+        function _loadSelectedTodoId(project) {
+            if (!project) return '';
+            try {
+                return localStorage.getItem(_getSelectedTodoStorageKey(project)) || '';
+            } catch (_) {
+                return '';
+            }
+        }
+
+        function _saveSelectedTodoId(project, itemId) {
+            if (!project) return;
+            try {
+                const key = _getSelectedTodoStorageKey(project);
+                if (itemId) localStorage.setItem(key, itemId);
+                else localStorage.removeItem(key);
+            } catch (_) {}
+        }
+
+        function _getSelectedTodoItem() {
+            if (!_todoSelectedItemId) return null;
+            return (_todoState.items || []).find(it => it.id === _todoSelectedItemId) || null;
+        }
+
+        function renderSelectedTodoBanner() {
+            const banner = document.getElementById('todo-selected-banner');
+            const labelEl = document.getElementById('todo-selected-label');
+            const textEl = document.getElementById('todo-selected-text');
+            if (!banner || !textEl) return;
+            const item = _getSelectedTodoItem();
+            if (!item) {
+                banner.style.display = 'none';
+                banner.removeAttribute('data-selected-id');
+                textEl.innerHTML = '';
+                return;
+            }
+            banner.style.display = 'flex';
+            banner.setAttribute('data-selected-id', item.id);
+            if (labelEl) {
+                const sec = (item.section || '').trim();
+                const suffix = item.done ? ' (Done)' : '';
+                labelEl.textContent = sec ? `Selected · ${sec}${suffix}` : `Selected for Agent${suffix}`;
+            }
+            textEl.innerHTML = _todoInlineMarkdown(item.text);
+        }
+
+        function selectTodoTaskForAgent(itemId) {
+            const id = (itemId || '').trim();
+            if (!id) return;
+            if (_todoSelectedItemId === id) {
+                _todoSelectedItemId = '';
+            } else {
+                _todoSelectedItemId = id;
+            }
+            _saveSelectedTodoId(activeProject, _todoSelectedItemId);
+            renderTodoItems();
+        }
+
+        function clearSelectedTodoTask() {
+            _todoSelectedItemId = '';
+            _saveSelectedTodoId(activeProject, '');
+            renderTodoItems();
+        }
+
+        function sendSelectedTodoToChat() {
+            const item = _getSelectedTodoItem();
+            if (!item) return;
+            const sec = (item.section || '').trim();
+            const secTag = sec ? ` [${sec}]` : '';
+            const prompt = `Implement this todo item (${item.id}${secTag}): ${item.text}`;
+            const input = document.getElementById('tchat-input');
+            if (input) {
+                input.focus();
+                if (input.isContentEditable) {
+                    input.textContent = prompt;
+                    const range = document.createRange();
+                    const sel = window.getSelection();
+                    range.selectNodeContents(input);
+                    range.collapse(false);
+                    sel?.removeAllRanges();
+                    sel?.addRange(range);
+                } else {
+                    input.value = prompt;
+                }
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                closeScratchpad();
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(prompt).catch(() => {});
+                _setTodoStatus('Copied task prompt', true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+            }
+        }
 
         function renderTodoSectionChips(sectionsFromItems) {
             const chipsEl = document.getElementById('todo-section-chips');
@@ -207,6 +305,21 @@
             if (!container) return;
 
             const items = _todoState.items || [];
+            if (activeProject) {
+                if (_todoSelectedProject !== activeProject) {
+                    _todoSelectedProject = activeProject;
+                    _todoSelectedItemId = _loadSelectedTodoId(activeProject);
+                }
+                if (_todoSelectedItemId && !items.some(it => it.id === _todoSelectedItemId)) {
+                    _todoSelectedItemId = '';
+                    _saveSelectedTodoId(activeProject, '');
+                }
+            } else {
+                _todoSelectedProject = '';
+                _todoSelectedItemId = '';
+            }
+            renderSelectedTodoBanner();
+
             const total = items.length;
             const done = items.filter(it => it.done).length;
             if (countsPill) countsPill.textContent = `${done}/${total}`;
@@ -239,15 +352,23 @@
                 }
                 for (const it of groupItems) {
                     const checked = it.done ? 'checked' : '';
+                    const isSelected = it.id === _todoSelectedItemId;
                     const textStyle = it.done
                         ? 'text-decoration:line-through;color:var(--text-secondary);opacity:0.72;'
                         : 'color:var(--text-primary);';
                     const safeId = _todoEscHtml(it.id);
+                    const rowClass = isSelected ? 'todo-item-row todo-item-selected' : 'todo-item-row';
+                    const selBtnClass = isSelected ? 'todo-select-btn is-selected' : 'todo-select-btn';
+                    const selLabel = isSelected ? 'Selected' : 'Select';
+                    const selTitle = isSelected ? 'Currently selected for agent (click to deselect)' : 'Select this task for the agent to implement';
                     htmlParts.push(`
-                        <div style="display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:7px;background:var(--bg-main);border:1px solid var(--border-color);transition:border-color 0.15s;" onmouseenter="this.style.borderColor='rgba(59,130,246,0.45)';const b=this.querySelector('.todo-del-btn');if(b)b.style.opacity='1';" onmouseleave="this.style.borderColor='var(--border-color)';const b=this.querySelector('.todo-del-btn');if(b)b.style.opacity='0';">
+                        <div class="${rowClass}" data-testid="todo-item-row" data-todo-id="${safeId}">
                             <input type="checkbox" ${checked} onchange="toggleTodoItem('${safeId}', this.checked)" style="margin-top:2px;cursor:pointer;accent-color:#10b981;flex-shrink:0;">
                             <div style="flex:1;min-width:0;font-size:0.78rem;line-height:1.42;word-break:break-word;${textStyle}">${_todoInlineMarkdown(it.text)}</div>
-                            <button type="button" class="todo-del-btn" onclick="deleteTodoItem('${safeId}')" title="Delete item" style="opacity:0;background:none;border:none;color:#f87171;cursor:pointer;padding:0 3px;font-size:0.95rem;line-height:1;transition:opacity 0.15s;flex-shrink:0;">×</button>
+                            <div class="todo-item-controls">
+                                <button type="button" class="${selBtnClass}" data-testid="todo-select-btn" data-todo-id="${safeId}" aria-pressed="${isSelected ? 'true' : 'false'}" onclick="selectTodoTaskForAgent('${safeId}')" title="${selTitle}">${selLabel}</button>
+                                <button type="button" class="todo-del-btn" data-testid="todo-del-btn" data-todo-id="${safeId}" onclick="deleteTodoItem('${safeId}')" title="Delete item">×</button>
+                            </div>
                         </div>
                     `);
                 }

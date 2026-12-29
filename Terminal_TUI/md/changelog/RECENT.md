@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-29] - Select Todo Items for Agent Chat
+- Added per-workspace selection for a todo item, persisted in browser local storage, with a selected-task banner and clear action in the Workspace Todo panel.
+- Added a Send to Chat action that inserts the selected task prompt into the chat composer, and selection styling and controls on each todo row.
+
 ## [2026-12-29] - Split Frontend into Modules and Partials
 - Reorganized the main browser JavaScript into 14 ordered files under `static/js/`, loaded by `templates/index.html` in dependency order.
 - Moved groups of workspace, AI, settings, panel, manager, and Git dialogs into seven Jinja partials under `templates/partials/` and included them from the main template.

@@ -45,6 +45,16 @@
                     <button type="button" onclick="clearCompletedTodos()" title="Remove all checked items" style="flex-shrink: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 0.69rem; cursor: pointer; white-space: nowrap;">Clear done</button>
                 </div>
             </form>
+            <div id="todo-selected-banner" data-testid="todo-selected-banner" style="display: none;">
+                <div class="todo-selected-banner-top">
+                    <span id="todo-selected-label" class="todo-selected-label">Selected for Agent</span>
+                    <div class="todo-selected-actions">
+                        <button type="button" id="todo-selected-send-btn" onclick="sendSelectedTodoToChat()" title="Insert selected task into chat composer">Send to Chat</button>
+                        <button type="button" id="todo-selected-clear-btn" onclick="clearSelectedTodoTask()" title="Clear selected task" aria-label="Clear selected task">×</button>
+                    </div>
+                </div>
+                <div id="todo-selected-text"></div>
+            </div>
             <div id="todo-items-container" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding-right: 2px;"></div>
             <!-- Collapsible Markdown import box -->
             <div id="todo-import-box" style="display: none; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-main); flex-shrink: 0;">
