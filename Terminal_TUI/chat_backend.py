@@ -8687,6 +8687,27 @@ def api_chat_stream():
                     checkpoint(force=True)
                     return _step_sse(step_obj)
 
+                def _tag_sse_event(ev: str, step_id: str) -> str:
+                    if not step_id or not ev:
+                        return ev
+                    parsed = _parse_sse_chunk(ev)
+                    if not parsed:
+                        return ev
+                    ev_name, ev_data = parsed
+                    if ev_name not in ("token", "tool_start", "tool_result", "approval_required"):
+                        return ev
+                    if not isinstance(ev_data, dict):
+                        return ev
+                    if ev_name in ("tool_start", "tool_result", "approval_required"):
+                        tc = ev_data.get("tool_call") if ev_name == "approval_required" else ev_data
+                        if isinstance(tc, dict) and tc.get("name") == "plan_approval":
+                            return ev
+                    if ev_data.get("step_id"):
+                        return ev
+                    tagged = dict(ev_data)
+                    tagged["step_id"] = step_id
+                    return _sse(ev_name, tagged)
+
                 def _run_step_tagged(step_id: str, gen: Generator[str, None, Any]) -> Generator[str, None, str]:
                     seg_start = len(assistant_msg.get("segments") or [])
                     result_val = ""
@@ -8698,7 +8719,7 @@ def api_chat_stream():
                                 result_val = str(stop.value or "")
                                 break
                             _tag_segments_since(seg_start, step_id)
-                            yield ev
+                            yield _tag_sse_event(ev, step_id)
                     finally:
                         _tag_segments_since(seg_start, step_id)
                     return result_val
@@ -8772,7 +8793,7 @@ def api_chat_stream():
                         st_scout = _begin_orch_step("scout", scout_label, scout_model, scout_effort)
                         yield _step_sse(st_scout)
                         _emit_orch_text_for_step(scout_header, st_scout["id"])
-                        yield _sse("token", {"text": scout_header})
+                        yield _sse("token", {"text": scout_header, "step_id": st_scout["id"]})
                         if browser_err_block:
                             yield status_event("Orchestrate: Attached live browser errors to Scout…")
 
@@ -8828,7 +8849,7 @@ def api_chat_stream():
                                 f"_Primary `{scout_model}` failed: {str(scout_exc)[:180]}_\n\n"
                             )
                             _emit_orch_text_for_step(fb_scout_header, st_scout_fb["id"])
-                            yield _sse("token", {"text": fb_scout_header})
+                            yield _sse("token", {"text": fb_scout_header, "step_id": st_scout_fb["id"]})
                             try:
                                 scout_brief = yield from _run_step_tagged(
                                     st_scout_fb["id"],
@@ -9142,7 +9163,7 @@ def api_chat_stream():
                         st_impl = _begin_orch_step("implement", "2. Implement", impl_model, impl_effort)
                         yield _step_sse(st_impl)
                         _emit_orch_text_for_step(impl_header, st_impl["id"])
-                        yield _sse("token", {"text": impl_header})
+                        yield _sse("token", {"text": impl_header, "step_id": st_impl["id"]})
                         yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
 
                         if orchestrate_skip_scout:
@@ -9211,7 +9232,7 @@ def api_chat_stream():
                         st_rev = _begin_orch_step("review", rev_label, review_model, review_effort)
                         yield _step_sse(st_rev)
                         _emit_orch_text_for_step(rev_header, st_rev["id"])
-                        yield _sse("token", {"text": rev_header})
+                        yield _sse("token", {"text": rev_header, "step_id": st_rev["id"]})
 
                         rev_prompt = f"Task:\n{user_text}\n\n{diff_text}"
                         if rev_browser_err_block:
@@ -9265,7 +9286,7 @@ def api_chat_stream():
                                     f"_Primary `{review_model}` failed: {str(rev_exc)[:180]}_\n\n"
                                 )
                                 _emit_orch_text_for_step(fb_rev_header, st_rev_fb["id"])
-                                yield _sse("token", {"text": fb_rev_header})
+                                yield _sse("token", {"text": fb_rev_header, "step_id": st_rev_fb["id"]})
                                 try:
                                     last_review_text = yield from _run_step_tagged(
                                         st_rev_fb["id"],
@@ -9310,7 +9331,7 @@ def api_chat_stream():
                                 last_review_needs_fixes = False
                                 warn_note = f"\n\n> **Review skipped:** `{str(rev_exc)[:260]}` — earlier implementation steps were preserved.\n"
                                 _emit_orch_text_for_step(warn_note, st_rev["id"])
-                                yield _sse("token", {"text": warn_note})
+                                yield _sse("token", {"text": warn_note, "step_id": st_rev["id"]})
                                 break
 
                         if cancel_event.is_set() or not last_review_needs_fixes or not do_auto_fix or fix_round >= max_fixes:
@@ -9326,7 +9347,7 @@ def api_chat_stream():
                             st_fix = _begin_orch_step("fix", fix_label, impl_model, impl_effort)
                             yield _step_sse(st_fix)
                             _emit_orch_text_for_step(fix_header, st_fix["id"])
-                            yield _sse("token", {"text": fix_header})
+                            yield _sse("token", {"text": fix_header, "step_id": st_fix["id"]})
                             yield status_event(f"Orchestrate: Auto-fix {fix_round}/{max_fixes} ({impl_model})…")
 
                             fix_prompt = (
