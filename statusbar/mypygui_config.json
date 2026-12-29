@@ -136,39 +136,9 @@
             "bindings": {}
         },
         {
-            "name": "my3code",
-            "label": "T3",
-            "path": "C:/Users/nahid/t3code",
-            "id": "",
-            "fg": "",
-            "bg": "",
-            "border_color": "",
-            "text": "",
-            "font": [
-                "Consolas",
-                15,
-                "normal"
-            ],
-            "font_override": true,
-            "border": 0,
-            "border_radius": 0,
-            "width": 0,
-            "height": 0,
-            "padx_left": 1,
-            "padx_right": 1,
-            "pady_top": 0,
-            "pady_bottom": 0,
-            "margin_left": 0,
-            "margin_right": 0,
-            "margin_top": 0,
-            "margin_bottom": 0,
-            "icon_path": "",
-            "nf_char": "",
-            "icon_width": 0,
-            "icon_height": 0,
-            "icon_gap": 4,
-            "icon_position": "left",
-            "bindings": {}
+            "name": "EXT",
+            "label": "EXT",
+            "path": "C:\\Users\\nahid\\delta\\extension"
         }
     ],
     "rclone_commands": {

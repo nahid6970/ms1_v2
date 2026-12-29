@@ -954,27 +954,6 @@
       "hideGitInit": false
     },
     {
-      "name": "Element Copy",
-      "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\Element_Copy",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "borderColor": "#232c3d",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "category": "Extension"
-    },
-    {
       "name": "Tab Saver",
       "path": "C:\\@delta\\ms1\\test_project\\my-first-extension\\convex_extensions_manager\\tab_saver",
       "category": "Convex Extension",
@@ -1839,6 +1818,27 @@
       },
       "bookmarks": [],
       "gitRemote": "https://github.com/nahid6970/gemini-live.git"
+    },
+    {
+      "name": "Element Copy",
+      "path": "C:\\Users\\nahid\\delta\\extension\\element",
+      "androidPath": "",
+      "category": "chrome extension",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": []
     }
   ],
   "extension_icons": {
