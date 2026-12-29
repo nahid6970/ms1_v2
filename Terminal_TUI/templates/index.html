@@ -661,6 +661,22 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="tchat-switcher-modal" role="dialog" aria-modal="true" aria-label="Conversation Switcher">
+        <div class="modal-content tchat-switcher-content">
+            <div class="tchat-switcher-head">
+                <input type="text" id="tchat-switcher-search" placeholder="Switch conversation… (title, workspace, model, provider)" autocomplete="off" spellcheck="false" />
+                <span class="tchat-switcher-kbd">F2</span>
+                <button type="button" class="action-btn" id="tchat-switcher-close-btn" style="background:none;border:none;color:var(--text-secondary);font-size:1.05rem;cursor:pointer;" aria-label="Close">✕</button>
+            </div>
+            <div id="tchat-switcher-list" role="listbox" aria-label="Recent conversations"></div>
+            <div class="tchat-switcher-foot">
+                <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+                <span><kbd>Enter</kbd> open</span>
+                <span><kbd>Esc</kbd> / <kbd>F2</kbd> close</span>
+            </div>
+        </div>
+    </div>
+
     <div class="tchat-lightbox" id="tchat-lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
         <img id="tchat-lightbox-img" alt="Preview" />
     </div>

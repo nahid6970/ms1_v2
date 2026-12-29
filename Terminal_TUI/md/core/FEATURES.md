@@ -48,8 +48,13 @@ The most recently opened Kiro login and AI Studio buttons are each highlighted a
 
 ## Reusable Custom Chat Agents
 **Status:** ✅ Implemented
-**Description:** Chat users can create reusable agents with a name, description, custom instructions, and optional provider/model configuration. Manage agents from the Custom Agents dialog, then invoke one with `/agent` or use its **Use** action to attach it to the next message. Agent definitions are shared across chats and saved in the local `custom_agents.json` file.
+**Description:** Chat users can create reusable agents with a name, description, custom instructions, and optional provider, model, and thread-mode settings. Manage agents from the Custom Agents dialog, then invoke one with `/agent` or use its **Use** action to attach it to the next message. Provider and model menus are searchable. Agent definitions are shared across chats and saved in the local `custom_agents.json` file.
 **Implementation:** `chat_backend.py` normalizes and persists definitions and exposes `GET/POST /api/chat/agents` plus `PATCH/PUT/DELETE /api/chat/agents/<agent_id>`. `static/chat.js` loads, manages, and attaches agents to composer submissions; `templates/index.html` contains the manager dialog.
+
+## Cross-Workspace Chat Conversation Switcher
+**Status:** ✅ Implemented
+**Description:** Press **F2** in Chat to open a searchable list of recent conversations across workspaces. Search covers conversation title, workspace, model, and provider; use Up/Down and Enter to open a result, or Escape/F2 to close.
+**Implementation:** `chat_backend.py` provides `GET /api/chat/threads/recent`; `static/chat.js` handles filtering, keyboard navigation, and conversation switching, with the modal in `templates/index.html` and styling in `static/chat.css`.
 
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete

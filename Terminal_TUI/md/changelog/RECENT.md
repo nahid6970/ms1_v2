@@ -1,5 +1,16 @@
 # Recent Development Log
 
+## [2026-12-29] - Add Cross-Workspace Chat Conversation Switcher
+- Added an F2 switcher with searchable recent conversations across workspaces; search matches conversation title, workspace, model, and provider.
+- The switcher supports arrow-key navigation, Enter to open, and Escape/F2 to close. Added `GET /api/chat/threads/recent` for the recent conversation list.
+
+## [2026-12-29] - Configure Custom Agent Provider and Model
+- Custom agents can now specify a provider and model, with searchable picker menus and a thread-mode option in the agent manager.
+- Opening the agent picker handles the selected provider state so its controls reflect the active configuration.
+
+## [2026-12-29] - Refine Scratchpad Badge Color
+- Changed the scratchpad badge accent to amber.
+
 ## [2026-12-29] - Keep Other-Thread Change Indicator in Chat Header
 - Moved the other-thread changes status and Review/Include/Dismiss actions into the chat top bar, ahead of the remaining header controls.
 - Kept the status pill from shrinking or offsetting vertically when the header controls are laid out.

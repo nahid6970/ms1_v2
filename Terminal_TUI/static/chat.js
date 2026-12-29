@@ -7249,6 +7249,121 @@
         $('tchat-agents-modal')?.classList.remove('show');
     }
 
+    // ── F2 Cross-Workspace Conversation Switcher ────────────────────────────
+    let _switcherItems = [];
+    let _switcherActiveIdx = 0;
+    let _switcherTimer = null;
+    let _switcherSeq = 0;
+
+    function _relativeTimeShort(iso) {
+        if (!iso) return '';
+        const t = Date.parse(iso);
+        if (Number.isNaN(t)) return '';
+        const diff = Math.max(0, Math.floor((Date.now() - t) / 1000));
+        if (diff < 60) return 'now';
+        if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+        if (diff < 86400 * 30) return `${Math.floor(diff / 86400)}d`;
+        return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    }
+
+    function _renderSwitcherList() {
+        const listEl = $('tchat-switcher-list');
+        if (!listEl) return;
+        if (!_switcherItems.length) {
+            listEl.innerHTML = `<div class="tchat-switcher-empty">No matching conversations.</div>`;
+            return;
+        }
+        const curProj = (state.project || '').toLowerCase();
+        const curId = state.activeChat?.id || '';
+        listEl.innerHTML = _switcherItems.map((it, idx) => {
+            const active = idx === _switcherActiveIdx ? ' is-active' : '';
+            const isCurrent = it.project.toLowerCase() === curProj && it.chat_id === curId;
+            const prov = it.provider || (it.model ? providerForModelId(it.model) : '');
+            const provIcon = prov ? (typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '')) : '';
+            const modelTxt = it.model ? _shortModelLabel(it.model) : '';
+            const when = _relativeTimeShort(it.updated_at);
+            return `
+                <button type="button" class="tchat-switcher-row${active}${isCurrent ? ' is-current' : ''}" role="option" data-sw-idx="${idx}" aria-selected="${idx === _switcherActiveIdx ? 'true' : 'false'}">
+                    <div class="tchat-switcher-row-top">
+                        <span class="tchat-switcher-title">${escHtml(it.title || 'New chat')}</span>
+                        ${isCurrent ? '<span class="tchat-switcher-cur-badge">Current</span>' : ''}
+                        <span class="tchat-switcher-time">${escHtml(when)}</span>
+                    </div>
+                    <div class="tchat-switcher-row-meta">
+                        <span class="tchat-switcher-ws">${escHtml(it.project)}</span>
+                        ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span>${escHtml(providerBadgeText(prov))}</span>` : ''}
+                        ${modelTxt ? `<span class="tchat-switcher-model">${escHtml(modelTxt)}</span>` : ''}
+                        ${Number(it.message_count) > 0 ? `<span class="tchat-switcher-msgs">${Number(it.message_count)} msgs</span>` : ''}
+                    </div>
+                </button>`;
+        }).join('');
+        listEl.querySelectorAll('[data-sw-idx]').forEach(btn => {
+            btn.onmouseenter = () => {
+                _switcherActiveIdx = Number(btn.dataset.swIdx);
+                listEl.querySelectorAll('.tchat-switcher-row').forEach((r, i) => {
+                    r.classList.toggle('is-active', i === _switcherActiveIdx);
+                    r.setAttribute('aria-selected', i === _switcherActiveIdx ? 'true' : 'false');
+                });
+            };
+            btn.onclick = () => _activateSwitcherIndex(Number(btn.dataset.swIdx));
+        });
+        const activeRow = listEl.querySelector('.tchat-switcher-row.is-active');
+        if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+    }
+
+    async function _loadSwitcherThreads(query = '') {
+        const listEl = $('tchat-switcher-list');
+        const seq = ++_switcherSeq;
+        if (listEl && !_switcherItems.length) {
+            listEl.innerHTML = `<div class="tchat-switcher-empty">Loading recent chats…</div>`;
+        }
+        try {
+            const url = `/api/chat/threads/recent?limit=60${query ? '&q=' + encodeURIComponent(query) : ''}`;
+            const res = await fetch(url, { cache: 'no-store' });
+            if (!res.ok || seq !== _switcherSeq) return;
+            const data = await res.json();
+            if (seq !== _switcherSeq) return;
+            _switcherItems = Array.isArray(data.threads) ? data.threads : [];
+            _switcherActiveIdx = 0;
+            _renderSwitcherList();
+        } catch (_) {
+            if (listEl && seq === _switcherSeq) {
+                listEl.innerHTML = `<div class="tchat-switcher-empty">Failed to load conversations.</div>`;
+            }
+        }
+    }
+
+    async function _activateSwitcherIndex(idx) {
+        const item = _switcherItems[idx];
+        if (!item) return;
+        closeConversationSwitcher();
+        await jumpToRunningChat(item.project, item.chat_id);
+    }
+
+    async function openConversationSwitcher() {
+        const modal = $('tchat-switcher-modal');
+        if (!modal) return;
+        modal.classList.add('show');
+        const input = $('tchat-switcher-search');
+        if (input) {
+            input.value = '';
+            setTimeout(() => input.focus(), 20);
+        }
+        await _loadSwitcherThreads('');
+    }
+
+    function closeConversationSwitcher() {
+        $('tchat-switcher-modal')?.classList.remove('show');
+    }
+
+    function toggleConversationSwitcher() {
+        const modal = $('tchat-switcher-modal');
+        if (!modal) return;
+        if (modal.classList.contains('show')) closeConversationSwitcher();
+        else openConversationSwitcher();
+    }
+
     function openToolsModal() {
         const modal = $('tchat-tools-modal');
         if (!modal) return;
@@ -9046,6 +9161,36 @@
                 if (!e.target.closest?.('#tchat-agent-model-wrap')) _closeAgentModelMenu();
             }
         });
+        $('tchat-switcher-close-btn')?.addEventListener('click', closeConversationSwitcher);
+        $('tchat-switcher-modal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'tchat-switcher-modal') closeConversationSwitcher();
+        });
+        $('tchat-switcher-search')?.addEventListener('input', (e) => {
+            const q = String(e.target.value || '').trim();
+            clearTimeout(_switcherTimer);
+            _switcherTimer = setTimeout(() => _loadSwitcherThreads(q), 120);
+        });
+        $('tchat-switcher-search')?.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (_switcherItems.length) {
+                    _switcherActiveIdx = (_switcherActiveIdx + 1) % _switcherItems.length;
+                    _renderSwitcherList();
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (_switcherItems.length) {
+                    _switcherActiveIdx = (_switcherActiveIdx - 1 + _switcherItems.length) % _switcherItems.length;
+                    _renderSwitcherList();
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                _activateSwitcherIndex(_switcherActiveIdx);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closeConversationSwitcher();
+            }
+        });
         $('tchat-agent-provider-btn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             const menu = $('tchat-agent-provider-menu');
@@ -9574,6 +9719,15 @@
         });
         window.addEventListener('blur', closeThreadContextMenu);
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                toggleConversationSwitcher();
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-switcher-modal')?.classList.contains('show')) {
+                closeConversationSwitcher();
+                return;
+            }
             if (e.key === 'Escape' && state.runningPopoverOpen) {
                 closeRunningAgentsPopover();
                 return;

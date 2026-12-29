@@ -5542,6 +5542,80 @@ def api_chat_threads(project: str):
     })
 
 
+@chat_bp.route("/api/chat/threads/recent", methods=["GET"])
+def api_chat_threads_recent():
+    """Return recent conversations across all workspaces sorted by recency."""
+    query = str(request.args.get("q") or "").strip().lower()
+    try:
+        limit = max(1, min(200, int(request.args.get("limit", "60"))))
+    except (TypeError, ValueError):
+        limit = 60
+
+    candidates: List[Tuple[int, str, str]] = []
+    seen_dirs = set()
+    for p in _projects_list():
+        pname = p["name"]
+        cdir = _project_chat_dir(pname)
+        try:
+            key = str(cdir.resolve())
+        except OSError:
+            key = str(cdir)
+        if key in seen_dirs:
+            continue
+        seen_dirs.add(key)
+        try:
+            with os.scandir(cdir) as entries:
+                for entry in entries:
+                    if not entry.name.endswith(".json") or entry.name.startswith("_"):
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    candidates.append((st.st_mtime_ns, pname, entry.path))
+        except OSError:
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    scan_cap = max(200, limit * 3) if query else max(limit + 20, 100)
+    results: List[Dict[str, Any]] = []
+    for mtime_ns, pname, path_str in candidates[:scan_cap]:
+        data = _read_json(Path(path_str))
+        if not isinstance(data, dict):
+            continue
+        cid = str(data.get("id") or "").strip()
+        if not cid:
+            continue
+        title = str(data.get("title") or "New chat").strip()
+        model = str(data.get("model") or "").strip()
+        provider = _provider_for_model(model) if model else ""
+        if query:
+            haystack = f"{title} {pname} {model} {provider}".lower()
+            if query not in haystack:
+                continue
+        updated_at = str(data.get("updated_at") or data.get("created_at") or "").strip()
+        msgs = data.get("messages")
+        msg_count = len(msgs) if isinstance(msgs, list) else int(data.get("message_count") or 0)
+        results.append({
+            "chat_id": cid,
+            "project": pname,
+            "title": title,
+            "model": model,
+            "provider": provider,
+            "updated_at": updated_at,
+            "mtime": mtime_ns // 1_000_000_000,
+            "message_count": msg_count,
+        })
+
+    results.sort(key=lambda r: (r.get("updated_at") or "", r.get("mtime") or 0), reverse=True)
+    out = results[:limit]
+    for r in out:
+        r.pop("mtime", None)
+    return jsonify({"ok": True, "threads": out, "total": len(results)})
+
+
 @chat_bp.route("/api/chat/prompt-history", methods=["GET"])
 def api_chat_prompt_history():
     """Return recent user prompts across all workspaces and threads, newest first."""
