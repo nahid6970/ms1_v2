@@ -9172,8 +9172,16 @@ def api_git_suggest_docs(project):
         # Discover workspace .md files (prioritize key docs)
         skip_dirs = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', '.next', '.cache'}
         priority_names = {
-            'readme.md': 0, 'dev.md': 1, 'md/ai_context.md': 2, 'md/architecture.md': 3,
-            'md/features.md': 4, 'md/recent.md': 5, 'md/problems_and_fixes.md': 6, 'recent.md': 7,
+            'readme.md': 0,
+            'md/core/ai_context.md': 1,
+            'md/core/architecture.md': 2,
+            'md/core/features.md': 3,
+            'md/core/ui_ux.md': 4,
+            'md/changelog/recent.md': 5,
+            'md/incidents/problems_and_fixes.md': 6,
+            'md/changelog/dev.md': 7,
+            'md/changelog/recent_legacy.md': 8,
+            'md/agents.md': 9,
         }
         md_rel_paths = []
         for root_dir, dirnames, filenames in os.walk(workspace):
@@ -9241,7 +9249,7 @@ def api_git_suggest_docs(project):
                 f"Workspace root: {workspace}\n"
                 f"Task: {mode_instruction}\n\n"
                 "Available .md files in the workspace:\n"
-                + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/RECENT.md)")
+                + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/changelog/RECENT.md)")
                 + "\n\n"
                 "Git / workspace context:\n"
                 + change_context
@@ -9250,7 +9258,7 @@ def api_git_suggest_docs(project):
                 "- Use your workspace tools to read the relevant .md files and edit/create ONLY .md files.\n"
                 "- Do NOT modify any source code or non-.md files.\n"
                 "- Do NOT delete or rename files.\n"
-                "- Preserve existing history and formatting; for changelogs (md/RECENT.md, md/recent.md), add a dated entry at the top.\n"
+                "- Preserve existing history and formatting; for changelogs (md/changelog/RECENT.md), add a dated entry at the top.\n"
                 "- In your final reply, list the relative .md file paths you updated and a 1-line summary for each.\n"
             )
             resp = _requests.post(
@@ -9338,7 +9346,7 @@ def api_git_suggest_docs(project):
             f"Workspace root: {workspace}\n"
             f"Task: {mode_instruction}\n\n"
             "Available .md files in the workspace:\n"
-            + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/RECENT.md)")
+            + ("\n".join(f"- {p}" for p in md_rel_paths) if md_rel_paths else "- (none yet; you may create README.md or md/changelog/RECENT.md)")
             + "\n\n"
             "Git / workspace context:\n"
             + change_context
@@ -9346,7 +9354,7 @@ def api_git_suggest_docs(project):
             "Instructions:\n"
             "- Use `read_file` to inspect the relevant .md files first, then use `smart_replace_block`, `insert_after`, `replace_lines`, or `write_file` to update ONLY .md files.\n"
             "- Do NOT modify any non-.md files.\n"
-            "- Preserve existing history and formatting; for changelogs (md/RECENT.md, md/recent.md), insert a dated entry right after the top heading.\n"
+            "- Preserve existing history and formatting; for changelogs (md/changelog/RECENT.md), insert a dated entry right after the top heading.\n"
             "- When done, summarize which .md files you updated.\n"
         )
 
