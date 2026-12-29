@@ -76,6 +76,8 @@
         attachments: [],        // uploaded {type,name,url,path,mime,size,data/content}
         referencedFiles: [],    // @relative/path
         referencedSkills: [],   // $SkillName
+        referencedAgents: [],   // /agent custom reusable agents
+        customAgents: [],       // loaded from /api/chat/agents
         referencedThreads: [],  // {project, chat_id, title, message_count}
         referencedElements: [], // picked DOM elements from live browser pane
         acItems: [],
@@ -177,6 +179,7 @@
         { cmd: '/reset', desc: 'Clear messages in the current chat' },
         { cmd: '/summ', desc: 'Summarize older messages to save context' },
         { cmd: '/sync', desc: 'Review & include file changes from other/forked threads' },
+        { cmd: '/agent', desc: 'Manage & attach custom reusable agents' },
         { cmd: '/tool', desc: 'Open the Tools Manager modal' },
         { cmd: '/usage', desc: 'Open Gemini CLI usage summary' },
         { cmd: '/effort', desc: 'Set effort (/effort low|medium|high|xhigh)' },
@@ -573,6 +576,7 @@
                 loadModels(false),
                 loadToolsCatalog(),
                 loadSkills(),
+                loadCustomAgents(),
                 loadUsage(),
             ]).catch(() => {});
         } else if (!state.models.length && !state.modelsLoading) {
@@ -656,6 +660,15 @@
             if (!res.ok) return;
             const data = await res.json();
             state.skills = data.skills || [];
+        } catch (_) {}
+    }
+
+    async function loadCustomAgents() {
+        try {
+            const res = await fetch('/api/chat/agents', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            state.customAgents = Array.isArray(data.agents) ? data.agents : [];
         } catch (_) {}
     }
 
@@ -5519,6 +5532,11 @@
             const countTxt = Number(t.message_count) > 0 ? ` · ${Number(t.message_count)}` : '';
             parts.push(`<span class="tchat-chip thread" title="${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
         });
+        state.referencedAgents.forEach((ag, i) => {
+            const name = typeof ag === 'string' ? ag : (ag.name || ag.id);
+            const title = typeof ag === 'object' && ag.description ? ag.description : 'Custom agent';
+            parts.push(`<span class="tchat-chip agent" title="${escHtml(title)}">🤖 ${escHtml(name)} <button type="button" data-rm-agent="${i}" aria-label="Remove agent">×</button></span>`);
+        });
         state.referencedSkills.forEach((s, i) => {
             parts.push(`<span class="tchat-chip skill">$${escHtml(s)} <button type="button" data-rm-skill="${i}">×</button></span>`);
         });
@@ -5565,6 +5583,7 @@
         });
         el.querySelectorAll('[data-rm-thread]').forEach(b => b.onclick = () => { state.referencedThreads.splice(Number(b.dataset.rmThread), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-agent]').forEach(b => b.onclick = () => { state.referencedAgents.splice(Number(b.dataset.rmAgent), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
         el.querySelectorAll('[data-rm-inline-uid]').forEach(b => b.onclick = () => removeInlineImgByUid(b.dataset.rmInlineUid));
         el.querySelectorAll('[data-rm-att]').forEach(b => b.onclick = () => { state.attachments.splice(Number(b.dataset.rmAtt), 1); renderAttachmentChips(); });
@@ -6105,6 +6124,22 @@
                 await openSyncChangesModal();
                 return;
             }
+            if (cmd === '/agent' || cmd === '/agents') {
+                clearComposerEditor();
+                persistComposerDraft();
+                if (arg) {
+                    if (!state.customAgents.length) await loadCustomAgents();
+                    const found = state.customAgents.find(a =>
+                        a.id.toLowerCase() === arg || a.name.toLowerCase() === arg || a.name.toLowerCase().includes(arg)
+                    );
+                    if (found) {
+                        attachCustomAgent(found);
+                        return;
+                    }
+                }
+                await openAgentsModal();
+                return;
+            }
         }
 
         if (!state.activeChat) {
@@ -6142,6 +6177,7 @@
             segments: segsToSend.length ? segsToSend : undefined,
             referenced_files: filesToSend,
             referenced_skills: skillsToSend,
+            referenced_agents: (state.referencedAgents || []).map(a => typeof a === 'string' ? a : a.id),
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
@@ -6208,6 +6244,7 @@
             state.attachments = [];
             state.referencedFiles = [];
             state.referencedSkills = [];
+            state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
             renderAttachmentChips();
@@ -6882,6 +6919,120 @@
 
     function closeSyncChangesModal() {
         $('tchat-sync-modal')?.classList.remove('show');
+    }
+
+    // ── Custom Reusable Agents (/agent modal & invocation) ───────────────────
+    function attachCustomAgent(agent) {
+        if (!agent || !agent.id) return;
+        if (!state.referencedAgents.some(a => (typeof a === 'string' ? a : a.id) === agent.id)) {
+            state.referencedAgents.push({ id: agent.id, name: agent.name, description: agent.description || '' });
+        }
+        renderAttachmentChips();
+        if (agent.effort && ['low', 'medium', 'high', 'xhigh', 'max'].includes(agent.effort)) {
+            if (state.activeChat) {
+                state.activeChat.effort = agent.effort;
+            }
+            state.selectedEffort = agent.effort;
+            updateComposerMeta();
+        }
+        $('tchat-input')?.focus();
+    }
+
+    function resetAgentForm() {
+        const editId = $('tchat-agent-edit-id');
+        const nameEl = $('tchat-agent-name');
+        const descEl = $('tchat-agent-desc');
+        const instEl = $('tchat-agent-instructions');
+        const effEl = $('tchat-agent-effort');
+        const titleEl = $('tchat-agent-form-title');
+        const resetBtn = $('tchat-agent-reset-btn');
+        if (editId) editId.value = '';
+        if (nameEl) nameEl.value = '';
+        if (descEl) descEl.value = '';
+        if (instEl) instEl.value = '';
+        if (effEl) effEl.value = '';
+        if (titleEl) titleEl.textContent = 'New Agent';
+        if (resetBtn) resetBtn.hidden = true;
+    }
+
+    function renderAgentsModalList() {
+        const listEl = $('tchat-agents-list');
+        if (!listEl) return;
+        const agents = state.customAgents || [];
+        if (!agents.length) {
+            listEl.innerHTML = `<div style="padding:14px;text-align:center;color:var(--text-muted);font-size:0.8rem;">No custom agents yet. Create one below to reuse across chats.</div>`;
+            return;
+        }
+        listEl.innerHTML = agents.map(ag => {
+            const effBadge = ag.effort ? `<span class="tchat-agent-effort">${escHtml(ag.effort)}</span>` : '';
+            const descHtml = ag.description ? `<div class="tchat-agent-desc">${escHtml(ag.description)}</div>` : '';
+            const preview = String(ag.instructions || '').replace(/\s+/g, ' ').trim();
+            const shortInst = preview.length > 140 ? preview.slice(0, 139).trimEnd() + '…' : preview;
+            return `
+                <div class="tchat-agent-card" data-agent-id="${escHtml(ag.id)}">
+                    <div class="tchat-agent-card-head">
+                        <span class="tchat-agent-name">🤖 ${escHtml(ag.name)}</span>
+                        ${effBadge}
+                        <div class="tchat-agent-actions">
+                            <button type="button" class="tchat-agent-btn use" data-agent-use="${escHtml(ag.id)}" title="Attach this agent to your next message">Use</button>
+                            <button type="button" class="tchat-agent-btn" data-agent-edit="${escHtml(ag.id)}" title="Edit agent">Edit</button>
+                            <button type="button" class="tchat-agent-btn del" data-agent-del="${escHtml(ag.id)}" title="Delete agent">Delete</button>
+                        </div>
+                    </div>
+                    ${descHtml}
+                    <div class="tchat-agent-inst">${escHtml(shortInst)}</div>
+                </div>`;
+        }).join('');
+        listEl.querySelectorAll('[data-agent-use]').forEach(btn => {
+            btn.onclick = () => {
+                const ag = state.customAgents.find(a => a.id === btn.dataset.agentUse);
+                if (ag) {
+                    attachCustomAgent(ag);
+                    closeAgentsModal();
+                }
+            };
+        });
+        listEl.querySelectorAll('[data-agent-edit]').forEach(btn => {
+            btn.onclick = () => {
+                const ag = state.customAgents.find(a => a.id === btn.dataset.agentEdit);
+                if (!ag) return;
+                if ($('tchat-agent-edit-id')) $('tchat-agent-edit-id').value = ag.id;
+                if ($('tchat-agent-name')) $('tchat-agent-name').value = ag.name;
+                if ($('tchat-agent-desc')) $('tchat-agent-desc').value = ag.description || '';
+                if ($('tchat-agent-instructions')) $('tchat-agent-instructions').value = ag.instructions;
+                if ($('tchat-agent-effort')) $('tchat-agent-effort').value = ag.effort || '';
+                if ($('tchat-agent-form-title')) $('tchat-agent-form-title').textContent = `Edit Agent: ${ag.name}`;
+                if ($('tchat-agent-reset-btn')) $('tchat-agent-reset-btn').hidden = false;
+                $('tchat-agent-name')?.focus();
+            };
+        });
+        listEl.querySelectorAll('[data-agent-del]').forEach(btn => {
+            btn.onclick = async () => {
+                const id = btn.dataset.agentDel;
+                try {
+                    const res = await fetch(`/api/chat/agents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    state.customAgents = Array.isArray(data.agents) ? data.agents : [];
+                    state.referencedAgents = state.referencedAgents.filter(a => (typeof a === 'string' ? a : a.id) !== id);
+                    renderAttachmentChips();
+                    renderAgentsModalList();
+                } catch (_) {}
+            };
+        });
+    }
+
+    async function openAgentsModal() {
+        const modal = $('tchat-agents-modal');
+        if (!modal) return;
+        resetAgentForm();
+        modal.classList.add('show');
+        await loadCustomAgents();
+        renderAgentsModalList();
+    }
+
+    function closeAgentsModal() {
+        $('tchat-agents-modal')?.classList.remove('show');
     }
 
     function openToolsModal() {
@@ -8665,6 +8816,37 @@
         });
         $('tchat-sync-modal')?.addEventListener('click', (e) => {
             if (e.target.id === 'tchat-sync-modal') closeSyncChangesModal();
+        });
+        $('tchat-agents-close-btn')?.addEventListener('click', closeAgentsModal);
+        $('tchat-agents-cancel-btn')?.addEventListener('click', closeAgentsModal);
+        $('tchat-agent-reset-btn')?.addEventListener('click', resetAgentForm);
+        $('tchat-agents-modal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'tchat-agents-modal') closeAgentsModal();
+        });
+        $('tchat-agent-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = ($('tchat-agent-edit-id')?.value || '').trim();
+            const payload = {
+                name: ($('tchat-agent-name')?.value || '').trim(),
+                description: ($('tchat-agent-desc')?.value || '').trim(),
+                instructions: ($('tchat-agent-instructions')?.value || '').trim(),
+                effort: ($('tchat-agent-effort')?.value || '').trim(),
+            };
+            if (!payload.name || !payload.instructions) return;
+            try {
+                const url = editId ? `/api/chat/agents/${encodeURIComponent(editId)}` : '/api/chat/agents';
+                const method = editId ? 'PATCH' : 'POST';
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                state.customAgents = Array.isArray(data.agents) ? data.agents : [];
+                resetAgentForm();
+                renderAgentsModalList();
+            } catch (_) {}
         });
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
         $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);

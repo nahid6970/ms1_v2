@@ -49,6 +49,8 @@ GEMINI_CLI_DIR = Path(os.environ.get("GEMINI_CLI_DIR", r"C:\Users\nahid\delta\ms
 GEMINI_TOOLS_JSON = GEMINI_CLI_DIR / "tools.json"
 GEMINI_SKILLS_DIR = GEMINI_CLI_DIR / "skills"
 GEMINI_ACCOUNT_USAGE = GEMINI_CLI_DIR / "account_usage.json"
+CUSTOM_AGENTS_FILE = BASE_DIR / "custom_agents.json"
+_AGENTS_LOCK = threading.RLock()
 
 CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -1410,6 +1412,84 @@ def _load_tools_catalog() -> List[Dict[str, Any]]:
             })
     out.sort(key=lambda t: (t["category"].lower(), t["name"].lower()))
     return out
+
+
+def _slugify_agent_id(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(name or "").strip().lower()).strip("-")
+    return slug[:48] or f"agent-{uuid.uuid4().hex[:6]}"
+
+
+def _normalize_custom_agent(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    name = str(raw.get("name") or "").strip()[:60]
+    instructions = str(raw.get("instructions") or "").strip()
+    if not name or not instructions:
+        return None
+    agent_id = _slugify_agent_id(str(raw.get("id") or name))
+    description = str(raw.get("description") or "").strip()[:160]
+    model = str(raw.get("model") or "").strip()
+    effort = str(raw.get("effort") or "").strip().lower()
+    if effort not in ("", "low", "medium", "high", "xhigh", "max"):
+        effort = ""
+    now = _now_iso()
+    return {
+        "id": agent_id,
+        "name": name,
+        "description": description,
+        "instructions": instructions,
+        "model": model,
+        "effort": effort,
+        "created_at": str(raw.get("created_at") or now),
+        "updated_at": str(raw.get("updated_at") or now),
+    }
+
+
+def _load_custom_agents() -> List[Dict[str, Any]]:
+    with _AGENTS_LOCK:
+        raw = _read_json(CUSTOM_AGENTS_FILE, [])
+        items = raw.get("agents") if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            return []
+        out: List[Dict[str, Any]] = []
+        seen = set()
+        for entry in items:
+            norm = _normalize_custom_agent(entry)
+            if norm and norm["id"] not in seen:
+                seen.add(norm["id"])
+                out.append(norm)
+        return out
+
+
+def _save_custom_agents(agents: List[Dict[str, Any]]) -> None:
+    with _AGENTS_LOCK:
+        _atomic_write_json(CUSTOM_AGENTS_FILE, {"version": 1, "agents": agents})
+
+
+def _resolve_agent_skill_blocks(referenced_agents: Any) -> Tuple[List[Dict[str, str]], List[str]]:
+    if not isinstance(referenced_agents, list) or not referenced_agents:
+        return [], []
+    all_agents = _load_custom_agents()
+    by_key: Dict[str, Dict[str, Any]] = {}
+    for ag in all_agents:
+        by_key[ag["id"].lower()] = ag
+        by_key[ag["name"].lower()] = ag
+    blocks: List[Dict[str, str]] = []
+    names: List[str] = []
+    seen = set()
+    for raw_ref in referenced_agents[:4]:
+        key = str(raw_ref or "").strip().lstrip("/@").lower()
+        ag = by_key.get(key)
+        if not ag or ag["id"] in seen:
+            continue
+        seen.add(ag["id"])
+        names.append(ag["name"])
+        desc_line = f"Role: {ag['description']}\n\n" if ag.get("description") else ""
+        blocks.append({
+            "name": f"Agent: {ag['name']}",
+            "content": f"{desc_line}{ag['instructions']}",
+        })
+    return blocks, names
 
 
 def _load_skills() -> List[Dict[str, Any]]:
@@ -5353,6 +5433,60 @@ def api_chat_skills():
     return jsonify({"skills": _load_skills()})
 
 
+@chat_bp.route("/api/chat/agents", methods=["GET", "POST"])
+def api_chat_agents():
+    if request.method == "GET":
+        return jsonify({"agents": _load_custom_agents()})
+    data = request.get_json(silent=True) or {}
+    norm = _normalize_custom_agent(data)
+    if not norm:
+        return jsonify({"error": "Agent name and instructions are required."}), 400
+    with _AGENTS_LOCK:
+        agents = _load_custom_agents()
+        base_id = norm["id"]
+        existing_ids = {a["id"] for a in agents}
+        if base_id in existing_ids:
+            suffix = 2
+            while f"{base_id}-{suffix}" in existing_ids:
+                suffix += 1
+            norm["id"] = f"{base_id}-{suffix}"
+        agents.append(norm)
+        _save_custom_agents(agents)
+    return jsonify({"ok": True, "agent": norm, "agents": agents}), 201
+
+
+@chat_bp.route("/api/chat/agents/<agent_id>", methods=["PATCH", "PUT", "DELETE"])
+def api_chat_agent_detail(agent_id: str):
+    target_id = str(agent_id or "").strip().lower()
+    with _AGENTS_LOCK:
+        agents = _load_custom_agents()
+        idx = next((i for i, a in enumerate(agents) if a["id"].lower() == target_id), -1)
+        if idx < 0:
+            return jsonify({"error": "Agent not found."}), 404
+        if request.method == "DELETE":
+            removed = agents.pop(idx)
+            _save_custom_agents(agents)
+            return jsonify({"ok": True, "removed": removed, "agents": agents})
+        data = request.get_json(silent=True) or {}
+        cur = dict(agents[idx])
+        merged = {
+            "id": cur["id"],
+            "name": data.get("name", cur["name"]),
+            "description": data.get("description", cur.get("description", "")),
+            "instructions": data.get("instructions", cur["instructions"]),
+            "model": data.get("model", cur.get("model", "")),
+            "effort": data.get("effort", cur.get("effort", "")),
+            "created_at": cur.get("created_at") or _now_iso(),
+            "updated_at": _now_iso(),
+        }
+        norm = _normalize_custom_agent(merged)
+        if not norm:
+            return jsonify({"error": "Agent name and instructions are required."}), 400
+        agents[idx] = norm
+        _save_custom_agents(agents)
+    return jsonify({"ok": True, "agent": norm, "agents": agents})
+
+
 @chat_bp.route("/api/chat/usage", methods=["GET"])
 def api_chat_usage():
     return jsonify(_load_usage_summary())
@@ -7656,6 +7790,7 @@ def api_chat_stream():
     segments_in = data.get("segments") if isinstance(data.get("segments"), list) else []
     referenced_files = data.get("referenced_files") or []
     referenced_skills = data.get("referenced_skills") or []
+    referenced_agents = data.get("referenced_agents") or []
     referenced_threads_in = data.get("referenced_threads") if isinstance(data.get("referenced_threads"), list) else []
     referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
     codex_account_id = str(data.get("codexAccountId") or "").strip()
@@ -7762,6 +7897,10 @@ def api_chat_stream():
         sk = all_skills.get(str(sk_name).strip().lstrip("$").lower())
         if sk:
             skill_blocks.append({"name": sk["name"], "content": sk["content"]})
+
+    agent_blocks, agent_names = _resolve_agent_skill_blocks(referenced_agents)
+    if agent_blocks:
+        skill_blocks = agent_blocks + skill_blocks
 
     user_segments: List[Dict[str, Any]] = []
     raw_segments = segments_in if segments_in else preserved_segments
@@ -7879,6 +8018,7 @@ def api_chat_stream():
         "content": user_text,
         "attachments": base_saved_attachments + thread_descriptors + element_descriptors,
         "skills": [s["name"] for s in skill_blocks],
+        "agents": agent_names,
         "created_at": _now_iso(),
     }
     if user_segments:

@@ -1743,6 +1743,91 @@ body.tui-chat-open #terminal-wrapper {
     font-size: 0.72rem;
     color: var(--text-secondary);
 }
+
+/* Custom Reusable Agents (/agent modal & composer chip) */
+.tchat-chip.agent {
+    border-color: rgba(167, 139, 250, 0.5);
+    background: rgba(139, 92, 246, 0.16);
+    color: #ede9fe;
+}
+.tchat-agent-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: rgba(15, 23, 42, 0.55);
+}
+.tchat-agent-card:hover {
+    border-color: rgba(167, 139, 250, 0.45);
+}
+.tchat-agent-card-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.tchat-agent-name {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-agent-effort {
+    font-size: 0.64rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(167, 139, 250, 0.16);
+    border: 1px solid rgba(167, 139, 250, 0.38);
+    color: #ddd6fe;
+    flex: 0 0 auto;
+}
+.tchat-agent-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+.tchat-agent-btn {
+    padding: 2px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.tchat-agent-btn:hover {
+    color: var(--text-primary);
+    border-color: rgba(148, 163, 184, 0.5);
+}
+.tchat-agent-btn.use {
+    background: rgba(167, 139, 250, 0.2);
+    border-color: rgba(167, 139, 250, 0.48);
+    color: #ede9fe;
+}
+.tchat-agent-btn.del:hover {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(248, 113, 113, 0.48);
+    color: #fecaca;
+}
+.tchat-agent-desc {
+    font-size: 0.73rem;
+    color: #cbd5e1;
+}
+.tchat-agent-inst {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+}
 .tchat-edit-chip-label {
     overflow: hidden;
     text-overflow: ellipsis;

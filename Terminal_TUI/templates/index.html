@@ -589,6 +589,42 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="tchat-agents-modal" role="dialog" aria-modal="true" aria-label="Custom Agents">
+        <div class="modal-content" style="max-width:640px;width:94vw;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <h3 style="margin:0;font-size:1rem;">Custom Agents</h3>
+                <button type="button" class="action-btn" id="tchat-agents-close-btn" style="background:none;border:none;color:var(--text-secondary);font-size:1.1rem;cursor:pointer;" aria-label="Close">✕</button>
+            </div>
+            <p style="margin:0 0 10px 0;font-size:0.78rem;color:var(--text-secondary);">Create reusable agents with custom instructions. Invoke with <code>/agent</code> or click <strong>Use</strong> to attach one to your next message.</p>
+            <div id="tchat-agents-list" style="max-height:36vh;overflow-y:auto;display:flex;flex-direction:column;gap:7px;margin-bottom:12px;"></div>
+            <form id="tchat-agent-form" style="border-top:1px solid var(--border-color);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <input type="hidden" id="tchat-agent-edit-id" value="" />
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span id="tchat-agent-form-title" style="font-size:0.8rem;font-weight:600;color:var(--text-primary);">New Agent</span>
+                    <button type="button" class="action-btn" id="tchat-agent-reset-btn" style="font-size:0.72rem;padding:2px 8px;" hidden>Cancel edit</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:8px;">
+                    <input type="text" id="tchat-agent-name" placeholder="Name (e.g. Reviewer, Refactorer)" required style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:6px 8px;color:var(--text-primary);font-size:0.8rem;outline:none;" />
+                    <input type="text" id="tchat-agent-desc" placeholder="Short description (optional)" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:6px 8px;color:var(--text-primary);font-size:0.8rem;outline:none;" />
+                </div>
+                <textarea id="tchat-agent-instructions" placeholder="Reusable instructions for this agent (e.g. Review diffs for bugs, edge cases, and security issues. Do not edit files.)" required rows="4" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:7px 9px;color:var(--text-primary);font-size:0.79rem;line-height:1.45;resize:vertical;outline:none;"></textarea>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <select id="tchat-agent-effort" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:5px 8px;color:var(--text-primary);font-size:0.76rem;outline:none;">
+                        <option value="">Effort: keep current</option>
+                        <option value="low">Effort: low</option>
+                        <option value="medium">Effort: medium</option>
+                        <option value="high">Effort: high</option>
+                        <option value="xhigh">Effort: xhigh</option>
+                    </select>
+                    <div style="display:flex;gap:8px;">
+                        <button type="button" class="action-btn" id="tchat-agents-cancel-btn">Close</button>
+                        <button type="submit" class="action-btn" id="tchat-agent-save-btn" style="background:rgba(167,139,250,0.22);border:1px solid rgba(167,139,250,0.5);color:#ede9fe;">Save Agent</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="tchat-lightbox" id="tchat-lightbox" role="dialog" aria-modal="true" aria-label="Image preview">
         <img id="tchat-lightbox-img" alt="Preview" />
     </div>
