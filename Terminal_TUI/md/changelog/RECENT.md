@@ -1,5 +1,16 @@
 # Recent Development Log
 
+## [2026-12-29] - Add Todo Search and Compact Section Picker
+- Added checklist search and replaced the expanded section chips with a compact section dropdown.
+
+## [2026-12-29] - Improve Git Suggest and Commit Flows
+- Fixed opening the AI commit suggestion flow and loading the saved model for direct commits; updated the suggest/commit button icon and moved the AI Commit action into the project monitor.
+- Added a chat-side AI suggest-and-commit control and starred model choices in the custom agent picker.
+
+## [2026-12-29] - Refine Chat Controls and Text-Only Live Mode
+- Added configurable terminal chat interface refinements and removed voice-mode change toasts.
+- Reinforced text-only mode for Gemini Live turns.
+
 ## [2026-12-29] - Add Cross-Workspace Chat Conversation Switcher
 - Added an F2 switcher with searchable recent conversations across workspaces; search matches conversation title, workspace, model, and provider.
 - The switcher supports arrow-key navigation, Enter to open, and Escape/F2 to close. Added `GET /api/chat/threads/recent` for the recent conversation list.
