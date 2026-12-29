@@ -1,6 +1,10 @@
 # Recent Development Log
 
-> **Git documentation coverage:** Updated through commit `033338a` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `83ba524` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Tag Orchestrated Stream Events With Step IDs
+- Tagged streamed orchestration `token`, `tool_start`, `tool_result`, and `approval_required` events with their originating step ID when the event did not already identify a step. Plan approval tool events remain untagged, and events that already carry a step ID are preserved.
+- Added step IDs to orchestration-generated Scout, implementation, review, fallback, fix, and warning text events so the frontend can consistently associate streamed output and tool activity with the correct step.
 
 ## [2026-12-30] - Stream Git Documentation Catch-Up in Chat Threads
 - Added `GET`/`POST /api/project/<project>/git/docs-context` to gather the selected Git change context, Markdown file inventory, and a ready-to-send instruction prompt for documentation catch-up.
