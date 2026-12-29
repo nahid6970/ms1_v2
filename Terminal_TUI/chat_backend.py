@@ -890,6 +890,16 @@ def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, An
             break
     model_id = str(data.get("model") or "")
     provider = _provider_for_model(model_id)
+    raw_fork = data.get("forked_from")
+    forked_from = (
+        {
+            "chat_id": str(raw_fork.get("chat_id") or ""),
+            "title": str(raw_fork.get("title") or ""),
+            "message_id": str(raw_fork.get("message_id") or ""),
+        }
+        if isinstance(raw_fork, dict) and raw_fork.get("chat_id")
+        else None
+    )
     return {
         "id": str(data["id"]),
         "project": project_name,
@@ -900,6 +910,8 @@ def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, An
         "access_mode": str(data.get("access_mode") or "full"),
         "order_locked": bool(data.get("order_locked", False)),
         "needs_debug": bool(data.get("needs_debug", False)),
+        "is_fork": bool(forked_from),
+        "forked_from": forked_from,
         "created_at": str(data.get("created_at") or ""),
         "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
         "message_count": len(msgs),
@@ -1094,7 +1106,7 @@ def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
                     sig = [st.st_mtime_ns, st.st_size]
                     cached = index_entries.get(entry.name)
                     data: Optional[Dict[str, Any]] = None
-                    if cached and cached.get("sig") == sig:
+                    if cached and cached.get("sig") == sig and "is_fork" in cached.get("summary", {}):
                         summary = dict(cached["summary"])
                     else:
                         data = _read_json(Path(entry.path))

@@ -2099,6 +2099,7 @@
             const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
             const locked = Boolean(c.order_locked);
             const needsDebug = Boolean(c.needs_debug);
+            const isFork = Boolean(c.is_fork || c.forked_from?.chat_id);
             const runInfo = runningByChatId.get(c.id) || null;
             // Once /api/chat/runs has responded at least once, rely on live merged runs
             // so a stale c.is_running flag in state.chats can never leave a spinner stuck.
@@ -2108,6 +2109,12 @@
             const recentStatus = recentInfo ? (recentInfo.status === 'error' ? 'error' : (recentInfo.status === 'stopped' ? 'stopped' : 'completed')) : '';
             const badgeCls = c.provider || 'gemini';
             const badgeIcon = providerIconHtml(c.provider);
+            const forkTitle = c.forked_from?.title
+                ? `Forked from ${c.forked_from.title}`
+                : 'Forked conversation';
+            const forkBadge = isFork
+                ? `<span class="tchat-thread-fork-icon" title="${escHtml(forkTitle)}" aria-label="${escHtml(forkTitle)}">${FORK_ICON_SVG}</span>`
+                : '';
             const lockBadge = locked
                 ? `<span class="tchat-thread-lock-icon" title="Position locked" aria-label="Position locked">${LOCK_ICON_SVG}</span>`
                 : '';
@@ -2122,8 +2129,8 @@
                     ? `<button type="button" class="tchat-thread-running-icon ${recentStatus}" data-ack-run-id="${escHtml(recentInfo.run_id)}" title="${escHtml(recentInfo.status_text || 'Completed')} — click checkmark to dismiss" aria-label="Dismiss ${escHtml(recentInfo.status_text || 'completed')}">${recentStatus === 'error' ? toolStatusIconSvg('error') : CHECK_ICON_SVG}</button>`
                     : '');
             return `
-                <div class="tchat-thread-item ${active} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''} ${recentStatus === 'completed' ? 'is-completed' : ''} ${recentStatus === 'error' ? 'is-error' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
-                    <div class="tchat-thread-name" title="${escHtml(c.title)}"><span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}${runningBadge}</div>
+                <div class="tchat-thread-item ${active} ${isFork ? 'is-forked' : ''} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''} ${recentStatus === 'completed' ? 'is-completed' : ''} ${recentStatus === 'error' ? 'is-error' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                    <div class="tchat-thread-name" title="${escHtml(c.title)}">${forkBadge}<span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}${runningBadge}</div>
                     <div class="tchat-thread-meta">
                         <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
                         <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>

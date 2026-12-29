@@ -364,6 +364,43 @@ body.tui-chat-open #terminal-wrapper {
     border-color: rgba(239, 68, 68, .24);
 }
 
+.tchat-thread-item.is-forked {
+    background: rgba(139, 92, 246, 0.06);
+    border-color: rgba(167, 139, 250, 0.22);
+    box-shadow: inset 2px 0 0 rgba(167, 139, 250, 0.72);
+}
+
+.tchat-thread-item.is-forked:hover {
+    background: rgba(139, 92, 246, 0.12);
+    border-color: rgba(167, 139, 250, 0.42);
+    box-shadow: inset 2px 0 0 #a78bfa;
+}
+
+.tchat-thread-item.is-forked.active {
+    background: rgba(139, 92, 246, 0.19);
+    border-color: rgba(167, 139, 250, 0.56);
+    box-shadow: inset 2px 0 0 #c4b5fd;
+}
+
+.tchat-thread-fork-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1px solid rgba(167, 139, 250, 0.45);
+    border-radius: 5px;
+    color: #c4b5fd;
+    background: rgba(139, 92, 246, 0.18);
+}
+
+.tchat-thread-fork-icon svg {
+    width: 11px;
+    height: 11px;
+    display: block;
+}
+
 .tchat-thread-meta {
     display: flex;
     align-items: center;
