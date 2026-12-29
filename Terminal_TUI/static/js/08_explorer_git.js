@@ -928,7 +928,7 @@
             }
         }
 
-        async function openGitCommitModal() {
+        async function openGitCommitModal(directToCommit = false) {
             if (!activeProject) return;
             await gitExcludeLoadPatterns();
             const modal = document.getElementById('git-modal');
@@ -978,10 +978,15 @@
             const gitBranchEl = document.getElementById('monitor-git-branch');
             if (branchEl && gitBranchEl) branchEl.innerText = gitBranchEl.innerText || 'main';
 
-            // Show hub modal and immediately load commits list
-            modal.classList.add('show');
-            pastCommitsOpen = true;
-            refreshPastCommits();
+            // Show hub modal or go straight to commit sub-window
+            if (directToCommit) {
+                if (modal) modal.classList.remove('show');
+                openGitSubModal('commit');
+            } else {
+                modal.classList.add('show');
+                pastCommitsOpen = true;
+                refreshPastCommits();
+            }
 
             // Hide init banner initially
             const initBanner = document.getElementById('git-init-banner');

@@ -9237,14 +9237,25 @@
             btn.classList.add('busy');
             try {
                 if (typeof openGitCommitModal === 'function') {
-                    await openGitCommitModal();
+                    await openGitCommitModal(true);
                 }
-                const modal = $('git-commit-window-modal') || $('git-modal');
+                const modal = $('git-commit-window-modal');
                 const deadline = Date.now() + 2500;
                 while (Date.now() < deadline) {
                     const suggestBtn = $('git-modal-ai-suggest-btn');
-                    if (modal && modal.classList.contains('show') && suggestBtn && !suggestBtn.disabled) break;
+                    const modelSel = $('git-ai-model-select');
+                    if (modal && modal.classList.contains('show') && suggestBtn && !suggestBtn.disabled && (!modelSel || modelSel.options.length > 0)) break;
                     await new Promise((r) => setTimeout(r, 60));
+                }
+                if (typeof populateGitAIModelDropdown === 'function') {
+                    populateGitAIModelDropdown();
+                }
+                const savedModel = (() => {
+                    try { return localStorage.getItem('git-ai-commit-model') || ''; } catch (_) { return ''; }
+                })();
+                const modelSel = $('git-ai-model-select');
+                if (savedModel && modelSel && Array.from(modelSel.options).some(o => o.value === savedModel)) {
+                    modelSel.value = savedModel;
                 }
                 ensureGitSuggestAndCommitBtn();
                 if ($('git-modal-ai-suggest-commit-btn')) {

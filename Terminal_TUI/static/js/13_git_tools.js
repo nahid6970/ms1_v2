@@ -98,8 +98,10 @@
         function populateGitAIModelDropdown() {
             const sel = document.getElementById('git-ai-model-select');
             _populateAISuggestModelSelect(sel, 'git-ai-commit-model', () => {
+                const commitModal = document.getElementById('git-commit-window-modal');
                 const gitModal = document.getElementById('git-modal');
-                return gitModal && gitModal.classList.contains('show');
+                return (commitModal && commitModal.classList.contains('show'))
+                    || (gitModal && gitModal.classList.contains('show'));
             });
         }
 
@@ -112,7 +114,8 @@
             const apiKey = localStorage.getItem('gemini-api-key') || '';
 
             const modelSel = document.getElementById('git-ai-model-select');
-            const model = (modelSel && modelSel.value) ? modelSel.value : 'gemini-2.5-flash';
+            const savedModel = localStorage.getItem('git-ai-commit-model') || '';
+            const model = (modelSel && modelSel.value) ? modelSel.value : (savedModel || 'gemini-2.5-flash');
 
             // Only diff against checked files — don't include unchecked/excluded ones
             const selectedFiles = getGitSelectedFiles();
