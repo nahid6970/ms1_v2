@@ -9233,23 +9233,26 @@
             e.stopPropagation();
             const btn = $('monitor-git-ai-commit-btn');
             if (!btn || btn.disabled) return;
-            ensureGitSuggestAndCommitBtn();
-            let comboBtn = $('git-modal-ai-suggest-commit-btn');
-            if (!comboBtn && typeof openGitCommitModal === 'function') {
-                openGitCommitModal();
-                await new Promise((r) => setTimeout(r, 120));
-                ensureGitSuggestAndCommitBtn();
-                comboBtn = $('git-modal-ai-suggest-commit-btn');
-            }
-            if (comboBtn) {
-                btn.disabled = true;
-                btn.classList.add('busy');
-                try {
-                    await triggerGitSuggestAndCommit();
-                } finally {
-                    btn.disabled = false;
-                    btn.classList.remove('busy');
+            btn.disabled = true;
+            btn.classList.add('busy');
+            try {
+                if (typeof openGitCommitModal === 'function') {
+                    await openGitCommitModal();
                 }
+                const modal = $('git-commit-window-modal') || $('git-modal');
+                const deadline = Date.now() + 2500;
+                while (Date.now() < deadline) {
+                    const suggestBtn = $('git-modal-ai-suggest-btn');
+                    if (modal && modal.classList.contains('show') && suggestBtn && !suggestBtn.disabled) break;
+                    await new Promise((r) => setTimeout(r, 60));
+                }
+                ensureGitSuggestAndCommitBtn();
+                if ($('git-modal-ai-suggest-commit-btn')) {
+                    await triggerGitSuggestAndCommit();
+                }
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('busy');
             }
         });
         $('tchat-summ-btn')?.addEventListener('click', summarizeActiveChat);

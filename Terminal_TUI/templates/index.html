@@ -425,13 +425,13 @@
                             <span id="monitor-antigravity-quota-value">--</span>
                         </button>
                     </div>
-                    <span id="monitor-git-info" style="display: none; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; padding: 4px 8px; border-radius: 4px; transition: background-color 0.2s;" onclick="openGitCommitModal()" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.1)'" onmouseleave="this.style.backgroundColor='transparent'" title="Click to commit and push">
+                    <span id="monitor-git-info" style="display: none; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; padding: 4px 4px 4px 8px; border-radius: 4px; transition: background-color 0.2s;" onclick="openGitCommitModal()" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.1)'" onmouseleave="this.style.backgroundColor='transparent'" title="Click to commit and push">
                         <span style="color:#38bdf8;">⎇</span>
                         <span id="monitor-git-branch" style="color:#38bdf8;"></span>
                         <span id="monitor-git-text" style="display:flex; align-items:center; gap:4px;"></span>
                     </span>
-                    <button type="button" id="monitor-git-ai-commit-btn" title="AI Suggest commit message and commit" aria-label="AI Suggest and Commit" style="display:none;">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 9.6 6.4 13.5 8 9.6 9.6 8 13.5 6.4 9.6 2.5 8 6.4 6.4 8 2.5z" fill="currentColor" stroke="none"/><path d="M11 16.5l3.5 3.5 7-7.5"/></svg>
+                    <button type="button" id="monitor-git-ai-commit-btn" title="Open Git commit modal, generate message & commit" aria-label="AI Generate Commit and Commit" style="display:none;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><line x1="2" y1="12" x2="8.5" y2="12"/><line x1="15.5" y1="12" x2="22" y2="12"/></svg>
                     </button>
                     <!-- Mobile-only git status dot: green = clean, red = dirty -->
                     <span id="monitor-git-dot-mobile" onclick="openGitCommitModal()" title="Git status" style="display:none; width:9px; height:9px; border-radius:50%; background:#10b981; flex-shrink:0; cursor:pointer;"></span>
