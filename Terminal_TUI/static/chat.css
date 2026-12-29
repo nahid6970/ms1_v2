@@ -3732,21 +3732,27 @@ body.tui-chat-open #terminal-wrapper {
 
 /* Orchestrated message step progress strip & collapsible sections */
 .tchat-orch-strip {
+    position: sticky;
+    top: 4px;
+    z-index: 6;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 5px;
     padding: 6px 8px;
     border-radius: 8px;
-    background: rgba(8, 12, 20, 0.72);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    margin-bottom: 4px;
+    background: rgba(8, 12, 20, 0.94);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+    margin-bottom: 6px;
 }
 .tchat-orch-strip-chip {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     height: 22px;
+    max-width: 240px;
     padding: 0 8px;
     border-radius: 999px;
     border: 1px solid rgba(148, 163, 184, 0.2);
@@ -3757,6 +3763,11 @@ body.tui-chat-open #terminal-wrapper {
     font-weight: 600;
     cursor: pointer;
     transition: all 0.13s ease;
+}
+.tchat-orch-strip-chip > span:not(.tchat-orch-strip-dur) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .tchat-orch-strip-chip:hover {
     border-color: rgba(56, 189, 248, 0.45);

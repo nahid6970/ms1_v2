@@ -7779,8 +7779,8 @@ def _parse_orch_agent_tasks(text: str, max_agents: int) -> List[Dict[str, str]]:
         end = matches[i + 1].start() if (i + 1) < len(matches) else len(text)
         body = text[start:end].strip()
         title = m.group(2).strip()[:80]
-        files_match = re.search(r"(?im)^\s*(?:-\s*)?(?:\*\*)?Files?(?:\*\*)?\s*:\s*(.+)$", body)
-        files_str = files_match.group(1).strip() if files_match else ""
+        files_match = re.search(r"(?im)^\s*(?:-\s*)?(?:\*\*)?Files?\s*:?(?:\*\*)?\s*:?\s*(.+)$", body)
+        files_str = files_match.group(1).strip().lstrip("*").strip() if files_match else ""
         tasks.append({
             "index": str(len(tasks) + 1),
             "title": title or f"Task {len(tasks) + 1}",

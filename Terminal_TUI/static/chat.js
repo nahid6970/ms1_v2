@@ -6526,9 +6526,15 @@
                 liveAssistant.orchestrate_steps = data.steps;
                 // Auto-collapse finished/fallback Scout step once Implement starts (only once per step)
                 const hasImplStarted = data.steps.some(s => s && (s.kind === 'implement' || s.kind === 'fix'));
+                const implCount = data.steps.filter(s => s && s.kind === 'implement').length;
+                const hasReviewStarted = data.steps.some(s => s && s.kind === 'review');
                 if (hasImplStarted && liveAssistant.id) {
                     data.steps.forEach(s => {
-                        if (s && s.kind === 'scout' && (s.status === 'done' || s.status === 'warn')) {
+                        if (!s || !s.id) return;
+                        const isScoutDone = s.kind === 'scout' && (s.status === 'done' || s.status === 'warn');
+                        const isParallelDone = (implCount > 1 && (s.kind === 'implement' || s.kind === 'fix') && s.status === 'done')
+                            || (hasReviewStarted && (s.kind === 'implement' || s.kind === 'fix') && s.status === 'done');
+                        if (isScoutDone || isParallelDone) {
                             const k = `${liveAssistant.id}:${s.id}`;
                             if (!state.autoCollapsedOrchSteps.has(k)) {
                                 state.autoCollapsedOrchSteps.add(k);
@@ -9756,11 +9762,17 @@
                 const mid = orchToggleBtn.dataset.orchMsg;
                 const sec = document.querySelector(`details.tchat-orch-step-sec[data-orch-msg="${CSS.escape(mid)}"][data-orch-step-id="${CSS.escape(sid)}"]`);
                 if (sec) {
-                    sec.open = !sec.open;
-                    const k = `${mid}:${sid}`;
-                    if (sec.open) state.collapsedOrchSteps.delete(k);
-                    else state.collapsedOrchSteps.add(k);
-                    if (sec.open) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    const rect = sec.getBoundingClientRect();
+                    const isOutOfView = rect.top < 40 || rect.bottom > window.innerHeight - 40;
+                    if (sec.open && isOutOfView) {
+                        sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    } else {
+                        sec.open = !sec.open;
+                        const k = `${mid}:${sid}`;
+                        if (sec.open) state.collapsedOrchSteps.delete(k);
+                        else state.collapsedOrchSteps.add(k);
+                        if (sec.open) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
                 }
                 return;
             }
