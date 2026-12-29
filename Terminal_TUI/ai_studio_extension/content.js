@@ -235,14 +235,21 @@
       statusEl.className = `status ${kind}`;
       statusEl.hidden = !msg;
     } else {
-      render();
+      const miniEl = container.querySelector('#mini-status-bar');
+      if (miniEl) {
+        miniEl.textContent = msg;
+        miniEl.className = `mini-status ${kind}`;
+        miniEl.hidden = !msg;
+      } else {
+        render();
+      }
     }
     if (msg) {
       statusTimer = setTimeout(() => {
         if (st.statusMsg === msg) {
           st.statusMsg = '';
           st.statusKind = '';
-          const s = container.querySelector('#ais-status-bar');
+          const s = container.querySelector('#ais-status-bar') || container.querySelector('#mini-status-bar');
           if (s) { s.textContent = ''; s.hidden = true; }
         }
       }, 4500);
@@ -1442,14 +1449,50 @@
       --sb-thumb-hover: rgba(56, 189, 248, 0.55);
     }
 
+    .pill-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
     .pill {
-      display: inline-flex; align-items: center; gap: 7px;
-      height: 32px; padding: 0 12px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 32px; padding: 0 6px 0 11px; border-radius: 999px;
       background: var(--bg-head); border: 1px solid var(--border);
       color: var(--text); font-size: 12px; font-weight: 600;
       box-shadow: 0 8px 24px rgba(0,0,0,.38); cursor: pointer; user-select: none;
       touch-action: none;
     }
+    .pill-label { white-space: nowrap; padding-right: 1px; }
+    .pill-sep { width: 1px; height: 14px; background: var(--border-soft); flex-shrink: 0; }
+    .pill-act {
+      height: 22px; padding: 0 8px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--bg-subtle);
+      color: var(--text-sec); font-size: 10.5px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      transition: all .12s ease;
+    }
+    .pill-act:hover:not(:disabled) {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+    }
+    .pill-act.apply.ready {
+      border-color: var(--green-border); background: var(--green-soft); color: var(--green-text);
+    }
+    .pill-act.apply:hover:not(:disabled) {
+      border-color: var(--green); background: var(--green); color: #fff;
+    }
+    .pill-act:disabled { opacity: .55; cursor: wait; }
+    .mini-status {
+      position: absolute; top: calc(100% + 5px); right: 0; max-width: 290px;
+      padding: 4px 9px; border-radius: 7px;
+      background: var(--bg-head); border: 1px solid var(--border);
+      color: var(--accent-text); font-size: 10.5px; font-weight: 600; line-height: 1.3;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 8px 20px rgba(0,0,0,.3); pointer-events: none;
+    }
+    .mini-status[hidden] { display: none; }
+    .mini-status.ok { border-color: var(--green-border); background: var(--green-soft); color: var(--green-text); }
+    .mini-status.err { border-color: var(--red-border); background: var(--red-soft); color: var(--red-text); }
     .pill:hover { border-color: var(--accent); background: var(--bg-subtle); }
     .pill.watching { border-color: var(--green); }
     .pill.pending { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
@@ -2154,15 +2197,24 @@
     const rootCls = `root${st.theme === 'dark' ? ' dark' : ''}`;
     if (!st.expanded) {
       const pendingTxt = st.pendingApproval ? ' · Approval!' : (st.autoWatch ? ' · Auto' : '');
+      const miniBlkCount = cm.previewBlocks?.length || 0;
+      const miniApplyReady = Boolean(cm.responseText.trim());
+      const miniApplyLabel = cm.applying ? '…' : (miniBlkCount ? `Apply (${miniBlkCount})` : 'Apply');
       container.innerHTML = `
         <div class="${rootCls}">
-          <button type="button" class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" title="Click to open · drag to move">
-            <span class="dot ${dotCls}"></span>
-            <span>TUI${st.project ? `: ${escHtml(st.project.slice(0, 16))}` : ''}${pendingTxt}</span>
-          </button>
+          <div class="pill-wrap">
+            <div class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" role="button" tabindex="0" title="Click workspace name to open · drag to move">
+              <span class="dot ${dotCls}"></span>
+              <span class="pill-label">TUI${st.project ? `: ${escHtml(st.project.slice(0, 16))}` : ''}${pendingTxt}</span>
+              <span class="pill-sep" aria-hidden="true"></span>
+              <button type="button" class="pill-act" id="mini-grab-btn" title="Grab latest AI Studio reply">Grab</button>
+              <button type="button" class="pill-act apply ${miniApplyReady ? 'ready' : ''}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace'}">${miniApplyLabel}</button>
+            </div>
+            <div class="mini-status ${escHtml(st.statusKind)}" id="mini-status-bar" ${st.statusMsg ? '' : 'hidden'}>${escHtml(st.statusMsg)}</div>
+          </div>
         </div>`;
       bindDrag(container.querySelector('#open-btn'), {
-        allowButtons: true,
+        allowButtons: false,
         onClick: () => {
           st.expanded = true;
           if (!st.projects.length) loadProjects();
@@ -2170,6 +2222,14 @@
           if (st.tab === 'merger' && !cm.models.length) cmLoadModels();
           render();
         },
+      });
+      container.querySelector('#mini-grab-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cmGrabLatestReply();
+      });
+      container.querySelector('#mini-apply-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cmApplyMerge();
       });
       return;
     }
