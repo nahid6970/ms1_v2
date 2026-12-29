@@ -1,6 +1,14 @@
 # Recent Development Log
 
-> **Git documentation coverage:** Updated through commit `c4290e4` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `033338a` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Stream Git Documentation Catch-Up in Chat Threads
+- Added `GET`/`POST /api/project/<project>/git/docs-context` to gather the selected Git change context, Markdown file inventory, and a ready-to-send instruction prompt for documentation catch-up.
+- The catch-up action now opens a fresh integrated chat thread and streams the work through the selected chat model, so documentation edits happen in the normal chat/tool workflow. New-thread options support a custom title and explicit draft clearing so the catch-up prompt does not inherit the composer draft.
+- Kept `POST /api/project/<project>/git/suggest-docs` for the existing direct AI suggestion flow, but refactored it to share Git context collection with the new endpoint.
+- Updated the Git documentation status tooltip to say that catch-up opens a new thread.
+
+**Files Modified:** `app.py`, `static/chat.js`, `md/changelog/RECENT.md`, `md/core/ARCHITECTURE.md`, `md/core/FEATURES.md`, `md/core/UI_UX.md`.
 
 ## [2026-12-30] - Add Chat Version History and Compact AI Studio Actions
 - Chat messages support version history when a user edits/resends a message. Saved versions can be restored in place or used to fork a conversation; snapshots include trailing messages removed by the edit and exclude recursive history and inline image data.

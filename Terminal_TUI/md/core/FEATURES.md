@@ -279,6 +279,8 @@ Always state one clear outcome at the end of the response. Do not say “restart
 
 **Implementation:** `POST /api/project/<project>/git/suggest-docs` performs the model interaction and direct tool execution. Applied updates open the standard Git diff modal against `HEAD`; the Git file list reflects the resulting workspace changes.
 
+**Chat catch-up:** The Git documentation coverage indicator can start a catch-up in a new integrated chat thread. `GET/POST /api/project/<project>/git/docs-context` gathers the commit range since the latest `.md` update, a Markdown inventory, and a prompt; the selected chat model then performs and streams the documentation work through the regular chat workflow. The thread opens with a catch-up title and a cleared composer draft. The direct suggestion endpoint remains available for its existing Git modal flow.
+
 **Files Involved:** `app.py`, `templates/index.html`, `Gemini_CLI/gemini_cli.py`, `md/ARCHITECTURE.md`, `md/FEATURES.md`
 
 ---

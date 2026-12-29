@@ -92,6 +92,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Message footers display the same provider icons next to the model name and elapsed time.
 - Thread cards have a lock-position action and a bug-fix flag action. Flagged conversations show a red bug icon beside the title; the flag is saved with that conversation.
 - Edited/resubmitted messages expose a version-history control. Users can inspect saved versions, restore one into the active thread, or fork a conversation from that version; forked thread cards indicate their source.
+- The Git documentation coverage indicator explains how many commits are ahead of the last `.md` update. Activating catch-up opens a new chat thread for the selected model to update the docs, with a dedicated thread title and no carried-over composer draft.
 - Streaming assistant content is updated incrementally so open UI state is preserved while text arrives. Orchestration step progress is shown in the message header, with improved step navigation.
 - Failed assistant responses remain in the conversation, and client-side errors remain visible after chat refreshes.
 - The composer footer places `#tchat-live-mic-btn` immediately before `#tchat-send-btn`. It toggles Gemini Live dictation, appending recognized speech to the composer and showing a pulsing recording state while active. It connects to Terminal TUI's local Gemini Live bridge on port `18766`. The bridge process starts with the app and waits idle between recordings.
