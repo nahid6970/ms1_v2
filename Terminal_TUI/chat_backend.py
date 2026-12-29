@@ -1968,8 +1968,13 @@ def _run_live_turn(
     thinking_map = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH", "max": "HIGH"}
     thinking_level = thinking_map.get((effort or "").lower(), "")
 
-    text_only_rule = (
-        "\n- TEXT-ONLY MODE IS ENABLED: Do NOT speak conversationally or narrate aloud. Output only concise, structured text/data/tables/code."
+    text_only_block = (
+        "\n\n=== CRITICAL OVERRIDE: STRICT TEXT-ONLY MODE ===\n"
+        "- Audio playback is DISABLED. You are communicating purely as a text/data API.\n"
+        "- DO NOT speak, narrate, greet, acknowledge, or use conversational/spoken-style sentences.\n"
+        "- DO NOT write filler like 'Sure!', 'Here is...', 'Let me check...', or 'Got it'.\n"
+        "- Output ONLY direct, compact, structured text: bullet lists, key-value pairs, valid Markdown tables, or code blocks.\n"
+        "- Write immediately to the point with maximum density and zero small talk."
         if text_only
         else ""
     )
@@ -1983,11 +1988,37 @@ def _run_live_turn(
             "- Never read raw file contents, long code blocks, JSON, or diffs aloud; keep replies concise and summarize what you read, changed, or verified.\n"
             "- Whenever writing Markdown tables, ALWAYS put a pipe `|` between every separator cell on the second row matching the header column count (e.g. `| :--- | :--- |`, never `| :--- --- |`).\n"
             "- Whenever writing mathematics, equations, expressions, variables, or numeric sequences, format them in LaTeX/KaTeX ($...$ for inline, $$...$$ for display equations) rather than spelling them out in words."
-            + text_only_rule
+            + text_only_block
         ),
     ]).strip()
 
     turns = _messages_to_gemini_contents(history_messages[-24:])
+    if text_only and turns:
+        # Seed a clean in-memory user/model handshake right before the latest turn
+        # so Gemini Live reliably stays in fast pure-data/text mode without
+        # cluttering the visible conversation history.
+        handshake = [
+            {
+                "role": "user",
+                "parts": [{
+                    "text": "From now on you don't have to talk. Just give me in text format or with code or table like that, okay?"
+                }],
+            },
+            {
+                "role": "model",
+                "parts": [{
+                    "text": "Understood. Pure data format from now on."
+                }],
+            },
+        ]
+        insert_at = max(0, len(turns) - 1)
+        turns[insert_at:insert_at] = handshake
+        last_turn = turns[-1]
+        if isinstance(last_turn, dict) and last_turn.get("role") == "user":
+            parts = last_turn.setdefault("parts", [])
+            parts.append({
+                "text": "\n\n(Remember: don't talk, pure text/code/table/data format only.)"
+            })
     turn_id = f"lt_{uuid.uuid4().hex[:12]}"
     done_flag = threading.Event()
 
@@ -2023,6 +2054,7 @@ def _run_live_turn(
         "turns": turns,
         "function_declarations": decls,
         "thinking_level": thinking_level,
+        "text_only": bool(text_only),
     }
 
     try:
