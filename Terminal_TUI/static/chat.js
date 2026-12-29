@@ -4973,9 +4973,9 @@
                     ${chipParts.length ? `<div class="tchat-chips">${chipParts.join('')}</div>` : ''}
                     ${bubbleHtml}
                     <div class="tchat-msg-meta">
+                        ${actionsHtml}
                         ${m.edited_at ? '<span>edited</span>' : ''}
                         ${userHistBtnHtml}
-                        ${actionsHtml}
                     </div>
                 </div>`;
         }

@@ -1499,19 +1499,19 @@ body.tui-chat-open #terminal-wrapper {
 }
 
 .tchat-msg-hist-btn {
-    height: 20px;
-    padding: 0 7px;
+    height: 19px;
+    padding: 0 6px;
     border-radius: 999px;
     border: 1px solid rgba(167, 139, 250, 0.36);
     background: rgba(139, 92, 246, 0.12);
     color: #ddd6fe;
     font-family: 'Fira Code', monospace;
-    font-size: 0.64rem;
+    font-size: 0.62rem;
     font-weight: 600;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     line-height: 1;
     transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
