@@ -3655,10 +3655,11 @@
             line-height: 1.3;
         }
         .todo-item-row {
+            position: relative;
             display: flex;
             align-items: flex-start;
             gap: 8px;
-            padding: 7px 6px 7px 9px;
+            padding: 7px 10px 7px 9px;
             border-radius: 7px;
             background: var(--bg-main);
             border: 1px solid var(--border-color);
@@ -3680,37 +3681,57 @@
             word-break: break-word;
         }
         .todo-item-controls {
-            display: flex;
-            flex-direction: column;
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            display: inline-flex;
+            flex-direction: row;
             align-items: center;
             gap: 3px;
-            width: 18px;
-            flex-shrink: 0;
-            margin-top: 1px;
+            padding: 2px;
+            border-radius: 999px;
+            background: transparent;
+            border: 1px solid transparent;
+            z-index: 2;
+            transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+        }
+        .todo-item-row:hover .todo-item-controls,
+        .todo-item-row:focus-within .todo-item-controls {
+            background: rgba(15, 23, 42, 0.92);
+            border-color: rgba(148, 163, 184, 0.28);
+            backdrop-filter: blur(6px);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+            padding: 2px 4px;
         }
         .todo-select-btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 16px;
-            height: 16px;
+            width: 14px;
+            height: 14px;
             padding: 0;
             border-radius: 50%;
-            border: 1.5px solid rgba(148, 163, 184, 0.45);
+            border: 1.5px solid rgba(148, 163, 184, 0.5);
             background: transparent;
             cursor: pointer;
-            transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.12s;
+            opacity: 0.45;
+            transition: opacity 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.12s;
+        }
+        .todo-item-row:hover .todo-select-btn,
+        .todo-item-row:focus-within .todo-select-btn,
+        .todo-select-btn.is-selected {
+            opacity: 1;
         }
         .todo-select-dot {
-            width: 6px;
-            height: 6px;
+            width: 5px;
+            height: 5px;
             border-radius: 50%;
-            background: rgba(148, 163, 184, 0.35);
+            background: rgba(148, 163, 184, 0.5);
             transition: background 0.15s, transform 0.12s, box-shadow 0.15s;
         }
         .todo-select-btn:hover {
-            border-color: rgba(96, 165, 250, 0.8);
-            background: rgba(59, 130, 246, 0.12);
+            border-color: rgba(96, 165, 250, 0.85);
+            background: rgba(59, 130, 246, 0.15);
         }
         .todo-select-btn:hover .todo-select-dot {
             background: #60a5fa;
@@ -3718,35 +3739,35 @@
         }
         .todo-select-btn.is-selected {
             border-color: #60a5fa;
-            background: rgba(59, 130, 246, 0.25);
-            box-shadow: 0 0 8px rgba(59, 130, 246, 0.4);
+            background: rgba(59, 130, 246, 0.28);
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.45);
         }
         .todo-select-btn.is-selected .todo-select-dot {
-            width: 7px;
-            height: 7px;
+            width: 6px;
+            height: 6px;
             background: #60a5fa;
             box-shadow: 0 0 5px #60a5fa;
         }
         .todo-item-row .todo-del-btn {
-            opacity: 0;
-            pointer-events: none;
+            display: none;
+            align-items: center;
+            justify-content: center;
             background: none;
             border: none;
             color: #f87171;
             cursor: pointer;
             padding: 0;
-            width: 16px;
+            width: 14px;
             height: 14px;
             font-size: 0.9rem;
             line-height: 1;
+            opacity: 0.8;
             transition: opacity 0.15s;
             flex-shrink: 0;
         }
         .todo-item-row:hover .todo-del-btn,
-        .todo-item-row.todo-item-selected .todo-del-btn,
-        .todo-del-btn:focus-visible {
-            opacity: 0.85;
-            pointer-events: auto;
+        .todo-item-row:focus-within .todo-del-btn {
+            display: inline-flex;
         }
         .todo-item-row .todo-del-btn:hover {
             opacity: 1;
