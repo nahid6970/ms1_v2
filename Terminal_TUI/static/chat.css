@@ -1012,6 +1012,11 @@ body.tui-chat-open #terminal-wrapper {
     color: #38bdf8;
     font-style: italic;
     padding: 2px 0;
+    line-height: 18px;
+    min-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tchat-error-box {
@@ -3859,6 +3864,8 @@ body.tui-chat-open #terminal-wrapper {
     font-size: 0.63rem;
     opacity: 0.85;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .tchat-orch-strip-mark {
     width: 14px;

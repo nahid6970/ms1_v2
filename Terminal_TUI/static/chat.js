@@ -4821,28 +4821,31 @@
         const steps = Array.isArray(m?.orchestrate_steps) ? m.orchestrate_steps : [];
         if (!steps.length) return '';
         const msgKey = String(m.id || '');
+        const stepIdsKey = steps.map(s => s.id).join('|');
         const doneCount = steps.filter(s => s && s.status === 'done').length;
+        const canFix = Boolean(!isMsgRunning && m.review_needs_fixes && m.id);
         const rowsHtml = steps.map(st => {
             const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : (st.status === 'running' ? 'Running…' : '');
             const stCls = st.status === 'running' ? 'running' : (st.status === 'warn' ? 'warn' : (st.status === 'done' ? 'done' : (st.status === 'stopped' ? 'stopped' : '')));
             const statusMark = st.status === 'done' ? '✓' : (st.status === 'warn' ? '!' : (st.status === 'stopped' ? '■' : ''));
             const modelInfo = st.model ? `${shortModelName(st.model)}${st.effort ? ` · ${st.effort}` : ''}` : '';
-            return `<button type="button" class="tchat-orch-strip-chip ${stCls}" data-orch-toggle-step="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" title="${escHtml(`${st.label}: ${st.model}${st.effort ? ` (${st.effort})` : ''}`)}">
+            const rowFp = `${st.status || ''}|${dur}|${st.label || ''}`;
+            return `<button type="button" class="tchat-orch-strip-chip ${stCls}" data-orch-toggle-step="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" data-row-fp="${escHtml(rowFp)}" title="${escHtml(`${st.label}: ${st.model}${st.effort ? ` (${st.effort})` : ''}`)}">
                 <span class="tchat-orch-strip-ico">${providerIconHtml(st.provider)}</span>
                 <span class="tchat-orch-strip-lbl">${escHtml(st.label)}</span>
                 ${modelInfo ? `<span class="tchat-orch-strip-model">${escHtml(modelInfo)}</span>` : ''}
-                <span class="tchat-orch-strip-right">
+                <span class="tchat-orch-strip-right" data-status="${escHtml(st.status || '')}">
                     ${dur ? `<span class="tchat-orch-strip-dur">${escHtml(dur)}</span>` : ''}
                     ${st.status === 'running' ? `<span class="tchat-orch-strip-spin" aria-hidden="true">${toolStatusIconSvg('running')}</span>` : (statusMark ? `<span class="tchat-orch-strip-mark" aria-hidden="true">${statusMark}</span>` : '')}
                 </span>
             </button>`;
         }).join('');
 
-        const fixBtnHtml = (!isMsgRunning && m.review_needs_fixes && m.id)
+        const fixBtnHtml = canFix
             ? `<button type="button" class="tchat-orch-fix-btn" data-orch-fix-msg="${escHtml(m.id)}" title="Run Implement → Review again to fix reported issues">Fix issues</button>`
             : '';
 
-        return `<div class="tchat-orch-strip">
+        return `<div class="tchat-orch-strip" data-step-ids="${escHtml(stepIdsKey)}" data-can-fix="${canFix ? '1' : '0'}">
             <div class="tchat-orch-strip-head">
                 <span class="tchat-orch-strip-title">Orchestration</span>
                 <span class="tchat-orch-strip-count">${doneCount}/${steps.length}</span>
@@ -4902,7 +4905,7 @@
                             <span class="tchat-orch-step-sec-model">${escHtml(shortModelName(st.model))}${st.effort ? ` · ${escHtml(st.effort)}` : ''}</span>
                             <span class="tchat-orch-step-sec-meta">${escHtml(dur)}${chevron}</span>
                         </summary>
-                        <div class="tchat-orch-step-sec-body">${body || '<span style="font-size:0.7rem;color:var(--text-muted);">Working…</span>'}</div>
+                        <div class="tchat-orch-step-sec-body">${body || '<span class="tchat-orch-working" style="font-size:0.7rem;color:var(--text-muted);">Working…</span>'}</div>
                     </details>`;
             }).join('');
 
@@ -5851,125 +5854,266 @@
 
         updateAssistantMetaBadgeDom(liveAssistant);
         const nearBottom = (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 140;
-        if (Array.isArray(liveAssistant.orchestrate_steps) && liveAssistant.orchestrate_steps.length) {
-            const openToolIds = new Set();
-            timeline.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
-                if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
-            });
-            const statusHtml = liveAssistant.status_text ? `<div class="tchat-status-line">${escHtml(liveAssistant.status_text)}</div>` : '';
-            const errHtml = liveAssistant.error ? `<div class="tchat-error-box">${escHtml(liveAssistant.error)}</div>` : '';
-            timeline.innerHTML = renderAssistantBodyHtml(liveAssistant, true) + statusHtml + errHtml;
-            const msgMeta = msgNode.querySelector(':scope > .tchat-msg-meta');
-            const existingStrip = msgNode.querySelector(':scope > .tchat-orch-strip');
-            const nextStripHtml = renderOrchStripHtml(liveAssistant, true);
-            if (nextStripHtml) {
-                const tpl = document.createElement('template');
-                tpl.innerHTML = nextStripHtml.trim();
-                const nextStripEl = tpl.content.firstElementChild;
-                if (existingStrip && nextStripEl) {
-                    existingStrip.replaceWith(nextStripEl);
-                } else if (nextStripEl) {
-                    msgNode.insertBefore(nextStripEl, msgMeta || null);
-                }
-            } else if (existingStrip) {
-                existingStrip.remove();
-            }
-            if (openToolIds.size) {
-                timeline.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
-                    if (openToolIds.has(d.dataset.tcId)) d.open = true;
-                });
-            }
-            if (nearBottom) msgContainer.scrollTop = msgContainer.scrollHeight;
-            return true;
-        }
         const cache = runState.segCache || (runState.segCache = new Map());
         const segs = Array.isArray(liveAssistant.segments) ? liveAssistant.segments : [];
         const toolCalls = Array.isArray(liveAssistant.tool_calls) ? liveAssistant.tool_calls : [];
         const tcMap = new Map(toolCalls.map(tc => [tc.id, tc]));
 
-        const desired = [];
-        const seenTcIds = new Set();
-        for (let i = 0; i < segs.length; i++) {
-            const seg = segs[i];
-            if (!seg) continue;
-            if (seg.type === 'text' && seg.text) {
-                desired.push({ key: `t:${i}`, type: 'text', text: seg.text });
-            } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
-                seenTcIds.add(seg.id);
-                desired.push({ key: `tool:${seg.id}`, type: 'tool', tc: tcMap.get(seg.id) });
-            }
-        }
-        for (const tc of toolCalls) {
-            if (!seenTcIds.has(tc.id)) {
-                desired.push({ key: `tool:${tc.id}`, type: 'tool', tc });
-            }
-        }
+        const patchSegList = (container, desired, startAfter, anchor) => {
+            const existingByKey = new Map();
+            container.querySelectorAll(':scope > [data-seg-key]').forEach(el => {
+                existingByKey.set(el.dataset.segKey, el);
+            });
+            const keepKeys = new Set();
+            let prevEl = startAfter || null;
+            for (const item of desired) {
+                keepKeys.add(item.key);
+                let el = existingByKey.get(item.key) || null;
+                const cached = cache.get(item.key);
 
-        const existingByKey = new Map();
-        timeline.querySelectorAll(':scope > [data-seg-key]').forEach(el => {
-            existingByKey.set(el.dataset.segKey, el);
-        });
+                if (item.type === 'text') {
+                    if (!el || !cached || cached.text !== item.text) {
+                        const html = renderMarkdown(item.text);
+                        cache.set(item.key, { text: item.text, html });
+                        if (!el) {
+                            el = document.createElement('div');
+                            el.className = 'tchat-md tchat-seg-text';
+                            el.dataset.segKey = item.key;
+                        }
+                        el.innerHTML = html;
+                    }
+                } else {
+                    const tc = item.tc;
+                    const fp = `${tc.status || ''}|${(tc.result || '').length}|${tc.approval_id || ''}|${tc.elapsed_ms ?? ''}|${tc.name || ''}|${tc.args ? Object.keys(tc.args).length : 0}`;
+                    if (!el || !cached || cached.fp !== fp) {
+                        const wasOpen = el ? Boolean(el.open) : false;
+                        const tpl = document.createElement('template');
+                        tpl.innerHTML = renderToolCard(tc, item.key).trim();
+                        const nextEl = tpl.content.firstElementChild;
+                        if (nextEl) {
+                            nextEl.open = wasOpen || tc.status === 'waiting_approval';
+                            if (el) el.replaceWith(nextEl);
+                            el = nextEl;
+                        }
+                        cache.set(item.key, { fp });
+                    }
+                }
+
+                if (el) {
+                    const expectedNext = prevEl ? prevEl.nextElementSibling : container.firstElementChild;
+                    if (el !== expectedNext) {
+                        container.insertBefore(el, expectedNext || anchor || null);
+                    }
+                    prevEl = el;
+                }
+            }
+            for (const [key, el] of existingByKey.entries()) {
+                if (!keepKeys.has(key)) {
+                    el.remove();
+                    cache.delete(key);
+                }
+            }
+        };
+
+        const patchOrchStrip = () => {
+            const steps = Array.isArray(liveAssistant.orchestrate_steps) ? liveAssistant.orchestrate_steps : [];
+            const msgMeta = msgNode.querySelector(':scope > .tchat-msg-meta');
+            const existingStrip = msgNode.querySelector(':scope > .tchat-orch-strip');
+            if (!steps.length) {
+                if (existingStrip) existingStrip.remove();
+                return;
+            }
+            const stepIdsKey = steps.map(s => s.id).join('|');
+            const doneCount = steps.filter(s => s && s.status === 'done').length;
+            const canFix = Boolean(liveAssistant.review_needs_fixes && liveAssistant.id && !liveAssistant.in_progress);
+            if (!existingStrip || existingStrip.dataset.stepIds !== stepIdsKey || existingStrip.dataset.canFix !== (canFix ? '1' : '0')) {
+                const tpl = document.createElement('template');
+                tpl.innerHTML = renderOrchStripHtml(liveAssistant, true).trim();
+                const nextStripEl = tpl.content.firstElementChild;
+                if (nextStripEl) {
+                    if (existingStrip) existingStrip.replaceWith(nextStripEl);
+                    else msgNode.insertBefore(nextStripEl, msgMeta || null);
+                }
+                return;
+            }
+            const countEl = existingStrip.querySelector('.tchat-orch-strip-count');
+            const nextCount = `${doneCount}/${steps.length}`;
+            if (countEl && countEl.textContent !== nextCount) countEl.textContent = nextCount;
+            for (const st of steps) {
+                const row = existingStrip.querySelector(`[data-orch-toggle-step="${CSS.escape(st.id)}"]`);
+                if (!row) continue;
+                const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : (st.status === 'running' ? 'Running…' : '');
+                const rowFp = `${st.status || ''}|${dur}|${st.label || ''}`;
+                if (row.dataset.rowFp === rowFp) continue;
+                row.dataset.rowFp = rowFp;
+                const stCls = st.status === 'running' ? 'running' : (st.status === 'warn' ? 'warn' : (st.status === 'done' ? 'done' : (st.status === 'stopped' ? 'stopped' : '')));
+                const nextCls = `tchat-orch-strip-chip${stCls ? ' ' + stCls : ''}`;
+                if (row.className !== nextCls) row.className = nextCls;
+                const lblEl = row.querySelector('.tchat-orch-strip-lbl');
+                if (lblEl && lblEl.textContent !== String(st.label || '')) lblEl.textContent = String(st.label || '');
+                const rightEl = row.querySelector('.tchat-orch-strip-right');
+                if (rightEl) {
+                    const nextStatus = String(st.status || '');
+                    if (rightEl.dataset.status !== nextStatus) {
+                        rightEl.dataset.status = nextStatus;
+                        const statusMark = st.status === 'done' ? '✓' : (st.status === 'warn' ? '!' : (st.status === 'stopped' ? '■' : ''));
+                        const durHtml = dur ? `<span class="tchat-orch-strip-dur">${escHtml(dur)}</span>` : '';
+                        const iconHtml = st.status === 'running'
+                            ? `<span class="tchat-orch-strip-spin" aria-hidden="true">${toolStatusIconSvg('running')}</span>`
+                            : (statusMark ? `<span class="tchat-orch-strip-mark" aria-hidden="true">${statusMark}</span>` : '');
+                        rightEl.innerHTML = durHtml + iconHtml;
+                    } else {
+                        const durEl = rightEl.querySelector('.tchat-orch-strip-dur');
+                        if (durEl && durEl.textContent !== dur) durEl.textContent = dur;
+                    }
+                }
+            }
+        };
 
         const anchor = timeline.querySelector(':scope > .tchat-status-line')
             || timeline.querySelector(':scope > .tchat-error-box')
             || null;
 
-        // If timeline started with non-keyed fallback nodes (e.g. tools list), clear once
-        if (desired.length) {
+        if (Array.isArray(liveAssistant.orchestrate_steps) && liveAssistant.orchestrate_steps.length) {
+            const steps = liveAssistant.orchestrate_steps;
+            const msgKey = String(liveAssistant.id || '');
+            const stepById = new Map(steps.map(s => [s.id, s]));
+            const grouped = new Map();
+            const ungrouped = [];
+            const seenTcIds = new Set();
+
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
+                if (!seg) continue;
+                let item = null;
+                if (seg.type === 'text' && seg.text) {
+                    item = { key: `t:${i}`, type: 'text', text: seg.text };
+                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                    seenTcIds.add(seg.id);
+                    item = { key: `tool:${seg.id}`, type: 'tool', tc: tcMap.get(seg.id) };
+                }
+                if (!item) continue;
+                if (seg.step_id && stepById.has(seg.step_id)) {
+                    if (!grouped.has(seg.step_id)) grouped.set(seg.step_id, []);
+                    grouped.get(seg.step_id).push(item);
+                } else {
+                    ungrouped.push(item);
+                }
+            }
+            for (const tc of toolCalls) {
+                if (!seenTcIds.has(tc.id)) {
+                    ungrouped.push({ key: `tool:${tc.id}`, type: 'tool', tc });
+                }
+            }
+
             timeline.querySelectorAll(':scope > .tchat-tools-list, :scope > .tchat-md:not([data-seg-key])').forEach(el => el.remove());
-        }
 
-        const keepKeys = new Set();
-        let prevEl = null;
-        for (const item of desired) {
-            keepKeys.add(item.key);
-            let el = existingByKey.get(item.key) || null;
-            const cached = cache.get(item.key);
+            const existingSecs = new Map();
+            timeline.querySelectorAll(':scope > details.tchat-orch-step-sec[data-orch-step-id]').forEach(sec => {
+                existingSecs.set(sec.dataset.orchStepId, sec);
+            });
+            const keepStepIds = new Set();
+            let prevSec = null;
 
-            if (item.type === 'text') {
-                if (!el || !cached || cached.text !== item.text) {
-                    const html = renderMarkdown(item.text);
-                    cache.set(item.key, { text: item.text, html });
-                    if (!el) {
-                        el = document.createElement('div');
-                        el.className = 'tchat-md tchat-seg-text';
-                        el.dataset.segKey = item.key;
-                    }
-                    el.innerHTML = html;
-                }
-            } else {
-                const tc = item.tc;
-                const fp = `${tc.status || ''}|${(tc.result || '').length}|${tc.approval_id || ''}|${tc.elapsed_ms ?? ''}|${tc.name || ''}|${tc.args ? Object.keys(tc.args).length : 0}`;
-                if (!el || !cached || cached.fp !== fp) {
-                    const wasOpen = el ? Boolean(el.open) : false;
+            for (const st of steps) {
+                keepStepIds.add(st.id);
+                const k = `${msgKey}:${st.id}`;
+                const hasWaiting = segs.some(s => s && s.step_id === st.id && s.type === 'tool' && tcMap.get(s.id)?.status === 'waiting_approval');
+                const shouldAutoCollapse = !hasWaiting && state.autoCollapsedOrchSteps.has(k) && state.collapsedOrchSteps.has(k);
+                const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : (st.status === 'running' ? 'Running…' : '');
+                const stCls = st.status === 'running' ? 'status-running' : (st.status === 'warn' ? 'status-warn' : '');
+                const nextSecCls = `tchat-orch-step-sec${stCls ? ' ' + stCls : ''}`;
+
+                let sec = existingSecs.get(st.id) || null;
+                if (!sec) {
+                    const isCollapsed = !hasWaiting && state.collapsedOrchSteps.has(k);
+                    const chevron = `<svg class="tchat-orch-step-sec-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
                     const tpl = document.createElement('template');
-                    tpl.innerHTML = renderToolCard(tc, item.key).trim();
-                    const nextEl = tpl.content.firstElementChild;
-                    if (nextEl) {
-                        nextEl.open = wasOpen || tc.status === 'waiting_approval';
-                        if (el) {
-                            el.replaceWith(nextEl);
+                    tpl.innerHTML = `<details class="${nextSecCls}" data-orch-step-id="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" ${isCollapsed ? '' : 'open'}>
+                        <summary>
+                            <span class="tchat-orch-step-sec-icon">${providerIconHtml(st.provider)}</span>
+                            <span>${escHtml(st.label)}</span>
+                            <span class="tchat-orch-step-sec-model">${escHtml(shortModelName(st.model))}${st.effort ? ` · ${escHtml(st.effort)}` : ''}</span>
+                            <span class="tchat-orch-step-sec-meta"><span class="tchat-orch-step-sec-dur">${escHtml(dur)}</span>${chevron}</span>
+                        </summary>
+                        <div class="tchat-orch-step-sec-body"><span class="tchat-orch-working" style="font-size:0.7rem;color:var(--text-muted);">Working…</span></div>
+                    </details>`;
+                    sec = tpl.content.firstElementChild;
+                } else {
+                    if (sec.className !== nextSecCls) sec.className = nextSecCls;
+                    const durNode = sec.querySelector(':scope > summary .tchat-orch-step-sec-dur');
+                    if (durNode) {
+                        if (durNode.textContent !== dur) durNode.textContent = dur;
+                    } else {
+                        const metaEl = sec.querySelector(':scope > summary .tchat-orch-step-sec-meta');
+                        const chevEl = metaEl?.querySelector('.tchat-orch-step-sec-chev');
+                        if (metaEl) {
+                            const span = document.createElement('span');
+                            span.className = 'tchat-orch-step-sec-dur';
+                            span.textContent = dur;
+                            metaEl.textContent = '';
+                            metaEl.appendChild(span);
+                            if (chevEl) metaEl.appendChild(chevEl);
                         }
-                        el = nextEl;
                     }
-                    cache.set(item.key, { fp });
+                    if (hasWaiting && !sec.open) sec.open = true;
+                    if (shouldAutoCollapse && sec.dataset.autoCollapsed !== '1') {
+                        sec.dataset.autoCollapsed = '1';
+                        sec.open = false;
+                    }
+                }
+
+                if (sec) {
+                    const expectedNext = prevSec ? prevSec.nextElementSibling : timeline.firstElementChild;
+                    if (sec !== expectedNext) {
+                        timeline.insertBefore(sec, expectedNext || anchor || null);
+                    }
+                    prevSec = sec;
+                    const bodyEl = sec.querySelector(':scope > .tchat-orch-step-sec-body');
+                    if (bodyEl) {
+                        const stepItems = grouped.get(st.id) || [];
+                        const workingEl = bodyEl.querySelector(':scope > .tchat-orch-working');
+                        if (stepItems.length) {
+                            if (workingEl) workingEl.remove();
+                            patchSegList(bodyEl, stepItems, null, null);
+                        } else if (!workingEl) {
+                            const sp = document.createElement('span');
+                            sp.className = 'tchat-orch-working';
+                            sp.style.cssText = 'font-size:0.7rem;color:var(--text-muted);';
+                            sp.textContent = 'Working…';
+                            bodyEl.appendChild(sp);
+                        }
+                    }
                 }
             }
+            for (const [id, sec] of existingSecs.entries()) {
+                if (!keepStepIds.has(id)) sec.remove();
+            }
 
-            if (el) {
-                const expectedNext = prevEl ? prevEl.nextElementSibling : timeline.firstElementChild;
-                if (el !== expectedNext) {
-                    timeline.insertBefore(el, anchor || expectedNext || null);
+            patchSegList(timeline, ungrouped, prevSec, anchor);
+            patchOrchStrip();
+        } else {
+            const desired = [];
+            const seenTcIds = new Set();
+            for (let i = 0; i < segs.length; i++) {
+                const seg = segs[i];
+                if (!seg) continue;
+                if (seg.type === 'text' && seg.text) {
+                    desired.push({ key: `t:${i}`, type: 'text', text: seg.text });
+                } else if (seg.type === 'tool' && tcMap.has(seg.id)) {
+                    seenTcIds.add(seg.id);
+                    desired.push({ key: `tool:${seg.id}`, type: 'tool', tc: tcMap.get(seg.id) });
                 }
-                prevEl = el;
             }
-        }
-
-        for (const [key, el] of existingByKey.entries()) {
-            if (!keepKeys.has(key)) {
-                el.remove();
-                cache.delete(key);
+            for (const tc of toolCalls) {
+                if (!seenTcIds.has(tc.id)) {
+                    desired.push({ key: `tool:${tc.id}`, type: 'tool', tc });
+                }
             }
+            if (desired.length) {
+                timeline.querySelectorAll(':scope > .tchat-tools-list, :scope > .tchat-md:not([data-seg-key])').forEach(el => el.remove());
+            }
+            patchSegList(timeline, desired, null, anchor);
         }
 
         // Update status line in place
@@ -6598,7 +6742,10 @@
             scheduleRender();
             if (state.runningPopoverOpen) updateRunningAgentsUI();
         } else if (evt === 'token') {
-            liveAssistant.status_text = '';
+            const runningOrchCount = Array.isArray(liveAssistant.orchestrate_steps)
+                ? liveAssistant.orchestrate_steps.filter(s => s && s.status === 'running').length
+                : 0;
+            if (runningOrchCount <= 1) liveAssistant.status_text = '';
             const txt = data.text || '';
             liveAssistant.content += txt;
             ensureSegText(liveAssistant, txt, data.step_id || '');
