@@ -5669,6 +5669,159 @@ def _antigravity_cli_conversation_summary(session_id, session_path, project_path
     }
 
 
+def _freebuff_projects_root(profile_home):
+    """Return the Freebuff local projects storage directory."""
+    return os.path.join(profile_home, '.config', 'manicode', 'projects')
+
+
+def _freebuff_messages_from_file(chat_dir, max_chars=16000):
+    """Read readable user/assistant text messages from Freebuff chat-messages.json."""
+    messages_path = os.path.join(chat_dir, 'chat-messages.json')
+    if not os.path.isfile(messages_path):
+        return [], 0
+    try:
+        with open(messages_path, 'r', encoding='utf-8', errors='replace') as messages_file:
+            raw_messages = json.load(messages_file)
+    except (OSError, ValueError, TypeError):
+        return [], 0
+    if not isinstance(raw_messages, list):
+        return [], 0
+
+    readable_chars = 0
+    messages = []
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            continue
+        variant = str(item.get('variant') or '').lower()
+        if variant == 'user':
+            text = str(item.get('content') or '').strip()
+            role = 'user'
+        elif variant in {'ai', 'assistant'}:
+            parts = []
+            direct_content = str(item.get('content') or '').strip()
+            if direct_content:
+                parts.append(direct_content)
+            for block in (item.get('blocks') or []):
+                if not isinstance(block, dict):
+                    continue
+                if block.get('type') == 'text' and block.get('textType') != 'reasoning':
+                    block_text = str(block.get('content') or '').strip()
+                    if block_text:
+                        parts.append(block_text)
+            text = '\n'.join(parts).strip()
+            role = 'assistant'
+        else:
+            continue
+        if not text:
+            continue
+        readable_chars += len(text)
+        messages.append({'role': role, 'text': text})
+
+    token_estimate = (readable_chars + 3) // 4
+    if max_chars and messages:
+        trimmed = []
+        total = 0
+        for message in reversed(messages):
+            chunk = message['text']
+            if total + len(chunk) > max_chars:
+                remaining = max_chars - total
+                if remaining > 200:
+                    trimmed.append({'role': message['role'], 'text': chunk[-remaining:]})
+                break
+            trimmed.append(message)
+            total += len(chunk)
+        messages = list(reversed(trimmed))
+    return messages, token_estimate
+
+
+def _freebuff_chat_summary(session_id, session_path, project_path, include_messages=False):
+    """Read and validate a Freebuff chat directory under ~/.config/manicode/projects/*/chats/<id>."""
+    if not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', str(session_id or '')):
+        return None
+    profile_home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
+    projects_root = os.path.realpath(_freebuff_projects_root(profile_home))
+    chat_dir = os.path.realpath(os.path.abspath(session_path))
+    if (not os.path.isdir(chat_dir) or
+            not _path_is_within(chat_dir, projects_root) or
+            os.path.basename(chat_dir) != session_id or
+            os.path.basename(os.path.dirname(chat_dir)).casefold() != 'chats'):
+        return None
+    # Require the chat folder to be strictly projects/<project-folder>/chats/<session-id>
+    project_folder_dir = os.path.dirname(os.path.dirname(chat_dir))
+    if os.path.normcase(os.path.dirname(project_folder_dir)) != os.path.normcase(projects_root):
+        return None
+
+    meta_path = os.path.join(chat_dir, 'chat-meta.json')
+    messages_path = os.path.join(chat_dir, 'chat-messages.json')
+    run_state_path = os.path.join(chat_dir, 'run-state.json')
+    title_path = os.path.join(chat_dir, 'chat-title.txt')
+    if not os.path.isfile(meta_path) and not os.path.isfile(messages_path):
+        return None
+
+    meta = {}
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, 'r', encoding='utf-8', errors='replace') as meta_file:
+                loaded_meta = json.load(meta_file)
+                if isinstance(loaded_meta, dict):
+                    meta = loaded_meta
+        except (OSError, ValueError, TypeError):
+            meta = {}
+
+    cwd = ''
+    if os.path.isfile(run_state_path):
+        try:
+            with open(run_state_path, 'r', encoding='utf-8', errors='replace') as run_state_file:
+                run_state = json.load(run_state_file)
+            if isinstance(run_state, dict):
+                cwd = str(
+                    ((run_state.get('sessionState') or {}).get('fileContext') or {}).get('projectRoot') or ''
+                ).strip()
+        except (OSError, ValueError, TypeError, AttributeError):
+            cwd = ''
+    if not cwd or not _path_is_within(cwd, project_path):
+        return None
+
+    title = ''
+    if os.path.isfile(title_path):
+        try:
+            with open(title_path, 'r', encoding='utf-8', errors='replace') as title_file:
+                title = title_file.read(240).strip()
+        except OSError:
+            title = ''
+    if not title:
+        first_prompt = str(meta.get('firstPrompt') or '').strip()
+        title = ' '.join(first_prompt.split())[:160] or 'Freebuff conversation'
+
+    last_modified = 0.0
+    mtime_ms = meta.get('messagesMtimeMs')
+    if isinstance(mtime_ms, (int, float)) and mtime_ms > 0:
+        last_modified = float(mtime_ms) / 1000.0
+    else:
+        for candidate in (messages_path, meta_path, run_state_path, chat_dir):
+            try:
+                last_modified = max(last_modified, os.path.getmtime(candidate))
+            except OSError:
+                continue
+
+    messages = []
+    token_estimate = 0
+    if include_messages:
+        messages, token_estimate = _freebuff_messages_from_file(chat_dir)
+
+    return {
+        'chatDir': chat_dir,
+        'messagesPath': messages_path if os.path.isfile(messages_path) else '',
+        'cwd': cwd,
+        'title': title,
+        'firstPrompt': str(meta.get('firstPrompt') or '').strip(),
+        'messageCount': int(meta.get('messageCount') or 0),
+        'lastModified': last_modified,
+        'messages': messages,
+        'tokenEstimate': token_estimate,
+    }
+
+
 def _agent_message_from_record(agent, record):
     """Return a plain user/assistant text message from a native transcript row."""
     if agent == 'kiro':
@@ -6011,7 +6164,7 @@ def _parse_agent_session_file_once(agent, session_path, project_path):
 @app.route('/api/agent/sessions', methods=['GET'])
 @app.route('/api/codex/sessions', methods=['GET'])
 def api_agent_sessions():
-    """List saved Codex, Pi, Kiro, and Antigravity CLI conversations."""
+    """List saved Codex, Pi, Kiro, Antigravity CLI, and Freebuff conversations."""
     project_name = (request.args.get('project') or '').strip()
     projects = scan_projects()
     project = next((item for item in projects if item['name'].casefold() == project_name.casefold()), None)
@@ -6193,6 +6346,127 @@ def api_agent_sessions():
     except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
         pass
 
+    # Freebuff stores sessions under ~/.config/manicode/projects/<folder>/chats/<conversation-id>/.
+    freebuff_projects_root = _freebuff_projects_root(profile_home)
+    if os.path.isdir(freebuff_projects_root):
+        freebuff_cache_dirty = False
+        with _AGENT_SESSION_INDEX_LOCK:
+            index_cache = _get_agent_session_index_cache()
+            try:
+                project_entries = list(os.scandir(freebuff_projects_root))
+            except OSError:
+                project_entries = []
+            for proj_entry in project_entries:
+                try:
+                    if not proj_entry.is_dir(follow_symlinks=False):
+                        continue
+                    chats_dir = os.path.join(proj_entry.path, 'chats')
+                    if not os.path.isdir(chats_dir):
+                        continue
+                    for chat_entry in os.scandir(chats_dir):
+                        if not chat_entry.is_dir(follow_symlinks=False):
+                            continue
+                        session_id = chat_entry.name
+                        if not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
+                            continue
+                        chat_dir = os.path.abspath(chat_entry.path)
+                        meta_path = os.path.join(chat_dir, 'chat-meta.json')
+                        messages_path = os.path.join(chat_dir, 'chat-messages.json')
+                        run_state_path = os.path.join(chat_dir, 'run-state.json')
+                        title_path = os.path.join(chat_dir, 'chat-title.txt')
+                        if not os.path.isfile(meta_path) and not os.path.isfile(messages_path):
+                            continue
+                        sig = [
+                            _file_sig(meta_path),
+                            _file_sig(run_state_path),
+                            _file_sig(title_path),
+                            _file_sig(messages_path),
+                        ]
+                        cache_key = f"freebuff:{os.path.normcase(chat_dir)}"
+                        cached = index_cache.get(cache_key)
+                        if isinstance(cached, dict) and cached.get('sig') == sig:
+                            entry = cached
+                        else:
+                            meta = {}
+                            if os.path.isfile(meta_path):
+                                try:
+                                    with open(meta_path, 'r', encoding='utf-8', errors='replace') as meta_file:
+                                        loaded = json.load(meta_file)
+                                        if isinstance(loaded, dict):
+                                            meta = loaded
+                                except (OSError, ValueError, TypeError):
+                                    meta = {}
+                            cwd = ''
+                            if os.path.isfile(run_state_path):
+                                try:
+                                    with open(run_state_path, 'r', encoding='utf-8', errors='replace') as run_state_file:
+                                        run_state = json.load(run_state_file)
+                                    if isinstance(run_state, dict):
+                                        cwd = str(
+                                            ((run_state.get('sessionState') or {}).get('fileContext') or {}).get('projectRoot') or ''
+                                        ).strip()
+                                except (OSError, ValueError, TypeError, AttributeError):
+                                    cwd = ''
+                            title = ''
+                            if os.path.isfile(title_path):
+                                try:
+                                    with open(title_path, 'r', encoding='utf-8', errors='replace') as title_file:
+                                        title = title_file.read(240).strip()
+                                except OSError:
+                                    title = ''
+                            if not title:
+                                first_prompt = str(meta.get('firstPrompt') or '').strip()
+                                title = ' '.join(first_prompt.split())[:160] or 'Freebuff conversation'
+                            last_modified = 0.0
+                            mtime_ms = meta.get('messagesMtimeMs')
+                            if isinstance(mtime_ms, (int, float)) and mtime_ms > 0:
+                                last_modified = float(mtime_ms) / 1000.0
+                            else:
+                                for candidate in (messages_path, meta_path, run_state_path, chat_dir):
+                                    try:
+                                        last_modified = max(last_modified, os.path.getmtime(candidate))
+                                    except OSError:
+                                        continue
+                            norm_cwd = os.path.normcase(os.path.realpath(os.path.abspath(cwd))) if cwd else ''
+                            token_estimate = 0
+                            if cwd and os.path.isfile(messages_path):
+                                _, token_estimate = _freebuff_messages_from_file(chat_dir, max_chars=0)
+                            entry = {
+                                'valid': bool(cwd),
+                                'sig': sig,
+                                'sessionId': session_id,
+                                'cwd': cwd,
+                                'normCwd': norm_cwd,
+                                'title': title,
+                                'lastModified': last_modified,
+                                'tokenEstimate': token_estimate,
+                            }
+                            index_cache[cache_key] = entry
+                            freebuff_cache_dirty = True
+                        if not entry.get('valid'):
+                            continue
+                        session_cwd = entry.get('normCwd') or ''
+                        if not session_cwd:
+                            continue
+                        try:
+                            if os.path.commonpath([project_path, session_cwd]) != project_path:
+                                continue
+                        except ValueError:
+                            continue
+                        sessions.append({
+                            'agent': 'freebuff',
+                            'sessionId': session_id,
+                            'title': title_overrides.get(f'freebuff:{session_id}') or str(entry.get('title') or '').strip() or 'Freebuff conversation',
+                            'cwd': str(entry.get('cwd') or ''),
+                            'lastModified': float(entry.get('lastModified') or 0.0),
+                            'sessionPath': chat_dir,
+                            'tokenEstimate': int(entry.get('tokenEstimate') or 0),
+                        })
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+            if freebuff_cache_dirty:
+                _save_agent_session_index_cache(index_cache)
+
     sessions.sort(key=lambda item: item['lastModified'], reverse=True)
     conversations = get_runtime_state_val('agent_handoff_conversations', list)
     registry_changed = False
@@ -6262,7 +6536,7 @@ def api_agent_session_title():
     session_id = str(data.get('sessionId') or '').strip()
     session_path = os.path.abspath(os.path.expanduser(str(data.get('sessionPath') or '')))
     title = str(data.get('title') or '').strip()
-    if agent not in {'codex', 'pi', 'kiro', 'antigravity'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
+    if agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
         return jsonify({'error': 'Invalid agent session.'}), 400
     if not title or len(title) > 160:
         return jsonify({'error': 'Enter a title from 1 to 160 characters.'}), 400
@@ -6302,6 +6576,10 @@ def api_agent_session_title():
                 return jsonify({'error': 'Antigravity conversation does not belong to this workspace.'}), 404
         except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
             return jsonify({'error': 'Could not read the Antigravity conversation index.'}), 404
+    elif agent == 'freebuff':
+        summary = _freebuff_chat_summary(session_id, session_path, project_path)
+        if not summary:
+            return jsonify({'error': 'Freebuff conversation was not found in this workspace.'}), 404
     else:
         allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
         allowed_extension = session_path.lower().endswith('.json' if agent == 'kiro' else '.jsonl')
@@ -6343,7 +6621,7 @@ def api_agent_session_title_suggest():
     session_path = os.path.abspath(os.path.expanduser(str(data.get('sessionPath') or '')))
     api_key = str(data.get('api_key') or '').strip()
     model = str(data.get('model') or 'gemini-2.5-flash').strip()
-    if agent not in {'codex', 'pi', 'kiro', 'antigravity'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
+    if agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
         return jsonify({'error': 'Invalid agent session.'}), 400
     if not _has_ai_proxy_or_key(api_key):
         return jsonify({'error': 'No Gemini proxy key or API key configured.'}), 400
@@ -6354,21 +6632,27 @@ def api_agent_session_title_suggest():
         return jsonify({'error': 'Workspace not found.'}), 404
     project_path = os.path.normcase(os.path.realpath(os.path.abspath(project['path'])))
     profile_home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
-    allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
-    allowed_extension = session_path.lower().endswith('.json' if agent == 'kiro' else '.jsonl')
-    if (not allowed_extension or
-            not any(_path_is_within(session_path, root) for root in allowed_roots)):
-        return jsonify({'error': 'Session file is outside the configured agent session folders.'}), 403
-    try:
-        with open(session_path, 'r', encoding='utf-8', errors='replace') as session_file:
-            metadata = _agent_session_metadata(agent, session_path)
-        stored_id = str(metadata.get('session_id') or metadata.get('sessionId') or metadata.get('id') or '')
-        cwd = str(metadata.get('cwd') or '')
-        if stored_id != session_id or not cwd or not _path_is_within(cwd, project_path):
-            return jsonify({'error': 'Session does not belong to this workspace.'}), 404
-        transcript = _extract_agent_transcript(agent, session_path, include_history=True)
-    except (OSError, ValueError, TypeError, AttributeError):
-        return jsonify({'error': 'Could not read the saved conversation.'}), 404
+    if agent == 'freebuff':
+        summary = _freebuff_chat_summary(session_id, session_path, project_path, include_messages=True)
+        if not summary:
+            return jsonify({'error': 'Freebuff conversation was not found in this workspace.'}), 404
+        transcript = {'messages': summary['messages']}
+    else:
+        allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
+        allowed_extension = session_path.lower().endswith('.json' if agent == 'kiro' else '.jsonl')
+        if (not allowed_extension or
+                not any(_path_is_within(session_path, root) for root in allowed_roots)):
+            return jsonify({'error': 'Session file is outside the configured agent session folders.'}), 403
+        try:
+            with open(session_path, 'r', encoding='utf-8', errors='replace') as session_file:
+                metadata = _agent_session_metadata(agent, session_path)
+            stored_id = str(metadata.get('session_id') or metadata.get('sessionId') or metadata.get('id') or '')
+            cwd = str(metadata.get('cwd') or '')
+            if stored_id != session_id or not cwd or not _path_is_within(cwd, project_path):
+                return jsonify({'error': 'Session does not belong to this workspace.'}), 404
+            transcript = _extract_agent_transcript(agent, session_path, include_history=True)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return jsonify({'error': 'Could not read the saved conversation.'}), 404
     conversation_text = '\n'.join(
         f"{message['role'].upper()}: {message['text']}"
         for message in transcript['messages']
@@ -6417,7 +6701,7 @@ def api_agent_session_delete():
     agent = str(data.get('agent') or '').strip().lower()
     session_id = str(data.get('sessionId') or '').strip()
     session_path = os.path.abspath(os.path.expanduser(str(data.get('sessionPath') or '')))
-    if agent not in {'codex', 'pi', 'kiro', 'antigravity'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
+    if agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
         return jsonify({'error': 'Invalid agent session.'}), 400
     project = next((item for item in scan_projects() if item['name'].casefold() == project_name.casefold()), None)
     if not project:
@@ -6481,6 +6765,32 @@ def api_agent_session_delete():
         else:
             title_overrides.pop(project['name'], None)
         set_runtime_state_val('agent_session_title_overrides', title_overrides)
+    elif agent == 'freebuff':
+        summary = _freebuff_chat_summary(session_id, session_path, project_path)
+        if not summary:
+            return jsonify({'error': 'Freebuff conversation was not found in this workspace.'}), 404
+        chat_dir = summary['chatDir']
+        try:
+            def retry_readonly_delete(function, path, _exc_info):
+                os.chmod(path, stat.S_IWRITE)
+                function(path)
+
+            shutil.rmtree(chat_dir, onerror=retry_readonly_delete)
+            files_to_delete = [chat_dir]
+        except OSError as exc:
+            return jsonify({'error': f'Could not delete the Freebuff conversation folder: {exc}'}), 409
+        title_overrides = get_runtime_state_val('agent_session_title_overrides', dict)
+        project_overrides = title_overrides.get(project['name'], {})
+        project_overrides.pop(f'freebuff:{session_id}', None)
+        if project_overrides:
+            title_overrides[project['name']] = project_overrides
+        else:
+            title_overrides.pop(project['name'], None)
+        set_runtime_state_val('agent_session_title_overrides', title_overrides)
+        with _AGENT_SESSION_INDEX_LOCK:
+            index_cache = _get_agent_session_index_cache()
+            if index_cache.pop(f"freebuff:{os.path.normcase(os.path.abspath(chat_dir))}", None) is not None:
+                _save_agent_session_index_cache(index_cache)
     else:
         allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
         allowed_extension = session_path.lower().endswith('.json' if agent == 'kiro' else '.jsonl')
@@ -6581,7 +6891,7 @@ def api_agent_session_context():
     agent = (request.args.get('agent') or '').strip().lower()
     session_id = (request.args.get('sessionId') or '').strip()
     session_path = os.path.abspath(os.path.expanduser(request.args.get('sessionPath') or ''))
-    if agent not in {'codex', 'pi', 'kiro', 'antigravity'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
+    if agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
         return jsonify({'error': 'Invalid source session.'}), 400
     project = next((item for item in scan_projects() if item['name'].casefold() == project_name.casefold()), None)
     if not project:
@@ -6617,6 +6927,28 @@ def api_agent_session_context():
             'sourceTranscriptPath': '',
             'handoffText': '\n\n'.join(context_parts)[:17000],
             'contextAvailable': has_context,
+        })
+    if agent == 'freebuff':
+        summary = _freebuff_chat_summary(session_id, session_path, project_path, include_messages=True)
+        if not summary:
+            return jsonify({'error': 'Could not read this Freebuff conversation for the active workspace.'}), 404
+        context_parts = [f"Freebuff conversation: {summary['title']}", f"Freebuff conversation ID: {session_id}"]
+        if summary['messages']:
+            context_parts.append('Recent messages from the saved Freebuff conversation:')
+            context_parts.extend(
+                f"{msg['role'].upper()}:\n{msg['text']}"
+                for msg in summary['messages']
+            )
+        elif summary['firstPrompt']:
+            context_parts.extend(['Initial user prompt:', summary['firstPrompt'][:4000]])
+        return jsonify({
+            'sourceAgent': agent,
+            'sourceSessionId': session_id,
+            'sourceTitle': summary['title'],
+            'cwd': summary['cwd'],
+            'sourceTranscriptPath': summary['messagesPath'],
+            'handoffText': '\n\n'.join(context_parts)[:17000],
+            'contextAvailable': bool(summary['messages'] or summary['firstPrompt']),
         })
     allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
     if not any(_path_is_within(session_path, root) for root in allowed_roots):
@@ -6844,7 +7176,7 @@ def api_agent_handoff_create():
     project = next((item for item in projects if item['name'].casefold() == project_name.casefold()), None)
     if not project:
         return jsonify({'error': 'Workspace not found.'}), 404
-    if (source_agent not in {'codex', 'pi', 'kiro', 'antigravity'} or target_agent not in {'codex', 'pi', 'kiro'} or
+    if (source_agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or target_agent not in {'codex', 'pi', 'kiro'} or
             source_agent == target_agent or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id)):
         return jsonify({'error': 'Choose a different supported target agent.'}), 400
     project_path = os.path.normcase(os.path.realpath(os.path.abspath(project['path'])))
@@ -6857,6 +7189,11 @@ def api_agent_handoff_create():
             source_summary = None
         if not source_summary:
             return jsonify({'error': 'Could not read this Antigravity conversation summary for the active workspace.'}), 404
+        source_cwd = source_summary['cwd']
+    elif source_agent == 'freebuff':
+        source_summary = _freebuff_chat_summary(session_id, source_session_path, project_path)
+        if not source_summary:
+            return jsonify({'error': 'Could not read this Freebuff conversation for the active workspace.'}), 404
         source_cwd = source_summary['cwd']
     else:
         allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == source_agent]
@@ -6894,7 +7231,9 @@ def api_agent_handoff_create():
     handoff_id = str(uuid.uuid4())
     token = uuid.uuid4().hex
     source_transcript_path = '' if source_agent == 'antigravity' else (
-        _kiro_transcript_path(source_session_path) if source_agent == 'kiro' else source_session_path
+        source_summary['messagesPath'] if source_agent == 'freebuff' else (
+            _kiro_transcript_path(source_session_path) if source_agent == 'kiro' else source_session_path
+        )
     )
     conversation['activeHandoffId'] = handoff_id
     conversation['activeAgent'] = target_agent

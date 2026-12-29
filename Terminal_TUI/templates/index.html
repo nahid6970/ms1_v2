@@ -10355,7 +10355,7 @@ npm run build:app</pre>
             if (!sessions.length) return;
             const project = activeProject;
             if (!project) return;
-            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro CLI', antigravity: 'Antigravity CLI' };
+            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro CLI', antigravity: 'Antigravity CLI', freebuff: 'Freebuff' };
             if (!confirm(`Permanently delete ${sessions.length} selected saved ${sessions.length === 1 ? 'session' : 'sessions'}? This removes only the selected agent sessions; other agent sessions in linked conversations remain. Close them in their agents first if they are still running. This cannot be undone.`)) return;
 
             const deleteButton = document.getElementById('agent-session-delete-selected');
@@ -10982,8 +10982,8 @@ npm run build:app</pre>
         function renderAgentSessionNewButtons() {
             const container = document.getElementById('agent-session-new-buttons');
             if (!container || container.childElementCount) return;
-            const agentNames = { codex: 'Codex', kiro: 'Kiro CLI', pi: 'Pi', antigravity: 'Google Antigravity CLI' };
-            ['codex', 'kiro', 'pi', 'antigravity'].forEach(agent => {
+            const agentNames = { codex: 'Codex', kiro: 'Kiro CLI', pi: 'Pi', antigravity: 'Google Antigravity CLI', freebuff: 'Freebuff' };
+            ['codex', 'kiro', 'pi', 'antigravity', 'freebuff'].forEach(agent => {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.id = `agent-session-new-${agent}`;
@@ -11153,6 +11153,9 @@ npm run build:app</pre>
             if (agent === 'antigravity') {
                 return `<svg aria-hidden="true" height="${dimension}" style="flex:none;line-height:1;vertical-align:middle;" viewBox="0 0 24 24" width="${dimension}" xmlns="http://www.w3.org/2000/svg"><path d="M12 1.5 14.8 9.2 22.5 12l-7.7 2.8L12 22.5l-2.8-7.7L1.5 12l7.7-2.8L12 1.5Z" fill="#8ab4f8"/><circle cx="12" cy="12" r="2" fill="#111827"/></svg>`;
             }
+            if (agent === 'freebuff') {
+                return `<svg aria-hidden="true" height="${dimension}" style="flex:none;line-height:1;vertical-align:middle;" viewBox="0 0 24 24" width="${dimension}" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1" width="22" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.6"/><path d="M7.5 8.5h9v2.3h-6v2.3h4.8v2.3h-4.8V18H7.5V8.5Z" fill="#fbbf24"/></svg>`;
+            }
             const gradientId = `codex-${String(iconId).replace(/[^A-Za-z0-9_-]/g, '-')}`;
             return `<svg aria-hidden="true" height="${dimension}" style="flex:none;line-height:1;vertical-align:middle;" viewBox="0 0 24 24" width="${dimension}" xmlns="http://www.w3.org/2000/svg"><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-.424.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#${gradientId})"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="${gradientId}" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg>`;
         }
@@ -11194,8 +11197,8 @@ npm run build:app</pre>
                 const activeAgent = session.activeAgent || session.agent;
                 const isPi = session.agent === 'pi';
                 const isKiro = session.agent === 'kiro';
-                const agentName = session.agent === 'antigravity' ? 'Antigravity CLI' : isPi ? 'Pi' : isKiro ? 'Kiro' : 'Codex';
-                const activeAgentName = activeAgent === 'antigravity' ? 'Antigravity CLI' : activeAgent === 'pi' ? 'Pi' : activeAgent === 'kiro' ? 'Kiro' : 'Codex';
+                const agentName = session.agent === 'antigravity' ? 'Antigravity CLI' : session.agent === 'freebuff' ? 'Freebuff' : isPi ? 'Pi' : isKiro ? 'Kiro' : 'Codex';
+                const activeAgentName = activeAgent === 'antigravity' ? 'Antigravity CLI' : activeAgent === 'freebuff' ? 'Freebuff' : activeAgent === 'pi' ? 'Pi' : activeAgent === 'kiro' ? 'Kiro' : 'Codex';
                 const sessionTitle = String(session.title || 'Untitled chat');
                 const sessionPath = String(session.cwd || (session.agent === 'antigravity' ? 'Workspace not recorded' : 'Folder unavailable'));
                 const tokenEstimate = formatAgentTokenEstimate(session.tokenEstimate);
@@ -11214,7 +11217,7 @@ npm run build:app</pre>
                     : '';
                 const agentTrail = Array.isArray(session.agentTrail) ? session.agentTrail : [];
                 const trailMarkup = session.conversationId && session.isCurrentActiveSession && agentTrail.length > 1
-                    ? `<span id="agent-session-trail-${escapeHtml(session.sessionId)}" class="agent-session-lineage" data-testid="agent-session-lineage" title="${escapeHtml(agentTrail.map(name => name === 'pi' ? 'Pi' : name === 'kiro' ? 'Kiro' : 'Codex').join(' → '))}" aria-label="Conversation agent history: ${escapeHtml(agentTrail.join(' to '))}" style="display:flex;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;">${agentTrail.map((name, index) => `${index ? '<span aria-hidden="true" style="font-size:16px;line-height:1;color:#ddd;font-weight:700;flex:none;">›</span>' : ''}${agentSessionIconMarkup(name, 13, `trail-${session.sessionId}-${index}`)}`).join('')}</span>`
+                    ? `<span id="agent-session-trail-${escapeHtml(session.sessionId)}" class="agent-session-lineage" data-testid="agent-session-lineage" title="${escapeHtml(agentTrail.map(name => name === 'pi' ? 'Pi' : name === 'kiro' ? 'Kiro' : name === 'freebuff' ? 'Freebuff' : name === 'antigravity' ? 'Antigravity CLI' : 'Codex').join(' → '))}" aria-label="Conversation agent history: ${escapeHtml(agentTrail.join(' to '))}" style="display:flex;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;">${agentTrail.map((name, index) => `${index ? '<span aria-hidden="true" style="font-size:16px;line-height:1;color:#ddd;font-weight:700;flex:none;">›</span>' : ''}${agentSessionIconMarkup(name, 13, `trail-${session.sessionId}-${index}`)}`).join('')}</span>`
                     : '<span aria-hidden="true" class="agent-session-trail-spacer" style="flex:1;min-width:0;"></span>';
                 return `<div id="agent-session-${escapeHtml(sessionDomKey)}" class="agent-session-row" data-testid="agent-session-row" data-agent="${escapeHtml(session.agent)}" data-session-id="${escapeHtml(session.sessionId)}" data-session-path="${escapeHtml(session.sessionPath || '')}" role="group" style="width:100%;padding:5px 7px;display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:#eee;">
                     <input type="checkbox" class="agent-session-select" data-testid="agent-session-select" aria-label="Select ${escapeHtml(agentName)} session: ${escapeHtml(sessionTitle)}" ${isSelected ? 'checked' : ''} ${canDeleteSession ? '' : 'disabled'} style="display:${agentSessionSelectionMode ? 'block' : 'none'};flex:none;accent-color:#a78bfa;cursor:${canDeleteSession ? 'pointer' : 'not-allowed'};">
@@ -11293,6 +11296,9 @@ npm run build:app</pre>
                 command = `pi --approve --session '${safeSessionPath}'`;
             } else if (session.agent === 'antigravity') {
                 command = `$env:PATH = (Join-Path (Join-Path $env:LOCALAPPDATA 'agy') 'bin') + ';' + $env:PATH; agy --dangerously-skip-permissions --conversation ${session.sessionId}`;
+            } else if (session.agent === 'freebuff') {
+                const safePath = String(session.cwd || '').replace(/'/g, "''");
+                command = `${safePath ? `Set-Location -LiteralPath '${safePath}' -ErrorAction SilentlyContinue; ` : ''}freebuff${safePath ? ` --cwd '${safePath}'` : ''} --continue ${session.sessionId}`;
             } else if (session.agent === 'kiro') {
                 const safePath = String(session.cwd || '').replace(/'/g, "''");
                 const safeKiroHome = String(session.kiroHome || '').replace(/'/g, "''");
@@ -11315,6 +11321,7 @@ npm run build:app</pre>
                 ? `Set-Location -LiteralPath '${safePath}' -ErrorAction SilentlyContinue; `
                 : '';
             const agentCommand = agent === 'antigravity' ? 'agy --dangerously-skip-permissions'
+                : agent === 'freebuff' ? `freebuff${safePath ? ` --cwd '${safePath}'` : ''}`
                 : agent === 'pi' ? 'pi --approve'
                 : agent === 'kiro' ? 'kiro-cli chat --trust-all-tools'
                     : agent === 'codex' ? 'codex --yolo'
@@ -11991,7 +11998,7 @@ npm run build:app</pre>
         async function deleteAgentSession(agent, sessionId, sessionPath = '') {
             const session = findAgentSavedSession(agent, sessionId, sessionPath);
             if (!session) return;
-            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro CLI', antigravity: 'Antigravity CLI' };
+            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro CLI', antigravity: 'Antigravity CLI', freebuff: 'Freebuff' };
             const linkedNote = session.conversationId
                 ? '\n\nThis removes only this agent session. Other sessions in the linked conversation will remain.'
                 : '';
@@ -12185,7 +12192,7 @@ npm run build:app</pre>
             const context = document.getElementById('agent-handoff-context');
             const error = document.getElementById('agent-handoff-error');
             const start = document.getElementById('agent-handoff-start');
-            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro', antigravity: 'Antigravity CLI' };
+            const agentNames = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro', antigravity: 'Antigravity CLI', freebuff: 'Freebuff' };
             document.getElementById('agent-handoff-source-label').textContent = `${agentNames[sourceSession.agent]} · ${sourceSession.title}`;
             [...target.options].forEach(option => { option.disabled = option.value === sourceSession.agent; });
             target.value = ['codex', 'pi', 'kiro'].find(name => name !== sourceSession.agent) || 'codex';
