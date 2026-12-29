@@ -76,6 +76,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_scout_model": "",
     "orchestrate_impl_model": "codex:gpt-6-luna",
     "orchestrate_impl_count": 1,
+    "orchestrate_impl_auto_agents": False,
     "orchestrate_review_model": "",
     "orchestrate_scout_fallback_model": "",
     "orchestrate_review_fallback_model": "",
@@ -485,7 +486,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, int(v))
                 except (TypeError, ValueError):
                     continue
-            elif k in ("orchestrate_auto_review", "orchestrate_auto_fix", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only", "orchestrate_attach_browser_errors"):
+            elif k in ("orchestrate_auto_review", "orchestrate_auto_fix", "orchestrate_impl_use_selected", "orchestrate_approve_plan", "orchestrate_starred_only", "orchestrate_attach_browser_errors", "orchestrate_impl_auto_agents"):
                 raw[k] = bool(v)
             elif k == "orchestrate_max_fixes":
                 try:
@@ -522,6 +523,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         "scout_model": str(item.get("scout_model") or "").strip(),
                         "impl_model": str(item.get("impl_model") or "codex:gpt-6-luna").strip(),
                         "impl_count": max(1, min(5, int(item.get("impl_count") or 1))) if str(item.get("impl_count") or "").strip().isdigit() else 1,
+                        "impl_auto_agents": bool(item.get("impl_auto_agents", False)),
                         "review_model": str(item.get("review_model") or "").strip(),
                         "scout_fallback_model": str(item.get("scout_fallback_model") or "").strip(),
                         "review_fallback_model": str(item.get("review_fallback_model") or "").strip(),
@@ -8565,7 +8567,16 @@ def api_chat_stream():
                 scout_effort = str(cfg.get("orchestrate_scout_effort") or "low").strip().lower() or "low"
                 impl_effort = str(cfg.get("orchestrate_impl_effort") or "").strip().lower() or effort
                 review_effort = str(cfg.get("orchestrate_review_effort") or "low").strip().lower() or "low"
-                impl_count = max(1, min(5, int(data.get("orchestrate_impl_count") or cfg.get("orchestrate_impl_count") or 1)))
+                auto_impl_agents = (
+                    bool(data.get("orchestrate_impl_auto_agents"))
+                    if data.get("orchestrate_impl_auto_agents") is not None
+                    else bool(cfg.get("orchestrate_impl_auto_agents", False))
+                )
+                impl_count = (
+                    5
+                    if auto_impl_agents
+                    else max(1, min(5, int(data.get("orchestrate_impl_count") or cfg.get("orchestrate_impl_count") or 1)))
+                )
                 do_auto_review = bool(orchestrate_auto_review or cfg.get("orchestrate_auto_review"))
                 do_auto_fix = (
                     bool(orchestrate_auto_fix_req)
@@ -8725,7 +8736,25 @@ def api_chat_stream():
                     return result_val
 
                 # Step 1: Read-only Scout (supports Gemini, Codex, Pi, Kiro, Live), with optional approve/edit/replan loop
-                if impl_count > 1:
+                if auto_impl_agents:
+                    scout_sys = (
+                        "You are the read-only Scout & Task Planner in an adaptive multi-agent coding pipeline (1 Scout -> 1 to 5 Implementers -> Reviewer).\n"
+                        "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
+                        "Do NOT propose long rewritten files. Decide how many implementer agents this task actually requires:\n"
+                        "- Use **1** implementer (write a single concise **Plan**, no `### Agent N:` sections) when changes are small, sequential, tightly coupled, or touch overlapping files.\n"
+                        "- Split into **2 to 5 parallel** agents ONLY when there are genuinely independent subtasks with strictly DISJOINT files (zero overlapping paths between agents).\n"
+                        "Produce:\n"
+                        "1. **Overview & Relevant files** (exact relative paths)\n"
+                        "2. **Execution Plan** — either a single concise **Plan**, OR parallel agent assignments using this EXACT heading format:\n"
+                        "### Agent 1: <short title>\n"
+                        "- **Files:** `<path1>`, `<path2>`\n"
+                        "- **Task:** <concrete edits to make>\n"
+                        "### Agent 2: <short title>\n"
+                        "...\n"
+                        "(Maximum 5 agents. Keep every agent's file list strictly disjoint.)\n"
+                        "3. **Risks / Verification command**"
+                    )
+                elif impl_count > 1:
                     scout_sys = (
                         f"You are the read-only Scout & Task Planner in a multi-agent coding pipeline (1 Scout -> {impl_count} parallel Implementers -> Reviewer).\n"
                         "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
@@ -8980,7 +9009,16 @@ def api_chat_stream():
                             yield _sse("token", {"text": skip_note})
                         break
 
-                if impl_count > 1:
+                if auto_impl_agents:
+                    rev_sys = (
+                        "You are a concise code reviewer & integrator.\n"
+                        "Inspect the git diff and any new files against the user task.\n"
+                        "Output: **Verdict** (`PASS` or `NEEDS FIXES`), then brief bullet points of real bugs/integration issues/regressions only.\n"
+                        "If Verdict is `NEEDS FIXES` and multiple disjoint files need independent fixes, you may split them as:\n"
+                        "### Agent 1: <short title>\n- **Files:** `<path>`\n- **Task:** <fix>\n"
+                        "so parallel fix agents can be spawned (up to 5). Do not suggest unnecessary refactors."
+                    )
+                elif impl_count > 1:
                     rev_sys = (
                         "You are a concise code reviewer & integrator reviewing work from parallel implementer agents.\n"
                         "Inspect the git diff against the user task.\n"

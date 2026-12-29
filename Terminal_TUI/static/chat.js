@@ -106,6 +106,7 @@
             orchestrate_scout_model: '',
             orchestrate_impl_model: 'codex:gpt-6-luna',
             orchestrate_impl_count: 1,
+            orchestrate_impl_auto_agents: false,
             orchestrate_review_model: '',
             orchestrate_scout_fallback_model: '',
             orchestrate_review_fallback_model: '',
@@ -2879,6 +2880,7 @@
             orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
             orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
             orchestrate_impl_count: Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1)),
+            orchestrate_impl_auto_agents: !!cfg.orchestrate_impl_auto_agents,
             orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
             orchestrate_scout_fallback_model: String(cfg.orchestrate_scout_fallback_model || '').trim(),
             orchestrate_review_fallback_model: String(cfg.orchestrate_review_fallback_model || '').trim(),
@@ -2998,6 +3000,7 @@
 
     function orchPresetMatchesCurrent(p) {
         const cfg = state.orchestrateConfig || {};
+        const pAuto = p.impl_auto_agents !== undefined ? Boolean(p.impl_auto_agents) : (Number(p.impl_count) > 1);
         return (
             String(cfg.orchestrate_scout_model || '') === String(p.scout_model || '') &&
             String(cfg.orchestrate_impl_model || '') === String(p.impl_model || '') &&
@@ -3007,6 +3010,7 @@
             String(cfg.orchestrate_scout_effort || 'low') === String(p.scout_effort || 'low') &&
             String(cfg.orchestrate_impl_effort || '') === String(p.impl_effort || '') &&
             String(cfg.orchestrate_review_effort || 'low') === String(p.review_effort || 'low') &&
+            Boolean(cfg.orchestrate_impl_auto_agents) === pAuto &&
             Boolean(cfg.orchestrate_approve_plan) === Boolean(p.approve_plan) &&
             Boolean(cfg.orchestrate_auto_review) === Boolean(p.auto_review) &&
             Boolean(cfg.orchestrate_auto_fix) === Boolean(p.auto_fix) &&
@@ -3148,12 +3152,15 @@
             const p = resolveOrchestratePreview();
             const cfg = state.orchestrateConfig || {};
             const revOn = !!cfg.orchestrate_auto_review;
+            const autoAgents = !!cfg.orchestrate_impl_auto_agents;
             const implCount = Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1));
             const scoutFb = String(cfg.orchestrate_scout_fallback_model || '').trim();
             const revFb = String(cfg.orchestrate_review_fallback_model || '').trim();
-            const chip = (prov, label, extraCls = '', fbId = '', countBadge = 1) => {
+            const chip = (prov, label, extraCls = '', fbId = '', countBadge = 1, isAutoAgents = false) => {
                 const fbBadge = fbId ? `<span class="tchat-orch-flow-fb" title="Fallback: ${escHtml(fbId)}">↺</span>` : '';
-                const cntBadge = countBadge > 1 ? `<span class="tchat-orch-flow-count" title="${countBadge} parallel implementer agents">${countBadge}×</span>` : '';
+                const cntBadge = isAutoAgents
+                    ? `<span class="tchat-orch-flow-count" title="Planner decides how many parallel implementer agents (1–5) to spawn">Auto</span>`
+                    : (countBadge > 1 ? `<span class="tchat-orch-flow-count" title="${countBadge} parallel implementer agents">${countBadge}×</span>` : '');
                 return `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}${fbId ? ` (Fallback: ${escHtml(fbId)})` : ''}">${escHtml(label)}</span>${cntBadge}${fbBadge}</span>`;
             };
             const note = p.implAdapted
@@ -3166,7 +3173,7 @@
                 <div class="tchat-orch-flow">
                     ${chip(p.scoutProvider, p.scout, '', scoutFb)}
                     <span class="tchat-orch-flow-arrow">→</span>
-                    ${chip(p.implProvider, p.impl, p.implAdapted ? 'adapted' : '', '', implCount)}
+                    ${chip(p.implProvider, p.impl, p.implAdapted ? 'adapted' : '', '', implCount, autoAgents)}
                     ${revOn ? `<span class="tchat-orch-flow-arrow">→</span>${chip(p.reviewProvider, p.review, '', revFb)}` : ''}
                 </div>
                 ${note}`;
@@ -3461,15 +3468,13 @@
 
             let implCountHtml = '';
             if (stepKey === 'impl') {
-                const implCount = Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1));
-                const pills = [1, 2, 3, 4, 5].map(n =>
-                    `<button type="button" class="tchat-orch-count-pill${implCount === n ? ' active' : ''}" data-orch-impl-count="${n}" title="Run ${n} ${n === 1 ? 'implementer agent' : 'parallel implementer agents'}">${n}×</button>`
-                ).join('');
                 implCountHtml = `
-                    <div class="tchat-orch-count-row">
-                        <span class="tchat-orch-fallback-lbl" title="Number of parallel implementer agents of the same model (Scout splits files/subtasks across them)">Agents</span>
-                        <div class="tchat-orch-count-pills" id="tchat-orch-impl-count-pills">${pills}</div>
-                    </div>`;
+                    <label class="tchat-orch-auto-agents-row">
+                        <input type="checkbox" id="tchat-orch-auto-agents"${cfg.orchestrate_impl_auto_agents ? ' checked' : ''} />
+                        <span>Let planner decide sub-agents
+                            <small>Scout runs 1 agent for small/coupled edits, or 2–5 parallel agents for disjoint files</small>
+                        </span>
+                    </label>`;
             }
 
             return `
@@ -3608,7 +3613,8 @@
                     commitPatch({
                         orchestrate_scout_model: found.scout_model || '',
                         orchestrate_impl_model: found.impl_model || 'codex:gpt-6-luna',
-                        orchestrate_impl_count: Math.max(1, Math.min(5, Number(found.impl_count) || 1)),
+                        orchestrate_impl_count: 1,
+                        orchestrate_impl_auto_agents: found.impl_auto_agents !== undefined ? !!found.impl_auto_agents : (Number(found.impl_count) > 1),
                         orchestrate_review_model: found.review_model || '',
                         orchestrate_scout_fallback_model: found.scout_fallback_model || '',
                         orchestrate_review_fallback_model: found.review_fallback_model || '',
@@ -3638,7 +3644,8 @@
                     name: clean,
                     scout_model: cur.orchestrate_scout_model || '',
                     impl_model: cur.orchestrate_impl_model || 'codex:gpt-6-luna',
-                    impl_count: Math.max(1, Math.min(5, Number(cur.orchestrate_impl_count) || 1)),
+                    impl_count: 1,
+                    impl_auto_agents: !!cur.orchestrate_impl_auto_agents,
                     review_model: cur.orchestrate_review_model || '',
                     scout_fallback_model: cur.orchestrate_scout_fallback_model || '',
                     review_fallback_model: cur.orchestrate_review_fallback_model || '',
@@ -3673,12 +3680,8 @@
                     openEffortMenu(btn.dataset.orchEffort, btn, btn.dataset.effortCfg, btn.dataset.effortAuto === '1');
                 });
             });
-            orchPopoverEl.querySelectorAll('[data-orch-impl-count]').forEach(btn => {
-                btn.addEventListener('click', (ev) => {
-                    ev.stopPropagation();
-                    const cnt = Math.max(1, Math.min(5, Number(btn.dataset.orchImplCount) || 1));
-                    commitPatch({ orchestrate_impl_count: cnt }, true);
-                });
+            orchPopoverEl.querySelector('#tchat-orch-auto-agents')?.addEventListener('change', (ev) => {
+                commitPatch({ orchestrate_impl_auto_agents: ev.target.checked, orchestrate_impl_count: 1 }, true);
             });
             orchPopoverEl.querySelector('#tchat-orch-adapt')?.addEventListener('change', (ev) => {
                 commitPatch({ orchestrate_impl_use_selected: ev.target.checked }, false);
