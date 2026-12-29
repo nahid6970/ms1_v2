@@ -14684,6 +14684,17 @@ try:
 except Exception as _browser_exc:
     print(f"Warning: Integrated browser backend could not be loaded: {_browser_exc}")
 
+# Integrated Workspace Todo & Markdown Notes blueprint (JSON-backed + agent CLI)
+try:
+    from todo_backend import todo_bp as _tui_todo_bp, init_todo_module as _init_tui_todo_module
+    _init_tui_todo_module(
+        load_projects_config=load_projects_config,
+        socketio=socketio,
+    )
+    app.register_blueprint(_tui_todo_bp)
+except Exception as _todo_exc:
+    print(f"Warning: Integrated todo backend could not be loaded: {_todo_exc}")
+
 
 if __name__ == '__main__':
     _project_notification_template_lock = threading.Lock()

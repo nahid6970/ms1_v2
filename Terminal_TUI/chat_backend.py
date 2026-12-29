@@ -2781,7 +2781,7 @@ def _run_codex_app_server_turn(
         wait_for_id(init_id, timeout=20.0)
         send({"method": "initialized", "params": {}})
 
-        # Build developer instructions with active skills + shared browser bridge hint
+        # Build developer instructions with active skills + shared browser bridge + workspace todo hint
         dev_parts: List[str] = []
         if access_mode != "read":
             dev_parts.append(
@@ -2789,6 +2789,9 @@ def _run_codex_app_server_turn(
                 "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`. "
                 "It shares the exact live Chromium tab shown in Terminal TUI's Browser panel."
             )
+        todo_block = _get_todo_prompt_block(str(chat.get("project") or ""))
+        if todo_block:
+            dev_parts.append(todo_block)
         if skill_blocks:
             for sk in skill_blocks:
                 dev_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
@@ -3890,6 +3893,10 @@ def _run_kiro_acp_turn(
                 f"[Shared live browser CLI: `python \"{BASE_DIR / 'tui_browser.py'}\" "
                 "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`]"
             )
+        if not loaded_existing:
+            todo_block = _get_todo_prompt_block(str(chat.get("project") or ""))
+            if todo_block:
+                prompt_parts.append(todo_block)
         if not loaded_existing and len(chat.get("messages") or []) > 2:
             prior_lines: List[str] = []
             if chat.get("summary"):
@@ -4134,6 +4141,16 @@ def _effort_to_thinking_budget(effort: str) -> Optional[int]:
     return {"low": 1024, "medium": 4096, "high": 12288, "xhigh": 24576, "max": 32768}.get((effort or "").lower())
 
 
+def _get_todo_prompt_block(project_name: str) -> str:
+    if not project_name:
+        return ""
+    try:
+        from todo_backend import get_todo_summary_for_prompt
+        return get_todo_summary_for_prompt(project_name)
+    except Exception:
+        return ""
+
+
 def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], skill_blocks: List[Dict[str, str]]) -> str:
     cfg = _load_chat_config()
     base = str(cfg.get("system_prompt") or DEFAULT_CHAT_CONFIG["system_prompt"]).strip()
@@ -4154,6 +4171,9 @@ def _build_system_instruction(project: Dict[str, Any], chat: Dict[str, Any], ski
             "<open URL|snap|click @eN|type @eN TEXT [--submit]|eval JS|shot|logs|net>`. "
             "It controls the exact same browser tab shown in Terminal TUI's right-side Browser panel."
         )
+    todo_block = _get_todo_prompt_block(str(project.get("name") or ""))
+    if todo_block:
+        parts.append(todo_block)
     if chat.get("summary"):
         parts.append(f"Conversation summary so far:\n{chat['summary']}")
     for sk in skill_blocks:
