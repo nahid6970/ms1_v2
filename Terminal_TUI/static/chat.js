@@ -4797,6 +4797,7 @@
             ? renderPlanOptionsPanel(`msg:${m.id}`, m.content, 'chat', '')
             : '';
         const cpBarHtml = (!isMsgRunning && m.checkpoint?.file_count) ? renderCheckpointBar(m) : '';
+        const orchStripHtml = renderOrchStripHtml(m, isMsgRunning);
         return `
             <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
                 <div class="tchat-msg-bubble tchat-timeline">
@@ -4806,6 +4807,7 @@
                     ${errHtml}
                 </div>
                 ${cpBarHtml}
+                ${orchStripHtml}
                 <div class="tchat-msg-meta">
                     ${metaSpinHtml}
                     <span class="tchat-badge tchat-meta-badge ${escHtml(msgProvider)}">${providerIconHtml(msgProvider)}</span>
@@ -4813,6 +4815,41 @@
                     ${actionsHtml}
                 </div>
             </div>`;
+    }
+
+    function renderOrchStripHtml(m, isMsgRunning) {
+        const steps = Array.isArray(m?.orchestrate_steps) ? m.orchestrate_steps : [];
+        if (!steps.length) return '';
+        const msgKey = String(m.id || '');
+        const doneCount = steps.filter(s => s && s.status === 'done').length;
+        const rowsHtml = steps.map(st => {
+            const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : (st.status === 'running' ? 'Running…' : '');
+            const stCls = st.status === 'running' ? 'running' : (st.status === 'warn' ? 'warn' : (st.status === 'done' ? 'done' : (st.status === 'stopped' ? 'stopped' : '')));
+            const statusMark = st.status === 'done' ? '✓' : (st.status === 'warn' ? '!' : (st.status === 'stopped' ? '■' : ''));
+            const modelInfo = st.model ? `${shortModelName(st.model)}${st.effort ? ` · ${st.effort}` : ''}` : '';
+            return `<button type="button" class="tchat-orch-strip-chip ${stCls}" data-orch-toggle-step="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" title="${escHtml(`${st.label}: ${st.model}${st.effort ? ` (${st.effort})` : ''}`)}">
+                <span class="tchat-orch-strip-ico">${providerIconHtml(st.provider)}</span>
+                <span class="tchat-orch-strip-lbl">${escHtml(st.label)}</span>
+                ${modelInfo ? `<span class="tchat-orch-strip-model">${escHtml(modelInfo)}</span>` : ''}
+                <span class="tchat-orch-strip-right">
+                    ${dur ? `<span class="tchat-orch-strip-dur">${escHtml(dur)}</span>` : ''}
+                    ${st.status === 'running' ? `<span class="tchat-orch-strip-spin" aria-hidden="true">${toolStatusIconSvg('running')}</span>` : (statusMark ? `<span class="tchat-orch-strip-mark" aria-hidden="true">${statusMark}</span>` : '')}
+                </span>
+            </button>`;
+        }).join('');
+
+        const fixBtnHtml = (!isMsgRunning && m.review_needs_fixes && m.id)
+            ? `<button type="button" class="tchat-orch-fix-btn" data-orch-fix-msg="${escHtml(m.id)}" title="Run Implement → Review again to fix reported issues">Fix issues</button>`
+            : '';
+
+        return `<div class="tchat-orch-strip">
+            <div class="tchat-orch-strip-head">
+                <span class="tchat-orch-strip-title">Orchestration</span>
+                <span class="tchat-orch-strip-count">${doneCount}/${steps.length}</span>
+                ${fixBtnHtml}
+            </div>
+            <div class="tchat-orch-strip-list">${rowsHtml}</div>
+        </div>`;
     }
 
     function renderAssistantBodyHtml(m, isMsgRunning) {
@@ -4849,19 +4886,6 @@
                 ungrouped.push(renderToolCard(tc, `tool:${tc.id}`));
             }
 
-            const stripChips = steps.map((st, idx) => {
-                const dur = Number(st.elapsed_ms) > 0 ? formatToolDuration(Number(st.elapsed_ms)) : '';
-                const stCls = st.status === 'running' ? 'running' : (st.status === 'warn' ? 'warn' : (st.status === 'done' ? 'done' : ''));
-                const iconMark = st.status === 'done' ? '✓' : (st.status === 'warn' ? '!' : (st.status === 'running' ? '…' : ''));
-                const arrow = idx > 0 ? `<span class="tchat-orch-strip-arrow">→</span>` : '';
-                return `${arrow}<button type="button" class="tchat-orch-strip-chip ${stCls}" data-orch-toggle-step="${escHtml(st.id)}" data-orch-msg="${escHtml(msgKey)}" title="${escHtml(`${st.label}: ${st.model}${st.effort ? ` (${st.effort})` : ''}`)}">${providerIconHtml(st.provider)}<span>${escHtml(st.label)}${iconMark ? ` ${iconMark}` : ''}</span>${dur ? `<span class="tchat-orch-strip-dur">${escHtml(dur)}</span>` : ''}</button>`;
-            }).join('');
-
-            const fixBtnHtml = (!isMsgRunning && m.review_needs_fixes && m.id)
-                ? `<button type="button" class="tchat-orch-fix-btn" data-orch-fix-msg="${escHtml(m.id)}" title="Run Implement → Review again to fix reported issues">Fix issues</button>`
-                : '';
-
-            const stripHtml = `<div class="tchat-orch-strip">${stripChips}${fixBtnHtml}</div>`;
             const sectionsHtml = steps.map(st => {
                 const k = `${msgKey}:${st.id}`;
                 const hasWaiting = (segs.some(s => s && s.step_id === st.id && s.type === 'tool' && tcMap.get(s.id)?.status === 'waiting_approval'));
@@ -4882,7 +4906,7 @@
                     </details>`;
             }).join('');
 
-            return stripHtml + sectionsHtml + ungrouped.join('');
+            return sectionsHtml + ungrouped.join('');
         }
 
         if (segs.length) {
@@ -5835,6 +5859,21 @@
             const statusHtml = liveAssistant.status_text ? `<div class="tchat-status-line">${escHtml(liveAssistant.status_text)}</div>` : '';
             const errHtml = liveAssistant.error ? `<div class="tchat-error-box">${escHtml(liveAssistant.error)}</div>` : '';
             timeline.innerHTML = renderAssistantBodyHtml(liveAssistant, true) + statusHtml + errHtml;
+            const msgMeta = msgNode.querySelector(':scope > .tchat-msg-meta');
+            const existingStrip = msgNode.querySelector(':scope > .tchat-orch-strip');
+            const nextStripHtml = renderOrchStripHtml(liveAssistant, true);
+            if (nextStripHtml) {
+                const tpl = document.createElement('template');
+                tpl.innerHTML = nextStripHtml.trim();
+                const nextStripEl = tpl.content.firstElementChild;
+                if (existingStrip && nextStripEl) {
+                    existingStrip.replaceWith(nextStripEl);
+                } else if (nextStripEl) {
+                    msgNode.insertBefore(nextStripEl, msgMeta || null);
+                }
+            } else if (existingStrip) {
+                existingStrip.remove();
+            }
             if (openToolIds.size) {
                 timeline.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
                     if (openToolIds.has(d.dataset.tcId)) d.open = true;
