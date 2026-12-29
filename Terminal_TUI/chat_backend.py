@@ -9388,7 +9388,7 @@ def api_chat_stream():
                         assistant_msg["checkpoint"] = cp_summary
                 except Exception:
                     pass
-            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint"):
+            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint") or assistant_msg.get("error"):
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
                 checkpoint(force=True)
@@ -9418,9 +9418,10 @@ def api_chat_stream():
                 "usage": usage_summary,
             })
         except Exception as exc:
+            err_text = str(exc).strip() or f"{type(exc).__name__}: Request failed with no error details."
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
             assistant_msg["finished_at"] = _now_iso()
-            assistant_msg["error"] = str(exc)
+            assistant_msg["error"] = err_text
             _finalize_open_tools(assistant_msg)
             if turn_baseline[0] is not None and _turn_may_have_mutated(provider, assistant_msg):
                 run_state["status_text"] = "Saving checkpoint…"
@@ -9432,16 +9433,16 @@ def api_chat_stream():
                         assistant_msg["checkpoint"] = cp_summary
                 except Exception:
                     pass
-            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint"):
+            if assistant_msg["content"] or assistant_msg["tool_calls"] or assistant_msg.get("checkpoint") or assistant_msg.get("error"):
                 assistant_msg.pop("in_progress", None)
                 assistant_msg.pop("status_text", None)
                 checkpoint(force=True)
             else:
                 if assistant_msg in chat.get("messages", []):
                     chat["messages"].remove(assistant_msg)
-                _save_chat(chat)
-            _finish_active_run(run_state, chat_key, "error", assistant_msg["elapsed_ms"], str(exc))
-            yield _sse("error", {"message": str(exc), "run_id": run_id})
+                _save_chat(chat, persist_index=True)
+            _finish_active_run(run_state, chat_key, "error", assistant_msg["elapsed_ms"], err_text)
+            yield _sse("error", {"message": err_text, "run_id": run_id})
         finally:
             if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
                 assistant_msg.pop("in_progress", None)

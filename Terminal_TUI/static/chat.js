@@ -6333,10 +6333,12 @@
                 notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
                 await refreshRunningChat(false);
                 // Preserve client-side error after server refresh
-                if (clientError && state.activeChat?.messages) {
+                if (clientError && isRunChatVisible() && state.activeChat?.messages) {
                     const assistantMsg = state.activeChat.messages.find(m => m.id === liveAssistant.id);
                     if (assistantMsg && !assistantMsg.error) {
                         assistantMsg.error = clientError;
+                    } else if (!assistantMsg) {
+                        state.activeChat.messages.push({ ...liveAssistant, in_progress: false, error: clientError });
                     }
                 }
                 if (isRunChatVisible()) renderActiveChat(true);
@@ -6637,10 +6639,12 @@
             notifyChatResponseFinished(runChat, runProject, runChatId, liveAssistant, runState.startedAtMs);
             await refreshRunningChat(false);
             // Preserve client-side error after server refresh
-            if (clientError && state.activeChat?.messages) {
+            if (clientError && isRunChatVisible() && state.activeChat?.messages) {
                 const assistantMsg = state.activeChat.messages.find(m => m.id === liveAssistant.id);
                 if (assistantMsg && !assistantMsg.error) {
                     assistantMsg.error = clientError;
+                } else if (!assistantMsg) {
+                    state.activeChat.messages.push({ ...liveAssistant, in_progress: false, error: clientError });
                 }
             }
             if (isRunChatVisible()) renderActiveChat(true);
