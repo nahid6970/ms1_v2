@@ -8759,7 +8759,7 @@
             if (suggestBtn.className) comboBtn.className = suggestBtn.className;
             comboBtn.title = 'AI Suggest commit message and commit immediately';
             comboBtn.setAttribute('aria-label', 'AI Suggest and Commit');
-            comboBtn.innerHTML = '<svg class="tui-gsc-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 9.6 6.4 13.5 8 9.6 9.6 8 13.5 6.4 9.6 2.5 8 6.4 6.4 8 2.5z" fill="currentColor" stroke="none"/><path d="M11 16.5l3.5 3.5 7-7.5"/></svg>';
+            comboBtn.innerHTML = '<svg class="tui-gsc-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><line x1="2" y1="12" x2="8.5" y2="12"/><line x1="15.5" y1="12" x2="22" y2="12"/></svg>';
             comboBtn.addEventListener('click', triggerGitSuggestAndCommit);
             suggestBtn.insertAdjacentElement('afterend', comboBtn);
         }
