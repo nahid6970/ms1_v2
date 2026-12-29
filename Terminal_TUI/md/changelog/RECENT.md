@@ -1,5 +1,21 @@
 # Recent Development Log
 
+## [2026-12-29] - Keep Other-Thread Change Indicator in Chat Header
+- Moved the other-thread changes status and Review/Include/Dismiss actions into the chat top bar, ahead of the remaining header controls.
+- Kept the status pill from shrinking or offsetting vertically when the header controls are laid out.
+
+## [2026-12-29] - Add Reusable Custom Chat Agents
+- Added a custom agent manager for creating, editing, and deleting reusable agents with user-defined instructions and optional model/provider settings.
+- Added composer invocation for saved agents; invoking one applies its instructions and configuration to the chat request.
+
+## [2026-12-29] - Add Todo Trash Management
+- Deleted workspace Todo items now move to a per-workspace trash instead of being immediately discarded.
+- Added trash controls to restore items or permanently delete them, with backend persistence for deleted task records.
+
+## [2026-12-29] - Expand Other-Thread Change Indicator
+- Centered and enlarged the composer indicator for changes from other chat threads.
+- Added hover-revealed change summary and review/include actions so the indicator stays compact until needed.
+
 ## [2026-12-29] - Improve Scratchpad Markdown Preview
 - Improved Markdown rendering in the floating scratchpad, including formatted code blocks, tables, lists, links, and inline code.
 - Added preview styling and safer handling for rendered links and code content.

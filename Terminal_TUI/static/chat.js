@@ -7562,7 +7562,12 @@
                 e.stopPropagation();
                 toggleRunningAgentsPopover(btn);
             });
-            topActions.insertBefore(btn, topActions.firstChild);
+            const otherChangesBar = $('tchat-other-changes-bar');
+            if (otherChangesBar && otherChangesBar.parentElement === topActions) {
+                topActions.insertBefore(btn, otherChangesBar.nextSibling);
+            } else {
+                topActions.insertBefore(btn, topActions.firstChild);
+            }
         }
 
         if (!$('tchat-running-float-btn')) {

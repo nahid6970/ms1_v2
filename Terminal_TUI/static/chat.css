@@ -1539,8 +1539,9 @@ body.tui-chat-open #terminal-wrapper {
     height: 24px;
     max-width: 100%;
     padding: 0 11px;
-    margin: 0 0 -2px 0;
+    margin: 0;
     border-radius: 999px;
+    flex: 0 0 auto;
     background: rgba(245, 158, 11, 0.08);
     border: 1.5px solid rgba(245, 158, 11, 0.42);
     color: #fcd34d;

@@ -325,6 +325,15 @@
                         <span class="tchat-active-title" id="tchat-active-title" title="Click to rename conversation">Chat</span>
                     </div>
                     <div class="tchat-topbar-actions">
+                        <div id="tchat-other-changes-bar" role="status" aria-live="polite" hidden>
+                            <span id="tchat-other-changes-dot" aria-hidden="true"></span>
+                            <span id="tchat-other-changes-summary">Changes detected in other threads</span>
+                            <div id="tchat-other-changes-actions">
+                                <button type="button" id="tchat-other-changes-review-btn" title="Review and pick which thread changes to include (/sync)">Review</button>
+                                <button type="button" id="tchat-other-changes-attach-btn" title="Attach summary to your next message">Include</button>
+                                <button type="button" id="tchat-other-changes-dismiss-btn" title="Dismiss indicator" aria-label="Dismiss other thread changes indicator">✕</button>
+                            </div>
+                        </div>
                         <button type="button" id="tchat-fork-origin" class="tchat-icon-btn icon-only tchat-fork-origin" hidden title="Open original conversation" aria-label="Open original conversation">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><path d="M12 13.5v2"/></svg>
                         </button>
@@ -350,15 +359,6 @@
                             <span id="tchat-queued-send-preview" title="Queued message"></span>
                             <div id="tchat-queue-list" aria-label="Queued messages"></div>
                             <button type="button" id="tchat-cancel-queued-send" title="Cancel queued message" aria-label="Cancel queued message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-                        </div>
-                        <div id="tchat-other-changes-bar" role="status" aria-live="polite" hidden>
-                            <span id="tchat-other-changes-dot" aria-hidden="true"></span>
-                            <span id="tchat-other-changes-summary">Changes detected in other threads</span>
-                            <div id="tchat-other-changes-actions">
-                                <button type="button" id="tchat-other-changes-review-btn" title="Review and pick which thread changes to include (/sync)">Review</button>
-                                <button type="button" id="tchat-other-changes-attach-btn" title="Attach summary to your next message">Include</button>
-                                <button type="button" id="tchat-other-changes-dismiss-btn" title="Dismiss indicator" aria-label="Dismiss other thread changes indicator">✕</button>
-                            </div>
                         </div>
                         <div class="tchat-ac" id="tchat-ac"></div>
                         <div class="tchat-chips" id="tchat-composer-chips"></div>

@@ -1,7 +1,7 @@
 # Feature Specifications
 
 ## Workspace Todo & Markdown Notes
-Each workspace has a shared checklist and Markdown notes stored in `Project_data/<workspace>/todo.json`. The sidebar Todo panel supports adding, completing, deleting, reordering, and sectioning tasks, editing notes, importing Markdown checklists, and copying the rendered list as Markdown. While adding a task, section chips select General or an existing section; **+ Section** opens an inline field to create and select a new section. A badge shows pending task count (or a note indicator when no tasks remain). Existing browser-local scratchpad notes are migrated into the workspace file when opened.
+Each workspace has a shared checklist and Markdown notes stored in `Project_data/<workspace>/todo.json`. The sidebar Todo panel supports adding, completing, deleting, reordering, and sectioning tasks, editing notes, importing Markdown checklists, and copying the rendered list as Markdown. While adding a task, section chips select General or an existing section; **+ Section** opens an inline field to create and select a new section. Deleted items can be restored from the workspace Todo trash or permanently removed. A badge shows pending task count (or a note indicator when no tasks remain). Existing browser-local scratchpad notes are migrated into the workspace file when opened.
 
 Agents can read and update the same workspace todo through the `tui_todo.py` CLI or `/api/todo/<project>` routes. Supported CLI operations include list/Markdown output, add, done/undone, remove, clear completed, notes set/append, Markdown import, and agent-readable summaries. Chat agent system instructions include the current workspace todo summary.
 
@@ -45,6 +45,11 @@ The most recently opened Kiro login and AI Studio buttons are each highlighted a
 **Description:** Integrated Chat can run coding turns through Gemini Live models, with streamed text responses, shared project tools and access-mode handling, and optional voice playback. Gemini Live appears as an independently enabled provider in Chat Providers settings. The built-in catalog includes Gemini 3.8 and Gemini 3.1 Flash Live; an additional configured custom model is included unless it duplicates a built-in entry.
 **Implementation:** `chat_backend.py` discovers `live:` model IDs and routes turns through `gemini_live_bridge.mjs` at the local bridge URL (default `http://127.0.0.1:18766`, configurable with `TUI_LIVE_BRIDGE_URL`). The bridge exposes health and turn endpoints, forwards model output and audio, and coordinates function calls with the Python chat backend. Chat controls in `static/chat.js` handle Live voice playback; `static/chat.css` styles the provider and Live UI. The `GEMINI_LIVE_CONFIG_PATH` environment variable selects the Live config file.
 **Live tool guidance:** Gemini Live turns prefer `search_file` and `list_directory` for code discovery, using `read_file_lines` for relevant sections and `read_file` only when the full file is needed. For current or time-sensitive web questions, Live is instructed to call `search_tavily` first and cite returned URLs. Tavily account credentials are loaded from Gemini_CLI's encrypted account store using the resolved proxy password and passed to tool execution.
+
+## Reusable Custom Chat Agents
+**Status:** ✅ Implemented
+**Description:** Chat users can create reusable agents with a name, description, custom instructions, and optional provider/model configuration. Manage agents from the Custom Agents dialog, then invoke one with `/agent` or use its **Use** action to attach it to the next message. Agent definitions are shared across chats and saved in the local `custom_agents.json` file.
+**Implementation:** `chat_backend.py` normalizes and persists definitions and exposes `GET/POST /api/chat/agents` plus `PATCH/PUT/DELETE /api/chat/agents/<agent_id>`. `static/chat.js` loads, manages, and attaches agents to composer submissions; `templates/index.html` contains the manager dialog.
 
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete
