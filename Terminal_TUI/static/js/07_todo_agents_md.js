@@ -124,34 +124,64 @@
 
         let _todoSelectedSection = '';
         let _todoCustomSections = [];
-        let _todoSelectedItemId = '';
+        let _todoSelectedItemIds = [];
         let _todoSelectedProject = '';
 
+        const _TODO_SECTION_COLORS = {
+            improvements: { text: '#38bdf8', bg: 'rgba(56,189,248,0.14)', border: 'rgba(56,189,248,0.35)' },
+            features:     { text: '#34d399', bg: 'rgba(52,211,153,0.14)', border: 'rgba(52,211,153,0.35)' },
+            bugs:         { text: '#fb7185', bg: 'rgba(251,113,133,0.14)', border: 'rgba(251,113,133,0.35)' },
+            mobile:       { text: '#c084fc', bg: 'rgba(192,132,252,0.14)', border: 'rgba(192,132,252,0.35)' },
+            planning:     { text: '#fbbf24', bg: 'rgba(251,191,36,0.14)', border: 'rgba(251,191,36,0.35)' },
+            general:      { text: '#94a3b8', bg: 'rgba(148,163,184,0.14)', border: 'rgba(148,163,184,0.35)' },
+            tasks:        { text: '#60a5fa', bg: 'rgba(96,165,250,0.14)', border: 'rgba(96,165,250,0.35)' },
+        };
+        const _TODO_FALLBACK_PALETTE = [
+            { text: '#2dd4bf', bg: 'rgba(45,212,191,0.14)', border: 'rgba(45,212,191,0.35)' },
+            { text: '#f472b6', bg: 'rgba(244,114,182,0.14)', border: 'rgba(244,114,182,0.35)' },
+            { text: '#a3e635', bg: 'rgba(163,230,53,0.14)', border: 'rgba(163,230,53,0.35)' },
+            { text: '#fb923c', bg: 'rgba(251,146,60,0.14)', border: 'rgba(251,146,60,0.35)' },
+        ];
+        function _getTodoSectionColor(secName) {
+            const key = (secName || '').trim().toLowerCase();
+            if (_TODO_SECTION_COLORS[key]) return _TODO_SECTION_COLORS[key];
+            let hash = 0;
+            for (let i = 0; i < key.length; i++) hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+            return _TODO_FALLBACK_PALETTE[Math.abs(hash) % _TODO_FALLBACK_PALETTE.length];
+        }
+
         function _getSelectedTodoStorageKey(project) {
-            return `todo-selected-item-${project || ''}`;
+            return `todo-selected-items-${project || ''}`;
         }
 
-        function _loadSelectedTodoId(project) {
-            if (!project) return '';
+        function _loadSelectedTodoIds(project) {
+            if (!project) return [];
             try {
-                return localStorage.getItem(_getSelectedTodoStorageKey(project)) || '';
-            } catch (_) {
-                return '';
-            }
+                const raw = localStorage.getItem(_getSelectedTodoStorageKey(project));
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed.filter(id => typeof id === 'string' && id.trim());
+                }
+                const legacy = localStorage.getItem(`todo-selected-item-${project}`);
+                if (legacy && legacy.trim()) return [legacy.trim()];
+            } catch (_) {}
+            return [];
         }
 
-        function _saveSelectedTodoId(project, itemId) {
+        function _saveSelectedTodoIds(project, ids) {
             if (!project) return;
             try {
                 const key = _getSelectedTodoStorageKey(project);
-                if (itemId) localStorage.setItem(key, itemId);
+                if (Array.isArray(ids) && ids.length) localStorage.setItem(key, JSON.stringify(ids));
                 else localStorage.removeItem(key);
+                localStorage.removeItem(`todo-selected-item-${project}`);
             } catch (_) {}
         }
 
-        function _getSelectedTodoItem() {
-            if (!_todoSelectedItemId) return null;
-            return (_todoState.items || []).find(it => it.id === _todoSelectedItemId) || null;
+        function _getSelectedTodoItems() {
+            if (!_todoSelectedItemIds.length) return [];
+            const set = new Set(_todoSelectedItemIds);
+            return (_todoState.items || []).filter(it => set.has(it.id));
         }
 
         function renderSelectedTodoBanner() {
@@ -159,47 +189,69 @@
             const labelEl = document.getElementById('todo-selected-label');
             const textEl = document.getElementById('todo-selected-text');
             if (!banner || !textEl) return;
-            const item = _getSelectedTodoItem();
-            if (!item) {
+            const selected = _getSelectedTodoItems();
+            if (!selected.length) {
                 banner.style.display = 'none';
                 banner.removeAttribute('data-selected-id');
                 textEl.innerHTML = '';
                 return;
             }
             banner.style.display = 'flex';
-            banner.setAttribute('data-selected-id', item.id);
-            if (labelEl) {
-                const sec = (item.section || '').trim();
-                const suffix = item.done ? ' (Done)' : '';
-                labelEl.textContent = sec ? `Selected · ${sec}${suffix}` : `Selected for Agent${suffix}`;
+            banner.setAttribute('data-selected-id', selected.map(it => it.id).join(','));
+            if (selected.length === 1) {
+                const item = selected[0];
+                if (labelEl) {
+                    const sec = (item.section || '').trim();
+                    const suffix = item.done ? ' (Done)' : '';
+                    labelEl.textContent = sec ? `Selected · ${sec}${suffix}` : `Selected for Agent${suffix}`;
+                }
+                textEl.innerHTML = _todoInlineMarkdown(item.text);
+            } else {
+                if (labelEl) {
+                    labelEl.textContent = `Selected (${selected.length})`;
+                }
+                textEl.innerHTML = selected
+                    .map(it => `<div class="todo-selected-multi-item">• ${_todoInlineMarkdown(it.text)}</div>`)
+                    .join('');
             }
-            textEl.innerHTML = _todoInlineMarkdown(item.text);
         }
 
         function selectTodoTaskForAgent(itemId) {
             const id = (itemId || '').trim();
             if (!id) return;
-            if (_todoSelectedItemId === id) {
-                _todoSelectedItemId = '';
+            const idx = _todoSelectedItemIds.indexOf(id);
+            if (idx >= 0) {
+                _todoSelectedItemIds.splice(idx, 1);
             } else {
-                _todoSelectedItemId = id;
+                _todoSelectedItemIds.push(id);
             }
-            _saveSelectedTodoId(activeProject, _todoSelectedItemId);
+            _saveSelectedTodoIds(activeProject, _todoSelectedItemIds);
             renderTodoItems();
         }
 
         function clearSelectedTodoTask() {
-            _todoSelectedItemId = '';
-            _saveSelectedTodoId(activeProject, '');
+            _todoSelectedItemIds = [];
+            _saveSelectedTodoIds(activeProject, []);
             renderTodoItems();
         }
 
         function sendSelectedTodoToChat() {
-            const item = _getSelectedTodoItem();
-            if (!item) return;
-            const sec = (item.section || '').trim();
-            const secTag = sec ? ` [${sec}]` : '';
-            const prompt = `Implement this todo item (${item.id}${secTag}): ${item.text}`;
+            const selected = _getSelectedTodoItems();
+            if (!selected.length) return;
+            let prompt = '';
+            if (selected.length === 1) {
+                const item = selected[0];
+                const sec = (item.section || '').trim();
+                const secTag = sec ? ` [${sec}]` : '';
+                prompt = `Implement this todo item (${item.id}${secTag}): ${item.text}`;
+            } else {
+                const lines = selected.map((item, i) => {
+                    const sec = (item.section || '').trim();
+                    const secTag = sec ? ` [${sec}]` : '';
+                    return `${i + 1}. (${item.id}${secTag}) ${item.text}`;
+                });
+                prompt = `Implement these ${selected.length} todo items:\n${lines.join('\n')}`;
+            }
             const input = document.getElementById('tchat-input');
             if (input) {
                 input.focus();
@@ -308,15 +360,17 @@
             if (activeProject) {
                 if (_todoSelectedProject !== activeProject) {
                     _todoSelectedProject = activeProject;
-                    _todoSelectedItemId = _loadSelectedTodoId(activeProject);
+                    _todoSelectedItemIds = _loadSelectedTodoIds(activeProject);
                 }
-                if (_todoSelectedItemId && !items.some(it => it.id === _todoSelectedItemId)) {
-                    _todoSelectedItemId = '';
-                    _saveSelectedTodoId(activeProject, '');
+                const validIds = new Set(items.map(it => it.id));
+                const filtered = _todoSelectedItemIds.filter(id => validIds.has(id));
+                if (filtered.length !== _todoSelectedItemIds.length) {
+                    _todoSelectedItemIds = filtered;
+                    _saveSelectedTodoIds(activeProject, _todoSelectedItemIds);
                 }
             } else {
                 _todoSelectedProject = '';
-                _todoSelectedItemId = '';
+                _todoSelectedItemIds = [];
             }
             renderSelectedTodoBanner();
 
@@ -344,30 +398,31 @@
                 grouped.get(sec).push(it);
             }
 
+            const selectedSet = new Set(_todoSelectedItemIds);
             const htmlParts = [];
             for (const [sec, groupItems] of grouped.entries()) {
                 if (grouped.size > 1 || sec !== 'Tasks') {
                     const secDone = groupItems.filter(it => it.done).length;
-                    htmlParts.push(`<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.69rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-secondary);margin-top:6px;padding:0 2px;"><span>${_todoEscHtml(sec)}</span><span style="font-family:'Fira Code',monospace;font-weight:500;">${secDone}/${groupItems.length}</span></div>`);
+                    const clr = _getTodoSectionColor(sec);
+                    htmlParts.push(`<div class="todo-section-heading" style="color:${clr.text};"><span class="todo-section-heading-left"><span class="todo-section-dot" style="background:${clr.text};box-shadow:0 0 6px ${clr.text};"></span><span>${_todoEscHtml(sec)}</span></span><span class="todo-section-count" style="background:${clr.bg};border-color:${clr.border};color:${clr.text};">${secDone}/${groupItems.length}</span></div>`);
                 }
                 for (const it of groupItems) {
                     const checked = it.done ? 'checked' : '';
-                    const isSelected = it.id === _todoSelectedItemId;
+                    const isSelected = selectedSet.has(it.id);
                     const textStyle = it.done
                         ? 'text-decoration:line-through;color:var(--text-secondary);opacity:0.72;'
                         : 'color:var(--text-primary);';
                     const safeId = _todoEscHtml(it.id);
                     const rowClass = isSelected ? 'todo-item-row todo-item-selected' : 'todo-item-row';
                     const selBtnClass = isSelected ? 'todo-select-btn is-selected' : 'todo-select-btn';
-                    const selLabel = isSelected ? 'Selected' : 'Select';
-                    const selTitle = isSelected ? 'Currently selected for agent (click to deselect)' : 'Select this task for the agent to implement';
+                    const selTitle = isSelected ? 'Selected for agent (click to deselect)' : 'Select for agent (multi-select supported)';
                     htmlParts.push(`
                         <div class="${rowClass}" data-testid="todo-item-row" data-todo-id="${safeId}">
                             <input type="checkbox" ${checked} onchange="toggleTodoItem('${safeId}', this.checked)" style="margin-top:2px;cursor:pointer;accent-color:#10b981;flex-shrink:0;">
-                            <div style="flex:1;min-width:0;font-size:0.78rem;line-height:1.42;word-break:break-word;${textStyle}">${_todoInlineMarkdown(it.text)}</div>
+                            <div class="todo-item-text" style="${textStyle}">${_todoInlineMarkdown(it.text)}</div>
                             <div class="todo-item-controls">
-                                <button type="button" class="${selBtnClass}" data-testid="todo-select-btn" data-todo-id="${safeId}" aria-pressed="${isSelected ? 'true' : 'false'}" onclick="selectTodoTaskForAgent('${safeId}')" title="${selTitle}">${selLabel}</button>
-                                <button type="button" class="todo-del-btn" data-testid="todo-del-btn" data-todo-id="${safeId}" onclick="deleteTodoItem('${safeId}')" title="Delete item">×</button>
+                                <button type="button" class="${selBtnClass}" data-testid="todo-select-btn" data-todo-id="${safeId}" aria-pressed="${isSelected ? 'true' : 'false'}" aria-label="${selTitle}" onclick="selectTodoTaskForAgent('${safeId}')" title="${selTitle}"><span class="todo-select-dot" aria-hidden="true"></span></button>
+                                <button type="button" class="todo-del-btn" data-testid="todo-del-btn" data-todo-id="${safeId}" onclick="deleteTodoItem('${safeId}')" title="Delete item" aria-label="Delete item">×</button>
                             </div>
                         </div>
                     `);
