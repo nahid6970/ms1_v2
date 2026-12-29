@@ -1,6 +1,12 @@
 # Recent Development Log
 
-> **Git documentation coverage:** Updated through commit `83ba524` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+## [2026-12-30] - Add Adaptive Orchestration Agents and Improve Patch Guidance
+- Added an adaptive implementer option: the read-only Scout decides whether the task needs one implementer or up to five parallel implementers, splitting work only when assignments use disjoint files. The option is stored in chat configuration and reusable presets; manual agent counts remain available.
+- Forwarded the user's attachments and ordered message segments to every implementer so parallel agents receive the same input context.
+- Widened and recentered the orchestration popover, and tightened checkbox/help-text alignment for the expanded controls.
+- Updated the AI Studio extension's injected patch instructions so all `@@FILE` / mode / end patch blocks stay inside one code block, followed by a short prose summary outside it.
+
+> **Git documentation coverage:** Updated through commit `d5a3bb7` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
 
 ## [2026-12-30] - Tag Orchestrated Stream Events With Step IDs
 - Tagged streamed orchestration `token`, `tool_start`, `tool_result`, and `approval_required` events with their originating step ID when the event did not already identify a step. Plan approval tool events remain untagged, and events that already carry a step ID are preserved.

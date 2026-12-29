@@ -27,6 +27,7 @@
 
 **Quick notes:**
 - **Schemas** copies the raw JSON tool declarations if you ever want to paste them into AI Studio's native **Function calling** dialog.
+- For file patches, keep all `@@FILE` / mode / end blocks together inside one Markdown code block, then put a brief change summary and any relevant caveats or next steps after the block. Do not begin prose outside the block with `@@FILE`.
 - **Multiple accounts:** You can keep different Google accounts open in separate incognito/profile windows at once; each window picks its own workspace and mode.
 - **Troubleshooting:** If the dot is red, make sure Terminal TUI is running on port `5577`, then click `↻` in the panel.
 
