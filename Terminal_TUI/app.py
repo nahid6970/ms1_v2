@@ -9196,32 +9196,23 @@ def api_project_git_docs_status(project):
         return jsonify({'is_repo': False, 'commits_behind': 0, 'error': str(exc)})
 
 
-@app.route('/api/project/<project>/git/suggest-docs', methods=['POST'])
-def api_git_suggest_docs(project):
-    """Use AI (Gemini or codex:*) via Gemini_CLI proxy to propose .md documentation updates."""
-    data = request.get_json(silent=True) or {}
-    mode = str(data.get('mode') or 'uncommitted').strip().lower()
-    custom_prompt = str(data.get('custom_prompt') or '').strip()
-    api_key = str(data.get('api_key') or '').strip()
-    model = str(data.get('model') or 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
-    files = data.get('files')
+def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files=None):
+    """Gather git diff/commit context and workspace .md file list for doc updates."""
+    mode = str(mode or 'uncommitted').strip().lower()
+    custom_prompt = str(custom_prompt or '').strip()
 
     if mode not in {'uncommitted', 'last_commit', 'since_last_doc', 'custom'}:
-        return jsonify({'error': 'Invalid mode. Use uncommitted, last_commit, since_last_doc, or custom.'}), 400
+        return None, ('Invalid mode. Use uncommitted, last_commit, since_last_doc, or custom.', 400)
     if mode == 'custom' and not custom_prompt:
-        return jsonify({'error': 'Custom prompt text is required.'}), 400
-    if not _has_ai_proxy_or_key(api_key):
-        return jsonify({'error': 'No Gemini proxy key or API key configured.'}), 400
-    if not _is_valid_ai_model_name(model):
-        return jsonify({'error': 'Invalid model name.'}), 400
+        return None, ('Custom prompt text is required.', 400)
 
     projects_list = scan_projects()
     proj = next((item for item in projects_list if item['name'].lower() == project.lower()), None)
     if not proj:
-        return jsonify({'error': 'Project not found'}), 404
+        return None, ('Project not found', 404)
     workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
     if not os.path.isdir(workspace):
-        return jsonify({'error': 'Workspace folder does not exist.'}), 404
+        return None, ('Workspace folder does not exist.', 404)
 
     cf = 0x08000000 if sys.platform == 'win32' else 0
 
@@ -9232,11 +9223,13 @@ def api_git_suggest_docs(project):
             creationflags=cf, timeout=5
         )
         if res_root.returncode != 0:
-            return jsonify({'error': 'Not a git repository'}), 400
+            return None, ('Not a git repository', 400)
         git_root = os.path.normpath((res_root.stdout or '').strip())
         rel_ws = os.path.relpath(workspace, git_root)
         pathspec = '.' if rel_ws == '.' else rel_ws
 
+        commits_behind = 0
+        last_doc_short = ''
         change_context = ''
         if mode == 'uncommitted':
             if isinstance(files, list) and len(files) > 0:
@@ -9269,7 +9262,7 @@ def api_git_suggest_docs(project):
                 )
                 change_context = (st.stdout or '').strip()
             if not change_context:
-                return jsonify({'error': 'No uncommitted changes found to update docs from.'}), 400
+                return None, ('No uncommitted changes found to update docs from.', 400)
         elif mode == 'last_commit':
             log_last = subprocess.run(
                 ['git', 'log', '-n', '1', '--format=%H', '--', pathspec],
@@ -9278,7 +9271,7 @@ def api_git_suggest_docs(project):
             )
             last_sha = (log_last.stdout or '').strip().splitlines()[0].strip() if (log_last.stdout or '').strip() else ''
             if not last_sha:
-                return jsonify({'error': 'No commits found in this workspace.'}), 400
+                return None, ('No commits found in this workspace.', 400)
             show_res = subprocess.run(
                 ['git', 'show', '--stat', '--patch', last_sha, '--', pathspec],
                 cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
@@ -9286,11 +9279,13 @@ def api_git_suggest_docs(project):
             )
             change_context = (show_res.stdout or '').strip()
             if not change_context:
-                return jsonify({'error': 'No commits found in this workspace.'}), 400
+                return None, ('No commits found in this workspace.', 400)
         elif mode == 'since_last_doc':
             doc_status = _get_git_docs_status(workspace, git_root, pathspec, cf)
             if not doc_status.get('has_head'):
-                return jsonify({'error': 'No commits found in this workspace yet.'}), 400
+                return None, ('No commits found in this workspace yet.', 400)
+            commits_behind = int(doc_status.get('commits_behind') or 0)
+            last_doc_short = str(doc_status.get('last_doc_short') or '')
             last_doc_sha = doc_status.get('last_doc_commit') or ''
             if last_doc_sha:
                 range_spec = f'{last_doc_sha}..HEAD'
@@ -9313,7 +9308,7 @@ def api_git_suggest_docs(project):
                 stat_text = (stat_res.stdout or '').strip()
                 patch_text = (patch_res.stdout or '').strip()
                 if not log_text and not stat_text:
-                    return jsonify({'error': 'Documentation is already up to date with HEAD.'}), 400
+                    return None, ('Documentation is already up to date with HEAD.', 400)
                 change_context = (
                     f"Commits since last .md update ({doc_status['last_doc_short']} — {doc_status['last_doc_subject']}):\n"
                     f"{log_text}\n\n"
@@ -9331,7 +9326,7 @@ def api_git_suggest_docs(project):
                 )
                 log_text = (log_res.stdout or '').strip()
                 if not log_text:
-                    return jsonify({'error': 'No commits found in this workspace yet.'}), 400
+                    return None, ('No commits found in this workspace yet.', 400)
                 change_context = (
                     "No previous .md update commit was found in this workspace. "
                     f"Recent commits (up to 25):\n{log_text}"
@@ -9385,23 +9380,6 @@ def api_git_suggest_docs(project):
 
         md_rel_paths.sort(key=lambda p: (priority_names.get(p.lower(), 50), p.lower()))
 
-        md_excerpts = []
-        total_md_chars = 0
-        for rel in md_rel_paths[:12]:
-            full = os.path.join(workspace, rel)
-            try:
-                with open(full, 'r', encoding='utf-8', errors='replace') as f:
-                    raw_md = f.read(4500)
-                if len(raw_md) == 4500:
-                    raw_md += "\n... (truncated)"
-                chunk = f"=== FILE: {rel} ===\n{raw_md}"
-                if total_md_chars + len(chunk) > 24000:
-                    break
-                md_excerpts.append(chunk)
-                total_md_chars += len(chunk)
-            except OSError:
-                continue
-
         mode_instruction = {
             'uncommitted': "Update the project's markdown documentation to reflect these UNCOMMITTED changes.",
             'last_commit': "Update the project's markdown documentation to reflect the LAST COMMIT (HEAD).",
@@ -9409,6 +9387,100 @@ def api_git_suggest_docs(project):
             'custom': f"Update the project's markdown documentation according to this user request:\n{custom_prompt}",
         }[mode]
 
+        md_list_text = (
+            "\n".join(f"- {p}" for p in md_rel_paths)
+            if md_rel_paths
+            else "- (none yet; you may create README.md or md/changelog/RECENT.md)"
+        )
+        thread_prompt = (
+            "You are maintaining technical markdown documentation for a software project.\n\n"
+            f"Project name: {proj['name']}\n"
+            f"Workspace root: {workspace}\n"
+            f"Task: {mode_instruction}\n\n"
+            "Available .md files in the workspace:\n"
+            f"{md_list_text}\n\n"
+            "Git / workspace context:\n"
+            f"{change_context}\n\n"
+            "Rules:\n"
+            "- Read the relevant `.md` files first using your file/search tools, then edit or create ONLY `.md` files.\n"
+            "- Do NOT modify any source code or non-`.md` files.\n"
+            "- Do NOT delete or rename files.\n"
+            "- Preserve existing history and formatting; for changelogs (`md/changelog/RECENT.md`), insert a dated entry right after the top heading.\n"
+            "- When done, list the relative `.md` file paths you updated and a 1-line summary for each.\n"
+        )
+
+        return {
+            'project': proj['name'],
+            'workspace': workspace,
+            'mode': mode,
+            'mode_instruction': mode_instruction,
+            'commits_behind': commits_behind,
+            'last_doc_short': last_doc_short,
+            'md_rel_paths': md_rel_paths,
+            'skip_dirs': skip_dirs,
+            'change_context': change_context,
+            'prompt': thread_prompt,
+        }, None
+    except subprocess.TimeoutExpired:
+        return None, ('Git command timed out.', 504)
+    except Exception as exc:
+        return None, (str(exc), 500)
+
+
+@app.route('/api/project/<project>/git/docs-context', methods=['GET', 'POST'])
+def api_project_git_docs_context(project):
+    """Build a ready-to-send prompt & context so docs catch-up can stream live in a new Chat thread."""
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        mode = data.get('mode') or 'since_last_doc'
+        custom_prompt = data.get('custom_prompt') or ''
+        files = data.get('files')
+    else:
+        mode = request.args.get('mode') or 'since_last_doc'
+        custom_prompt = request.args.get('custom_prompt') or ''
+        files = None
+
+    ctx, err = _build_git_docs_context(project, mode=mode, custom_prompt=custom_prompt, files=files)
+    if err:
+        return jsonify({'error': err[0]}), err[1]
+    return jsonify({
+        'project': ctx['project'],
+        'workspace': ctx['workspace'],
+        'mode': ctx['mode'],
+        'mode_instruction': ctx['mode_instruction'],
+        'commits_behind': ctx['commits_behind'],
+        'last_doc_short': ctx['last_doc_short'],
+        'md_files_found': ctx['md_rel_paths'],
+        'prompt': ctx['prompt'],
+    })
+
+
+@app.route('/api/project/<project>/git/suggest-docs', methods=['POST'])
+def api_git_suggest_docs(project):
+    """Use AI (Gemini or codex:*) via Gemini_CLI proxy to propose .md documentation updates."""
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get('mode') or 'uncommitted').strip().lower()
+    custom_prompt = str(data.get('custom_prompt') or '').strip()
+    api_key = str(data.get('api_key') or '').strip()
+    model = str(data.get('model') or 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
+    files = data.get('files')
+
+    if not _has_ai_proxy_or_key(api_key):
+        return jsonify({'error': 'No Gemini proxy key or API key configured.'}), 400
+    if not _is_valid_ai_model_name(model):
+        return jsonify({'error': 'Invalid model name.'}), 400
+
+    ctx, err = _build_git_docs_context(project, mode=mode, custom_prompt=custom_prompt, files=files)
+    if err:
+        return jsonify({'error': err[0]}), err[1]
+
+    workspace = ctx['workspace']
+    skip_dirs = ctx['skip_dirs']
+    md_rel_paths = ctx['md_rel_paths']
+    change_context = ctx['change_context']
+    mode_instruction = ctx['mode_instruction']
+
+    try:
         is_codex_model_req = model.lower().startswith('codex:')
         import requests as _requests
         gen_url, _use_proxy = _build_gemini_generate_url(model, api_key)

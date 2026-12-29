@@ -874,20 +874,22 @@
         if (!state.project) return;
         const opts = (rawOpts && typeof rawOpts === 'object' && !(rawOpts instanceof Event)) ? rawOpts : {};
         const preserveComposer = Boolean(opts.preserveComposer);
+        const clearDraft = Boolean(opts.clearDraft);
         const seq = ++state.openChatSeq;
         persistComposerDraft();
         resetPromptHistory();
-        const carriedDraft = getComposerDraftRaw();
+        const carriedDraft = clearDraft ? '' : getComposerDraftRaw();
 
         const explicitModel = (typeof opts.model === 'string' && opts.model.trim()) ? opts.model.trim() : '';
         // Only inherit model from active chat if the setting is enabled (unless caller explicitly provides one)
         const inheritModel = state.inheritModelFromActiveChat === true;
         const model = explicitModel || (inheritModel ? (state.activeChat?.model || state.selectedModel || undefined) : undefined);
+        const title = (typeof opts.title === 'string' && opts.title.trim()) ? opts.title.trim() : 'New chat';
 
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/threads`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, title: 'New chat' }),
+            body: JSON.stringify({ model, title }),
         });
         if (!res.ok || seq !== state.openChatSeq) return;
         const data = await res.json();
@@ -896,7 +898,7 @@
         if (!preserveComposer) {
             state.orchestrateEnabled = false;
             if (state.activeChat) state.activeChat.orchestrate_enabled = false;
-            const hasNewChatDraft = readComposerDraft(state.project, data.chat?.id) !== null;
+            const hasNewChatDraft = !clearDraft && readComposerDraft(state.project, data.chat?.id) !== null;
             if (hasNewChatDraft) {
                 restoreComposerDraft(data.chat?.id);
             } else {
@@ -9349,13 +9351,13 @@
             const lastInfo = status.last_doc_short
                 ? ` (last: ${status.last_doc_short}${status.last_doc_subject ? ` — ${status.last_doc_subject}` : ''})`
                 : ' (no .md commit yet)';
-            el.title = `${behind} commit${behind === 1 ? '' : 's'} since last .md update${lastInfo}. Click to catch up .md docs with AI.`;
+            el.title = `${behind} commit${behind === 1 ? '' : 's'} since last .md update${lastInfo}. Click to open a new thread and catch up .md docs with AI.`;
         } else if (modal && uncommCode > 0 && uncommMd === 0) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
             el.textContent = 'MD?';
             el.dataset.docsMode = 'uncommitted';
-            el.title = 'Uncommitted code changes have no .md updates. Click to update docs from uncommitted changes.';
+            el.title = 'Uncommitted code changes have no .md updates. Click to open a new thread and update docs from uncommitted changes.';
         } else {
             el.hidden = true;
         }
@@ -9423,38 +9425,63 @@
     async function runCatchUpDocs(mode = 'since_last_doc', projName) {
         const target = String(projName || activeProjectName() || '').trim();
         if (!target || _docsBusy) return;
-        const model = resolveDocsAIModel();
         _docsBusy = true;
         renderDocsDriftBadges();
-        showDocsToast(
-            mode === 'since_last_doc'
-                ? `Catching up .md docs for ${target} (${model})…`
-                : `Updating .md docs for ${target} (${model})…`,
-            '', null, 'info', 0
-        );
         try {
-            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/suggest-docs`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode, model }),
+            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-context?mode=${encodeURIComponent(mode)}`, {
+                cache: 'no-store',
             });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-            const updates = Array.isArray(data.updates) ? data.updates : [];
-            if (updates.length > 0) {
-                const names = updates.slice(0, 3).map(u => u.path).join(', ') + (updates.length > 3 ? ` +${updates.length - 3}` : '');
-                const modal = $('git-commit-window-modal') || $('git-modal');
-                const modalOpen = Boolean(modal && modal.classList.contains('show'));
-                showDocsToast(
-                    `Updated ${updates.length} .md file${updates.length === 1 ? '' : 's'}: ${names}`,
-                    (!modalOpen && typeof openGitCommitModal === 'function') ? 'Review & Commit' : '',
-                    () => openGitCommitModal(true),
-                    'ok',
-                    14000
-                );
+            const ctx = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(ctx.error || `HTTP ${res.status}`);
+            if (!ctx.prompt) throw new Error('Could not build documentation update prompt.');
+
+            hideDocsToast();
+            $('git-commit-window-modal')?.classList.remove('show');
+            $('git-modal')?.classList.remove('show');
+
+            await ensureBootstrapLoaded();
+            const curActive = activeProjectName();
+            if (!state.open && curActive && curActive.toLowerCase() === target.toLowerCase()) {
+                await window.toggleTUIChatView(true);
             } else {
-                showDocsToast('AI checked docs — no .md updates needed.', '', null, 'ok', 5000);
+                if (!state.open) {
+                    state.open = true;
+                    try { localStorage.setItem('tui-chat-open', '1'); } catch (_) {}
+                    applyViewVisibility();
+                }
+                if (!state.project || state.project.toLowerCase() !== target.toLowerCase()) {
+                    await syncChatProject(target);
+                }
             }
+
+            let model = resolveDocsAIModel();
+            const modelProv = providerForModelId(model);
+            if (state.enabledProviders && state.enabledProviders[modelProv] === false) {
+                model = state.selectedModel || state.models[0]?.val || model;
+            }
+
+            const behind = Number(ctx.commits_behind) || 0;
+            const threadTitle = mode === 'since_last_doc'
+                ? (behind > 0 ? `Docs catch-up (${behind} commit${behind === 1 ? '' : 's'})` : 'Update .md docs')
+                : (mode === 'uncommitted' ? 'Update .md docs (uncommitted)' : (mode === 'last_commit' ? 'Update .md docs (HEAD)' : 'Update .md docs'));
+
+            await createNewChat({ model, title: threadTitle, clearDraft: true });
+            if (!state.activeChat) throw new Error('Could not create a new chat thread.');
+            if (state.activeChat.access_mode === 'read') {
+                await patchActiveChat({ access_mode: 'full' });
+            }
+
+            await sendMessage({
+                queuedSend: true,
+                orchestrate: false,
+                text: ctx.prompt,
+                segments: [],
+                attachments: [],
+                referencedFiles: [],
+                skills: [],
+                referencedThreads: [],
+                referencedElements: [],
+            });
         } catch (err) {
             showDocsToast(err.message || 'Could not update .md docs.', '', null, 'err', 7000);
         } finally {
