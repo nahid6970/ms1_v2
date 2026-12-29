@@ -8466,12 +8466,6 @@
                     } catch (_) {}
                     if (nextMode !== 'speak') stopLiveAudioPlayback();
                     syncLiveVoiceButton();
-                    const toastMsg = nextMode === 'speak'
-                        ? 'Gemini Live: Speak (voice output ON)'
-                        : nextMode === 'text'
-                            ? 'Gemini Live: Text only (no speaking, text/data only)'
-                            : 'Gemini Live: Mute (voice output OFF)';
-                    showChatToast(toastMsg);
                 });
                 modelBtn.parentNode.insertBefore(voiceBtn, ejectBtn.nextSibling);
                 syncLiveVoiceButton();
