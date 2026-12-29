@@ -1,0 +1,624 @@
+        let _todoState = { project: '', items: [], notes: '', path: '', markdown: '', counts: { total: 0, done: 0, pending: 0 } };
+        let _todoActiveTab = 'list';
+        let _todoLoadSeq = 0;
+
+        function _todoEscHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function _todoInlineMarkdown(text) {
+            const raw = String(text || '');
+            if (typeof window.marked !== 'undefined') {
+                try {
+                    if (typeof window.marked.parseInline === 'function') {
+                        return window.marked.parseInline(raw);
+                    }
+                    if (typeof window.marked.parse === 'function') {
+                        return window.marked.parse(raw).replace(/^<p>|<\/p>\s*$/g, '');
+                    }
+                } catch (_) {}
+            }
+            return _todoEscHtml(raw)
+                .replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,0.08);padding:0 4px;border-radius:4px;font-family:\'Fira Code\',monospace;font-size:0.9em;">$1</code>')
+                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        }
+
+        function _setTodoStatus(text, isGreen = false) {
+            const statusEl = document.getElementById('scratchpad-autosave-status');
+            if (!statusEl) return;
+            statusEl.innerText = text;
+            statusEl.style.color = isGreen ? 'var(--green-active)' : 'var(--text-secondary)';
+        }
+
+        function switchTodoTab(tab) {
+            _todoActiveTab = tab;
+            const tabs = ['list', 'notes', 'preview', 'agents'];
+            for (const t of tabs) {
+                const btn = document.getElementById(`todo-tab-${t}`);
+                const view = document.getElementById(`todo-view-${t}`);
+                const active = t === tab;
+                if (btn) {
+                    btn.style.background = active ? 'var(--bg-card-hover)' : 'transparent';
+                    btn.style.color = active ? 'var(--text-primary)' : 'var(--text-secondary)';
+                    btn.style.borderColor = active ? 'var(--border-color)' : 'transparent';
+                }
+                if (view) {
+                    view.style.display = active ? 'flex' : 'none';
+                }
+            }
+            const pathHint = document.getElementById('todo-file-path-hint');
+            if (tab === 'preview') {
+                renderTodoPreview();
+            } else if (tab === 'agents') {
+                loadAgentsMd();
+                if (pathHint) {
+                    pathHint.textContent = _agentsMdState.path || 'md/AGENTS.md';
+                    pathHint.title = pathHint.textContent;
+                }
+                return;
+            }
+            if (pathHint) {
+                pathHint.textContent = _todoState.path || `Project_data/${activeProject || '<workspace>'}/todo.json`;
+                pathHint.title = pathHint.textContent;
+            }
+        }
+
+        function toggleScratchpad(event) {
+            if (event) event.stopPropagation();
+            const panel = document.getElementById('scratchpad-panel');
+            if (!panel) return;
+            const isOpen = panel.classList.contains('open');
+            if (isOpen) {
+                closeScratchpad();
+            } else {
+                panel.classList.add('open');
+                panel.style.right = '0';
+                loadScratchpadNotes();
+                setTimeout(() => {
+                    if (_todoActiveTab === 'list') {
+                        document.getElementById('todo-new-input')?.focus();
+                    } else if (_todoActiveTab === 'notes') {
+                        document.getElementById('scratchpad-textarea')?.focus();
+                    } else if (_todoActiveTab === 'agents') {
+                        document.getElementById('agents-md-textarea')?.focus();
+                    }
+                }, 150);
+            }
+        }
+
+        function closeScratchpad() {
+            const panel = document.getElementById('scratchpad-panel');
+            if (!panel) return;
+            panel.classList.remove('open');
+            panel.style.right = '-420px';
+        }
+
+        function _applyTodoDoc(data) {
+            if (!data || typeof data !== 'object') return;
+            _todoState = {
+                project: data.project || activeProject || '',
+                items: Array.isArray(data.items) ? data.items : [],
+                notes: typeof data.notes === 'string' ? data.notes : '',
+                path: data.path || '',
+                markdown: data.markdown || '',
+                counts: data.counts || { total: 0, done: 0, pending: 0 },
+            };
+            const textarea = document.getElementById('scratchpad-textarea');
+            if (textarea && document.activeElement !== textarea) {
+                textarea.value = _todoState.notes;
+            }
+            const pathHint = document.getElementById('todo-file-path-hint');
+            if (pathHint) {
+                pathHint.textContent = _todoState.path || `Project_data/${activeProject || '<workspace>'}/todo.json`;
+                pathHint.title = pathHint.textContent;
+            }
+            renderTodoItems();
+            if (_todoActiveTab === 'preview') renderTodoPreview();
+            updateScratchpadBadge();
+        }
+
+        let _todoSelectedSection = '';
+        let _todoCustomSections = [];
+
+        function renderTodoSectionChips(sectionsFromItems) {
+            const chipsEl = document.getElementById('todo-section-chips');
+            const hiddenInput = document.getElementById('todo-new-section');
+            if (!chipsEl) return;
+
+            const allSections = [...new Set([...(sectionsFromItems || []), ..._todoCustomSections].filter(Boolean))];
+            if (_todoSelectedSection && !allSections.includes(_todoSelectedSection)) {
+                allSections.push(_todoSelectedSection);
+            }
+            if (hiddenInput) hiddenInput.value = _todoSelectedSection;
+
+            const makeChip = (label, value, isSelected) => {
+                const bg = isSelected ? 'rgba(59,130,246,0.22)' : 'var(--bg-main)';
+                const border = isSelected ? 'rgba(59,130,246,0.6)' : 'var(--border-color)';
+                const color = isSelected ? '#93c5fd' : 'var(--text-secondary)';
+                const escapedVal = _todoEscHtml(value).replace(/'/g, '&#39;');
+                return `<button type="button" onclick="selectTodoSection('${escapedVal}')" title="${isSelected ? 'Selected section' : 'Add new todos to ' + _todoEscHtml(label)}" style="flex-shrink:0; padding:3px 9px; border-radius:999px; border:1px solid ${border}; background:${bg}; color:${color}; font-size:0.69rem; font-weight:${isSelected ? '600' : '500'}; cursor:pointer; white-space:nowrap; transition:all 0.15s;">${_todoEscHtml(label)}</button>`;
+            };
+
+            chipsEl.innerHTML =
+                makeChip('General', '', _todoSelectedSection === '') +
+                allSections.map(s => makeChip(s, s, _todoSelectedSection === s)).join('');
+        }
+
+        function selectTodoSection(section) {
+            _todoSelectedSection = (section || '').trim();
+            const hiddenInput = document.getElementById('todo-new-section');
+            if (hiddenInput) hiddenInput.value = _todoSelectedSection;
+            const sections = [...new Set((_todoState.items || []).map(it => (it.section || '').trim()).filter(Boolean))];
+            renderTodoSectionChips(sections);
+            document.getElementById('todo-new-input')?.focus();
+        }
+
+        function toggleTodoSectionCustomInput() {
+            const customInput = document.getElementById('todo-new-section-custom');
+            const chipsEl = document.getElementById('todo-section-chips');
+            const addBtn = document.getElementById('todo-section-add-btn');
+            if (!customInput) return;
+            const opening = customInput.style.display === 'none';
+            customInput.style.display = opening ? 'block' : 'none';
+            if (chipsEl) chipsEl.style.display = opening ? 'none' : 'flex';
+            if (addBtn) addBtn.style.display = opening ? 'none' : 'inline-flex';
+            if (opening) {
+                customInput.value = '';
+                customInput.focus();
+            }
+        }
+
+        function commitTodoCustomSection() {
+            const customInput = document.getElementById('todo-new-section-custom');
+            const chipsEl = document.getElementById('todo-section-chips');
+            const addBtn = document.getElementById('todo-section-add-btn');
+            if (!customInput || customInput.style.display === 'none') return;
+            const val = customInput.value.trim();
+            customInput.style.display = 'none';
+            if (chipsEl) chipsEl.style.display = 'flex';
+            if (addBtn) addBtn.style.display = 'inline-flex';
+            if (val) {
+                if (!_todoCustomSections.includes(val)) _todoCustomSections.push(val);
+                selectTodoSection(val);
+            }
+        }
+
+        function handleTodoCustomSectionKey(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                commitTodoCustomSection();
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                const customInput = document.getElementById('todo-new-section-custom');
+                if (customInput) customInput.value = '';
+                commitTodoCustomSection();
+            }
+        }
+
+        function renderTodoItems() {
+            const container = document.getElementById('todo-items-container');
+            const countsPill = document.getElementById('todo-counts-pill');
+            if (!container) return;
+
+            const items = _todoState.items || [];
+            const total = items.length;
+            const done = items.filter(it => it.done).length;
+            if (countsPill) countsPill.textContent = `${done}/${total}`;
+
+            // Update section chips
+            const sections = [...new Set(items.map(it => (it.section || '').trim()).filter(Boolean))];
+            renderTodoSectionChips(sections);
+
+            if (!activeProject) {
+                container.innerHTML = '<div style="color:var(--text-secondary);font-size:0.78rem;text-align:center;padding:24px 10px;">Select a workspace to view its todo list.</div>';
+                return;
+            }
+            if (!items.length) {
+                container.innerHTML = '<div style="color:var(--text-secondary);font-size:0.76rem;text-align:center;padding:24px 12px;line-height:1.5;">No todo items yet.<br>Add one above or ask an AI agent to add feature options to the workspace todo list.</div>';
+                return;
+            }
+
+            const grouped = new Map();
+            for (const it of items) {
+                const sec = (it.section || '').trim() || 'Tasks';
+                if (!grouped.has(sec)) grouped.set(sec, []);
+                grouped.get(sec).push(it);
+            }
+
+            const htmlParts = [];
+            for (const [sec, groupItems] of grouped.entries()) {
+                if (grouped.size > 1 || sec !== 'Tasks') {
+                    const secDone = groupItems.filter(it => it.done).length;
+                    htmlParts.push(`<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.69rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-secondary);margin-top:6px;padding:0 2px;"><span>${_todoEscHtml(sec)}</span><span style="font-family:'Fira Code',monospace;font-weight:500;">${secDone}/${groupItems.length}</span></div>`);
+                }
+                for (const it of groupItems) {
+                    const checked = it.done ? 'checked' : '';
+                    const textStyle = it.done
+                        ? 'text-decoration:line-through;color:var(--text-secondary);opacity:0.72;'
+                        : 'color:var(--text-primary);';
+                    const safeId = _todoEscHtml(it.id);
+                    htmlParts.push(`
+                        <div style="display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:7px;background:var(--bg-main);border:1px solid var(--border-color);transition:border-color 0.15s;" onmouseenter="this.style.borderColor='rgba(59,130,246,0.45)';const b=this.querySelector('.todo-del-btn');if(b)b.style.opacity='1';" onmouseleave="this.style.borderColor='var(--border-color)';const b=this.querySelector('.todo-del-btn');if(b)b.style.opacity='0';">
+                            <input type="checkbox" ${checked} onchange="toggleTodoItem('${safeId}', this.checked)" style="margin-top:2px;cursor:pointer;accent-color:#10b981;flex-shrink:0;">
+                            <div style="flex:1;min-width:0;font-size:0.78rem;line-height:1.42;word-break:break-word;${textStyle}">${_todoInlineMarkdown(it.text)}</div>
+                            <button type="button" class="todo-del-btn" onclick="deleteTodoItem('${safeId}')" title="Delete item" style="opacity:0;background:none;border:none;color:#f87171;cursor:pointer;padding:0 3px;font-size:0.95rem;line-height:1;transition:opacity 0.15s;flex-shrink:0;">×</button>
+                        </div>
+                    `);
+                }
+            }
+            container.innerHTML = htmlParts.join('');
+        }
+
+        function renderTodoPreview() {
+            const el = document.getElementById('todo-markdown-preview');
+            if (!el) return;
+            const md = _todoState.markdown || '';
+            if (!md.trim()) {
+                el.innerHTML = '<div style="color:var(--text-secondary);font-size:0.78rem;text-align:center;padding:24px 10px;">Nothing to preview yet.</div>';
+                return;
+            }
+            if (typeof window.marked !== 'undefined' && typeof window.marked.parse === 'function') {
+                el.innerHTML = window.marked.parse(md);
+                el.querySelectorAll('h2').forEach(h => {
+                    if (h.textContent.trim().toLowerCase() === 'notes' && h !== el.firstElementChild) {
+                        h.classList.add('todo-preview-notes-heading');
+                    }
+                });
+            } else {
+                el.innerHTML = `<pre style="white-space:pre-wrap;font-family:'Fira Code',monospace;font-size:0.75rem;">${_todoEscHtml(md)}</pre>`;
+            }
+        }
+
+        async function submitNewTodoItem(event) {
+            if (event) event.preventDefault();
+            if (!activeProject) return;
+            const input = document.getElementById('todo-new-input');
+            const secInput = document.getElementById('todo-new-section');
+            const text = (input?.value || '').trim();
+            if (!text) return;
+            const section = (secInput?.value || '').trim();
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/items`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text, section }),
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    if (input) input.value = '';
+                    _applyTodoDoc(data);
+                    _setTodoStatus('Saved to todo.json', true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 900);
+                }
+            } catch (err) {
+                console.error('Failed to add todo item:', err);
+                _setTodoStatus('Save failed', false);
+            }
+        }
+
+        async function toggleTodoItem(itemId, done) {
+            if (!activeProject) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/items/${encodeURIComponent(itemId)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ done: !!done }),
+                });
+                const data = await resp.json();
+                if (resp.ok) _applyTodoDoc(data);
+            } catch (err) {
+                console.error('Failed to toggle todo item:', err);
+            }
+        }
+
+        async function deleteTodoItem(itemId) {
+            if (!activeProject) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/items/${encodeURIComponent(itemId)}`, {
+                    method: 'DELETE',
+                });
+                const data = await resp.json();
+                if (resp.ok) _applyTodoDoc(data);
+            } catch (err) {
+                console.error('Failed to delete todo item:', err);
+            }
+        }
+
+        async function clearCompletedTodos() {
+            if (!activeProject) return;
+            const doneCount = (_todoState.items || []).filter(it => it.done).length;
+            if (!doneCount) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/items/completed`, {
+                    method: 'DELETE',
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    _applyTodoDoc(data);
+                    _setTodoStatus(`Cleared ${data.removed || 0} done`, true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+                }
+            } catch (err) {
+                console.error('Failed to clear completed todos:', err);
+            }
+        }
+
+        function openTodoImportPrompt() {
+            if (_todoActiveTab !== 'list') switchTodoTab('list');
+            const box = document.getElementById('todo-import-box');
+            if (!box) return;
+            box.style.display = box.style.display === 'flex' ? 'none' : 'flex';
+            if (box.style.display === 'flex') {
+                setTimeout(() => document.getElementById('todo-import-textarea')?.focus(), 50);
+            }
+        }
+
+        function closeTodoImportBox() {
+            const box = document.getElementById('todo-import-box');
+            if (box) box.style.display = 'none';
+        }
+
+        async function submitTodoMarkdownImport() {
+            if (!activeProject) return;
+            const ta = document.getElementById('todo-import-textarea');
+            const md = (ta?.value || '').trim();
+            if (!md) return;
+            try {
+                const resp = await fetch(`/api/todo/${encodeURIComponent(activeProject)}/import-markdown`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ markdown: md, bullets_as_items: true }),
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    if (ta) ta.value = '';
+                    closeTodoImportBox();
+                    _applyTodoDoc(data);
+                    _setTodoStatus(`Imported ${data.imported_count || 0} item(s)`, true);
+                    setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1400);
+                }
+            } catch (err) {
+                console.error('Failed to import markdown todos:', err);
+            }
+        }
+
+        async function copyTodoAsMarkdown() {
+            const md = _todoState.markdown || '';
+            if (!md.trim()) {
+                _setTodoStatus('Nothing to copy', false);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1000);
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(md);
+                _setTodoStatus('Copied Markdown!', true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1200);
+            } catch (err) {
+                console.error('Failed to copy todo markdown:', err);
+            }
+        }
+
+        let saveNotesTimeout = null;
+        function saveScratchpadNotes() {
+            if (!activeProject) return;
+            const textarea = document.getElementById('scratchpad-textarea');
+            if (!textarea) return;
+            const project = activeProject;
+            const notesVal = textarea.value;
+            _todoState.notes = notesVal;
+            _setTodoStatus('Saving...', true);
+            if (saveNotesTimeout) clearTimeout(saveNotesTimeout);
+            saveNotesTimeout = setTimeout(async () => {
+                try {
+                    const resp = await fetch(`/api/todo/${encodeURIComponent(project)}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ notes: notesVal }),
+                    });
+                    const data = await resp.json();
+                    if (resp.ok && activeProject === project) {
+                        _applyTodoDoc(data);
+                        _setTodoStatus('Saved in todo.json', false);
+                    }
+                } catch (err) {
+                    console.error('Failed to save workspace notes:', err);
+                    _setTodoStatus('Save failed', false);
+                }
+            }, 350);
+        }
+
+        async function loadScratchpadNotes() {
+            const textarea = document.getElementById('scratchpad-textarea');
+            const seq = ++_todoLoadSeq;
+            if (!activeProject) {
+                if (textarea) textarea.value = '';
+                _todoState = { project: '', items: [], notes: '', path: '', markdown: '', counts: { total: 0, done: 0, pending: 0 } };
+                renderTodoItems();
+                closeScratchpad();
+                updateScratchpadBadge();
+                return;
+            }
+            const project = activeProject;
+            try {
+                const legacyKey = `scratchpad-notes-${project}`;
+                const legacyNotes = localStorage.getItem(legacyKey);
+                if (legacyNotes && legacyNotes.trim()) {
+                    const migResp = await fetch(`/api/todo/${encodeURIComponent(project)}/migrate`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ text: legacyNotes }),
+                    });
+                    if (migResp.ok) {
+                        localStorage.removeItem(legacyKey);
+                    }
+                }
+                const resp = await fetch(`/api/todo/${encodeURIComponent(project)}`, { cache: 'no-store' });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (seq !== _todoLoadSeq || activeProject !== project) return;
+                _applyTodoDoc(data);
+            } catch (err) {
+                console.error('Failed to load workspace todo:', err);
+            }
+        }
+
+        function updateScratchpadBadge() {
+            const badge = document.getElementById('scratchpad-badge');
+            if (!badge) return;
+            if (!activeProject) {
+                badge.style.display = 'none';
+                badge.textContent = '';
+                return;
+            }
+            const pending = (_todoState.items || []).filter(it => !it.done).length;
+            const hasNotes = !!(_todoState.notes || '').trim();
+            if (pending > 0) {
+                badge.textContent = pending > 99 ? '99' : String(pending);
+                badge.style.backgroundColor = 'var(--green-active)';
+                badge.style.display = 'inline-block';
+                badge.style.minWidth = '14px';
+                badge.style.height = '14px';
+                badge.style.padding = '0 3px';
+            } else if (hasNotes) {
+                badge.textContent = '';
+                badge.style.backgroundColor = '#38bdf8';
+                badge.style.display = 'block';
+                badge.style.minWidth = '8px';
+                badge.style.height = '8px';
+                badge.style.padding = '0';
+            } else {
+                badge.style.display = 'none';
+                badge.textContent = '';
+            }
+        }
+
+        // ─────────────────────────────────────────────────────────────────────────────
+        // Unified Global AGENTS.md Editor & Multi-Agent Sync
+        // ─────────────────────────────────────────────────────────────────────────────
+        let _agentsMdState = { content: '', path: '', targets: [], syncedCount: 0, totalTargets: 0, loaded: false };
+
+        function _applyAgentsMdPayload(data, preserveTextarea = false) {
+            if (!data || typeof data !== 'object') return;
+            _agentsMdState = {
+                content: typeof data.content === 'string' ? data.content : '',
+                path: data.path || '',
+                targets: Array.isArray(data.targets) ? data.targets : [],
+                syncedCount: Number(data.syncedCount || 0),
+                totalTargets: Number(data.totalTargets || 0),
+                loaded: true,
+            };
+            const ta = document.getElementById('agents-md-textarea');
+            if (ta && !preserveTextarea) {
+                ta.value = _agentsMdState.content;
+            }
+            const summary = document.getElementById('agents-md-sync-summary');
+            if (summary) {
+                const errs = Array.isArray(data.syncErrors) ? data.syncErrors.length : 0;
+                if (errs > 0) {
+                    summary.textContent = `Synced ${_agentsMdState.syncedCount}/${_agentsMdState.totalTargets} (${errs} err)`;
+                    summary.style.color = '#fbbf24';
+                } else {
+                    summary.textContent = `Synced ${_agentsMdState.syncedCount}/${_agentsMdState.totalTargets} agents`;
+                    summary.style.color = (_agentsMdState.syncedCount === _agentsMdState.totalTargets && _agentsMdState.totalTargets > 0)
+                        ? 'var(--green-active)'
+                        : 'var(--text-secondary)';
+                }
+            }
+            if (_todoActiveTab === 'agents') {
+                const pathHint = document.getElementById('todo-file-path-hint');
+                if (pathHint && _agentsMdState.path) {
+                    pathHint.textContent = _agentsMdState.path;
+                    pathHint.title = _agentsMdState.path;
+                }
+            }
+            renderAgentsMdTargets();
+        }
+
+        function renderAgentsMdTargets() {
+            const list = document.getElementById('agents-md-targets-list');
+            if (!list) return;
+            const targets = _agentsMdState.targets || [];
+            if (!targets.length) {
+                list.innerHTML = '<div style="font-size:0.69rem;color:var(--text-muted);">No targets discovered.</div>';
+                return;
+            }
+            list.innerHTML = targets.map(t => {
+                const badgeColor = t.synced ? '#34d399' : (t.exists ? '#fbbf24' : '#94a3b8');
+                const badgeText = t.synced ? 'synced' : (t.exists ? 'out of sync' : 'not created');
+                const safeLabel = escapeHtml(t.label || t.id || '');
+                const safePath = escapeHtml(t.path || '');
+                return `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.04);">
+                        <div style="min-width:0;">
+                            <div style="font-size:0.7rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeLabel}</div>
+                            <div style="font-size:0.62rem;color:var(--text-muted);font-family:'Fira Code',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${safePath}">${safePath}</div>
+                        </div>
+                        <span style="font-size:0.62rem;color:${badgeColor};font-family:'Fira Code',monospace;white-space:nowrap;flex-shrink:0;">${badgeText}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAgentsMd() {
+            const summary = document.getElementById('agents-md-sync-summary');
+            if (summary && !_agentsMdState.loaded) summary.textContent = 'Loading AGENTS.md...';
+            try {
+                const resp = await fetch('/api/agents-md', { cache: 'no-store' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                _applyAgentsMdPayload(data, false);
+            } catch (err) {
+                console.error('Failed to load AGENTS.md:', err);
+                if (summary) {
+                    summary.textContent = 'Load failed';
+                    summary.style.color = '#f87171';
+                }
+            }
+        }
+
+        async function saveAgentsMd() {
+            const ta = document.getElementById('agents-md-textarea');
+            const btn = document.getElementById('agents-md-save-btn');
+            const content = ta ? ta.value : '';
+            if (btn) btn.disabled = true;
+            _setTodoStatus('Syncing AGENTS.md...', true);
+            try {
+                const resp = await fetch('/api/agents-md', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content, sync: true }),
+                });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                _applyAgentsMdPayload(data, true);
+                _setTodoStatus(`Synced ${data.syncedCount}/${data.totalTargets} agents`, true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1800);
+            } catch (err) {
+                console.error('Failed to save AGENTS.md:', err);
+                _setTodoStatus('AGENTS.md save failed', false);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function syncAgentsMdNow() {
+            _setTodoStatus('Syncing targets...', true);
+            try {
+                const resp = await fetch('/api/agents-md/sync', { method: 'POST' });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+                _applyAgentsMdPayload(data, true);
+                _setTodoStatus(`Synced ${data.syncedCount}/${data.totalTargets} agents`, true);
+                setTimeout(() => _setTodoStatus('Saved in todo.json', false), 1500);
+            } catch (err) {
+                console.error('Failed to sync AGENTS.md:', err);
+                _setTodoStatus('Sync failed', false);
+            }
+        }
+

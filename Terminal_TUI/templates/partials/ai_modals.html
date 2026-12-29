@@ -1,0 +1,323 @@
+    <!-- Active Ports & Services Monitor Modal Dialog -->
+    <div class="modal-overlay" id="ports-modal">
+        <div class="modal-content" id="ports-modal-content" style="min-width: 580px; width: auto; max-width: 95vw; padding: 24px; display:flex; flex-direction:column; max-height:85vh; border-radius: 0;">
+            <div class="modal-header" style="margin-bottom: 16px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0;">
+                <div>
+                    <h2 style="font-size: 1.1rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
+                        <span>📡</span> Active Ports & Services
+                    </h2>
+                    <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 3px;">Listening TCP and bound UDP ports with associated processes</div>
+                </div>
+                <button id="ports-modal-close-btn" onclick="closePortsMonitorModal()" aria-label="Close active ports monitor" style="background:none; border:none; font-size:1.4rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding: 2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+            </div>
+            
+            <!-- Filter / Controls Row -->
+            <div style="display:flex; gap:10px; margin-bottom:12px; flex-shrink:0;">
+                <input type="text" id="ports-search" placeholder="Search by port, process or PID..." autocomplete="off"
+                    style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:0; color:var(--text-primary); padding:6px 12px; font-size:0.8rem; outline:none;"
+                    onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"
+                    oninput="filterPortsTable()">
+                <button id="ports-modal-refresh-btn" onclick="refreshPortsList()" class="btn btn-secondary" style="padding:6px 12px; font-size:0.78rem; border-radius:0;">
+                    ↻ Refresh
+                </button>
+            </div>
+            
+            <!-- Ports Table Container -->
+            <div style="flex:1; overflow-y:auto; border:1px solid var(--border-color); border-radius:0; background:var(--bg-main); min-height: 200px;">
+                <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.8rem;">
+                    <thead>
+                        <tr style="border-bottom:1px solid var(--border-color); background:var(--bg-sidebar); color:var(--text-secondary); font-weight:600;">
+                            <th style="padding:10px 12px;">Port</th>
+                            <th style="padding:10px 12px;">Protocol</th>
+                            <th style="padding:10px 12px;">Process</th>
+                            <th style="padding:10px 12px;">PID</th>
+                            <th style="padding:10px 12px; text-align:right;">Action</th>
+                            <th style="padding:10px 12px; text-align:right;">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ports-table-body">
+                        <!-- Port rows will be dynamically injected here -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <div style="margin-top: 14px; font-size: 0.72rem; color: var(--text-muted); display:flex; justify-content:space-between; flex-shrink:0;">
+                <span>💡 Killing a process terminates its running server.</span>
+                <span id="ports-count">0 active endpoints</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Model Filter Modal Dialog -->
+    <div class="modal-overlay" id="ai-model-filter-modal">
+        <div class="modal-content" style="width: 850px; max-width: 95vw; max-height: 85vh; padding: 20px 24px; display: flex; flex-direction: column;">
+            <div class="modal-header" style="margin-bottom: 16px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;">
+                <div>
+                    <h2 style="font-size: 1.1rem; font-weight: 600; display: flex; align-items: center; gap: 8px;">⚙️ AI Model Visibility Settings</h2>
+                    <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px;">Choose which models are visible in the AI Copilot dropdown list</div>
+                </div>
+                <button onclick="closeAIModelFilterModal()" style="background: none; border: none; font-size: 1.5rem; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;" onmouseenter="this.style.color='var(--text-primary)'; this.style.backgroundColor='rgba(255,255,255,0.08)'" onmouseleave="this.style.color='var(--text-secondary)'; this.style.backgroundColor='transparent'">×</button>
+            </div>
+            
+            <!-- Tabs for AI Providers -->
+            <div style="display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; margin-bottom: 12px; flex-shrink: 0;">
+                <button id="ai-filter-tab-gemini" onclick="switchAIFilterTab('gemini')" style="flex: 1; padding: 6px 10px; font-size: 0.8rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; outline: none; transition: all 0.2s;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="flex-shrink:0;"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg> Gemini
+                </button>
+                <button id="ai-filter-tab-groq" onclick="switchAIFilterTab('groq')" style="flex: 1; padding: 6px 10px; font-size: 0.8rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; outline: none; transition: all 0.2s;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="flex-shrink:0;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Groq
+                </button>
+                <button id="ai-filter-tab-morph" onclick="switchAIFilterTab('morph')" style="flex: 1; padding: 6px 10px; font-size: 0.8rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; outline: none; transition: all 0.2s;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 2L2 12l10 10 10-10L12 2z"/></svg> Morph
+                </button>
+                <button id="ai-filter-tab-openrouter" onclick="switchAIFilterTab('openrouter')" style="flex: 1; padding: 6px 10px; font-size: 0.8rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 500; outline: none; transition: all 0.2s;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/><path d="M2 12h20"/></svg> O.Router
+                </button>
+            </div>
+            
+            <!-- API Keys and Documentation for active provider -->
+            <div style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 4px; flex-shrink: 0;">
+                
+                <!-- Documentation link -->
+                <div id="ai-provider-docs-link-container" style="font-size: 0.72rem; display: flex; align-items: center; gap: 6px;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.8;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                    <span style="color:var(--text-secondary);">Documentation:</span>
+                    <a id="ai-provider-docs-link" href="#" target="_blank" style="color: var(--accent-color); text-decoration: underline; font-weight: 500;"></a>
+                </div>
+
+                <!-- API Key Configuration -->
+                <div id="ai-modal-api-keys-container" style="flex: 1; max-width: 400px; margin-bottom: 0;">
+                    <button onclick="openAIAccountsManager(activeFilterTab)" style="background:var(--bg-sidebar); border:1px solid var(--border-color); color:var(--text-primary); cursor:pointer; padding:5px 12px; border-radius:6px; font-size:0.75rem; font-weight:500; display:flex; align-items:center; gap:6px; transition:all 0.2s; outline:none;" onmouseover="this.style.color='var(--accent-color)'; this.style.borderColor='var(--accent-color)'" onmouseout="this.style.color='var(--text-primary)'; this.style.borderColor='var(--border-color)'">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                        API Settings
+                    </button>
+                </div>
+
+                <!-- Account Label Selector -->
+                <div id="ai-modal-label-selector" style="display:none; align-items:center; gap:6px;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; opacity:0.7;"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                    <select id="ai-modal-label-select" onchange="switchModalAccountLabel(this.value)" style="background:var(--bg-main); border:1px solid var(--border-color); border-radius:5px; color:var(--text-primary); font-size:0.7rem; padding:3px 6px; outline:none; cursor:pointer; max-width:120px;">
+                    </select>
+                </div>
+
+                <button id="ai-test-all-models-btn" onclick="openAIModelTesterModal()" title="Run batch diagnostics test on all models of this provider" style="padding: 6px 10px; background: rgba(59, 130, 246, 0.12); border: 1px solid var(--accent-color); border-radius: 6px; color: var(--accent-color); font-size: 0.72rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; transition: all 0.2s; padding-bottom: 6px;" onmouseenter="this.style.background='var(--accent-color)'; this.style.color='#ffffff'" onmouseleave="this.style.background='rgba(59, 130, 246, 0.12)'; this.style.color='var(--accent-color)'">
+                    🧪 Test All Models
+                </button>
+                <span id="ai-gemini-cli-proxy-badge" style="display:none; padding: 5px 10px; background: rgba(168, 85, 247, 0.12); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 6px; color: #c084fc; font-size: 0.7rem; font-weight: 500;">Managed by Gemini CLI (/test &amp; Failover Proxy)</span>
+            </div>
+
+            <!-- Search bar to filter models -->
+            <div style="margin-bottom: 12px; flex-shrink: 0;">
+                <input id="ai-model-filter-search" type="text" placeholder="🔍 Search models..." oninput="renderFilterModelsList()" style="width: 100%; box-sizing: border-box; padding: 8px 12px; font-size: 0.8rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
+            </div>
+
+            <!-- Scrollable list of models for the selected provider -->
+            <div id="ai-filter-models-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; min-height: 150px;">
+                <!-- Dynamically populated via JS -->
+            </div>
+
+            <div class="form-actions" style="margin-top: 16px; border-top: 1px solid var(--border-color); padding-top: 12px; flex-shrink: 0; display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="toggleAllModelsFilter(true)" style="padding: 4px 10px; font-size: 0.72rem; height: 28px;">Show All</button>
+                    <button class="btn btn-secondary" onclick="toggleAllModelsFilter(false)" style="padding: 4px 10px; font-size: 0.72rem; height: 28px;">Hide All</button>
+                </div>
+                <button class="btn btn-primary" onclick="closeAIModelFilterModal()" style="padding: 6px 16px; font-size: 0.8rem; height: 32px; background-color: var(--accent-color); border: none; border-radius: 6px; color: white; cursor: pointer;">Save & Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ Custom System Prompts Manager Modal ═════════════════════════════ -->
+    <div id="ai-system-prompt-modal" class="modal-overlay" style="z-index:3000;">
+        <div class="modal-content" style="width: 480px; max-width: 90vw; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; max-height: 80vh; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0;">
+                <h2 style="font-size: 1.05rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px;">📝 System Prompts Manager</h2>
+                <button onclick="closeAISystemPromptModal()" style="background: none; border: none; font-size: 1.4rem; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;" onmouseenter="this.style.color='var(--text-primary)'; this.style.backgroundColor='rgba(255,255,255,0.08)'" onmouseleave="this.style.color='var(--text-secondary)'; this.style.backgroundColor='transparent'">×</button>
+            </div>
+
+            <!-- Form to Add/Edit a Prompt -->
+            <div style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;">
+                <div style="font-weight: 600; font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;" id="prompt-form-title">Create New Prompt</div>
+                <input type="hidden" id="edit-prompt-id" value="">
+                <input type="text" id="prompt-name-input" placeholder="Prompt Name (e.g. Linux Expert)" style="width: 100%; box-sizing: border-box; padding: 6px 10px; font-size: 0.75rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none;">
+                <textarea id="prompt-text-input" placeholder="System prompt instructions..." style="width: 100%; height: 70px; box-sizing: border-box; padding: 6px 10px; font-size: 0.75rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none; resize: none;"></textarea>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <button id="cancel-prompt-edit-btn" onclick="resetPromptForm()" style="display: none; padding: 4px 10px; background: none; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-secondary); font-size: 0.72rem; cursor: pointer;">Cancel</button>
+                    <button onclick="saveCustomPrompt()" style="padding: 4px 12px; background: var(--accent-color); border: none; border-radius: 6px; color: white; font-size: 0.72rem; cursor: pointer; font-weight: 500;">Save Prompt</button>
+                </div>
+            </div>
+            
+            <!-- System Prompt Buttons Styling Customizer -->
+            <div style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;">
+                <div style="font-weight: 600; font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">Prompt Buttons Styling</div>
+                
+                <!-- Shared Style Row -->
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.04); padding-bottom: 8px; margin-bottom: 4px;">
+                    <div>
+                        <label style="font-size: 0.65rem; color: var(--text-muted); display:block; margin-bottom: 3px;">Border Radius</label>
+                        <input type="text" id="prompt-style-border-radius" placeholder="6px" style="width:100%; box-sizing:border-box; font-size:0.75rem; background:var(--bg-sidebar); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:3px 8px; outline:none; height:26px;" oninput="savePromptButtonsStyle()">
+                    </div>
+                    <div>
+                        <label style="font-size: 0.65rem; color: var(--text-muted); display:block; margin-bottom: 3px;">Border Width</label>
+                        <select id="prompt-style-border-width" style="width:100%; font-size:0.75rem; background:var(--bg-sidebar); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:3px 6px; outline:none; height:26px; cursor:pointer;" onchange="savePromptButtonsStyle()">
+                            <option value="0px">None</option>
+                            <option value="1px">1px</option>
+                            <option value="2px">2px</option>
+                            <option value="3px">3px</option>
+                        </select>
+                    </div>
+                    <div style="position: relative;">
+                        <label style="font-size: 0.65rem; color: var(--text-muted); display:block; margin-bottom: 3px;">Font Family</label>
+                        <div class="custom-select-container" id="prompt-font-select-container" style="position: relative; width: 100%;">
+                            <div class="custom-select-trigger" id="prompt-font-select-trigger" onclick="togglePromptFontDropdown()" style="padding: 3px 8px; font-size: 0.75rem; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; user-select: none; height: 26px; box-sizing: border-box;">
+                                <span id="prompt-selected-font-label" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:85px;">sans-serif</span>
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="prompt-font-select-arrow" style="transition: transform 0.2s;">
+                                    <path d="M6 9l6 6 6-6"/>
+                                </svg>
+                            </div>
+                            <div class="custom-select-dropdown" id="prompt-font-dropdown-list" style="position: absolute; top: calc(100% + 4px); left: 0; right: 0; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; z-index: 3010; display: none; flex-direction: column; max-height: 180px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); width: 140px;">
+                                <div style="padding: 4px; border-bottom: 1px solid var(--border-color); display: flex;">
+                                    <input type="text" id="prompt-font-search-input" placeholder="Search fonts..." oninput="filterPromptFontOptions()" style="width: 100%; height: 24px; padding: 2px 6px; font-size: 0.72rem; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-primary); outline: none;" autocomplete="off">
+                                </div>
+                                <div id="prompt-font-options-list" style="overflow-y: auto; flex: 1; padding: 2px 0;">
+                                    <!-- Options dynamically injected -->
+                                </div>
+                            </div>
+                        </div>
+                        <input type="hidden" id="prompt-style-font-family" value="sans-serif">
+                    </div>
+                </div>
+
+                <!-- Active vs Inactive State Style -->
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                    <!-- Active State column -->
+                    <div style="display:flex; flex-direction:column; gap:6px;">
+                        <div style="font-size: 0.68rem; font-weight: 600; color: var(--accent-color); text-transform: uppercase;">Active State</div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">BG Color</label>
+                            <input type="color" id="prompt-style-bg" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">Text Color</label>
+                            <input type="color" id="prompt-style-fg" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">Border Color</label>
+                            <input type="color" id="prompt-style-border-color" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                    </div>
+                    <!-- Inactive State column -->
+                    <div style="display:flex; flex-direction:column; gap:6px;">
+                        <div style="font-size: 0.68rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Inactive State</div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">BG Color</label>
+                            <input type="color" id="prompt-style-inactive-bg" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">Text Color</label>
+                            <input type="color" id="prompt-style-inactive-fg" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.62rem; color: var(--text-muted); display:block; margin-bottom: 2px;">Border Color</label>
+                            <input type="color" id="prompt-style-inactive-border-color" class="styled-color-picker" onchange="savePromptButtonsStyle()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- List of Saved Prompts -->
+            <div style="font-weight: 600; font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; flex-shrink: 0;">Saved Prompts</div>
+            <div id="saved-prompts-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ AI Model Batch Tester Modal ═════════════════════════════════════ -->
+    <div id="ai-model-tester-modal" class="modal-overlay" style="z-index:3000;">
+        <div class="modal-content" style="width: 620px; max-width: 95vw; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; max-height: 85vh; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            <!-- Header -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0;">
+                <div>
+                    <h2 style="font-size: 1.05rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px;">🧪 Model Batch Tester</h2>
+                    <div style="font-size: 0.7rem; color: var(--text-secondary); margin-top: 2px;" id="model-tester-subtitle">Send a test prompt to all models of a provider</div>
+                </div>
+                <button onclick="closeAIModelTesterModal()" style="background: none; border: none; font-size: 1.4rem; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;" onmouseenter="this.style.color='var(--text-primary)'; this.style.backgroundColor='rgba(255,255,255,0.08)'" onmouseleave="this.style.color='var(--text-secondary)'; this.style.backgroundColor='transparent'">×</button>
+            </div>
+
+            <!-- Test Input Area -->
+            <div style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;">
+                <textarea id="model-tester-prompt" placeholder="Enter a test prompt... (e.g. What is 2+2?)" style="width: 100%; height: 50px; box-sizing: border-box; padding: 8px 10px; font-size: 0.75rem; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); outline: none; resize: none;"></textarea>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div style="font-size: 0.68rem; color: var(--text-muted);" id="model-tester-status">Ready</div>
+                    <div style="display: flex; gap: 8px;">
+                        <button id="model-tester-stop-btn" onclick="stopModelBatchTest()" style="display: none; padding: 5px 12px; background: #ef4444; border: none; border-radius: 6px; color: white; font-size: 0.72rem; cursor: pointer; font-weight: 500;">⏹ Stop</button>
+                        <button id="model-tester-run-btn" onclick="runModelBatchTest()" style="padding: 5px 14px; background: var(--accent-color); border: none; border-radius: 6px; color: white; font-size: 0.72rem; cursor: pointer; font-weight: 600;">▶ Run Test</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Area -->
+            <div style="font-weight: 600; font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; flex-shrink: 0; display: flex; justify-content: space-between; align-items: center;">
+                <span>Results</span>
+                <span id="model-tester-counter" style="font-weight: 400; text-transform: none;"></span>
+            </div>
+            <div id="model-tester-results" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; min-height: 120px;">
+                <div style="text-align:center; font-size:0.75rem; color:var(--text-muted); padding:24px;">Enter a prompt and click "Run Test" to begin</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Accounts Manager Modal -->
+    <div id="ai-accounts-modal" class="modal-overlay" style="z-index:3000;">
+        <div class="modal-content" style="width: 480px; max-width: 95vw; max-height: 85vh; max-height: 85dvh; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            <div class="modal-header" style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px;">
+                <h3 style="margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--text-primary);">API Accounts Manager</h3>
+                <button type="button" class="btn btn-secondary" onclick="closeAIAccountsManager()" style="padding: 4px 8px; font-size: 0.75rem; border-radius: 6px; cursor: pointer; height: 28px; line-height: 1; border: 1px solid var(--border-color); background: none; color: var(--text-secondary);">✕</button>
+            </div>
+            
+            <div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center;">
+                <label style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 500;">Provider:</label>
+                <select id="ai-acc-provider-select" onchange="renderAIAccountsList()" style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); padding: 4px 8px; font-size: 0.72rem; outline: none; flex: 1;">
+                    <option value="gemini">Gemini</option>
+                    <option value="groq">Groq</option>
+                    <option value="morph">Morph</option>
+                    <option value="openrouter">OpenRouter</option>
+                </select>
+            </div>
+
+            <!-- List of Saved Accounts -->
+            <div style="font-weight: 600; font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.5px;">Saved Accounts</div>
+            <div id="ai-accounts-list-container" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px; background: rgba(0,0,0,0.1); border-radius: 6px; border: 1px solid var(--border-color); min-height: 120px; max-height: 200px; margin-bottom: 12px;">
+                <!-- Dynamically populated -->
+            </div>
+
+            <!-- Add Account Form -->
+            <div style="font-weight: 600; font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.5px;">Add New Account</div>
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: rgba(255,255,255,0.02); border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 16px;">
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <input type="text" id="ai-acc-label-input" placeholder="Account Label (e.g. Work API, Personal)" style="flex: 1; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); padding: 5px 8px; font-size: 0.72rem; outline: none;">
+                </div>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <input type="password" id="ai-acc-key-input" placeholder="API Key" style="flex: 1; background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); padding: 5px 8px; font-size: 0.72rem; outline: none;">
+                    <button onclick="addAIAccount()" style="padding: 5px 12px; background: var(--accent-color); border: none; border-radius: 6px; color: white; font-size: 0.72rem; cursor: pointer; font-weight: 600;">Add</button>
+                </div>
+            </div>
+
+            <!-- Import/Export Section -->
+            <div style="border-top: 1px solid rgba(255,255,255,0.05); padding-top: 12px; display: flex; gap: 8px; justify-content: space-between; align-items: center;">
+                <div style="font-size: 0.68rem; color: var(--text-muted);">Secure Backup (AES-GCM Encrypted)</div>
+                <div style="display: flex; gap: 6px;">
+                    <button onclick="exportAIAccounts()" style="padding: 5px 10px; background: none; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 0.72rem; cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 4px;" onmouseover="this.style.borderColor='var(--accent-color)'" onmouseout="this.style.borderColor='var(--border-color)'">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        Export
+                    </button>
+                    <button onclick="triggerImportAIAccounts()" style="padding: 5px 10px; background: none; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 0.72rem; cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 4px;" onmouseover="this.style.borderColor='var(--accent-color)'" onmouseout="this.style.borderColor='var(--border-color)'">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Import
+                    </button>
+                    <input type="file" id="ai-acc-import-file" onchange="importAIAccounts(event)" style="display: none;" accept=".enc,.json">
+                </div>
+            </div>
+        </div>
+    </div>
+

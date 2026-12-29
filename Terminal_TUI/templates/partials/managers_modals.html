@@ -1,0 +1,145 @@
+    <!-- Workspaces Manager Modal Dialog -->
+    <div class="modal-overlay" id="manager-modal">
+        <div class="modal-content quick-open-palette" style="width: 650px; max-width: 94vw; height: 480px; max-height: 82vh; padding: 0; display: flex; flex-direction: column; background: #0b0b0b; border: 1px solid #2b2b2b; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 80px rgba(0,0,0,0.7);">
+            <div style="display:flex; align-items:center; gap:8px; padding:13px 14px 11px; flex-shrink:0; border-bottom:1px solid rgba(255,255,255,0.07);">
+                <button onclick="closeManagerModal()" title="Back" aria-label="Back" style="width:25px; height:25px; padding:0; border:0; background:transparent; color:#d4d4d4; cursor:pointer; font-size:1.35rem; line-height:1;">‹</button>
+                <input type="text" id="manager-search-input" placeholder="Search..." oninput="renderManagerModalList()" style="flex:1; min-width:0; height:28px; padding:0; font-size:0.95rem; background:transparent; border:0; color:#f5f5f5; outline:none;" autocomplete="off">
+                <button onclick="closeManagerModal(); openAddModal();" title="Create a new project" aria-label="Create a new project" style="width:26px; height:26px; padding:0; border:1px solid #3b82f6; border-radius:6px; background:rgba(59,130,246,0.12); color:#60a5fa; cursor:pointer; font-size:1rem; line-height:1;">＋</button>
+                <button onclick="closeManagerModal()" title="Close" aria-label="Close" style="width:25px; height:25px; padding:0; border:0; background:transparent; color:#737373; cursor:pointer; font-size:1.1rem; line-height:1;">×</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; padding:8px 16px 0; flex-shrink:0;">
+                <span id="manager-palette-section-label" style="font-size:0.68rem; color:#737373; margin-right:auto;">Projects</span>
+                <button id="manager-view-projects" onclick="setManagerPaletteView('projects')" style="padding:3px 8px; border:1px solid #3b82f6; border-radius:5px; background:rgba(59,130,246,0.14); color:#e5e7eb; cursor:pointer; font-size:0.68rem;">Projects</button>
+                <button id="manager-view-commands" onclick="setManagerPaletteView('commands')" style="padding:3px 8px; border:1px solid #333; border-radius:5px; background:transparent; color:#737373; cursor:pointer; font-size:0.68rem;">Commands</button>
+            </div>
+            <div id="manager-project-list-container" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; min-height: 0;">
+                <!-- Workspace cards will be rendered dynamically here -->
+            </div>
+            <div style="display:flex; align-items:center; gap:9px; padding:9px 16px; flex-shrink:0; border-top:1px solid rgba(255,255,255,0.07); background:#101010; color:#737373; font-size:0.68rem;">
+                <span style="background:#2a2a2a; color:#d4d4d4; border-radius:4px; padding:2px 5px;">↑</span><span style="background:#2a2a2a; color:#d4d4d4; border-radius:4px; padding:2px 5px;">↓</span><span>Navigate</span>
+                <span style="background:#2a2a2a; color:#d4d4d4; border-radius:4px; padding:2px 6px; margin-left:4px;">Enter</span><span>Select</span>
+                <span style="background:#2a2a2a; color:#d4d4d4; border-radius:4px; padding:2px 6px; margin-left:4px;">Esc</span><span>Close</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="github-projects-modal" role="dialog" aria-modal="true" aria-labelledby="github-projects-title" onclick="if(event.target===this)closeGitHubProjectsModal()" style="z-index:1250;">
+        <div class="modal-content" style="width:820px; max-width:96vw; max-height:82vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; border-bottom:1px solid var(--border-color);">
+                <div><h2 id="github-projects-title" style="margin:0; font-size:1rem;">GitHub Projects</h2></div>
+                <input id="github-projects-search" type="search" placeholder="Search projects…" aria-label="Filter GitHub projects by name, path, or remote" style="flex:1;min-width:100px;max-width:320px;height:30px;box-sizing:border-box;padding:6px 9px;border:1px solid var(--border-color);border-radius:6px;background:var(--bg-main);color:var(--text-primary);font-size:.72rem;outline:none;">
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <select id="github-projects-ai-model-select" class="ai-suggest-model-select" aria-label="AI model for GitHub project commit suggestions" title="AI model for GitHub project commit suggestions" style="height:29px;max-width:170px;"></select>
+                    <button id="github-projects-ai-commit-all" type="button" onclick="startGitHubBatchCommit()" aria-label="AI commit all changed GitHub projects" title="AI commit all changed GitHub projects" style="width:34px;height:29px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(168,85,247,.45);border-radius:6px;background:rgba(168,85,247,.1);color:#c084fc;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s;" onmouseenter="this.style.background='rgba(168,85,247,.2)';this.style.borderColor='rgba(192,132,252,.75)';this.style.boxShadow='0 0 12px rgba(168,85,247,.14)'" onmouseleave="this.style.background='rgba(168,85,247,.1)';this.style.borderColor='rgba(168,85,247,.45)';this.style.boxShadow='none'"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z"/></svg></button>
+                    <button id="github-projects-check-all" type="button" onclick="checkAllGitHubProjects()" aria-label="Check all GitHub projects" title="Fetch and check every GitHub project" style="width:34px;height:29px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(196,181,253,.55);border-radius:6px;background:rgba(196,181,253,.1);color:#c4b5fd;cursor:pointer;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s;" onmouseenter="this.style.background='rgba(196,181,253,.2)';this.style.borderColor='rgba(196,181,253,.8)';this.style.boxShadow='0 0 12px rgba(196,181,253,.12)'" onmouseleave="this.style.background='rgba(196,181,253,.1)';this.style.borderColor='rgba(196,181,253,.55)';this.style.boxShadow='none'"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m7.7 10.5 1.9 1.9 3.8-4"/><path d="m16 16 4.5 4.5"/></svg></button>
+                    <button type="button" onclick="closeGitHubProjectsModal()" aria-label="Close" style="background:none;border:0;color:var(--text-secondary);font-size:1.4rem;cursor:pointer;">×</button>
+                </div>
+            </div>
+            <div id="github-projects-list" style="overflow:auto; padding:10px 14px; display:flex; flex-direction:column; gap:8px; min-height:120px; flex:1;"></div>
+            <div id="github-project-commit-panel" style="display:none;flex:none;padding:8px 16px;border-top:1px solid var(--border-color);background:var(--bg-sidebar);">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <input id="github-project-commit-message" type="text" placeholder="Commit message…" aria-label="Commit message" style="flex:1;min-width:0;box-sizing:border-box;background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:7px 9px;color:var(--text-primary);font:.75rem 'Fira Code',monospace;outline:none;">
+                    <label style="display:inline-flex;align-items:center;gap:5px;font-size:.68rem;color:var(--text-secondary);white-space:nowrap;cursor:pointer;"><input id="github-project-commit-push" type="checkbox" checked style="margin:0;accent-color:#22c55e;">Push</label>
+                    <button id="github-project-commit-btn" type="button" onclick="commitGitHubProjectDraft()" disabled style="padding:6px 12px;border:1px solid rgba(34,197,94,.5);border-radius:6px;background:rgba(34,197,94,.1);color:#4ade80;font-size:.7rem;font-weight:600;cursor:pointer;opacity:.55;">Commit</button>
+                    <button type="button" onclick="closeGitHubProjectCommitPanel()" aria-label="Close commit panel" title="Close" style="width:26px;height:26px;border:1px solid var(--border-color);border-radius:5px;background:transparent;color:var(--text-secondary);font-size:1rem;cursor:pointer;">×</button>
+                </div>
+            </div>
+            <div id="github-projects-message" role="status" style="display:none; padding:8px 18px; border-top:1px solid var(--border-color); font-size:.75rem; color:var(--text-secondary);"></div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="github-batch-commit-modal" role="dialog" aria-modal="true" aria-labelledby="github-batch-commit-title" onclick="if(event.target===this)closeGitHubBatchCommitModal()" style="z-index:1300;">
+        <div class="modal-content" style="width:760px;max-width:96vw;max-height:82vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border-color);">
+                <div style="min-width:0;"><h2 id="github-batch-commit-title" style="margin:0;font-size:.95rem;">AI commit changes</h2></div>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <button id="github-batch-commit-all-button" type="button" onclick="commitAllGitHubBatchProjects()" disabled style="padding:6px 10px;border:1px solid rgba(34,197,94,.5);border-radius:6px;background:rgba(34,197,94,.1);color:#4ade80;font-size:.7rem;font-weight:600;cursor:pointer;opacity:.55;">Commit &amp; Push All</button>
+                    <button type="button" onclick="closeGitHubBatchCommitModal()" aria-label="Close" style="background:none;border:0;color:var(--text-secondary);font-size:1.4rem;cursor:pointer;">×</button>
+                </div>
+            </div>
+            <div id="github-batch-commit-list" style="overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px;min-height:100px;flex:1;"></div>
+            <div id="github-batch-commit-message" role="status" style="display:none;padding:8px 16px;border-top:1px solid var(--border-color);font-size:.72rem;color:var(--text-secondary);"></div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="github-discard-password-modal" role="dialog" aria-modal="true" aria-labelledby="github-discard-password-title" onclick="if(event.target===this)closeGitHubDiscardPasswordDialog()" style="z-index:1400;">
+        <div class="modal-content" style="width:390px;max-width:calc(100vw - 32px);padding:20px;background:var(--bg-sidebar);border:1px solid rgba(248,113,113,.32);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5);">
+            <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:15px;">
+                <div style="width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid rgba(248,113,113,.3);border-radius:9px;background:rgba(248,113,113,.09);color:#f87171;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></div>
+                <div style="min-width:0;"><h2 id="github-discard-password-title" style="margin:0;font-size:.95rem;color:var(--text-primary);">Discard workspace changes?</h2><div id="github-discard-password-description" style="margin-top:5px;font-size:.74rem;line-height:1.5;color:var(--text-secondary);"></div></div>
+            </div>
+            <form onsubmit="submitGitHubDiscardPassword(event)">
+                <label for="github-discard-password-input" style="display:block;margin-bottom:5px;font-size:.72rem;font-weight:600;color:var(--text-secondary);">Password</label>
+                <input id="github-discard-password-input" type="password" autocomplete="current-password" required style="width:100%;height:36px;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-primary);font-size:.82rem;outline:none;" onfocus="this.style.borderColor='#f87171'" onblur="this.style.borderColor='var(--border-color)'">
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                    <button type="button" onclick="closeGitHubDiscardPasswordDialog()" style="padding:7px 12px;border:1px solid var(--border-color);border-radius:7px;background:transparent;color:var(--text-secondary);font-size:.74rem;cursor:pointer;">Cancel</button>
+                    <button type="submit" style="display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid rgba(248,113,113,.5);border-radius:7px;background:rgba(248,113,113,.12);color:#f87171;font-size:.74rem;font-weight:700;cursor:pointer;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>Discard files</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="rclone-projects-modal" role="dialog" aria-modal="true" aria-labelledby="rclone-projects-title" onclick="if(event.target===this)closeRcloneProjectsModal()" style="z-index:1250;">
+        <div class="modal-content" style="width:820px;max-width:96vw;max-height:82vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-color);">
+                <div style="min-width:0;flex:1;"><h2 id="rclone-projects-title" style="margin:0;font-size:1rem;">Rclone Projects</h2></div>
+                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <button id="rclone-projects-check-all" type="button" onclick="checkAllRcloneProjects()" style="padding:6px 11px;border:1px solid rgba(96,165,250,.55);border-radius:6px;background:rgba(96,165,250,.1);color:#60a5fa;font-size:.72rem;font-weight:600;cursor:pointer;">Check difference</button>
+                    <button id="rclone-projects-sync-all" type="button" onclick="syncAllRcloneProjects(this)" style="padding:6px 11px;border:1px solid rgba(34,197,94,.5);border-radius:6px;background:rgba(34,197,94,.1);color:#4ade80;font-size:.72rem;font-weight:600;cursor:pointer;">Sync all</button>
+                    <button type="button" onclick="closeRcloneProjectsModal()" aria-label="Close" style="background:none;border:0;color:var(--text-secondary);font-size:1.4rem;cursor:pointer;">×</button>
+                </div>
+            </div>
+            <div id="rclone-projects-list" style="overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px;min-height:120px;"></div>
+            <div id="rclone-projects-message" role="status" style="display:none;padding:8px 18px;border-top:1px solid var(--border-color);font-size:.75rem;color:var(--text-secondary);"></div>
+        </div>
+    </div>
+
+    <div id="rclone-files-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rclone-files-title" onclick="if(event.target===this)closeRcloneFilesModal()" style="z-index:1300;">
+        <div class="modal-content" style="width:720px;max-width:96vw;max-height:82vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border-color);">
+                <div style="min-width:0;"><h2 id="rclone-files-title" style="margin:0;font-size:.95rem;">Rclone check files</h2><div id="rclone-files-subtitle" style="margin-top:3px;font-size:.68rem;color:var(--text-muted);"></div></div>
+                <button id="rclone-files-close" type="button" onclick="closeRcloneFilesModal()" aria-label="Close file list" style="background:none;border:0;color:var(--text-secondary);font-size:1.4rem;cursor:pointer;">×</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:9px;padding:10px 14px;border-bottom:1px solid var(--border-color);">
+                <input id="rclone-files-search" type="search" placeholder="Search paths or check messages…" autocomplete="off" oninput="renderRcloneFilesPopup()" style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color);border-radius:7px;background:var(--bg-main);color:var(--text-primary);font: .78rem 'Fira Code',monospace;outline:none;">
+                <label for="rclone-files-sort" style="font-size:.7rem;color:var(--text-muted);">Sort by</label>
+                <select id="rclone-files-sort" onchange="renderRcloneFilesPopup()" style="max-width:190px;padding:5px 7px;border:1px solid var(--border-color);border-radius:5px;background:var(--bg-main);color:var(--text-primary);font-size:.72rem;">
+                    <option value="name-asc">Name · A to Z</option><option value="name-desc">Name · Z to A</option>
+                    <option value="size-asc">Size · smallest first</option><option value="size-desc">Size · largest first</option>
+                    <option value="modified-asc">Modified · oldest first</option><option value="modified-desc">Modified · newest first</option>
+                </select>
+            </div>
+            <div id="rclone-files-list" style="overflow:auto;padding:10px 14px;min-height:150px;max-height:calc(82vh - 130px);"></div>
+        </div>
+    </div>
+
+    <div id="official-framework-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="official-framework-title" style="z-index:1410;">
+      <div style="width:500px;max-width:94vw;padding:18px;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-card);">
+        <h2 id="official-framework-title" style="margin:0 0 12px;font-size:.95rem;">Framework setup</h2>
+        <label id="official-framework-output-label" style="font-size:.7rem;color:var(--text-secondary);">Output folder (optional)<input id="official-framework-output" placeholder="Leave empty for workspace root" oninput="updateOfficialFrameworkCommand()" style="display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:8px;border:1px solid var(--border-color);border-radius:6px;background:var(--bg-main);color:var(--text-primary);"></label>
+        <div id="official-framework-command" style="margin-top:9px;padding:8px;background:var(--bg-main);border-radius:6px;color:var(--text-muted);font:.65rem 'Fira Code',monospace;overflow-wrap:anywhere;"></div>
+        <div id="framework-cli-install-panel" style="display:none;margin-top:8px;padding:9px;border:1px solid rgba(251,191,36,.35);border-radius:7px;background:rgba(245,158,11,.08);font-size:.72rem;color:#fbbf24;">Node.js/npm is not installed. <button type="button" onclick="installProjectTool('node')" style="margin-left:6px;padding:4px 8px;border:1px solid rgba(251,191,36,.45);border-radius:5px;background:rgba(245,158,11,.12);color:#fbbf24;cursor:pointer;">Install Node.js with winget</button></div>
+        <div id="official-framework-status" role="status" aria-live="polite" style="display:none;margin-top:9px;padding:8px;border-radius:6px;font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:7px;margin-top:12px;"><button type="button" onclick="document.getElementById('official-framework-modal').classList.remove('show')" class="btn btn-secondary" style="padding:6px 10px;font-size:.72rem;">Cancel</button><button id="official-framework-create" type="button" onclick="createOfficialFrameworkProject()" style="padding:6px 11px;border:1px solid rgba(96,165,250,.5);border-radius:6px;background:rgba(96,165,250,.12);color:#93c5fd;font-weight:600;cursor:pointer;">Create project</button></div>
+      </div>
+    </div>
+
+    <div id="project-commands-guide-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="project-commands-guide-title" onclick="if(event.target===this)closeProjectCommandsGuide()" style="z-index:1430;">
+      <div id="project-commands-guide-panel" style="width:560px;max-width:94vw;max-height:85vh;overflow:auto;padding:18px;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-card);color:var(--text-primary);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;"><h2 id="project-commands-guide-title" style="margin:0;font-size:.98rem;">Project commands</h2><button id="project-commands-guide-close" type="button" onclick="closeProjectCommandsGuide()" aria-label="Close commands guide" style="width:26px;height:26px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--text-secondary);font-size:1rem;line-height:1;cursor:pointer;">✕</button></div>
+        <p id="project-commands-guide-description" style="font-size:.74rem;color:var(--text-secondary);line-height:1.55;"></p>
+        <div id="project-commands-guide-list" style="display:grid;gap:7px;"></div>
+      </div>
+    </div>
+
+    <div id="electron-guide-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="electron-guide-title" style="z-index:1420;">
+      <div id="electron-guide-panel" style="width:620px;max-width:94vw;max-height:88vh;overflow:auto;padding:20px;border:1px solid var(--border-color);border-radius:12px;background:var(--bg-card);color:var(--text-primary);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><h2 id="electron-guide-title" style="margin:0;font-size:1rem;">Package Vite + React as a Windows app</h2><button type="button" id="electron-guide-close" class="btn btn-secondary" onclick="closeElectronGuide()" aria-label="Close packaging guide">✕</button></div>
+        <p style="font-size:.78rem;color:var(--text-secondary);line-height:1.55;">The starter includes a frameless Electron window with accessible minimize, maximize, and close controls. The controls use inline SVG; optional Nerd Font setup is documented in <code>src/assets/fonts/README.md</code>. Install dependencies from the project folder, then use these scripts.</p>
+        <pre id="electron-guide-install" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:7px;background:var(--bg-main);font-size:.72rem;">npm install</pre>
+        <pre id="electron-guide-commands" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:7px;background:var(--bg-main);font-size:.72rem;">npm run desktop
+npm run build:app</pre>
+        <p style="font-size:.72rem;color:var(--text-secondary);line-height:1.5;">The unpacked Windows app is written to <code>release/win-unpacked</code>. Keep that folder together when distributing the app.</p>
+      </div>
+    </div>
+

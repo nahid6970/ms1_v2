@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-29] - Split Frontend into Modules and Partials
+- Reorganized the main browser JavaScript into 14 ordered files under `static/js/`, loaded by `templates/index.html` in dependency order.
+- Moved groups of workspace, AI, settings, panel, manager, and Git dialogs into seven Jinja partials under `templates/partials/` and included them from the main template.
+- Removed the former monolithic `static/app.js` after its code was split into the numbered modules.
+
 ## [2026-12-29] - Extract Main Frontend Assets
 - Moved the main application stylesheet from `templates/index.html` into `static/app.css` and the main application JavaScript into `static/app.js`.
 - Updated the template to load the extracted stylesheet and script through Flask's static URL helper. Template-specific inline styles and small bootstrap scripts remain in the HTML.
