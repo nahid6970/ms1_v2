@@ -1982,7 +1982,7 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-switcher-content {
     width: min(760px, 94vw) !important;
     max-width: 760px !important;
-    padding: 0;
+    padding: 0 !important;
     overflow: hidden;
     display: flex;
     flex-direction: column;
