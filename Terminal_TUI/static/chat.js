@@ -581,6 +581,7 @@
         }
         reportActiveProjectToBridge(projName);
         syncWorkspaceSelectorIcon(projName, true);
+        refreshDocsStatus(projName);
         if (state.open) {
             applyViewVisibility();
             ensureBootstrapLoaded();
@@ -9268,12 +9269,269 @@
         syncGitSuggestCommitSize();
     }
 
+    let _docsStatus = null;
+    let _docsStatusProject = '';
+    let _docsBusy = false;
+    let _docsToastTimer = null;
+    let _docsFetchSeq = 0;
+
+    function resolveDocsAIModel() {
+        const selVal = $('git-ai-model-select')?.value || '';
+        if (selVal) return selVal;
+        try {
+            const saved = localStorage.getItem('git-ai-commit-model') || '';
+            if (saved) return saved;
+        } catch (_) {}
+        if (state.selectedModel && !/^(?:pi|kiro|ollama|live):/i.test(state.selectedModel)) {
+            return state.selectedModel;
+        }
+        return 'gemini-2.5-flash';
+    }
+
+    function hideDocsToast() {
+        clearTimeout(_docsToastTimer);
+        const toast = $('tui-docs-toast');
+        if (toast) toast.classList.remove('show');
+    }
+
+    function showDocsToast(message, actionLabel, onAction, kind = 'info', durationMs = 12000) {
+        let toast = $('tui-docs-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'tui-docs-toast';
+            toast.setAttribute('role', 'status');
+            toast.setAttribute('aria-live', 'polite');
+            document.body.appendChild(toast);
+        }
+        toast.className = `tui-docs-toast ${kind}`;
+        toast.innerHTML = `
+            <span class="tui-docs-toast-msg">${escHtml(message)}</span>
+            ${actionLabel ? `<button type="button" class="tui-docs-toast-btn" id="tui-docs-toast-act">${escHtml(actionLabel)}</button>` : ''}
+            <button type="button" class="tui-docs-toast-close" id="tui-docs-toast-close" aria-label="Dismiss">×</button>`;
+        toast.querySelector('#tui-docs-toast-close')?.addEventListener('click', hideDocsToast);
+        if (actionLabel && typeof onAction === 'function') {
+            toast.querySelector('#tui-docs-toast-act')?.addEventListener('click', () => {
+                hideDocsToast();
+                onAction();
+            });
+        }
+        requestAnimationFrame(() => toast.classList.add('show'));
+        clearTimeout(_docsToastTimer);
+        if (durationMs > 0) {
+            _docsToastTimer = setTimeout(hideDocsToast, durationMs);
+        }
+    }
+
+    function applyDocsBadgeAppearance(el, status, { modal = false } = {}) {
+        if (!el) return;
+        if (_docsBusy) {
+            el.hidden = false;
+            el.disabled = true;
+            el.className = 'tui-docs-badge busy';
+            el.textContent = 'MD…';
+            el.title = 'Updating .md documentation with AI…';
+            return;
+        }
+        el.disabled = false;
+        if (!status || !status.is_repo || !status.has_head) {
+            el.hidden = true;
+            return;
+        }
+        const behind = Number(status.commits_behind) || 0;
+        const uncommCode = Number(status.uncommitted_code_count) || 0;
+        const uncommMd = Number(status.uncommitted_md_count) || 0;
+        if (behind > 0) {
+            const cls = behind >= 6 ? 'stale' : (behind >= 3 ? 'warn' : '');
+            el.hidden = false;
+            el.className = `tui-docs-badge${cls ? ' ' + cls : ''}`;
+            el.textContent = modal ? `MD · ${behind} behind` : `MD · ${behind}`;
+            el.dataset.docsMode = 'since_last_doc';
+            const lastInfo = status.last_doc_short
+                ? ` (last: ${status.last_doc_short}${status.last_doc_subject ? ` — ${status.last_doc_subject}` : ''})`
+                : ' (no .md commit yet)';
+            el.title = `${behind} commit${behind === 1 ? '' : 's'} since last .md update${lastInfo}. Click to catch up .md docs with AI.`;
+        } else if (modal && uncommCode > 0 && uncommMd === 0) {
+            el.hidden = false;
+            el.className = 'tui-docs-badge hint';
+            el.textContent = 'MD?';
+            el.dataset.docsMode = 'uncommitted';
+            el.title = 'Uncommitted code changes have no .md updates. Click to update docs from uncommitted changes.';
+        } else {
+            el.hidden = true;
+        }
+    }
+
+    function ensureDocsDriftBadges() {
+        const monitorBtn = $('monitor-git-ai-commit-btn');
+        if (monitorBtn && !$('tui-docs-drift-badge')) {
+            const badge = document.createElement('button');
+            badge.type = 'button';
+            badge.id = 'tui-docs-drift-badge';
+            badge.className = 'tui-docs-badge';
+            badge.hidden = true;
+            badge.addEventListener('click', (e) => {
+                e.stopPropagation();
+                runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
+            });
+            monitorBtn.insertAdjacentElement('afterend', badge);
+        }
+        const comboBtn = $('git-modal-ai-suggest-commit-btn') || $('git-modal-ai-suggest-btn');
+        if (comboBtn && !$('git-modal-docs-badge')) {
+            const badge = document.createElement('button');
+            badge.type = 'button';
+            badge.id = 'git-modal-docs-badge';
+            badge.className = 'tui-docs-badge';
+            badge.hidden = true;
+            badge.addEventListener('click', (e) => {
+                e.stopPropagation();
+                runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
+            });
+            comboBtn.insertAdjacentElement('afterend', badge);
+        }
+    }
+
+    function renderDocsDriftBadges() {
+        ensureDocsDriftBadges();
+        applyDocsBadgeAppearance($('tui-docs-drift-badge'), _docsStatus, { modal: false });
+        applyDocsBadgeAppearance($('git-modal-docs-badge'), _docsStatus, { modal: true });
+    }
+
+    async function refreshDocsStatus(projName) {
+        const target = String(projName || activeProjectName() || '').trim();
+        if (!target) {
+            _docsStatus = null;
+            _docsStatusProject = '';
+            renderDocsDriftBadges();
+            return null;
+        }
+        const seq = ++_docsFetchSeq;
+        try {
+            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-status`, { cache: 'no-store' });
+            if (seq !== _docsFetchSeq) return null;
+            if (!res.ok) return null;
+            const data = await res.json();
+            if (seq !== _docsFetchSeq) return null;
+            _docsStatus = data;
+            _docsStatusProject = target;
+            renderDocsDriftBadges();
+            return data;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    async function runCatchUpDocs(mode = 'since_last_doc', projName) {
+        const target = String(projName || activeProjectName() || '').trim();
+        if (!target || _docsBusy) return;
+        const model = resolveDocsAIModel();
+        _docsBusy = true;
+        renderDocsDriftBadges();
+        showDocsToast(
+            mode === 'since_last_doc'
+                ? `Catching up .md docs for ${target} (${model})…`
+                : `Updating .md docs for ${target} (${model})…`,
+            '', null, 'info', 0
+        );
+        try {
+            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/suggest-docs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode, model }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            const updates = Array.isArray(data.updates) ? data.updates : [];
+            if (updates.length > 0) {
+                const names = updates.slice(0, 3).map(u => u.path).join(', ') + (updates.length > 3 ? ` +${updates.length - 3}` : '');
+                const modal = $('git-commit-window-modal') || $('git-modal');
+                const modalOpen = Boolean(modal && modal.classList.contains('show'));
+                showDocsToast(
+                    `Updated ${updates.length} .md file${updates.length === 1 ? '' : 's'}: ${names}`,
+                    (!modalOpen && typeof openGitCommitModal === 'function') ? 'Review & Commit' : '',
+                    () => openGitCommitModal(true),
+                    'ok',
+                    14000
+                );
+            } else {
+                showDocsToast('AI checked docs — no .md updates needed.', '', null, 'ok', 5000);
+            }
+        } catch (err) {
+            showDocsToast(err.message || 'Could not update .md docs.', '', null, 'err', 7000);
+        } finally {
+            _docsBusy = false;
+            await refreshDocsStatus(target);
+        }
+    }
+
+    async function onAfterGitCommit(projName, touchedMdInCommit) {
+        const status = await refreshDocsStatus(projName);
+        if (!status || !status.is_repo || !status.has_head) return;
+        if (touchedMdInCommit === true) return;
+        const behind = Number(status.commits_behind) || 0;
+        if (behind <= 0) return;
+        showDocsToast(
+            `Committed · ${behind} commit${behind === 1 ? '' : 's'} without .md update`,
+            'Update .md docs',
+            () => runCatchUpDocs('since_last_doc', projName),
+            'info',
+            12000
+        );
+    }
+
+    function initDocsDriftHelper() {
+        ensureDocsDriftBadges();
+        if (!window._tuiDocsFetchWrapped) {
+            window._tuiDocsFetchWrapped = true;
+            const origFetch = window.fetch;
+            window.fetch = function (resource, init) {
+                const url = typeof resource === 'string' ? resource : (resource?.url || '');
+                const p = origFetch.apply(this, arguments);
+                if (String(url).includes('/git/commit') && String(init?.method || 'GET').toUpperCase() === 'POST') {
+                    let reqFiles = null;
+                    try {
+                        if (typeof init?.body === 'string') {
+                            const bodyObj = JSON.parse(init.body);
+                            if (Array.isArray(bodyObj?.files)) reqFiles = bodyObj.files;
+                        }
+                    } catch (_) {}
+                    p.then(async (res) => {
+                        if (!res.ok) return;
+                        const data = await res.clone().json().catch(() => null);
+                        if (!data?.committed) return;
+                        const m = String(url).match(/\/api\/project\/([^/]+)\/git\/commit/);
+                        const proj = m ? decodeURIComponent(m[1]) : activeProjectName();
+                        if (!proj) return;
+                        const touchedMdInCommit = Array.isArray(reqFiles) && reqFiles.length > 0
+                            ? reqFiles.some(f => String(f || '').toLowerCase().endsWith('.md'))
+                            : null;
+                        setTimeout(() => onAfterGitCommit(proj, touchedMdInCommit), 250);
+                    }).catch(() => {});
+                }
+                return p;
+            };
+        }
+        const proj = activeProjectName();
+        if (proj) refreshDocsStatus(proj);
+    }
+
     function initGitSuggestAndCommitBtn() {
         ensureGitSuggestAndCommitBtn();
+        ensureDocsDriftBadges();
         const modal = $('git-commit-window-modal') || $('git-modal');
         if (modal && !modal.dataset.gscBound && typeof MutationObserver === 'function') {
             modal.dataset.gscBound = '1';
-            const mo = new MutationObserver(() => ensureGitSuggestAndCommitBtn());
+            const mo = new MutationObserver(() => {
+                ensureGitSuggestAndCommitBtn();
+                ensureDocsDriftBadges();
+                const isOpen = modal.classList.contains('show');
+                if (isOpen && modal.dataset.docsWasOpen !== '1') {
+                    modal.dataset.docsWasOpen = '1';
+                    const proj = activeProjectName();
+                    if (proj) refreshDocsStatus(proj);
+                } else if (!isOpen && modal.dataset.docsWasOpen === '1') {
+                    modal.dataset.docsWasOpen = '0';
+                }
+            });
             mo.observe(modal, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
         }
     }
@@ -9657,6 +9915,7 @@
 
     function bindEvents() {
         initGitSuggestAndCommitBtn();
+        initDocsDriftHelper();
         initAccountModalHighlights();
         initWorkspaceSelectorIconSync();
         syncFavModelsToBackend(state.favModels);
@@ -10683,6 +10942,7 @@
                     if (projectName) {
                         reportActiveProjectToBridge(projectName);
                         syncWorkspaceSelectorIcon(projectName, true);
+                        refreshDocsStatus(projectName);
                     }
                     if (state.open) {
                         await window.onTUIChatProjectChanged(projectName);

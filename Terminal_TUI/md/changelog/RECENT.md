@@ -1,6 +1,13 @@
 # Recent Development Log
 
-> **Git documentation coverage:** Updated through commit `d8ef646` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `c4290e4` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Add Chat Version History and Compact AI Studio Actions
+- Chat messages support version history when a user edits/resends a message. Saved versions can be restored in place or used to fork a conversation; snapshots include trailing messages removed by the edit and exclude recursive history and inline image data.
+- Forked conversations are marked in the thread list and retain a link to their source conversation/message.
+- Chat streaming now updates message content incrementally, preserving local UI state during stream updates. Failed responses remain persisted, and client errors survive chat refreshes.
+- Moved orchestration progress into the message header and improved parsing and navigation between orchestration steps.
+- Added Grab and Apply actions to the compact AI Studio extension pill, with visible apply progress/results and workspace name in the pill. Compact message actions and the history button were also refined.
 
 ## [2026-12-30] - Run Parallel Orchestration Implementers
 - Added an orchestration setting to run one to five implementation agents after the Scout step, with the count saved in chat configuration and reusable orchestration presets.

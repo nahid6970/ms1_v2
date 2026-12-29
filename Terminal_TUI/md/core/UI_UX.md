@@ -91,11 +91,15 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Thread cards show provider icons (Gemini, Codex, Pi, Kiro) instead of text badges, with no background or border styling—just the clean icon.
 - Message footers display the same provider icons next to the model name and elapsed time.
 - Thread cards have a lock-position action and a bug-fix flag action. Flagged conversations show a red bug icon beside the title; the flag is saved with that conversation.
+- Edited/resubmitted messages expose a version-history control. Users can inspect saved versions, restore one into the active thread, or fork a conversation from that version; forked thread cards indicate their source.
+- Streaming assistant content is updated incrementally so open UI state is preserved while text arrives. Orchestration step progress is shown in the message header, with improved step navigation.
+- Failed assistant responses remain in the conversation, and client-side errors remain visible after chat refreshes.
 - The composer footer places `#tchat-live-mic-btn` immediately before `#tchat-send-btn`. It toggles Gemini Live dictation, appending recognized speech to the composer and showing a pulsing recording state while active. It connects to Terminal TUI's local Gemini Live bridge on port `18766`. The bridge process starts with the app and waits idle between recordings.
 - Gemini Live is also available as a chat provider in the model controls and Settings → Chat Providers. Selecting a `live:` model streams a coding turn through the local bridge; generated voice chunks can play in the browser, and Live function calls use the shared tool cards and approval flow.
 - Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).
 - The Live Browser pane includes an AI Studio workspace bridge drawer with project and access-mode selectors, watch/poll controls, protocol injection/copy, schema copy, and a tool result log. Ask mode displays Allow, Allow all for session, and Deny controls before mutating workspace calls execute.
 - In the extension Merger Prep view, project/file/model searches use the shared compact search-field treatment; file filters have an inline clear button, file loading updates its action label, and prompt inject/copy actions are centered. The model picker retains provider tabs and keyboard navigation.
+- The collapsed AI Studio extension pill shows the active workspace and provides compact **Grab** and **Apply** actions. Apply displays working, success, or failure status directly in the pill area; the expanded panel remains available by activating the workspace label.
 
 ### Workspace Bar
 - Thin strip above the terminal area showing a chip per running workspace.

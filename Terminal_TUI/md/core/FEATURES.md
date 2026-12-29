@@ -56,6 +56,11 @@ The most recently opened Kiro login and AI Studio buttons are each highlighted a
 **Description:** Press **F2** in Chat to open a searchable list of recent conversations across workspaces. Search covers conversation title, workspace, model, and provider; use Up/Down and Enter to open a result, or Escape/F2 to close.
 **Implementation:** `chat_backend.py` provides `GET /api/chat/threads/recent`; `static/chat.js` handles filtering, keyboard navigation, and conversation switching, with the modal in `templates/index.html` and styling in `static/chat.css`.
 
+## Chat Message Version History and Forks
+**Status:** ✅ Implemented
+**Description:** Editing and resending a message saves a bounded history of prior message versions and any trailing messages removed by the edit. A saved version can be restored into the current conversation or used to fork a new conversation from that point. Forked threads are identified in the thread list and link back to their source.
+**Persistence details:** History snapshots omit nested history and transient streaming state; inline image payload data is not duplicated. Fork metadata is included in chat summaries so thread lists can display the source relationship.
+
 ## Integrated AI Chat GUI (Gemini CLI + Codex + Pi + Kiro ACP)
 **Status:** ✅ Complete
 **Description:** Zero-build chat workspace built directly inside Terminal TUI that toggles between Terminal and Chat views for the active project (`#tui-chat-toggle-btn` in the workspace header). Gemini models run through the local `Gemini_CLI` failover proxy and shared tool catalog; Codex models bypass `Gemini_CLI`'s `codex:*` proxy and connect directly to the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol used by T3 Code); Pi models run through Pi's native JSONL RPC mode; Kiro models run through `kiro-cli acp --agent-engine=v3 --auth-method=cli` (ACP v3 over stdio).

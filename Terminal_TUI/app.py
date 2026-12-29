@@ -9075,6 +9075,127 @@ def api_git_save_ignore(project):
         return jsonify({'error': f'Could not write .gitignore: {exc}'}), 500
 
 
+def _get_git_docs_status(workspace, git_root, pathspec, cf):
+    """Compute how many commits in this workspace occurred since the last .md update."""
+    rel_ws_posix = pathspec.replace('\\', '/').strip('/')
+    if not rel_ws_posix or rel_ws_posix == '.':
+        md_pathspecs = [':(top,glob)*.md', ':(top,glob)**/*.md']
+    else:
+        md_pathspecs = [f':(top,glob){rel_ws_posix}/*.md', f':(top,glob){rel_ws_posix}/**/*.md']
+
+    head_res = subprocess.run(
+        ['git', 'rev-parse', '--verify', 'HEAD'],
+        cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        creationflags=cf, timeout=5
+    )
+    has_head = (head_res.returncode == 0)
+
+    ls_md = subprocess.run(
+        ['git', 'ls-files', '--'] + md_pathspecs,
+        cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        creationflags=cf, timeout=5
+    )
+    has_md_files = bool((ls_md.stdout or '').strip())
+
+    uncommitted_md_count = 0
+    uncommitted_code_count = 0
+    st_res = subprocess.run(
+        ['git', 'status', '--porcelain', '-uall', '--', pathspec],
+        cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        creationflags=cf, timeout=5
+    )
+    if st_res.returncode == 0:
+        for line in (st_res.stdout or '').splitlines():
+            if len(line) < 4:
+                continue
+            fname = line[3:].strip().strip('"')
+            if fname.lower().endswith('.md'):
+                uncommitted_md_count += 1
+            else:
+                uncommitted_code_count += 1
+
+    last_doc_commit = ''
+    last_doc_short = ''
+    last_doc_ts = 0
+    last_doc_subject = ''
+    commits_behind = 0
+
+    if has_head:
+        last_md = subprocess.run(
+            ['git', 'log', '-n', '1', '--format=%H%x00%h%x00%ct%x00%s', '--'] + md_pathspecs,
+            cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        raw = (last_md.stdout or '').strip()
+        if last_md.returncode == 0 and raw:
+            parts = raw.split('\x00', 3)
+            if len(parts) >= 4:
+                last_doc_commit = parts[0].strip()
+                last_doc_short = parts[1].strip()
+                try:
+                    last_doc_ts = int(parts[2].strip() or 0)
+                except ValueError:
+                    last_doc_ts = 0
+                last_doc_subject = parts[3].strip()
+
+        count_cmd = (
+            ['git', 'rev-list', '--count', f'{last_doc_commit}..HEAD', '--', pathspec]
+            if last_doc_commit
+            else ['git', 'rev-list', '--count', 'HEAD', '--', pathspec]
+        )
+        cnt_res = subprocess.run(
+            count_cmd,
+            cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if cnt_res.returncode == 0:
+            try:
+                commits_behind = int((cnt_res.stdout or '0').strip() or 0)
+            except ValueError:
+                commits_behind = 0
+
+    return {
+        'is_repo': True,
+        'has_head': has_head,
+        'has_md_files': has_md_files,
+        'commits_behind': commits_behind,
+        'last_doc_commit': last_doc_commit,
+        'last_doc_short': last_doc_short,
+        'last_doc_ts': last_doc_ts,
+        'last_doc_subject': last_doc_subject,
+        'uncommitted_md_count': uncommitted_md_count,
+        'uncommitted_code_count': uncommitted_code_count,
+    }
+
+
+@app.route('/api/project/<project>/git/docs-status', methods=['GET'])
+def api_project_git_docs_status(project):
+    """Return how many commits in this workspace have happened since the last .md update."""
+    proj = get_project_by_name(project)
+    if not proj:
+        return jsonify({'error': 'Project not found'}), 404
+    workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
+    if not os.path.isdir(workspace):
+        return jsonify({'is_repo': False, 'commits_behind': 0}), 200
+    cf = 0x08000000 if sys.platform == 'win32' else 0
+    try:
+        res_root = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'],
+            cwd=workspace, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if res_root.returncode != 0:
+            return jsonify({'is_repo': False, 'commits_behind': 0})
+        git_root = os.path.normpath((res_root.stdout or '').strip())
+        rel_ws = os.path.relpath(workspace, git_root)
+        pathspec = '.' if rel_ws == '.' else rel_ws
+        return jsonify(_get_git_docs_status(workspace, git_root, pathspec, cf))
+    except subprocess.TimeoutExpired:
+        return jsonify({'is_repo': False, 'commits_behind': 0, 'error': 'timeout'})
+    except Exception as exc:
+        return jsonify({'is_repo': False, 'commits_behind': 0, 'error': str(exc)})
+
+
 @app.route('/api/project/<project>/git/suggest-docs', methods=['POST'])
 def api_git_suggest_docs(project):
     """Use AI (Gemini or codex:*) via Gemini_CLI proxy to propose .md documentation updates."""
@@ -9085,8 +9206,8 @@ def api_git_suggest_docs(project):
     model = str(data.get('model') or 'gemini-2.5-flash').strip() or 'gemini-2.5-flash'
     files = data.get('files')
 
-    if mode not in {'uncommitted', 'last_commit', 'custom'}:
-        return jsonify({'error': 'Invalid mode. Use uncommitted, last_commit, or custom.'}), 400
+    if mode not in {'uncommitted', 'last_commit', 'since_last_doc', 'custom'}:
+        return jsonify({'error': 'Invalid mode. Use uncommitted, last_commit, since_last_doc, or custom.'}), 400
     if mode == 'custom' and not custom_prompt:
         return jsonify({'error': 'Custom prompt text is required.'}), 400
     if not _has_ai_proxy_or_key(api_key):
@@ -9166,6 +9287,55 @@ def api_git_suggest_docs(project):
             change_context = (show_res.stdout or '').strip()
             if not change_context:
                 return jsonify({'error': 'No commits found in this workspace.'}), 400
+        elif mode == 'since_last_doc':
+            doc_status = _get_git_docs_status(workspace, git_root, pathspec, cf)
+            if not doc_status.get('has_head'):
+                return jsonify({'error': 'No commits found in this workspace yet.'}), 400
+            last_doc_sha = doc_status.get('last_doc_commit') or ''
+            if last_doc_sha:
+                range_spec = f'{last_doc_sha}..HEAD'
+                log_res = subprocess.run(
+                    ['git', 'log', '--oneline', '--stat', '-n', '40', range_spec, '--', pathspec],
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=15
+                )
+                stat_res = subprocess.run(
+                    ['git', 'diff', '--stat', range_spec, '--', pathspec],
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=10
+                )
+                patch_res = subprocess.run(
+                    ['git', 'diff', '--unified=2', range_spec, '--', pathspec],
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=15
+                )
+                log_text = (log_res.stdout or '').strip()
+                stat_text = (stat_res.stdout or '').strip()
+                patch_text = (patch_res.stdout or '').strip()
+                if not log_text and not stat_text:
+                    return jsonify({'error': 'Documentation is already up to date with HEAD.'}), 400
+                change_context = (
+                    f"Commits since last .md update ({doc_status['last_doc_short']} — {doc_status['last_doc_subject']}):\n"
+                    f"{log_text}\n\n"
+                    f"Combined diff stat:\n{stat_text or '(none)'}"
+                )
+                if patch_text:
+                    remaining = max(0, 14000 - len(change_context) - 40)
+                    if remaining > 400:
+                        change_context += f"\n\nCombined diff excerpt:\n{patch_text[:remaining]}"
+            else:
+                log_res = subprocess.run(
+                    ['git', 'log', '--oneline', '--stat', '-n', '25', '--', pathspec],
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=15
+                )
+                log_text = (log_res.stdout or '').strip()
+                if not log_text:
+                    return jsonify({'error': 'No commits found in this workspace yet.'}), 400
+                change_context = (
+                    "No previous .md update commit was found in this workspace. "
+                    f"Recent commits (up to 25):\n{log_text}"
+                )
         else:
             st = subprocess.run(
                 ['git', 'status', '--short', '--', pathspec],
@@ -9235,6 +9405,7 @@ def api_git_suggest_docs(project):
         mode_instruction = {
             'uncommitted': "Update the project's markdown documentation to reflect these UNCOMMITTED changes.",
             'last_commit': "Update the project's markdown documentation to reflect the LAST COMMIT (HEAD).",
+            'since_last_doc': "Update the project's markdown documentation to catch up on ALL commits made since the last .md update.",
             'custom': f"Update the project's markdown documentation according to this user request:\n{custom_prompt}",
         }[mode]
 

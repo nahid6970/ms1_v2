@@ -94,6 +94,139 @@
     animation: tui-gsc-pulse 0.9s ease-in-out infinite;
 }
 
+.tui-docs-badge {
+    box-sizing: border-box;
+    height: 24px;
+    padding: 0 8px;
+    margin: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.34);
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.tui-docs-badge[hidden] { display: none !important; }
+.tui-docs-badge:hover:not(:disabled) {
+    border-color: rgba(56, 189, 248, 0.6);
+    background: rgba(14, 165, 233, 0.18);
+    color: #e0f2fe;
+}
+.tui-docs-badge.warn {
+    border-color: rgba(251, 191, 36, 0.5);
+    background: rgba(245, 158, 11, 0.15);
+    color: #fde68a;
+}
+.tui-docs-badge.warn:hover:not(:disabled) {
+    border-color: rgba(253, 224, 71, 0.8);
+    background: rgba(245, 158, 11, 0.26);
+    color: #fffbeb;
+}
+.tui-docs-badge.stale {
+    border-color: rgba(248, 113, 113, 0.55);
+    background: rgba(239, 68, 68, 0.16);
+    color: #fecaca;
+}
+.tui-docs-badge.stale:hover:not(:disabled) {
+    border-color: rgba(252, 165, 165, 0.85);
+    background: rgba(239, 68, 68, 0.28);
+    color: #fff;
+}
+.tui-docs-badge.hint {
+    border-color: rgba(167, 139, 250, 0.42);
+    background: rgba(139, 92, 246, 0.12);
+    color: #ddd6fe;
+}
+.tui-docs-badge.busy {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(14, 165, 233, 0.16);
+    color: #7dd3fc;
+    cursor: wait;
+    animation: tui-gsc-pulse 0.9s ease-in-out infinite;
+}
+
+.tui-docs-toast {
+    position: fixed;
+    right: 18px;
+    bottom: 44px;
+    z-index: 1500;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(460px, calc(100vw - 32px));
+    padding: 8px 10px 8px 13px;
+    border-radius: 10px;
+    background: #131a27;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #e2e8f0;
+    font-size: 0.76rem;
+    font-weight: 500;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.tui-docs-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+}
+.tui-docs-toast.ok { border-color: rgba(52, 211, 153, 0.5); color: #ecfdf5; }
+.tui-docs-toast.err { border-color: rgba(248, 113, 113, 0.55); color: #fecaca; }
+.tui-docs-toast-msg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tui-docs-toast-btn {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(14, 165, 233, 0.2);
+    color: #e0f2fe;
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+.tui-docs-toast-btn:hover {
+    background: rgba(14, 165, 233, 0.34);
+    border-color: rgba(125, 211, 252, 0.85);
+    color: #fff;
+}
+.tui-docs-toast-close {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.tui-docs-toast-close:hover {
+    color: #f8fafc;
+    background: rgba(148, 163, 184, 0.18);
+}
+
 #tui-chat-panel {
     display: none;
     flex: 1;
