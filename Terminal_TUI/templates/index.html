@@ -608,23 +608,48 @@
                     <input type="text" id="tchat-agent-desc" placeholder="Short description (optional)" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:6px 8px;color:var(--text-primary);font-size:0.8rem;outline:none;" />
                 </div>
                 <textarea id="tchat-agent-instructions" placeholder="Reusable instructions for this agent (e.g. Review diffs for bugs, edge cases, and security issues. Do not edit files.)" required rows="4" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:7px 9px;color:var(--text-primary);font-size:0.79rem;line-height:1.45;resize:vertical;outline:none;"></textarea>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <select id="tchat-agent-model" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:5px 8px;color:var(--text-primary);font-size:0.76rem;max-width:240px;outline:none;">
-                            <option value="">Model: keep current</option>
-                        </select>
-                        <select id="tchat-agent-effort" style="background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:5px 8px;color:var(--text-primary);font-size:0.76rem;outline:none;">
-                            <option value="">Effort: keep current</option>
-                            <option value="low">Effort: low</option>
-                            <option value="medium">Effort: medium</option>
-                            <option value="high">Effort: high</option>
-                            <option value="xhigh">Effort: xhigh</option>
-                        </select>
+                <div class="tchat-agent-picker-grid">
+                    <div class="tchat-agent-field">
+                        <span class="tchat-agent-field-label">Provider</span>
+                        <div class="tchat-agent-pills" id="tchat-agent-provider-pills"></div>
                     </div>
-                    <div style="display:flex;gap:8px;">
-                        <button type="button" class="action-btn" id="tchat-agents-cancel-btn">Close</button>
-                        <button type="submit" class="action-btn" id="tchat-agent-save-btn" style="background:rgba(167,139,250,0.22);border:1px solid rgba(167,139,250,0.5);color:#ede9fe;">Save Agent</button>
+                    <div class="tchat-agent-field">
+                        <span class="tchat-agent-field-label">Model</span>
+                        <div class="tchat-agent-model-wrap" id="tchat-agent-model-wrap">
+                            <input type="hidden" id="tchat-agent-model" value="" />
+                            <button type="button" class="tchat-agent-model-trigger" id="tchat-agent-model-btn" aria-haspopup="listbox" aria-expanded="false">
+                                <span id="tchat-agent-model-btn-content">Keep current model</span>
+                                <span class="tchat-agent-chevron" aria-hidden="true">▾</span>
+                            </button>
+                            <div class="tchat-agent-model-menu" id="tchat-agent-model-menu" role="listbox" hidden></div>
+                        </div>
                     </div>
+                </div>
+                <div class="tchat-agent-picker-grid">
+                    <div class="tchat-agent-field">
+                        <span class="tchat-agent-field-label">Effort</span>
+                        <input type="hidden" id="tchat-agent-effort" value="" />
+                        <div class="tchat-agent-pills" id="tchat-agent-effort-pills">
+                            <button type="button" class="tchat-agent-pill is-active" data-agent-effort="">Keep</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-effort="low">Low</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-effort="medium">Med</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-effort="high">High</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-effort="xhigh">XHigh</button>
+                        </div>
+                    </div>
+                    <div class="tchat-agent-field">
+                        <span class="tchat-agent-field-label">When invoked</span>
+                        <input type="hidden" id="tchat-agent-thread-mode" value="current" />
+                        <div class="tchat-agent-pills" id="tchat-agent-thread-mode-pills">
+                            <button type="button" class="tchat-agent-pill is-active" data-agent-thread-mode="current" title="Run in the current thread">Current</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-thread-mode="fork" title="Fork the current thread first, then run">Fork first</button>
+                            <button type="button" class="tchat-agent-pill" data-agent-thread-mode="new" title="Open a brand-new thread">New thread</button>
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:2px;">
+                    <button type="button" class="action-btn" id="tchat-agents-cancel-btn">Close</button>
+                    <button type="submit" class="action-btn" id="tchat-agent-save-btn" style="background:rgba(167,139,250,0.22);border:1px solid rgba(167,139,250,0.5);color:#ede9fe;">Save Agent</button>
                 </div>
             </form>
         </div>

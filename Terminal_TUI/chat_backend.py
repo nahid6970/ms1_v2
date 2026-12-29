@@ -1432,6 +1432,9 @@ def _normalize_custom_agent(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     effort = str(raw.get("effort") or "").strip().lower()
     if effort not in ("", "low", "medium", "high", "xhigh", "max"):
         effort = ""
+    thread_mode = str(raw.get("thread_mode") or "current").strip().lower()
+    if thread_mode not in ("current", "fork", "new"):
+        thread_mode = "current"
     now = _now_iso()
     return {
         "id": agent_id,
@@ -1440,6 +1443,7 @@ def _normalize_custom_agent(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "instructions": instructions,
         "model": model,
         "effort": effort,
+        "thread_mode": thread_mode,
         "created_at": str(raw.get("created_at") or now),
         "updated_at": str(raw.get("updated_at") or now),
     }
@@ -5476,6 +5480,7 @@ def api_chat_agent_detail(agent_id: str):
             "instructions": data.get("instructions", cur["instructions"]),
             "model": data.get("model", cur.get("model", "")),
             "effort": data.get("effort", cur.get("effort", "")),
+            "thread_mode": data.get("thread_mode", cur.get("thread_mode", "current")),
             "created_at": cur.get("created_at") or _now_iso(),
             "updated_at": _now_iso(),
         }

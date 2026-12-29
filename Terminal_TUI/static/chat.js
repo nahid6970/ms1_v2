@@ -6922,8 +6922,152 @@
     }
 
     // ── Custom Reusable Agents (/agent modal & invocation) ───────────────────
-    function attachCustomAgent(agent) {
+    let _agentPickerProvider = '';
+
+    function _shortModelLabel(modelId) {
+        const s = String(modelId || '');
+        if (!s) return '';
+        const found = (state.models || []).find(m => m && m.id === s);
+        if (found && (found.label || found.name)) return found.label || found.name;
+        return s.includes(':') ? s.split(':').slice(1).join(':') : s;
+    }
+
+    function _availableAgentProviders() {
+        const seen = new Set();
+        const order = [];
+        for (const m of (state.models || [])) {
+            if (!m || !m.id) continue;
+            const prov = String(m.provider || providerForModelId(m.id) || 'gemini').toLowerCase();
+            if (!seen.has(prov)) {
+                seen.add(prov);
+                order.push(prov);
+            }
+        }
+        return order;
+    }
+
+    function _setAgentEffortPill(val) {
+        const clean = String(val || '').toLowerCase();
+        const input = $('tchat-agent-effort');
+        if (input) input.value = clean;
+        $('tchat-agent-effort-pills')?.querySelectorAll('[data-agent-effort]').forEach(btn => {
+            btn.classList.toggle('is-active', btn.dataset.agentEffort === clean);
+        });
+    }
+
+    function _setAgentThreadModePill(val) {
+        const clean = ['current', 'fork', 'new'].includes(String(val || '').toLowerCase())
+            ? String(val).toLowerCase()
+            : 'current';
+        const input = $('tchat-agent-thread-mode');
+        if (input) input.value = clean;
+        $('tchat-agent-thread-mode-pills')?.querySelectorAll('[data-agent-thread-mode]').forEach(btn => {
+            btn.classList.toggle('is-active', btn.dataset.agentThreadMode === clean);
+        });
+    }
+
+    function _closeAgentModelMenu() {
+        const menu = $('tchat-agent-model-menu');
+        const btn = $('tchat-agent-model-btn');
+        if (menu) menu.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function _updateAgentModelTrigger() {
+        const modelId = ($('tchat-agent-model')?.value || '').trim();
+        const content = $('tchat-agent-model-btn-content');
+        if (!content) return;
+        if (!modelId) {
+            content.innerHTML = `<span class="tchat-agent-model-placeholder">Keep current model</span>`;
+            return;
+        }
+        const prov = providerForModelId(modelId);
+        const icon = typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '');
+        content.innerHTML = `<span class="tchat-agent-prov-icon">${icon}</span><span class="tchat-agent-model-name">${escHtml(_shortModelLabel(modelId))}</span>`;
+    }
+
+    function _renderAgentProviderPills() {
+        const wrap = $('tchat-agent-provider-pills');
+        if (!wrap) return;
+        const providers = _availableAgentProviders();
+        const anyBtn = `<button type="button" class="tchat-agent-pill${!_agentPickerProvider ? ' is-active' : ''}" data-agent-prov="">Any</button>`;
+        const provBtns = providers.map(p => {
+            const icon = typeof providerIconHtml === 'function' ? providerIconHtml(p) : (PROVIDER_ICONS[p] || '');
+            const active = _agentPickerProvider === p ? ' is-active' : '';
+            return `<button type="button" class="tchat-agent-pill${active}" data-agent-prov="${escHtml(p)}" title="${escHtml(providerBadgeText(p))}"><span class="tchat-agent-prov-icon">${icon}</span><span>${escHtml(providerBadgeText(p))}</span></button>`;
+        }).join('');
+        wrap.innerHTML = anyBtn + provBtns;
+        wrap.querySelectorAll('[data-agent-prov]').forEach(btn => {
+            btn.onclick = () => {
+                _agentPickerProvider = btn.dataset.agentProv || '';
+                const curModel = ($('tchat-agent-model')?.value || '').trim();
+                if (_agentPickerProvider && curModel && providerForModelId(curModel) !== _agentPickerProvider) {
+                    if ($('tchat-agent-model')) $('tchat-agent-model').value = '';
+                }
+                _renderAgentProviderPills();
+                _renderAgentModelMenu();
+                _updateAgentModelTrigger();
+            };
+        });
+    }
+
+    function _renderAgentModelMenu() {
+        const menu = $('tchat-agent-model-menu');
+        if (!menu) return;
+        const currentVal = ($('tchat-agent-model')?.value || '').trim();
+        const pool = (state.models || []).filter(m => {
+            if (!m || !m.id) return false;
+            if (!_agentPickerProvider) return true;
+            return String(m.provider || providerForModelId(m.id)).toLowerCase() === _agentPickerProvider;
+        });
+        const items = [
+            `<button type="button" class="tchat-agent-model-opt${!currentVal ? ' is-active' : ''}" role="option" data-agent-model-val="">
+                <span class="tchat-agent-model-placeholder">Keep current model</span>
+            </button>`,
+        ];
+        for (const m of pool) {
+            const prov = String(m.provider || providerForModelId(m.id)).toLowerCase();
+            const icon = typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '');
+            const active = m.id === currentVal ? ' is-active' : '';
+            items.push(`<button type="button" class="tchat-agent-model-opt${active}" role="option" data-agent-model-val="${escHtml(m.id)}">
+                <span class="tchat-agent-prov-icon">${icon}</span>
+                <span class="tchat-agent-model-opt-label">${escHtml(m.label || m.name || m.id)}</span>
+                <span class="tchat-agent-model-opt-prov">${escHtml(providerBadgeText(prov))}</span>
+            </button>`);
+        }
+        menu.innerHTML = items.join('');
+        menu.querySelectorAll('[data-agent-model-val]').forEach(opt => {
+            opt.onclick = () => {
+                const val = opt.dataset.agentModelVal || '';
+                if ($('tchat-agent-model')) $('tchat-agent-model').value = val;
+                if (val) {
+                    _agentPickerProvider = providerForModelId(val);
+                    _renderAgentProviderPills();
+                }
+                _updateAgentModelTrigger();
+                _closeAgentModelMenu();
+            };
+        });
+    }
+
+    function populateAgentModelSelect(selectedModel = '') {
+        const clean = String(selectedModel || '').trim();
+        if ($('tchat-agent-model')) $('tchat-agent-model').value = clean;
+        _agentPickerProvider = clean ? providerForModelId(clean) : '';
+        _renderAgentProviderPills();
+        _renderAgentModelMenu();
+        _updateAgentModelTrigger();
+        _closeAgentModelMenu();
+    }
+
+    async function attachCustomAgent(agent) {
         if (!agent || !agent.id) return;
+        const mode = ['current', 'fork', 'new'].includes(agent.thread_mode) ? agent.thread_mode : 'current';
+        if (mode === 'fork' && state.project && state.activeChat?.id && !isChatStreaming(state.project, state.activeChat.id)) {
+            await forkChatThread(state.activeChat.id);
+        } else if (mode === 'new' && state.project) {
+            await createNewChat({ model: agent.model || state.selectedModel, preserveComposer: true });
+        }
         if (!state.referencedAgents.some(a => (typeof a === 'string' ? a : a.id) === agent.id)) {
             state.referencedAgents.push({ id: agent.id, name: agent.name, description: agent.description || '' });
         }
@@ -6947,51 +7091,20 @@
         $('tchat-input')?.focus();
     }
 
-    function populateAgentModelSelect(selectedModel = '') {
-        const sel = $('tchat-agent-model');
-        if (!sel) return;
-        const models = Array.isArray(state.models) ? state.models : [];
-        const groups = new Map();
-        for (const m of models) {
-            if (!m || !m.id) continue;
-            const prov = String(m.provider || providerForModelId(m.id) || 'gemini').toLowerCase();
-            if (!groups.has(prov)) groups.set(prov, []);
-            groups.get(prov).push(m);
-        }
-        const parts = ['<option value="">Model: keep current</option>'];
-        let foundSelected = !selectedModel;
-        for (const [prov, list] of groups.entries()) {
-            const label = providerBadgeText(prov);
-            const opts = list.map(m => {
-                const isSel = m.id === selectedModel;
-                if (isSel) foundSelected = true;
-                const display = m.label || m.name || m.id;
-                return `<option value="${escHtml(m.id)}"${isSel ? ' selected' : ''}>${escHtml(display)}</option>`;
-            }).join('');
-            parts.push(`<optgroup label="${escHtml(label)}">${opts}</optgroup>`);
-        }
-        if (!foundSelected && selectedModel) {
-            parts.push(`<option value="${escHtml(selectedModel)}" selected>${escHtml(selectedModel)}</option>`);
-        }
-        sel.innerHTML = parts.join('');
-        sel.value = selectedModel || '';
-    }
-
     function resetAgentForm() {
         const editId = $('tchat-agent-edit-id');
         const nameEl = $('tchat-agent-name');
         const descEl = $('tchat-agent-desc');
         const instEl = $('tchat-agent-instructions');
-        const modelEl = $('tchat-agent-model');
-        const effEl = $('tchat-agent-effort');
         const titleEl = $('tchat-agent-form-title');
         const resetBtn = $('tchat-agent-reset-btn');
         if (editId) editId.value = '';
         if (nameEl) nameEl.value = '';
         if (descEl) descEl.value = '';
         if (instEl) instEl.value = '';
-        if (modelEl) modelEl.value = '';
-        if (effEl) effEl.value = '';
+        populateAgentModelSelect('');
+        _setAgentEffortPill('');
+        _setAgentThreadModePill('current');
         if (titleEl) titleEl.textContent = 'New Agent';
         if (resetBtn) resetBtn.hidden = true;
     }
@@ -7005,10 +7118,14 @@
             return;
         }
         listEl.innerHTML = agents.map(ag => {
+            const prov = ag.model ? providerForModelId(ag.model) : '';
+            const provIcon = prov ? (typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '')) : '';
             const modelBadge = ag.model
-                ? `<span class="tchat-agent-model" title="${escHtml(ag.model)}">${escHtml(providerBadgeText(providerForModelId(ag.model)))} · ${escHtml(String(ag.model).includes(':') ? String(ag.model).split(':').slice(1).join(':') : ag.model)}</span>`
+                ? `<span class="tchat-agent-model" title="${escHtml(ag.model)}"><span class="tchat-agent-prov-icon">${provIcon}</span><span>${escHtml(_shortModelLabel(ag.model))}</span></span>`
                 : '';
             const effBadge = ag.effort ? `<span class="tchat-agent-effort">${escHtml(ag.effort)}</span>` : '';
+            const modeLabel = ag.thread_mode === 'fork' ? 'Fork' : (ag.thread_mode === 'new' ? 'New' : '');
+            const modeBadge = modeLabel ? `<span class="tchat-agent-mode ${escHtml(ag.thread_mode)}" title="Starts in a ${escHtml(modeLabel.toLowerCase())} thread">${modeLabel}</span>` : '';
             const descHtml = ag.description ? `<div class="tchat-agent-desc">${escHtml(ag.description)}</div>` : '';
             const preview = String(ag.instructions || '').replace(/\s+/g, ' ').trim();
             const shortInst = preview.length > 140 ? preview.slice(0, 139).trimEnd() + '…' : preview;
@@ -7018,6 +7135,7 @@
                         <span class="tchat-agent-name">🤖 ${escHtml(ag.name)}</span>
                         ${modelBadge}
                         ${effBadge}
+                        ${modeBadge}
                         <div class="tchat-agent-actions">
                             <button type="button" class="tchat-agent-btn use" data-agent-use="${escHtml(ag.id)}" title="Attach this agent to your next message">Use</button>
                             <button type="button" class="tchat-agent-btn" data-agent-edit="${escHtml(ag.id)}" title="Edit agent">Edit</button>
@@ -7029,11 +7147,11 @@
                 </div>`;
         }).join('');
         listEl.querySelectorAll('[data-agent-use]').forEach(btn => {
-            btn.onclick = () => {
+            btn.onclick = async () => {
                 const ag = state.customAgents.find(a => a.id === btn.dataset.agentUse);
                 if (ag) {
-                    attachCustomAgent(ag);
                     closeAgentsModal();
+                    await attachCustomAgent(ag);
                 }
             };
         });
@@ -7046,7 +7164,8 @@
                 if ($('tchat-agent-desc')) $('tchat-agent-desc').value = ag.description || '';
                 if ($('tchat-agent-instructions')) $('tchat-agent-instructions').value = ag.instructions;
                 populateAgentModelSelect(ag.model || '');
-                if ($('tchat-agent-effort')) $('tchat-agent-effort').value = ag.effort || '';
+                _setAgentEffortPill(ag.effort || '');
+                _setAgentThreadModePill(ag.thread_mode || 'current');
                 if ($('tchat-agent-form-title')) $('tchat-agent-form-title').textContent = `Edit Agent: ${ag.name}`;
                 if ($('tchat-agent-reset-btn')) $('tchat-agent-reset-btn').hidden = false;
                 $('tchat-agent-name')?.focus();
@@ -8875,6 +8994,24 @@
         $('tchat-agent-reset-btn')?.addEventListener('click', resetAgentForm);
         $('tchat-agents-modal')?.addEventListener('click', (e) => {
             if (e.target.id === 'tchat-agents-modal') closeAgentsModal();
+            else if (!e.target.closest?.('#tchat-agent-model-wrap')) _closeAgentModelMenu();
+        });
+        $('tchat-agent-model-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const menu = $('tchat-agent-model-menu');
+            const btn = $('tchat-agent-model-btn');
+            if (!menu || !btn) return;
+            const opening = menu.hidden;
+            menu.hidden = !opening;
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        });
+        $('tchat-agent-effort-pills')?.addEventListener('click', (e) => {
+            const pill = e.target.closest('[data-agent-effort]');
+            if (pill) _setAgentEffortPill(pill.dataset.agentEffort);
+        });
+        $('tchat-agent-thread-mode-pills')?.addEventListener('click', (e) => {
+            const pill = e.target.closest('[data-agent-thread-mode]');
+            if (pill) _setAgentThreadModePill(pill.dataset.agentThreadMode);
         });
         $('tchat-agent-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -8885,6 +9022,7 @@
                 instructions: ($('tchat-agent-instructions')?.value || '').trim(),
                 model: ($('tchat-agent-model')?.value || '').trim(),
                 effort: ($('tchat-agent-effort')?.value || '').trim(),
+                thread_mode: ($('tchat-agent-thread-mode')?.value || 'current').trim(),
             };
             if (!payload.name || !payload.instructions) return;
             try {
