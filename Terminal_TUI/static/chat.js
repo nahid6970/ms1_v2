@@ -105,6 +105,7 @@
         orchestrateConfig: {
             orchestrate_scout_model: '',
             orchestrate_impl_model: 'codex:gpt-6-luna',
+            orchestrate_impl_count: 1,
             orchestrate_review_model: '',
             orchestrate_scout_fallback_model: '',
             orchestrate_review_fallback_model: '',
@@ -2866,6 +2867,7 @@
         return {
             orchestrate_scout_model: String(cfg.orchestrate_scout_model || '').trim(),
             orchestrate_impl_model: String(cfg.orchestrate_impl_model || 'codex:gpt-6-luna').trim(),
+            orchestrate_impl_count: Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1)),
             orchestrate_review_model: String(cfg.orchestrate_review_model || '').trim(),
             orchestrate_scout_fallback_model: String(cfg.orchestrate_scout_fallback_model || '').trim(),
             orchestrate_review_fallback_model: String(cfg.orchestrate_review_fallback_model || '').trim(),
@@ -3135,11 +3137,13 @@
             const p = resolveOrchestratePreview();
             const cfg = state.orchestrateConfig || {};
             const revOn = !!cfg.orchestrate_auto_review;
+            const implCount = Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1));
             const scoutFb = String(cfg.orchestrate_scout_fallback_model || '').trim();
             const revFb = String(cfg.orchestrate_review_fallback_model || '').trim();
-            const chip = (prov, label, extraCls = '', fbId = '') => {
+            const chip = (prov, label, extraCls = '', fbId = '', countBadge = 1) => {
                 const fbBadge = fbId ? `<span class="tchat-orch-flow-fb" title="Fallback: ${escHtml(fbId)}">↺</span>` : '';
-                return `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}${fbId ? ` (Fallback: ${escHtml(fbId)})` : ''}">${escHtml(label)}</span>${fbBadge}</span>`;
+                const cntBadge = countBadge > 1 ? `<span class="tchat-orch-flow-count" title="${countBadge} parallel implementer agents">${countBadge}×</span>` : '';
+                return `<span class="tchat-orch-flow-chip${extraCls ? ' ' + extraCls : ''}">${providerIconHtml(prov)}<span class="lbl" title="${escHtml(label)}${fbId ? ` (Fallback: ${escHtml(fbId)})` : ''}">${escHtml(label)}</span>${cntBadge}${fbBadge}</span>`;
             };
             const note = p.implAdapted
                 ? `<div class="tchat-orch-override-note">
@@ -3151,7 +3155,7 @@
                 <div class="tchat-orch-flow">
                     ${chip(p.scoutProvider, p.scout, '', scoutFb)}
                     <span class="tchat-orch-flow-arrow">→</span>
-                    ${chip(p.implProvider, p.impl, p.implAdapted ? 'adapted' : '')}
+                    ${chip(p.implProvider, p.impl, p.implAdapted ? 'adapted' : '', '', implCount)}
                     ${revOn ? `<span class="tchat-orch-flow-arrow">→</span>${chip(p.reviewProvider, p.review, '', revFb)}` : ''}
                 </div>
                 ${note}`;
@@ -3444,6 +3448,19 @@
                     </div>`;
             }
 
+            let implCountHtml = '';
+            if (stepKey === 'impl') {
+                const implCount = Math.max(1, Math.min(5, Number(cfg.orchestrate_impl_count) || 1));
+                const pills = [1, 2, 3, 4, 5].map(n =>
+                    `<button type="button" class="tchat-orch-count-pill${implCount === n ? ' active' : ''}" data-orch-impl-count="${n}" title="Run ${n} ${n === 1 ? 'implementer agent' : 'parallel implementer agents'}">${n}×</button>`
+                ).join('');
+                implCountHtml = `
+                    <div class="tchat-orch-count-row">
+                        <span class="tchat-orch-fallback-lbl" title="Number of parallel implementer agents of the same model (Scout splits files/subtasks across them)">Agents</span>
+                        <div class="tchat-orch-count-pills" id="tchat-orch-impl-count-pills">${pills}</div>
+                    </div>`;
+            }
+
             return `
                 <div class="tchat-orch-step" data-step="${escHtml(stepKey)}">
                     <div class="tchat-orch-step-head">
@@ -3470,6 +3487,7 @@
                         </button>
                     </div>
                     ${fallbackHtml}
+                    ${implCountHtml}
                 </div>`;
         };
 
@@ -3579,6 +3597,7 @@
                     commitPatch({
                         orchestrate_scout_model: found.scout_model || '',
                         orchestrate_impl_model: found.impl_model || 'codex:gpt-6-luna',
+                        orchestrate_impl_count: Math.max(1, Math.min(5, Number(found.impl_count) || 1)),
                         orchestrate_review_model: found.review_model || '',
                         orchestrate_scout_fallback_model: found.scout_fallback_model || '',
                         orchestrate_review_fallback_model: found.review_fallback_model || '',
@@ -3608,6 +3627,7 @@
                     name: clean,
                     scout_model: cur.orchestrate_scout_model || '',
                     impl_model: cur.orchestrate_impl_model || 'codex:gpt-6-luna',
+                    impl_count: Math.max(1, Math.min(5, Number(cur.orchestrate_impl_count) || 1)),
                     review_model: cur.orchestrate_review_model || '',
                     scout_fallback_model: cur.orchestrate_scout_fallback_model || '',
                     review_fallback_model: cur.orchestrate_review_fallback_model || '',
@@ -3640,6 +3660,13 @@
                 btn.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     openEffortMenu(btn.dataset.orchEffort, btn, btn.dataset.effortCfg, btn.dataset.effortAuto === '1');
+                });
+            });
+            orchPopoverEl.querySelectorAll('[data-orch-impl-count]').forEach(btn => {
+                btn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const cnt = Math.max(1, Math.min(5, Number(btn.dataset.orchImplCount) || 1));
+                    commitPatch({ orchestrate_impl_count: cnt }, true);
                 });
             });
             orchPopoverEl.querySelector('#tchat-orch-adapt')?.addEventListener('change', (ev) => {
@@ -6451,22 +6478,31 @@
         }
     }
 
-    function ensureSegText(liveAssistant, text) {
+    function ensureSegText(liveAssistant, text, stepId = '') {
         if (!text) return;
         liveAssistant.segments = liveAssistant.segments || [];
         const segs = liveAssistant.segments;
-        if (segs.length && segs[segs.length - 1].type === 'text') {
-            segs[segs.length - 1].text += text;
+        const sid = stepId || '';
+        const last = segs.length ? segs[segs.length - 1] : null;
+        if (last && last.type === 'text' && (last.step_id || '') === sid) {
+            last.text += text;
         } else {
-            segs.push({ type: 'text', text });
+            const entry = { type: 'text', text };
+            if (sid) entry.step_id = sid;
+            segs.push(entry);
         }
     }
 
-    function ensureSegTool(liveAssistant, tcId) {
+    function ensureSegTool(liveAssistant, tcId, stepId = '') {
         if (!tcId) return;
         liveAssistant.segments = liveAssistant.segments || [];
-        if (!liveAssistant.segments.some(s => s.type === 'tool' && s.id === tcId)) {
-            liveAssistant.segments.push({ type: 'tool', id: tcId });
+        const existing = liveAssistant.segments.find(s => s.type === 'tool' && s.id === tcId);
+        if (!existing) {
+            const entry = { type: 'tool', id: tcId };
+            if (stepId) entry.step_id = stepId;
+            liveAssistant.segments.push(entry);
+        } else if (stepId && !existing.step_id) {
+            existing.step_id = stepId;
         }
     }
 
@@ -6520,7 +6556,7 @@
             liveAssistant.status_text = '';
             const txt = data.text || '';
             liveAssistant.content += txt;
-            ensureSegText(liveAssistant, txt);
+            ensureSegText(liveAssistant, txt, data.step_id || '');
             scheduleRender();
         } else if (evt === 'audio') {
             if (state.liveVoiceOn && data.data) playLivePcm24k(data.data);
@@ -6530,13 +6566,13 @@
             const idx = liveAssistant.tool_calls.findIndex(t => t.id === data.id);
             if (idx >= 0) liveAssistant.tool_calls[idx] = data;
             else liveAssistant.tool_calls.push(data);
-            ensureSegTool(liveAssistant, data.id);
+            ensureSegTool(liveAssistant, data.id, data.step_id || '');
             scheduleRender();
         } else if (evt === 'tool_result') {
             const idx = liveAssistant.tool_calls.findIndex(t => t.id === data.id);
             if (idx >= 0) liveAssistant.tool_calls[idx] = data;
             else liveAssistant.tool_calls.push(data);
-            ensureSegTool(liveAssistant, data.id);
+            ensureSegTool(liveAssistant, data.id, data.step_id || '');
             scheduleRender();
         } else if (evt === 'approval_required') {
             const tc = data.tool_call;
@@ -6544,7 +6580,7 @@
                 const idx = liveAssistant.tool_calls.findIndex(t => t.id === tc.id);
                 if (idx >= 0) liveAssistant.tool_calls[idx] = tc;
                 else liveAssistant.tool_calls.push(tc);
-                ensureSegTool(liveAssistant, tc.id);
+                ensureSegTool(liveAssistant, tc.id, data.step_id || '');
             }
             notifyChatApprovalRequired(runChat, runState?.project || state.project, runState?.chatId || runChat?.id, tc);
             pollRunningAgents();

@@ -75,6 +75,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "daily_request_soft_cap": 200,
     "orchestrate_scout_model": "",
     "orchestrate_impl_model": "codex:gpt-6-luna",
+    "orchestrate_impl_count": 1,
     "orchestrate_review_model": "",
     "orchestrate_scout_fallback_model": "",
     "orchestrate_review_fallback_model": "",
@@ -491,6 +492,11 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                     raw[k] = max(1, min(3, int(v)))
                 except (TypeError, ValueError):
                     continue
+            elif k == "orchestrate_impl_count":
+                try:
+                    raw[k] = max(1, min(5, int(v)))
+                except (TypeError, ValueError):
+                    continue
             elif k in ("orchestrate_scout_model", "orchestrate_impl_model", "orchestrate_review_model", "orchestrate_scout_fallback_model", "orchestrate_review_fallback_model"):
                 raw[k] = str(v or "").strip()
             elif k in ("orchestrate_scout_effort", "orchestrate_impl_effort", "orchestrate_review_effort"):
@@ -515,6 +521,7 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                         "name": pname,
                         "scout_model": str(item.get("scout_model") or "").strip(),
                         "impl_model": str(item.get("impl_model") or "codex:gpt-6-luna").strip(),
+                        "impl_count": max(1, min(5, int(item.get("impl_count") or 1))) if str(item.get("impl_count") or "").strip().isdigit() else 1,
                         "review_model": str(item.get("review_model") or "").strip(),
                         "scout_fallback_model": str(item.get("scout_fallback_model") or "").strip(),
                         "review_fallback_model": str(item.get("review_fallback_model") or "").strip(),
@@ -7756,6 +7763,51 @@ def _run_orch_readonly_step(
     return assistant_msg["content"][before_len:].strip()
 
 
+def _parse_orch_agent_tasks(text: str, max_agents: int) -> List[Dict[str, str]]:
+    """Parse `### Agent N: Title` blocks from Scout/Reviewer output for parallel implementers."""
+    if not text or max_agents <= 1:
+        return []
+    pattern = re.compile(
+        r"(?im)^(?:#{1,4}\s*|\*\*\s*)?Agent\s+(\d+)\s*[:\-–—]\s*([^\n*]+?)\s*(?:\*\*)?\s*$"
+    )
+    matches = list(pattern.finditer(text))
+    if len(matches) < 2:
+        return []
+    tasks: List[Dict[str, str]] = []
+    for i, m in enumerate(matches[:max_agents]):
+        start = m.end()
+        end = matches[i + 1].start() if (i + 1) < len(matches) else len(text)
+        body = text[start:end].strip()
+        title = m.group(2).strip()[:80]
+        files_match = re.search(r"(?im)^\s*(?:-\s*)?(?:\*\*)?Files?(?:\*\*)?\s*:\s*(.+)$", body)
+        files_str = files_match.group(1).strip() if files_match else ""
+        tasks.append({
+            "index": str(len(tasks) + 1),
+            "title": title or f"Task {len(tasks) + 1}",
+            "files": files_str,
+            "task": body or title,
+        })
+    return tasks
+
+
+def _parse_sse_chunk(chunk: str) -> Tuple[str, Dict[str, Any]]:
+    """Parse a single `_sse(event, data)` string back into `(event_name, data_dict)`."""
+    evt_name = ""
+    data_str = ""
+    for line in (chunk or "").splitlines():
+        if line.startswith("event:"):
+            evt_name = line[6:].strip()
+        elif line.startswith("data:"):
+            data_str = line[5:].strip()
+    if not data_str:
+        return evt_name, {}
+    try:
+        parsed = json.loads(data_str)
+        return evt_name, parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return evt_name, {}
+
+
 def _run_orch_impl_step(
     *,
     proj: Dict[str, Any],
@@ -8314,6 +8366,7 @@ def api_chat_stream():
                 scout_effort = str(cfg.get("orchestrate_scout_effort") or "low").strip().lower() or "low"
                 impl_effort = str(cfg.get("orchestrate_impl_effort") or "").strip().lower() or effort
                 review_effort = str(cfg.get("orchestrate_review_effort") or "low").strip().lower() or "low"
+                impl_count = max(1, min(5, int(data.get("orchestrate_impl_count") or cfg.get("orchestrate_impl_count") or 1)))
                 do_auto_review = bool(orchestrate_auto_review or cfg.get("orchestrate_auto_review"))
                 do_auto_fix = (
                     bool(orchestrate_auto_fix_req)
@@ -8452,16 +8505,34 @@ def api_chat_stream():
                     return result_val
 
                 # Step 1: Read-only Scout (supports Gemini, Codex, Pi, Kiro, Live), with optional approve/edit/replan loop
-                scout_sys = (
-                    "You are the read-only Scout in a 2-step coding pipeline (Scout -> Implementer).\n"
-                    "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
-                    "Do NOT propose long rewritten files. Produce a compact, accurate handoff brief containing:\n"
-                    "- **Relevant files** (exact relative paths and line ranges if known)\n"
-                    "- **Plan** (concrete minimal edits to make)\n"
-                    "- **Risks / Edge cases**\n"
-                    "- **Verification command** (if applicable)\n"
-                    "Keep it concise and factual so the implementer saves quota."
-                )
+                if impl_count > 1:
+                    scout_sys = (
+                        f"You are the read-only Scout & Task Planner in a multi-agent coding pipeline (1 Scout -> {impl_count} parallel Implementers -> Reviewer).\n"
+                        "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
+                        "Do NOT propose long rewritten files. Produce:\n"
+                        "1. **Overview & Relevant files** (exact relative paths)\n"
+                        f"2. **Parallel Agent Assignments** — split the implementation into {impl_count} DISJOINT subtasks with NO overlapping files between agents so they can edit in parallel safely.\n"
+                        "Use this EXACT heading format for each agent:\n"
+                        "### Agent 1: <short title>\n"
+                        "- **Files:** `<path1>`, `<path2>`\n"
+                        "- **Task:** <concrete edits to make>\n"
+                        "### Agent 2: <short title>\n"
+                        "...\n"
+                        "(Only create as many Agent sections as needed, up to "
+                        f"{impl_count}, and keep each agent's file list strictly disjoint.)\n"
+                        "3. **Risks / Verification command**"
+                    )
+                else:
+                    scout_sys = (
+                        "You are the read-only Scout in a 2-step coding pipeline (Scout -> Implementer).\n"
+                        "Inspect the workspace using ONLY read-only tools (list_directory, search_file, read_file).\n"
+                        "Do NOT propose long rewritten files. Produce a compact, accurate handoff brief containing:\n"
+                        "- **Relevant files** (exact relative paths and line ranges if known)\n"
+                        "- **Plan** (concrete minimal edits to make)\n"
+                        "- **Risks / Edge cases**\n"
+                        "- **Verification command** (if applicable)\n"
+                        "Keep it concise and factual so the implementer saves quota."
+                    )
                 approve_plan = (
                     bool(orchestrate_approve_plan_req)
                     if orchestrate_approve_plan_req is not None
@@ -8689,75 +8760,240 @@ def api_chat_stream():
                             yield _sse("token", {"text": skip_note})
                         break
 
-                rev_sys = (
-                    "You are a concise code reviewer. Review the git diff and any new files against the user task.\n"
-                    "Output: **Verdict** (PASS or NEEDS FIXES), then brief bullet points of real bugs/regressions only.\n"
-                    "Do not suggest unnecessary refactors."
-                )
+                if impl_count > 1:
+                    rev_sys = (
+                        "You are a concise code reviewer & integrator reviewing work from parallel implementer agents.\n"
+                        "Inspect the git diff against the user task.\n"
+                        "Output: **Verdict** (`PASS` or `NEEDS FIXES`), then brief bullet points of real bugs/integration issues/regressions only.\n"
+                        "If Verdict is `NEEDS FIXES` and multiple disjoint files need fixes, you may also include:\n"
+                        "### Agent 1: <short title>\n- **Files:** `<path>`\n- **Task:** <fix>\n"
+                        "so parallel fix agents can be spawned. Do not suggest unnecessary refactors."
+                    )
+                else:
+                    rev_sys = (
+                        "You are a concise code reviewer. Review the git diff and any new files against the user task.\n"
+                        "Output: **Verdict** (PASS or NEEDS FIXES), then brief bullet points of real bugs/regressions only.\n"
+                        "Do not suggest unnecessary refactors."
+                    )
 
                 last_review_needs_fixes = False
                 last_review_text = ""
 
-                if proceed_to_impl and not cancel_event.is_set():
-                    impl_header = (
-                        f"### 2. Implementation (`{impl_model}`)\n\n"
-                        if orchestrate_skip_scout
-                        else f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
-                    )
-                    st_impl = _begin_orch_step("implement", "2. Implement", impl_model, impl_effort)
-                    yield _step_sse(st_impl)
-                    _emit_orch_text_for_step(impl_header, st_impl["id"])
-                    yield _sse("token", {"text": impl_header})
-                    yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
+                def _run_parallel_impl_wave(wave_tasks: List[Dict[str, str]], wave_kind: str, label_prefix: str) -> Generator[str, None, None]:
+                    """Run N independent implementer agents concurrently with isolated shadow states."""
+                    wave_lock = threading.Lock()
+                    ev_q: queue.Queue = queue.Queue()
+                    agent_steps: List[Dict[str, Any]] = []
+                    for idx, task_info in enumerate(wave_tasks, 1):
+                        lbl = f"{label_prefix}{chr(96 + idx)}. {task_info.get('title') or f'Agent {idx}'}"[:44]
+                        st_obj = {
+                            "id": f"st_{uuid.uuid4().hex[:8]}",
+                            "kind": wave_kind,
+                            "label": lbl,
+                            "model": impl_model,
+                            "provider": _provider_for_model(impl_model),
+                            "effort": impl_effort,
+                            "status": "running",
+                            "started_at": time.time(),
+                            "elapsed_ms": 0,
+                        }
+                        orch_steps.append(st_obj)
+                        agent_steps.append(st_obj)
+                        hdr = (
+                            f"\n\n---\n\n### {lbl} (`{impl_model}`)\n"
+                            + (f"_Files: {task_info['files']}_\n\n" if task_info.get("files") else "\n")
+                        )
+                        _emit_orch_text_for_step(hdr, st_obj["id"])
+                        yield _step_sse(st_obj)
+                        yield _sse("token", {"text": hdr, "step_id": st_obj["id"]})
 
-                    if orchestrate_skip_scout:
-                        impl_prompt = (
-                            "You are the Implementer in an orchestration pipeline.\n"
-                            "Apply the requested fixes cleanly, verify affected files before editing, and keep changes minimal.\n\n"
-                            f"## Request\n{user_text}"
+                    assistant_msg["active_model"] = impl_model
+                    assistant_msg["active_provider"] = _provider_for_model(impl_model)
+                    assistant_msg["active_step_label"] = f"{label_prefix} ({len(wave_tasks)}× parallel)"
+                    checkpoint(force=True)
+                    yield status_event(f"Orchestrate: Running {len(wave_tasks)} parallel {impl_model} agents…")
+
+                    def _worker(idx: int, task_info: Dict[str, str], st_obj: Dict[str, Any]) -> None:
+                        sid = st_obj["id"]
+                        shadow_chat: Dict[str, Any] = {
+                            "id": f"orch_w_{chat['id']}_{uuid.uuid4().hex[:6]}",
+                            "project": proj["name"],
+                            "codex_thread_id": "",
+                            "pi_session_id": "",
+                            "kiro_session_id": "",
+                            "messages": [],
+                        }
+                        shadow_msg: Dict[str, Any] = {
+                            "id": f"m_{uuid.uuid4().hex[:8]}",
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [],
+                            "segments": [],
+                        }
+                        seen_tcs: Dict[str, Dict[str, Any]] = {}
+
+                        def _w_checkpoint(force: bool = False) -> None:
+                            with wave_lock:
+                                checkpoint(force=force)
+
+                        def _w_status(text: str) -> str:
+                            return _sse("status", {"text": f"[Agent {idx}] {text}"})
+
+                        agent_prompt = (
+                            f"You are Implementer Agent {idx} of {len(wave_tasks)} working IN PARALLEL.\n"
+                            "CRITICAL: Only inspect and edit the files/scope assigned to YOU below. Do NOT touch other agents' files.\n"
+                            f"## Your Assigned Subtask ({task_info.get('title') or f'Agent {idx}'})\n"
+                            + (f"Assigned Files: {task_info['files']}\n" if task_info.get("files") else "")
+                            + f"{task_info.get('task') or ''}\n\n"
+                            + (f"## Full Scout Brief (context only)\n{scout_brief}\n\n" if scout_brief else "")
+                            + (f"## User Changes / Feedback on Plan\n{plan_comment}\n\n" if plan_comment else "")
+                            + f"## Overall User Task\n{user_text}"
                         )
+                        try:
+                            gen = _run_orch_impl_step(
+                                proj=proj,
+                                chat=shadow_chat,
+                                assistant_msg=shadow_msg,
+                                model=impl_model,
+                                effort=impl_effort,
+                                access_mode=access_mode,
+                                impl_prompt=agent_prompt,
+                                attachments=attachments if idx == 1 else [],
+                                skill_blocks=skill_blocks,
+                                enabled_tools=enabled_tools,
+                                max_loops=int(cfg.get("max_tool_loops") or 15),
+                                codex_account_id=codex_account_id,
+                                run_id=run_id,
+                                run_state=run_state,
+                                cancel_event=cancel_event,
+                                checkpoint=_w_checkpoint,
+                                status_event=_w_status,
+                                save_chat_fn=lambda _c, **_kw: None,
+                                user_segments=(user_segments or None) if idx == 1 else None,
+                                on_before_mutating_tool=ensure_turn_baseline,
+                                auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                                auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+                            )
+                            for ev_chunk in gen:
+                                ev_name, ev_data = _parse_sse_chunk(ev_chunk)
+                                if ev_name == "token":
+                                    txt = str(ev_data.get("text") or "")
+                                    if txt:
+                                        with wave_lock:
+                                            _emit_orch_text_for_step(txt, sid)
+                                        ev_q.put(_sse("token", {"text": txt, "step_id": sid}))
+                                elif ev_name in ("tool_start", "tool_result", "approval_required"):
+                                    tc = ev_data.get("tool_call") if ev_name == "approval_required" else ev_data
+                                    if isinstance(tc, dict) and tc.get("id"):
+                                        with wave_lock:
+                                            if tc["id"] not in seen_tcs:
+                                                seen_tcs[tc["id"]] = tc
+                                                assistant_msg["tool_calls"].append(tc)
+                                                segs = assistant_msg.setdefault("segments", [])
+                                                segs.append({"type": "tool", "id": tc["id"], "step_id": sid})
+                                            else:
+                                                seen_tcs[tc["id"]].update(tc)
+                                            checkpoint(force=True)
+                                    ev_data["step_id"] = sid
+                                    ev_q.put(_sse(ev_name, ev_data))
+                                elif ev_name == "status":
+                                    ev_q.put(ev_chunk)
+                            st_status = "stopped" if cancel_event.is_set() else "done"
+                        except Exception as w_exc:
+                            st_status = "stopped" if cancel_event.is_set() else "warn"
+                            err_txt = f"\n\n> **Agent {idx} error:** `{str(w_exc)[:240]}`\n"
+                            with wave_lock:
+                                _emit_orch_text_for_step(err_txt, sid)
+                            ev_q.put(_sse("token", {"text": err_txt, "step_id": sid}))
+                        finally:
+                            with wave_lock:
+                                st_obj["status"] = st_status
+                                st_obj["elapsed_ms"] = max(0, int((time.time() - float(st_obj.get("started_at") or time.time())) * 1000))
+                                checkpoint(force=True)
+                            ev_q.put(_step_sse(st_obj))
+                            ev_q.put(None)
+
+                    threads: List[threading.Thread] = []
+                    for idx, (task_info, st_obj) in enumerate(zip(wave_tasks, agent_steps), 1):
+                        t = threading.Thread(target=_worker, args=(idx, task_info, st_obj), daemon=True)
+                        threads.append(t)
+                        t.start()
+
+                    finished = 0
+                    total_w = len(threads)
+                    while finished < total_w:
+                        item = ev_q.get()
+                        if item is None:
+                            finished += 1
+                        else:
+                            yield item
+                    for t in threads:
+                        t.join(timeout=1.0)
+
+                if proceed_to_impl and not cancel_event.is_set():
+                    parsed_tasks = _parse_orch_agent_tasks(scout_brief, impl_count) if (impl_count > 1 and not orchestrate_skip_scout) else []
+                    if len(parsed_tasks) >= 2:
+                        yield from _run_parallel_impl_wave(parsed_tasks, "implement", "2")
                     else:
-                        comment_block = (
-                            f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
-                            if plan_comment
-                            else ""
+                        impl_header = (
+                            f"### 2. Implementation (`{impl_model}`)\n\n"
+                            if orchestrate_skip_scout
+                            else f"\n\n---\n\n### 2. Implementation (`{impl_model}`)\n\n"
                         )
-                        impl_prompt = (
-                            "You are the Implementer in a Scout -> Implementer orchestration pipeline.\n"
-                            "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
-                            "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
-                            f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
-                            f"{comment_block}\n\n"
-                            f"## User Task\n{user_text}"
+                        st_impl = _begin_orch_step("implement", "2. Implement", impl_model, impl_effort)
+                        yield _step_sse(st_impl)
+                        _emit_orch_text_for_step(impl_header, st_impl["id"])
+                        yield _sse("token", {"text": impl_header})
+                        yield status_event(f"Orchestrate 2/2: Implementing with {impl_model}…")
+
+                        if orchestrate_skip_scout:
+                            impl_prompt = (
+                                "You are the Implementer in an orchestration pipeline.\n"
+                                "Apply the requested fixes cleanly, verify affected files before editing, and keep changes minimal.\n\n"
+                                f"## Request\n{user_text}"
+                            )
+                        else:
+                            comment_block = (
+                                f"\n\n## User Changes / Feedback on Plan\n{plan_comment}\n"
+                                if plan_comment
+                                else ""
+                            )
+                            impl_prompt = (
+                                "You are the Implementer in a Scout -> Implementer orchestration pipeline.\n"
+                                "Use the Scout Brief below to make targeted edits efficiently. Verify details in files before editing.\n"
+                                "If User Changes / Feedback on Plan are provided, follow them strictly.\n\n"
+                                f"## Scout Brief\n{scout_brief or '(no brief produced)'}"
+                                f"{comment_block}\n\n"
+                                f"## User Task\n{user_text}"
+                            )
+                        yield from _run_step_tagged(
+                            st_impl["id"],
+                            _run_orch_impl_step(
+                                proj=proj,
+                                chat=chat,
+                                assistant_msg=assistant_msg,
+                                model=impl_model,
+                                effort=impl_effort,
+                                access_mode=access_mode,
+                                impl_prompt=impl_prompt,
+                                attachments=attachments,
+                                skill_blocks=skill_blocks,
+                                enabled_tools=enabled_tools,
+                                max_loops=int(cfg.get("max_tool_loops") or 15),
+                                codex_account_id=codex_account_id,
+                                run_id=run_id,
+                                run_state=run_state,
+                                cancel_event=cancel_event,
+                                checkpoint=checkpoint,
+                                status_event=status_event,
+                                save_chat_fn=_save_chat,
+                                user_segments=user_segments or None,
+                                on_before_mutating_tool=ensure_turn_baseline,
+                                auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                                auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+                            ),
                         )
-                    yield from _run_step_tagged(
-                        st_impl["id"],
-                        _run_orch_impl_step(
-                            proj=proj,
-                            chat=chat,
-                            assistant_msg=assistant_msg,
-                            model=impl_model,
-                            effort=impl_effort,
-                            access_mode=access_mode,
-                            impl_prompt=impl_prompt,
-                            attachments=attachments,
-                            skill_blocks=skill_blocks,
-                            enabled_tools=enabled_tools,
-                            max_loops=int(cfg.get("max_tool_loops") or 15),
-                            codex_account_id=codex_account_id,
-                            run_id=run_id,
-                            run_state=run_state,
-                            cancel_event=cancel_event,
-                            checkpoint=checkpoint,
-                            status_event=status_event,
-                            save_chat_fn=_save_chat,
-                            user_segments=user_segments or None,
-                            on_before_mutating_tool=ensure_turn_baseline,
-                            auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
-                            auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
-                        ),
-                    )
-                    yield _end_orch_step(st_impl, "stopped" if cancel_event.is_set() else "done")
+                        yield _end_orch_step(st_impl, "stopped" if cancel_event.is_set() else "done")
 
                 if proceed_to_impl and not cancel_event.is_set() and do_auto_review:
                     fix_round = 0
@@ -8882,47 +9118,51 @@ def api_chat_stream():
                             break
 
                         fix_round += 1
-                        fix_label = f"Fix {fix_round}"
-                        fix_header = f"\n\n---\n\n### Auto-Fix {fix_round} (`{impl_model}`)\n\n"
-                        st_fix = _begin_orch_step("fix", fix_label, impl_model, impl_effort)
-                        yield _step_sse(st_fix)
-                        _emit_orch_text_for_step(fix_header, st_fix["id"])
-                        yield _sse("token", {"text": fix_header})
-                        yield status_event(f"Orchestrate: Auto-fix {fix_round}/{max_fixes} ({impl_model})…")
+                        fix_tasks = _parse_orch_agent_tasks(last_review_text, impl_count) if impl_count > 1 else []
+                        if len(fix_tasks) >= 2:
+                            yield from _run_parallel_impl_wave(fix_tasks, "fix", f"Fix {fix_round}")
+                        else:
+                            fix_label = f"Fix {fix_round}"
+                            fix_header = f"\n\n---\n\n### Auto-Fix {fix_round} (`{impl_model}`)\n\n"
+                            st_fix = _begin_orch_step("fix", fix_label, impl_model, impl_effort)
+                            yield _step_sse(st_fix)
+                            _emit_orch_text_for_step(fix_header, st_fix["id"])
+                            yield _sse("token", {"text": fix_header})
+                            yield status_event(f"Orchestrate: Auto-fix {fix_round}/{max_fixes} ({impl_model})…")
 
-                        fix_prompt = (
-                            "You are fixing issues found by the code reviewer in the previous step.\n"
-                            "Address ONLY the valid bugs/regressions listed below. Make minimal targeted edits.\n\n"
-                            f"## Original Task\n{user_text}\n\n"
-                            f"## Review Findings\n{last_review_text}"
-                        )
-                        yield from _run_step_tagged(
-                            st_fix["id"],
-                            _run_orch_impl_step(
-                                proj=proj,
-                                chat=chat,
-                                assistant_msg=assistant_msg,
-                                model=impl_model,
-                                effort=impl_effort,
-                                access_mode=access_mode,
-                                impl_prompt=fix_prompt,
-                                attachments=[],
-                                skill_blocks=skill_blocks,
-                                enabled_tools=enabled_tools,
-                                max_loops=int(cfg.get("max_tool_loops") or 15),
-                                codex_account_id=codex_account_id,
-                                run_id=run_id,
-                                run_state=run_state,
-                                cancel_event=cancel_event,
-                                checkpoint=checkpoint,
-                                status_event=status_event,
-                                save_chat_fn=_save_chat,
-                                on_before_mutating_tool=ensure_turn_baseline,
-                                auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
-                                auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
-                            ),
-                        )
-                        yield _end_orch_step(st_fix, "stopped" if cancel_event.is_set() else "done")
+                            fix_prompt = (
+                                "You are fixing issues found by the code reviewer in the previous step.\n"
+                                "Address ONLY the valid bugs/regressions listed below. Make minimal targeted edits.\n\n"
+                                f"## Original Task\n{user_text}\n\n"
+                                f"## Review Findings\n{last_review_text}"
+                            )
+                            yield from _run_step_tagged(
+                                st_fix["id"],
+                                _run_orch_impl_step(
+                                    proj=proj,
+                                    chat=chat,
+                                    assistant_msg=assistant_msg,
+                                    model=impl_model,
+                                    effort=impl_effort,
+                                    access_mode=access_mode,
+                                    impl_prompt=fix_prompt,
+                                    attachments=[],
+                                    skill_blocks=skill_blocks,
+                                    enabled_tools=enabled_tools,
+                                    max_loops=int(cfg.get("max_tool_loops") or 15),
+                                    codex_account_id=codex_account_id,
+                                    run_id=run_id,
+                                    run_state=run_state,
+                                    cancel_event=cancel_event,
+                                    checkpoint=checkpoint,
+                                    status_event=status_event,
+                                    save_chat_fn=_save_chat,
+                                    on_before_mutating_tool=ensure_turn_baseline,
+                                    auto_continue_truncated=bool(cfg.get("pi_auto_continue_truncated")),
+                                    auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
+                                ),
+                            )
+                            yield _end_orch_step(st_fix, "stopped" if cancel_event.is_set() else "done")
 
                 if last_review_needs_fixes and last_review_text:
                     assistant_msg["review_needs_fixes"] = True
