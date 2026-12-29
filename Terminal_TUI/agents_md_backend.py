@@ -1,7 +1,7 @@
 """Unified global AGENTS.md manager & multi-agent sync backend for Terminal TUI.
 
 Stores a single master instruction file at:
-    Project_data/_shared/AGENTS.md
+    md/AGENTS.md
 
 Automatically syncs that master file to:
   - Every Codex account home (configured accounts + discovered ~/.codex* dirs)
@@ -26,8 +26,7 @@ from typing import Any, Dict, List, Optional
 from flask import Blueprint, jsonify, request
 
 BASE_DIR = Path(__file__).resolve().parent
-PROJECT_DATA_DIR = BASE_DIR / "Project_data"
-MASTER_DIR = PROJECT_DATA_DIR / "_shared"
+MASTER_DIR = BASE_DIR / "md"
 MASTER_PATH = MASTER_DIR / "AGENTS.md"
 
 agents_md_bp = Blueprint("tui_agents_md", __name__)
