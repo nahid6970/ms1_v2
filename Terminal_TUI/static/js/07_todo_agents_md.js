@@ -747,7 +747,8 @@
             const hasNotes = !!(_todoState.notes || '').trim();
             if (pending > 0) {
                 badge.textContent = pending > 99 ? '99' : String(pending);
-                badge.style.backgroundColor = 'var(--green-active)';
+                badge.style.backgroundColor = '#fbbf24';
+                badge.style.color = '#422006';
                 badge.style.display = 'inline-block';
                 badge.style.minWidth = '14px';
                 badge.style.height = '14px';
