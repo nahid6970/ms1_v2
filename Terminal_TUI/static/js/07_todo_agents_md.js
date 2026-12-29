@@ -128,6 +128,26 @@
         let _todoSelectedItemIds = [];
         let _todoSelectedProject = '';
         let _todoTrashExpanded = true;
+        let _todoSearchQuery = '';
+
+        function onTodoSearchInput(val) {
+            _todoSearchQuery = String(val || '').trim().toLowerCase();
+            const clearBtn = document.getElementById('todo-search-clear-btn');
+            if (clearBtn) clearBtn.style.display = _todoSearchQuery ? 'inline-flex' : 'none';
+            renderTodoItems();
+        }
+
+        function clearTodoSearch() {
+            _todoSearchQuery = '';
+            const input = document.getElementById('todo-search-input');
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+            const clearBtn = document.getElementById('todo-search-clear-btn');
+            if (clearBtn) clearBtn.style.display = 'none';
+            renderTodoItems();
+        }
 
         const _TODO_SECTION_COLORS = {
             improvements: { text: '#38bdf8', bg: 'rgba(56,189,248,0.14)', border: 'rgba(56,189,248,0.35)' },
@@ -278,10 +298,36 @@
             }
         }
 
+        function closeTodoSectionDropdown() {
+            const menu = document.getElementById('todo-section-dd-menu');
+            const btn = document.getElementById('todo-section-dd-btn');
+            if (menu) menu.hidden = true;
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+
+        function toggleTodoSectionDropdown(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('todo-section-dd-menu');
+            const btn = document.getElementById('todo-section-dd-btn');
+            if (!menu || !btn) return;
+            const opening = menu.hidden;
+            if (opening) {
+                const sections = [...new Set((_todoState.items || []).map(it => (it.section || '').trim()).filter(Boolean))];
+                renderTodoSectionChips(sections);
+            }
+            menu.hidden = !opening;
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        }
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest?.('#todo-section-chips')) closeTodoSectionDropdown();
+        });
+
         function renderTodoSectionChips(sectionsFromItems) {
-            const chipsEl = document.getElementById('todo-section-chips');
+            const menuEl = document.getElementById('todo-section-dd-menu');
+            const labelEl = document.getElementById('todo-section-dd-label');
             const hiddenInput = document.getElementById('todo-new-section');
-            if (!chipsEl) return;
+            if (!menuEl) return;
 
             const allSections = [...new Set([...(sectionsFromItems || []), ..._todoCustomSections].filter(Boolean))];
             if (_todoSelectedSection && !allSections.includes(_todoSelectedSection)) {
@@ -289,17 +335,22 @@
             }
             if (hiddenInput) hiddenInput.value = _todoSelectedSection;
 
-            const makeChip = (label, value, isSelected) => {
-                const bg = isSelected ? 'rgba(59,130,246,0.22)' : 'var(--bg-main)';
-                const border = isSelected ? 'rgba(59,130,246,0.6)' : 'var(--border-color)';
-                const color = isSelected ? '#93c5fd' : 'var(--text-secondary)';
+            if (labelEl) {
+                const activeName = _todoSelectedSection || 'General';
+                const clr = _getTodoSectionColor(activeName);
+                labelEl.innerHTML = `<span class="todo-section-dd-dot" style="background:${clr.text};"></span><span>${_todoEscHtml(activeName)}</span>`;
+            }
+
+            const makeOpt = (label, value, isSelected) => {
+                const clr = _getTodoSectionColor(label);
                 const escapedVal = _todoEscHtml(value).replace(/'/g, '&#39;');
-                return `<button type="button" onclick="selectTodoSection('${escapedVal}')" title="${isSelected ? 'Selected section' : 'Add new todos to ' + _todoEscHtml(label)}" style="flex-shrink:0; padding:3px 9px; border-radius:999px; border:1px solid ${border}; background:${bg}; color:${color}; font-size:0.69rem; font-weight:${isSelected ? '600' : '500'}; cursor:pointer; white-space:nowrap; transition:all 0.15s;">${_todoEscHtml(label)}</button>`;
+                const cls = isSelected ? 'todo-section-dd-opt is-active' : 'todo-section-dd-opt';
+                return `<button type="button" class="${cls}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" onclick="selectTodoSection('${escapedVal}')"><span class="todo-section-dd-dot" style="background:${clr.text};"></span><span>${_todoEscHtml(label)}</span></button>`;
             };
 
-            chipsEl.innerHTML =
-                makeChip('General', '', _todoSelectedSection === '') +
-                allSections.map(s => makeChip(s, s, _todoSelectedSection === s)).join('');
+            menuEl.innerHTML =
+                makeOpt('General', '', _todoSelectedSection === '') +
+                allSections.map(s => makeOpt(s, s, _todoSelectedSection === s)).join('');
         }
 
         function selectTodoSection(section) {
@@ -308,6 +359,7 @@
             if (hiddenInput) hiddenInput.value = _todoSelectedSection;
             const sections = [...new Set((_todoState.items || []).map(it => (it.section || '').trim()).filter(Boolean))];
             renderTodoSectionChips(sections);
+            closeTodoSectionDropdown();
             document.getElementById('todo-new-input')?.focus();
         }
 
@@ -396,10 +448,19 @@
             }
 
             const grouped = new Map();
+            const q = _todoSearchQuery;
             for (const it of items) {
                 const sec = (it.section || '').trim() || 'Tasks';
+                if (q) {
+                    const hay = `${it.text || ''} ${sec} ${it.id || ''}`.toLowerCase();
+                    if (!hay.includes(q)) continue;
+                }
                 if (!grouped.has(sec)) grouped.set(sec, []);
                 grouped.get(sec).push(it);
+            }
+            if (q && grouped.size === 0 && !deletedItems.length) {
+                container.innerHTML = `<div style="color:var(--text-secondary);font-size:0.76rem;text-align:center;padding:24px 12px;">No checklist items matching "${_todoEscHtml(q)}".</div>`;
+                return;
             }
 
             const selectedSet = new Set(_todoSelectedItemIds);
