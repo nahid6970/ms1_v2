@@ -9162,6 +9162,31 @@
             if (sourceId) openChatThread(sourceId);
         });
         $('tchat-copy-chat-btn')?.addEventListener('click', copyConversation);
+        $('tchat-git-suggest-commit-btn')?.addEventListener('click', async () => {
+            const topBtn = $('tchat-git-suggest-commit-btn');
+            if (!topBtn || topBtn.disabled) return;
+            ensureGitSuggestAndCommitBtn();
+            let comboBtn = $('git-modal-ai-suggest-commit-btn');
+            if (!comboBtn && typeof openGitCommitModal === 'function') {
+                openGitCommitModal();
+                await new Promise((r) => setTimeout(r, 120));
+                ensureGitSuggestAndCommitBtn();
+                comboBtn = $('git-modal-ai-suggest-commit-btn');
+            }
+            if (comboBtn) {
+                topBtn.disabled = true;
+                topBtn.classList.add('busy');
+                try {
+                    await triggerGitSuggestAndCommit();
+                } finally {
+                    topBtn.disabled = false;
+                    topBtn.classList.remove('busy');
+                }
+            } else {
+                topBtn.classList.add('busy');
+                setTimeout(() => topBtn.classList.remove('busy'), 400);
+            }
+        });
         $('tchat-summ-btn')?.addEventListener('click', summarizeActiveChat);
         $('tchat-refresh-models-btn')?.addEventListener('click', () => loadModels(true));
         $('tchat-tools-btn')?.addEventListener('click', openToolsModal);

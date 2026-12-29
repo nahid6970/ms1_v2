@@ -269,6 +269,7 @@
                     input.value = prompt;
                 }
                 input.dispatchEvent(new Event('input', { bubbles: true }));
+                clearSelectedTodoTask();
                 closeScratchpad();
             } else if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(prompt).catch(() => {});
