@@ -2346,6 +2346,223 @@
             box-shadow: inset 2px 0 #38bdf8;
         }
 
+        /* Overhauled Git Hub Modal */
+        #git-modal .git-hub-content {
+            width: 820px;
+            max-width: 96vw;
+            max-height: 88dvh;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .git-hub-header {
+            padding: 16px 20px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+
+        .git-hub-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 20px;
+            background: var(--bg-sidebar);
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+
+        .git-hub-tool-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-main);
+            color: var(--text-primary);
+            font-size: 0.76rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+        }
+
+        .git-hub-tool-btn:hover {
+            transform: translateY(-1px);
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(148, 163, 184, 0.45);
+        }
+
+        .git-hub-tool-btn:active {
+            transform: translateY(0);
+        }
+
+        .git-hub-tool-btn--commit {
+            background: rgba(56, 189, 248, 0.12);
+            border-color: rgba(56, 189, 248, 0.4);
+            color: #7dd3fc;
+        }
+        .git-hub-tool-btn--commit:hover {
+            background: rgba(56, 189, 248, 0.22);
+            border-color: rgba(56, 189, 248, 0.65);
+        }
+
+        .git-hub-tool-btn--branches {
+            color: #6ee7b7;
+            border-color: rgba(52, 211, 153, 0.32);
+            background: rgba(52, 211, 153, 0.08);
+        }
+        .git-hub-tool-btn--branches:hover {
+            background: rgba(52, 211, 153, 0.16);
+            border-color: rgba(52, 211, 153, 0.55);
+        }
+
+        .git-hub-tool-btn--graph {
+            color: #38bdf8;
+            border-color: rgba(56, 189, 248, 0.28);
+            background: rgba(56, 189, 248, 0.06);
+        }
+        .git-hub-tool-btn--graph:hover {
+            background: rgba(56, 189, 248, 0.14);
+            border-color: rgba(56, 189, 248, 0.5);
+        }
+
+        .git-hub-tool-btn--stash {
+            color: #fdba74;
+            border-color: rgba(251, 146, 60, 0.3);
+            background: rgba(251, 146, 60, 0.07);
+        }
+        .git-hub-tool-btn--stash:hover {
+            background: rgba(251, 146, 60, 0.16);
+            border-color: rgba(251, 146, 60, 0.55);
+        }
+
+        .git-hub-tool-btn--diff {
+            color: #a5b4fc;
+            border-color: rgba(129, 140, 248, 0.3);
+            background: rgba(129, 140, 248, 0.07);
+        }
+        .git-hub-tool-btn--diff:hover {
+            background: rgba(129, 140, 248, 0.16);
+            border-color: rgba(129, 140, 248, 0.55);
+        }
+
+        .git-hub-tool-btn--docs {
+            color: #38bdf8;
+            border-color: rgba(56, 189, 248, 0.28);
+            background: rgba(56, 189, 248, 0.06);
+        }
+        .git-hub-tool-btn--docs:hover {
+            background: rgba(56, 189, 248, 0.15);
+            border-color: rgba(56, 189, 248, 0.5);
+        }
+
+        .git-hub-tool-btn--gitignore {
+            color: #c084fc;
+            border-color: rgba(168, 85, 247, 0.3);
+            background: rgba(168, 85, 247, 0.08);
+        }
+        .git-hub-tool-btn--gitignore:hover {
+            background: rgba(168, 85, 247, 0.18);
+            border-color: rgba(168, 85, 247, 0.55);
+        }
+
+        .git-hub-tool-btn--rescue {
+            color: #fbbf24;
+            border-color: rgba(251, 191, 36, 0.3);
+            background: rgba(251, 191, 36, 0.07);
+        }
+        .git-hub-tool-btn--rescue:hover {
+            background: rgba(251, 191, 36, 0.16);
+            border-color: rgba(251, 191, 36, 0.55);
+        }
+
+        .git-hub-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 18px;
+            height: 17px;
+            padding: 0 5px;
+            border-radius: 999px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            line-height: 1;
+            background: rgba(56, 189, 248, 0.2);
+            color: #e0f2fe;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+        }
+
+        .git-hub-badge--warn {
+            background: rgba(251, 146, 60, 0.2);
+            color: #ffedd5;
+            border-color: rgba(251, 146, 60, 0.38);
+        }
+
+        .git-hub-commits-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 20px 10px;
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+
+        .git-hub-commits-wrap {
+            flex: 1;
+            min-height: 260px;
+            display: flex;
+            flex-direction: column;
+            padding: 0 20px 16px;
+            overflow: hidden;
+        }
+
+        .git-sub-modal {
+            z-index: 620;
+        }
+
+        .git-sub-modal .modal-content {
+            width: 660px;
+            max-width: 96vw;
+            max-height: 88dvh;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .git-sub-modal-header {
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+
+        .git-sub-modal-body {
+            padding: 18px 20px 20px;
+            overflow-y: auto;
+            flex: 1;
+            min-height: 0;
+        }
+
+        @media (max-width: 640px) {
+            .git-hub-toolbar { padding: 10px 14px; gap: 6px; }
+            .git-hub-tool-btn { padding: 6px 10px; font-size: 0.72rem; }
+            .git-hub-header, .git-hub-commits-bar { padding-left: 14px; padding-right: 14px; }
+            .git-hub-commits-wrap { padding: 0 14px 12px; }
+        }
+
         .git-restore-snapshot-btn {
             display: inline-flex;
             align-items: center;
@@ -6730,259 +6947,320 @@ npm run build:app</pre>
         </div>
     </div>
 
-    <!-- Git Commit & Push Modal -->
+    <!-- Git Hub Modal (Commits list + quick tool windows) -->
     <div class="modal-overlay" id="git-modal">
-        <div class="modal-content" style="width: 600px; max-width: 96%; padding: 24px;">
-            <div class="modal-header" style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
-                <div>
-                    <h2 style="font-size: 1.1rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
+        <div class="modal-content git-hub-content">
+            <!-- Header -->
+            <div class="git-hub-header">
+                <div style="min-width:0;">
+                    <h2 style="font-size: 1.08rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <span style="color:#38bdf8;">⎇</span>
                         <span id="git-modal-branch">main</span>
-                        <button id="gitignore-ai-suggest-btn" onclick="suggestGitIgnore()" title="Scan workspace paths and suggest a .gitignore file" style="display:inline-flex; align-items:center; gap:5px; padding:4px 8px; background:rgba(168,85,247,0.1); border:1px solid rgba(168,85,247,0.35); border-radius:6px; color:#c084fc; font-size:0.68rem; font-weight:600; font-family:inherit; cursor:pointer; transition:all 0.2s; white-space:nowrap;" onmouseenter="this.style.background='rgba(168,85,247,0.2)'" onmouseleave="this.style.background='rgba(168,85,247,0.1)'">
-                            <span id="gitignore-ai-suggest-icon">✨</span> .gitignore
+                        <span id="git-modal-subtitle" style="font-size: 0.72rem; font-weight: 500; color: var(--text-secondary); padding: 2px 8px; border-radius: 999px; background: var(--bg-main); border: 1px solid var(--border-color);">Loading changes...</span>
+                    </h2>
+                </div>
+                <button onclick="closeGitModal()" title="Close" style="background:none; border:none; font-size:1.4rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding: 2px 6px; border-radius: 4px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+            </div>
+
+            <!-- Top Action Strip (clicking each opens its relevant window) -->
+            <div class="git-hub-toolbar" role="toolbar" aria-label="Git windows">
+                <button type="button" id="git-hub-commit-btn" class="git-hub-tool-btn git-hub-tool-btn--commit" onclick="openGitSubModal('commit')" title="Open Commit & Changed Files window">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+                    <span>Commit</span>
+                    <span id="git-commit-tile-badge" class="git-hub-badge" style="display:none;">0</span>
+                </button>
+                <button type="button" id="git-hub-branches-btn" class="git-hub-tool-btn git-hub-tool-btn--branches" onclick="openGitSubModal('branches')" title="Open Branches window">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+                    <span>Branches</span>
+                </button>
+                <button type="button" id="git-hub-graph-btn" class="git-hub-tool-btn git-hub-tool-btn--graph" onclick="openGitSubModal('graph')" title="Open Commit Graph window">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="19" r="3"/><line x1="12" y1="8" x2="12" y2="12"/><path d="M12 12l-6 4M12 12l6 4"/></svg>
+                    <span>Graph</span>
+                </button>
+                <button type="button" id="git-hub-stash-btn" class="git-hub-tool-btn git-hub-tool-btn--stash" onclick="openGitSubModal('stash')" title="Open Stash window">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-4 0v2"/><line x1="12" y1="12" x2="12" y2="16"/><line x1="10" y1="14" x2="14" y2="14"/></svg>
+                    <span>Stash</span>
+                    <span id="stash-count-badge" class="git-hub-badge git-hub-badge--warn" style="display:none;"></span>
+                </button>
+                <button type="button" id="git-hub-diff-btn" class="git-hub-tool-btn git-hub-tool-btn--diff" onclick="openGitDiffModal('HEAD', '')" title="Open Diff window (working changes vs HEAD)">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+                    <span>Diff</span>
+                </button>
+                <div id="git-docs-ai-wrap" style="position:relative; display:inline-flex;">
+                    <button id="git-docs-ai-suggest-btn" type="button" class="git-hub-tool-btn git-hub-tool-btn--docs" onclick="toggleGitDocsMenu(event)" title="AI update project .md documentation">
+                        <span id="git-docs-ai-suggest-icon">✨</span><span>Docs</span>
+                    </button>
+                    <div id="git-docs-ai-menu" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; width:270px; background:#0b1120; border:1px solid rgba(56,189,248,0.38); border-radius:8px; box-shadow:0 12px 32px rgba(0,0,0,0.78); padding:6px; z-index:1350; flex-direction:column; gap:3px;">
+                        <button type="button" onclick="runGitDocsSuggest('uncommitted')" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:var(--text-primary);">📝 Uncommitted changes</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Update .md docs from current git diff</span>
                         </button>
-                        <div id="git-docs-ai-wrap" style="position:relative; display:inline-flex;">
-                            <button id="git-docs-ai-suggest-btn" type="button" onclick="toggleGitDocsMenu(event)" title="AI update project .md documentation" style="display:inline-flex; align-items:center; gap:5px; padding:4px 8px; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.35); border-radius:6px; color:#38bdf8; font-size:0.68rem; font-weight:600; font-family:inherit; cursor:pointer; transition:all 0.2s; white-space:nowrap;" onmouseenter="this.style.background='rgba(56,189,248,0.2)'" onmouseleave="this.style.background='rgba(56,189,248,0.1)'">
-                                <span id="git-docs-ai-suggest-icon">✨</span> Docs
+                        <button type="button" onclick="runGitDocsSuggest('last_commit')" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:#7dd3fc;">⏪ Last commit (HEAD)</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Update .md docs from the last committed diff</span>
+                        </button>
+                        <button type="button" onclick="showGitDocsCustomInput()" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
+                            <span style="font-size:0.75rem; font-weight:600; color:#c084fc;">✏️ Custom prompt…</span>
+                            <span style="font-size:0.65rem; color:var(--text-muted);">Describe what to update in .md files</span>
+                        </button>
+                        <div id="git-docs-custom-wrap" style="display:none; padding:6px 4px 2px; border-top:1px solid rgba(255,255,255,0.08); margin-top:2px; flex-direction:column; gap:6px;">
+                            <textarea id="git-docs-custom-prompt" rows="3" placeholder="e.g. Document the new proxy endpoint in ARCHITECTURE.md…" style="width:100%; box-sizing:border-box; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:6px 8px; font-size:0.74rem; font-family:inherit; resize:vertical; outline:none;" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();runGitDocsSuggest('custom');}"></textarea>
+                            <button type="button" onclick="runGitDocsSuggest('custom')" style="width:100%; padding:6px 0; border:1px solid rgba(56,189,248,0.45); border-radius:6px; background:rgba(56,189,248,0.16); color:#7dd3fc; font-size:0.73rem; font-weight:600; cursor:pointer;">✨ Generate Doc Updates</button>
+                        </div>
+                    </div>
+                </div>
+                <button id="gitignore-ai-suggest-btn" type="button" class="git-hub-tool-btn git-hub-tool-btn--gitignore" onclick="suggestGitIgnore()" title="Scan workspace paths and suggest a .gitignore file">
+                    <span id="gitignore-ai-suggest-icon">✨</span><span>.gitignore</span>
+                </button>
+                <button id="git-rescue-toggle" type="button" class="git-hub-tool-btn git-hub-tool-btn--rescue" onclick="openGitSubModal('rescue')" title="Inspect and repair Git metadata problems">
+                    <span>⚒</span><span>Rescue</span>
+                </button>
+            </div>
+
+            <!-- Commit List Toolbar -->
+            <div class="git-hub-commits-bar">
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-primary); letter-spacing: 0.01em;">Commits</span>
+                    <span id="git-commits-count-badge" class="git-hub-badge" style="display:none; background:rgba(167,139,250,0.15); border-color:rgba(167,139,250,0.32); color:#ddd6fe;">0</span>
+                </div>
+                <input type="text" id="git-commit-filter-input" oninput="filterGitPastCommits()" placeholder="Filter commits by message or hash…" autocomplete="off"
+                    style="flex:1; min-width:160px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:7px; color:var(--text-primary); padding:6px 10px; font-size:0.78rem; font-family:inherit; outline:none; transition:border-color 0.15s;"
+                    onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'">
+                <select id="graph-limit-select" onchange="onGraphLimitChange()" title="Commits / Graph limit" style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 7px; color: var(--text-primary); font-size: 0.78rem; padding: 5px 9px; cursor: pointer; outline: none; height: 31px;">
+                    <option value="25">25</option>
+                    <option value="50" selected>50</option>
+                    <option value="75">75</option>
+                    <option value="100">100</option>
+                    <option value="150">150</option>
+                    <option value="300">300</option>
+                    <option value="500">500</option>
+                    <option value="1000">1000</option>
+                </select>
+                <button onclick="refreshPastCommits();" id="past-commits-refresh-btn" style="background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.3); color: #c4b5fd; cursor: pointer; font-size: 0.74rem; padding: 6px 10px; border-radius: 7px; transition: all 0.2s; font-weight: 600; height: 31px; display:inline-flex; align-items:center; gap:4px;" onmouseenter="this.style.backgroundColor='rgba(167,139,250,0.22)'" onmouseleave="this.style.backgroundColor='rgba(167,139,250,0.12)'" title="Refresh commits">↻ Refresh</button>
+            </div>
+
+            <!-- Main Commit List -->
+            <div class="git-hub-commits-wrap">
+                <div id="git-past-commits" style="display:block; flex:1; min-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:8px; background-color:var(--bg-main);">
+                    <div style="padding: 14px 16px; color: var(--text-secondary); font-size: 0.82rem;">Loading commits...</div>
+                </div>
+                <div id="git-hub-status-msg" role="status" aria-live="polite" style="font-size:0.76rem; color:var(--text-secondary); min-height:18px; margin-top:8px; line-height:1.4; text-align:center; overflow-wrap:anywhere;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Git Sub-Window: Commit & Changed Files -->
+    <div class="modal-overlay git-sub-modal" id="git-commit-window-modal" onclick="if(event.target===this)closeGitSubModal('commit')">
+        <div class="modal-content" style="width:640px;">
+            <div class="git-sub-modal-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:600; color:var(--text-primary);">Commit Changes</h3>
+                    <span id="git-commit-window-subtitle" style="font-size:0.72rem; color:var(--text-secondary);"></span>
+                </div>
+                <button type="button" onclick="closeGitSubModal('commit')" style="background:none; border:none; font-size:1.35rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+            </div>
+            <div class="git-sub-modal-body">
+                <!-- Case-rename warning banner -->
+                <div id="git-case-rename-banner" style="display:none; margin-bottom: 12px; padding: 12px 14px; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.3); border-radius: 8px;">
+                    <div style="display: flex; align-items: flex-start; gap: 10px;">
+                        <div style="flex-shrink: 0; font-size: 1.1rem; line-height: 1;">⚠️</div>
+                        <div style="flex: 1; min-width: 0;">
+                            <div style="font-size: 0.82rem; font-weight: 600; color: #fbbf24; margin-bottom: 4px;">Case-only renames detected</div>
+                            <div id="git-case-rename-details" style="font-size: 0.76rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px;">Git is currently ignoring these changes.</div>
+                            <button onclick="fixGitCaseRenames()" id="git-case-rename-fix-btn" style="padding: 5px 12px; background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.4); color: #fbbf24; cursor: pointer; font-size: 0.78rem; border-radius: 6px; transition: all 0.2s; font-weight: 500; display: flex; align-items: center; gap: 5px;" onmouseenter="this.style.backgroundColor='rgba(251,191,36,0.25)'; this.style.borderColor='rgba(251,191,36,0.6)'" onmouseleave="this.style.backgroundColor='rgba(251,191,36,0.15)'; this.style.borderColor='rgba(251,191,36,0.4)'">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                                Fix Now
                             </button>
-                            <div id="git-docs-ai-menu" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; width:270px; background:#0b1120; border:1px solid rgba(56,189,248,0.38); border-radius:8px; box-shadow:0 12px 32px rgba(0,0,0,0.78); padding:6px; z-index:1350; flex-direction:column; gap:3px;">
-                                <button type="button" onclick="runGitDocsSuggest('uncommitted')" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
-                                    <span style="font-size:0.75rem; font-weight:600; color:var(--text-primary);">📝 Uncommitted changes</span>
-                                    <span style="font-size:0.65rem; color:var(--text-muted);">Update .md docs from current git diff</span>
-                                </button>
-                                <button type="button" onclick="runGitDocsSuggest('last_commit')" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
-                                    <span style="font-size:0.75rem; font-weight:600; color:#7dd3fc;">⏪ Last commit (HEAD)</span>
-                                    <span style="font-size:0.65rem; color:var(--text-muted);">Update .md docs from the last committed diff</span>
-                                </button>
-                                <button type="button" onclick="showGitDocsCustomInput()" style="width:100%; text-align:left; background:none; border:none; border-radius:6px; padding:7px 9px; cursor:pointer; display:flex; flex-direction:column; gap:2px; transition:background 0.12s;" onmouseenter="this.style.background='rgba(56,189,248,0.12)'" onmouseleave="this.style.background='none'">
-                                    <span style="font-size:0.75rem; font-weight:600; color:#c084fc;">✏️ Custom prompt…</span>
-                                    <span style="font-size:0.65rem; color:var(--text-muted);">Describe what to update in .md files</span>
-                                </button>
-                                <div id="git-docs-custom-wrap" style="display:none; padding:6px 4px 2px; border-top:1px solid rgba(255,255,255,0.08); margin-top:2px; flex-direction:column; gap:6px;">
-                                    <textarea id="git-docs-custom-prompt" rows="3" placeholder="e.g. Document the new proxy endpoint in ARCHITECTURE.md…" style="width:100%; box-sizing:border-box; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:6px 8px; font-size:0.74rem; font-family:inherit; resize:vertical; outline:none;" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();runGitDocsSuggest('custom');}"></textarea>
-                                    <button type="button" onclick="runGitDocsSuggest('custom')" style="width:100%; padding:6px 0; border:1px solid rgba(56,189,248,0.45); border-radius:6px; background:rgba(56,189,248,0.16); color:#7dd3fc; font-size:0.73rem; font-weight:600; cursor:pointer;">✨ Generate Doc Updates</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Changed files list -->
+                <div id="git-changed-files" style="max-height: 210px; overflow-y: auto; margin-bottom: 16px; border: 1px solid var(--border-color); border-radius: 8px; background-color: var(--bg-main);">
+                    <div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading...</div>
+                </div>
+
+                <!-- Commit message -->
+                <div style="margin-bottom: 12px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 6px; gap:6px;">
+                        <label style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); flex-shrink:0;">Commit Message</label>
+                        <div style="display:flex; align-items:center; gap:5px; margin-left:auto;">
+                            <select id="git-ai-model-select" class="ai-suggest-model-select" title="AI model for Git suggestions" style="height:26px; max-width:190px;"></select>
+                            <button id="git-modal-ai-suggest-btn" onclick="suggestGitCommitMessage()" title="AI suggest commit message" style="background: rgba(168,85,247,0.1); border: 1px solid rgba(168,85,247,0.35); color: #a855f7; cursor: pointer; font-size: 1rem; padding: 0 7px; border-radius: 5px; transition: all 0.2s; display:flex; align-items:center; justify-content:center; line-height:1; height:26px; width:28px;" onmouseenter="this.style.backgroundColor='rgba(168,85,247,0.22)'; this.style.borderColor='rgba(168,85,247,0.6)'" onmouseleave="this.style.backgroundColor='rgba(168,85,247,0.1)'; this.style.borderColor='rgba(168,85,247,0.35)'">
+                                <span id="git-ai-suggest-icon">✨</span>
+                            </button>
+                        </div>
+                    </div>
+                    <textarea id="git-commit-msg" rows="3" placeholder="feat: describe your changes..." style="width: 100%; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; color: var(--text-primary); font-family: 'Fira Code', monospace; font-size: 0.85rem; resize: vertical; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"></textarea>
+                </div>
+
+                <!-- Options row -->
+                <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 14px; padding: 10px 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px; flex-wrap: wrap;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; color: var(--text-primary); user-select: none;" title="Stages all changes including moved/renamed files (git add -A)">
+                        <input type="checkbox" id="git-add-all" checked style="width:15px; height:15px; accent-color: var(--accent-color); cursor: pointer;">
+                        Stage all changes <span style="color: var(--text-secondary);">(git add -A)</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; color: var(--text-primary); user-select: none; margin-left: auto;">
+                        <input type="checkbox" id="git-do-push" checked style="width:15px; height:15px; accent-color: var(--accent-color); cursor: pointer;">
+                        Push after commit
+                    </label>
+                </div>
+
+                <!-- Action buttons -->
+                <div style="display: flex; flex-direction:column; gap: 6px;">
+                    <div style="display:flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap;">
+                        <!-- Auto-exclude popover -->
+                        <div style="position:relative; display:inline-block; margin-right:auto;">
+                            <button class="btn" id="git-exclude-btn" onclick="toggleGitExcludePopover(event)" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.3); color: #fbbf24; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(251,191,36,0.18)'; this.style.borderColor='rgba(251,191,36,0.55)'" onmouseleave="this.style.backgroundColor='rgba(251,191,36,0.08)'; this.style.borderColor='rgba(251,191,36,0.3)'" title="Auto-exclude files from commit">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                                Exclude
+                            </button>
+                            <div id="git-exclude-popover" style="display:none; position:absolute; bottom: calc(100% + 8px); left:0; width:280px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.5); z-index:200; padding:12px; flex-direction:column; gap:8px;">
+                                <div style="font-size:0.78rem; font-weight:600; color:var(--text-primary); margin-bottom:2px;">Auto-exclude patterns</div>
+                                <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:6px; line-height:1.4;">Files matching these names or extensions start unchecked. E.g. <code style="background:var(--bg-main);padding:1px 4px;border-radius:3px;">*.json</code>, <code style="background:var(--bg-main);padding:1px 4px;border-radius:3px;">yarn.lock</code></div>
+                                <div id="git-exclude-list" style="display:flex; flex-direction:column; gap:4px; max-height:160px; overflow-y:auto;"></div>
+                                <div style="display:flex; gap:6px; margin-top:4px;">
+                                    <input id="git-exclude-input" type="text" placeholder="*.json or filename.ext" autocomplete="off" spellcheck="false"
+                                        style="flex:1; min-width:0; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:5px 8px; font-size:0.78rem; font-family:'JetBrainsMono NFP','JetBrains Mono','Fira Code',monospace; outline:none;"
+                                        onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"
+                                        onkeydown="if(event.key==='Enter'){event.preventDefault();addGitExcludePattern();}">
+                                    <button onclick="addGitExcludePattern()" style="padding:5px 10px; background:var(--accent-color); border:none; border-radius:6px; color:white; font-size:0.78rem; cursor:pointer; font-weight:500; flex-shrink:0;">Add</button>
                                 </div>
                             </div>
                         </div>
-                    </h2>
-                    <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 3px;" id="git-modal-subtitle">Loading changes...</div>
-                </div>
-                <div style="display:flex;align-items:center;gap:8px;">
-                    <button id="git-rescue-toggle" onclick="toggleGitRescue()" title="Inspect and repair Git metadata problems" style="background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.35);color:#fbbf24;border-radius:6px;padding:5px 9px;cursor:pointer;font-family:inherit;font-size:0.72rem;font-weight:600;">⚒ Rescue</button>
-                    <button onclick="closeGitModal()" style="background:none; border:none; font-size:1.4rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding: 2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+                        <button class="btn" onclick="discardAllChanges()" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.3); color: #f87171; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(239,68,68,0.18)'; this.style.borderColor='rgba(239,68,68,0.55)'" onmouseleave="this.style.backgroundColor='rgba(239,68,68,0.08)'; this.style.borderColor='rgba(239,68,68,0.3)'" title="Discard all uncommitted changes (git restore .)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg> Discard</button>
+                        <button class="btn" onclick="openGitDiffModal('HEAD', '')" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3); color: #7dd3fc; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.18)'; this.style.borderColor='rgba(56,189,248,0.55)'" onmouseleave="this.style.backgroundColor='rgba(56,189,248,0.08)'; this.style.borderColor='rgba(56,189,248,0.3)'" title="View current changes vs last commit">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+                            Diff
+                        </button>
+                        <button class="btn btn-secondary" onclick="closeGitSubModal('commit')" style="padding: 7px 14px; font-size: 0.8rem; border-radius: 8px;">Cancel</button>
+                        <button class="btn btn-primary" id="git-commit-btn" onclick="runGitCommit()" style="padding: 7px 18px; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; min-width: 110px; box-sizing: border-box;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+                            Commit
+                        </button>
+                    </div>
+                    <div id="git-status-msg" role="status" aria-live="polite" style="font-size:0.78rem;color:var(--text-secondary);min-height:20px;line-height:1.45;text-align:center;overflow-wrap:anywhere;"></div>
                 </div>
             </div>
+        </div>
+    </div>
 
-            <div id="git-rescue-panel" style="display:none;margin:-4px 0 14px;padding:12px;background:var(--bg-sidebar);border:1px solid rgba(251,191,36,0.28);border-radius:8px;">
-                <div style="font-size:0.78rem;font-weight:600;color:#fbbf24;margin-bottom:4px;">Git project rescue</div>
-                <div style="font-size:0.72rem;color:var(--text-secondary);margin-bottom:9px;">Check repository health, then choose a metadata repair if needed. Working files are preserved.</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button onclick="runGitRescue('inspect')" style="padding:5px 9px;border:1px solid var(--border-color);border-radius:5px;background:var(--bg-card);color:var(--text-primary);cursor:pointer;font:inherit;font-size:0.72rem;">Check health</button>
-                    <button onclick="runGitRescue('restore-config')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.45);border-radius:5px;background:rgba(251,191,36,0.1);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Restore corrupt config</button>
-                    <button onclick="runGitRescue('rebuild-index')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Rebuild corrupt index</button>
-                    <button onclick="runGitRescue('move-locks')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Move stale locks</button>
-                    <button onclick="runGitRescue('repair-origin-refs')" style="padding:5px 9px;border:1px solid rgba(251,191,36,0.35);border-radius:5px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.72rem;">Repair origin refs</button>
+    <!-- Git Sub-Window: Branches -->
+    <div class="modal-overlay git-sub-modal" id="git-branches-window-modal" onclick="if(event.target===this)closeGitSubModal('branches')">
+        <div class="modal-content" style="width:580px;">
+            <div class="git-sub-modal-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:600; color:var(--text-primary);">Branches</h3>
                 </div>
-                <div id="git-rescue-result" style="display:none;position:relative;margin-top:9px;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <button onclick="loadBranches();" id="branch-refresh-btn" style="background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.28); color: #34d399; cursor: pointer; font-size: 0.72rem; padding: 4px 9px; border-radius: 6px; transition: all 0.2s; font-weight: 600;" onmouseenter="this.style.backgroundColor='rgba(52,211,153,0.2)'" onmouseleave="this.style.backgroundColor='rgba(52,211,153,0.1)'" title="Refresh branches">↻ Refresh</button>
+                    <button type="button" onclick="closeGitSubModal('branches')" style="background:none; border:none; font-size:1.35rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+                </div>
+            </div>
+            <div class="git-sub-modal-body" id="branch-panel">
+                <div style="display:flex; gap:6px; margin-bottom:10px;">
+                    <input type="text" id="new-branch-name" placeholder="new-branch-name" autocomplete="off"
+                        style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:6px 10px; font-size:0.8rem; font-family:'Fira Code',monospace; outline:none;"
+                        onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"
+                        onkeydown="if(event.key==='Enter') createBranch()">
+                    <button onclick="createBranch()" style="padding:6px 12px; background:var(--accent-color); border:none; border-radius:6px; color:white; font-size:0.78rem; cursor:pointer; white-space:nowrap; font-weight:500; display:flex; align-items:center; gap:5px;">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        New Branch
+                    </button>
+                </div>
+                <div id="branch-status-msg" style="font-size:0.75rem; margin-bottom:8px; min-height:16px;"></div>
+                <div id="branch-list" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); max-height:320px; overflow-y:auto;">
+                    <div style="padding:10px 14px; color:var(--text-secondary); font-size:0.8rem;">Loading...</div>
+                </div>
+                <div style="margin-top:10px; font-size:0.7rem; color:var(--text-muted); line-height:1.5; padding:8px 10px; background:var(--bg-sidebar); border-radius:6px;">
+                    💡 <b>Switch</b> moves you to that branch. <b>Merge → current</b> brings that branch's changes into your current branch (e.g. merge <i>feature</i> → <i>main</i>).
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Git Sub-Window: Commit Graph -->
+    <div class="modal-overlay git-sub-modal" id="git-graph-window-modal" onclick="if(event.target===this)closeGitSubModal('graph')">
+        <div class="modal-content" style="width:760px;">
+            <div class="git-sub-modal-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="19" r="3"/><line x1="12" y1="8" x2="12" y2="12"/><path d="M12 12l-6 4M12 12l6 4"/></svg>
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:600; color:var(--text-primary);">Commit Graph</h3>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <button onclick="loadGitGraph();" id="graph-refresh-btn" style="background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.28); color:#38bdf8; cursor:pointer; font-size:0.72rem; padding:4px 9px; border-radius:6px; transition:all 0.2s; font-weight:600;" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.2)'" onmouseleave="this.style.backgroundColor='rgba(56,189,248,0.1)'" title="Refresh graph">↻ Refresh</button>
+                    <button type="button" onclick="closeGitSubModal('graph')" style="background:none; border:none; font-size:1.35rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+                </div>
+            </div>
+            <div class="git-sub-modal-body" id="graph-panel">
+                <div id="git-graph-container" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); overflow:auto; max-height:60vh; font-family:'Fira Code',monospace; font-size:0.76rem; scrollbar-width:thin; scrollbar-color:#334155 transparent;">
+                    <div style="padding:12px 14px; color:var(--text-secondary);">Loading graph...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Git Sub-Window: Stash Manager -->
+    <div class="modal-overlay git-sub-modal" id="git-stash-window-modal" onclick="if(event.target===this)closeGitSubModal('stash')">
+        <div class="modal-content" style="width:600px;">
+            <div class="git-sub-modal-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-4 0v2"/><line x1="12" y1="12" x2="12" y2="16"/><line x1="10" y1="14" x2="14" y2="14"/></svg>
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:600; color:var(--text-primary);">Stash</h3>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <button onclick="loadStashes();" id="stash-refresh-btn" style="background:rgba(251,146,60,0.1); border:1px solid rgba(251,146,60,0.28); color:#fb923c; cursor:pointer; font-size:0.72rem; padding:4px 9px; border-radius:6px; transition:all 0.2s; font-weight:600;" onmouseenter="this.style.backgroundColor='rgba(251,146,60,0.2)'" onmouseleave="this.style.backgroundColor='rgba(251,146,60,0.1)'" title="Refresh stashes">↻ Refresh</button>
+                    <button type="button" onclick="closeGitSubModal('stash')" style="background:none; border:none; font-size:1.35rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+                </div>
+            </div>
+            <div class="git-sub-modal-body" id="stash-panel">
+                <div style="display:flex; gap:6px; margin-bottom:8px;">
+                    <input type="text" id="stash-message-input" placeholder="Stash message (optional)" autocomplete="off"
+                        style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:6px 10px; font-size:0.8rem; font-family:'Fira Code',monospace; outline:none;"
+                        onfocus="this.style.borderColor='#fb923c'" onblur="this.style.borderColor='var(--border-color)'"
+                        onkeydown="if(event.key==='Enter') gitStashPush()">
+                    <button onclick="gitStashPush()" id="stash-push-btn" title="Stash current changes" style="padding:6px 12px; background:rgba(251,146,60,0.12); border:1px solid rgba(251,146,60,0.35); border-radius:6px; color:#fb923c; font-size:0.78rem; cursor:pointer; white-space:nowrap; font-weight:500; transition:all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(251,146,60,0.22)'" onmouseleave="this.style.backgroundColor='rgba(251,146,60,0.12)'">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7-7 7 7"/></svg>
+                        Stash
+                    </button>
+                </div>
+                <div id="stash-status-msg" style="font-size:0.75rem; margin-bottom:8px; min-height:14px;"></div>
+                <div id="stash-list" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); max-height:320px; overflow-y:auto;">
+                    <div style="padding:10px 14px; color:var(--text-secondary); font-size:0.8rem;">Loading stashes...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Git Sub-Window: Rescue -->
+    <div class="modal-overlay git-sub-modal" id="git-rescue-window-modal" onclick="if(event.target===this)closeGitSubModal('rescue')">
+        <div class="modal-content" style="width:620px;">
+            <div class="git-sub-modal-header">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="color:#fbbf24; font-size:1rem;">⚒</span>
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:600; color:#fbbf24;">Git Project Rescue</h3>
+                </div>
+                <button type="button" onclick="closeGitSubModal('rescue')" style="background:none; border:none; font-size:1.35rem; color:var(--text-secondary); cursor:pointer; line-height:1; padding:2px 6px;" onmouseenter="this.style.color='var(--text-primary)'" onmouseleave="this.style.color='var(--text-secondary)'">&times;</button>
+            </div>
+            <div class="git-sub-modal-body" id="git-rescue-panel">
+                <div style="font-size:0.76rem;color:var(--text-secondary);margin-bottom:11px;">Check repository health, then choose a metadata repair if needed. Working files are preserved.</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button onclick="runGitRescue('inspect')" style="padding:6px 10px;border:1px solid var(--border-color);border-radius:6px;background:var(--bg-card);color:var(--text-primary);cursor:pointer;font:inherit;font-size:0.74rem;">Check health</button>
+                    <button onclick="runGitRescue('restore-config')" style="padding:6px 10px;border:1px solid rgba(251,191,36,0.45);border-radius:6px;background:rgba(251,191,36,0.1);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.74rem;">Restore corrupt config</button>
+                    <button onclick="runGitRescue('rebuild-index')" style="padding:6px 10px;border:1px solid rgba(251,191,36,0.35);border-radius:6px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.74rem;">Rebuild corrupt index</button>
+                    <button onclick="runGitRescue('move-locks')" style="padding:6px 10px;border:1px solid rgba(251,191,36,0.35);border-radius:6px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.74rem;">Move stale locks</button>
+                    <button onclick="runGitRescue('repair-origin-refs')" style="padding:6px 10px;border:1px solid rgba(251,191,36,0.35);border-radius:6px;background:rgba(251,191,36,0.08);color:#fbbf24;cursor:pointer;font:inherit;font-size:0.74rem;">Repair origin refs</button>
+                </div>
+                <div id="git-rescue-result" style="display:none;position:relative;margin-top:12px;">
                     <button id="git-rescue-copy" onclick="copyGitRescueOutput()" title="Copy health report" aria-label="Copy health report" style="position:absolute;top:6px;right:6px;z-index:1;display:flex;align-items:center;justify-content:center;width:27px;height:27px;border:1px solid var(--border-color);border-radius:5px;background:var(--bg-sidebar);color:var(--text-secondary);cursor:pointer;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
                     </button>
-                    <pre id="git-rescue-output" style="white-space:pre-wrap;max-height:210px;overflow:auto;margin:0;padding:9px 40px 9px 9px;background:var(--bg-main);border-radius:5px;color:var(--text-secondary);font:0.69rem/1.5 'Fira Code',monospace;"></pre>
-                    <div id="git-rescue-suggestions" style="display:none;margin-top:7px;gap:6px;flex-wrap:wrap;"></div>
+                    <pre id="git-rescue-output" style="white-space:pre-wrap;max-height:320px;overflow:auto;margin:0;padding:10px 42px 10px 10px;background:var(--bg-main);border-radius:6px;border:1px solid var(--border-color);color:var(--text-secondary);font:0.71rem/1.5 'Fira Code',monospace;"></pre>
+                    <div id="git-rescue-suggestions" style="display:none;margin-top:8px;gap:6px;flex-wrap:wrap;"></div>
                 </div>
-            </div>
-
-            <!-- Case-rename warning banner -->
-            <div id="git-case-rename-banner" style="display:none; margin-bottom: 12px; padding: 12px 14px; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.3); border-radius: 8px;">
-                <div style="display: flex; align-items: flex-start; gap: 10px;">
-                    <div style="flex-shrink: 0; font-size: 1.1rem; line-height: 1;">⚠️</div>
-                    <div style="flex: 1; min-width: 0;">
-                        <div style="font-size: 0.82rem; font-weight: 600; color: #fbbf24; margin-bottom: 4px;">Case-only renames detected</div>
-                        <div id="git-case-rename-details" style="font-size: 0.76rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px;">Git is currently ignoring these changes.</div>
-                        <button onclick="fixGitCaseRenames()" id="git-case-rename-fix-btn" style="padding: 5px 12px; background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.4); color: #fbbf24; cursor: pointer; font-size: 0.78rem; border-radius: 6px; transition: all 0.2s; font-weight: 500; display: flex; align-items: center; gap: 5px;" onmouseenter="this.style.backgroundColor='rgba(251,191,36,0.25)'; this.style.borderColor='rgba(251,191,36,0.6)'" onmouseleave="this.style.backgroundColor='rgba(251,191,36,0.15)'; this.style.borderColor='rgba(251,191,36,0.4)'">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                            Fix Now
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Changed files list -->
-            <div id="git-changed-files" style="max-height: 160px; overflow-y: auto; margin-bottom: 16px; border: 1px solid var(--border-color); border-radius: 8px; background-color: var(--bg-main);">
-                <div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading...</div>
-            </div>
-
-            <!-- Commit message -->
-            <div style="margin-bottom: 12px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 6px; gap:6px;">
-                    <label style="font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); flex-shrink:0;">Commit Message</label>
-                    <div style="display:flex; align-items:center; gap:5px; margin-left:auto;">
-                        <select id="git-ai-model-select" class="ai-suggest-model-select" title="AI model for Git suggestions" style="height:26px; max-width:190px;"></select>
-                        <button id="git-modal-ai-suggest-btn" onclick="suggestGitCommitMessage()" title="AI suggest commit message" style="background: rgba(168,85,247,0.1); border: 1px solid rgba(168,85,247,0.35); color: #a855f7; cursor: pointer; font-size: 1rem; padding: 0 7px; border-radius: 5px; transition: all 0.2s; display:flex; align-items:center; justify-content:center; line-height:1; height:26px; width:28px;" onmouseenter="this.style.backgroundColor='rgba(168,85,247,0.22)'; this.style.borderColor='rgba(168,85,247,0.6)'" onmouseleave="this.style.backgroundColor='rgba(168,85,247,0.1)'; this.style.borderColor='rgba(168,85,247,0.35)'">
-                            <span id="git-ai-suggest-icon">✨</span>
-                        </button>
-                    </div>
-                </div>
-                <textarea id="git-commit-msg" rows="3" placeholder="feat: describe your changes..." style="width: 100%; background-color: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; color: var(--text-primary); font-family: 'Fira Code', monospace; font-size: 0.85rem; resize: vertical; outline: none; transition: border-color 0.2s;" onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"></textarea>
-            </div>
-
-            <!-- Options row -->
-            <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 12px; padding: 10px 12px; background-color: var(--bg-sidebar); border: 1px solid var(--border-color); border-radius: 8px; flex-wrap: wrap;">
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; color: var(--text-primary); user-select: none;" title="Stages all changes including moved/renamed files (git add -A)">
-                    <input type="checkbox" id="git-add-all" checked style="width:15px; height:15px; accent-color: var(--accent-color); cursor: pointer;">
-                    Stage all changes <span style="color: var(--text-secondary);">(git add -A)</span>
-                </label>
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; color: var(--text-primary); user-select: none; margin-left: auto;">
-                    <input type="checkbox" id="git-do-push" checked style="width:15px; height:15px; accent-color: var(--accent-color); cursor: pointer;">
-                    Push after commit
-                </label>
-            </div>
-
-            <!-- Past Commits Section -->
-            <div style="margin-bottom: 4px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; padding: 7px 10px; border-radius: 8px; transition: all 0.2s; border-left: 3px solid transparent;" onclick="togglePastCommits()" title="Toggle past commits" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.04)'; this.style.borderLeftColor='#a78bfa'" onmouseleave="this.style.backgroundColor='transparent'; this.style.borderLeftColor='transparent'">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                        <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); cursor: pointer; letter-spacing: 0.02em;">Past Commits</label>
-                        <span id="past-commits-arrow" style="transition: transform 0.25s ease; display:inline-flex; align-items:center; transform: rotate(0deg);"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
-                    </div>
-                    <button onclick="event.stopPropagation(); refreshPastCommits();" id="past-commits-refresh-btn" style="display:none; background: rgba(167,139,250,0.1); border: 1px solid rgba(167,139,250,0.2); color: #a78bfa; cursor: pointer; font-size: 0.68rem; padding: 3px 8px; border-radius: 5px; transition: all 0.2s; font-weight: 500;" onmouseenter="this.style.backgroundColor='rgba(167,139,250,0.2)'" onmouseleave="this.style.backgroundColor='rgba(167,139,250,0.1)'" title="Refresh commits">↻ Refresh</button>
-                </div>
-                <div id="git-past-commits" style="display:none; max-height: 180px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background-color: var(--bg-main); margin-top: 6px; margin-bottom: 14px;">
-                    <div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading past commits...</div>
-                </div>
-            </div>
-
-            <!-- Branch Manager Section -->
-            <div style="margin-bottom: 4px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; padding: 7px 10px; border-radius: 8px; transition: all 0.2s; border-left: 3px solid transparent;" onclick="toggleBranchPanel()" title="Toggle branch manager" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.04)'; this.style.borderLeftColor='#34d399'" onmouseleave="this.style.backgroundColor='transparent'; this.style.borderLeftColor='transparent'">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
-                        <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); cursor: pointer; letter-spacing: 0.02em;">Branches</label>
-                        <span id="branch-panel-arrow" style="transition: transform 0.25s ease; display:inline-flex; align-items:center; transform: rotate(0deg);"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
-                    </div>
-                    <button onclick="event.stopPropagation(); loadBranches();" id="branch-refresh-btn" style="display:none; background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.2); color: #34d399; cursor: pointer; font-size: 0.68rem; padding: 3px 8px; border-radius: 5px; transition: all 0.2s; font-weight: 500;" onmouseenter="this.style.backgroundColor='rgba(52,211,153,0.2)'" onmouseleave="this.style.backgroundColor='rgba(52,211,153,0.1)'" title="Refresh branches">↻ Refresh</button>
-                </div>
-                <div id="branch-panel" style="display:none; margin-top: 6px; margin-bottom: 14px;">
-                    <!-- Create new branch -->
-                    <div style="display:flex; gap:6px; margin-bottom:10px;">
-                        <input type="text" id="new-branch-name" placeholder="new-branch-name" autocomplete="off"
-                            style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:5px 9px; font-size:0.8rem; font-family:'Fira Code',monospace; outline:none;"
-                            onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"
-                            onkeydown="if(event.key==='Enter') createBranch()">
-                        <button onclick="createBranch()" style="padding:5px 12px; background:var(--accent-color); border:none; border-radius:6px; color:white; font-size:0.78rem; cursor:pointer; white-space:nowrap; font-weight:500; display:flex; align-items:center; gap:5px;">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            New Branch
-                        </button>
-                    </div>
-                    <!-- Branch status message -->
-                    <div id="branch-status-msg" style="font-size:0.75rem; margin-bottom:8px; min-height:16px;"></div>
-                    <!-- Branch list -->
-                    <div id="branch-list" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); max-height:180px; overflow-y:auto;">
-                        <div style="padding:10px 14px; color:var(--text-secondary); font-size:0.8rem;">Loading...</div>
-                    </div>
-                    <!-- Tip -->
-                    <div style="margin-top:8px; font-size:0.7rem; color:var(--text-muted); line-height:1.5; padding:8px 10px; background:var(--bg-sidebar); border-radius:6px;">
-                        💡 <b>Switch</b> moves you to that branch. <b>Merge → current</b> brings that branch's changes into your current branch (e.g. merge <i>feature</i> → <i>main</i>).
-                    </div>
-                </div>
-            </div>
-
-            <!-- Commit Graph Section -->
-            <div style="margin-bottom: 4px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; user-select:none; padding:7px 10px; border-radius:8px; transition:all 0.2s; border-left:3px solid transparent;" onclick="toggleGraphPanel()" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.04)'; this.style.borderLeftColor='#38bdf8'" onmouseleave="this.style.backgroundColor='transparent'; this.style.borderLeftColor='transparent'">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
-                        <label style="font-size:0.8rem; font-weight:600; color:var(--text-primary); cursor:pointer; letter-spacing:0.02em;">Graph</label>
-                        <span id="graph-panel-arrow" style="transition:transform 0.25s ease; display:inline-flex; align-items:center; transform:rotate(0deg);"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
-                    </div>
-                    <button onclick="event.stopPropagation(); loadGitGraph();" id="graph-refresh-btn" style="display:none; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.2); color:#38bdf8; cursor:pointer; font-size:0.68rem; padding:3px 8px; border-radius:5px; transition:all 0.2s; font-weight:500;" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.2)'" onmouseleave="this.style.backgroundColor='rgba(56,189,248,0.1)'" title="Refresh graph">↻ Refresh</button>
-                </div>
-                <div id="graph-panel" style="display:none; margin-top: 6px; margin-bottom: 14px;">
-                    <div id="git-graph-container" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); overflow:auto; max-height:280px; font-family:'Fira Code',monospace; font-size:0.76rem; scrollbar-width:thin; scrollbar-color:#334155 transparent;">
-                        <div style="padding:10px 14px; color:var(--text-secondary);">Loading graph...</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Stash Manager Section -->
-            <div style="margin-bottom: 4px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; user-select:none; padding:7px 10px; border-radius:8px; transition:all 0.2s; border-left:3px solid transparent;" onclick="toggleStashPanel()" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.04)'; this.style.borderLeftColor='#fb923c'" onmouseleave="this.style.backgroundColor='transparent'; this.style.borderLeftColor='transparent'">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-4 0v2"/><line x1="12" y1="12" x2="12" y2="16"/><line x1="10" y1="14" x2="14" y2="14"/></svg>
-                        <label style="font-size:0.8rem; font-weight:600; color:var(--text-primary); cursor:pointer; letter-spacing:0.02em;">Stash</label>
-                        <span id="stash-count-badge" style="display:none; font-size:0.65rem; background:rgba(251,146,60,0.15); color:#fb923c; border:1px solid rgba(251,146,60,0.3); border-radius:10px; padding:1px 7px; font-weight:600;"></span>
-                        <span id="stash-panel-arrow" style="transition:transform 0.25s ease; display:inline-flex; align-items:center; transform:rotate(0deg);"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
-                    </div>
-                    <button onclick="event.stopPropagation(); loadStashes();" id="stash-refresh-btn" style="display:none; background:rgba(251,146,60,0.1); border:1px solid rgba(251,146,60,0.2); color:#fb923c; cursor:pointer; font-size:0.68rem; padding:3px 8px; border-radius:5px; transition:all 0.2s; font-weight:500;" onmouseenter="this.style.backgroundColor='rgba(251,146,60,0.2)'" onmouseleave="this.style.backgroundColor='rgba(251,146,60,0.1)'" title="Refresh stashes">↻ Refresh</button>
-                </div>
-                <div id="stash-panel" style="display:none; margin-top:6px; margin-bottom:14px;">
-                    <!-- Push new stash row -->
-                    <div style="display:flex; gap:6px; margin-bottom:8px;">
-                        <input type="text" id="stash-message-input" placeholder="Stash message (optional)" autocomplete="off"
-                            style="flex:1; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:5px 9px; font-size:0.8rem; font-family:'Fira Code',monospace; outline:none;"
-                            onfocus="this.style.borderColor='#fb923c'" onblur="this.style.borderColor='var(--border-color)'"
-                            onkeydown="if(event.key==='Enter') gitStashPush()">
-                        <button onclick="gitStashPush()" id="stash-push-btn" title="Stash current changes" style="padding:5px 12px; background:rgba(251,146,60,0.12); border:1px solid rgba(251,146,60,0.35); border-radius:6px; color:#fb923c; font-size:0.78rem; cursor:pointer; white-space:nowrap; font-weight:500; transition:all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(251,146,60,0.22)'" onmouseleave="this.style.backgroundColor='rgba(251,146,60,0.12)'">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7-7 7 7"/></svg>
-                            Stash
-                        </button>
-                    </div>
-                    <!-- Stash status msg -->
-                    <div id="stash-status-msg" style="font-size:0.75rem; margin-bottom:6px; min-height:14px;"></div>
-                    <!-- Stash list -->
-                    <div id="stash-list" style="border:1px solid var(--border-color); border-radius:8px; background:var(--bg-main); max-height:200px; overflow-y:auto;">
-                        <div style="padding:10px 14px; color:var(--text-secondary); font-size:0.8rem;">Loading stashes...</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Action buttons -->
-            <div style="display: flex; flex-direction:column; gap: 6px;">
-                <div style="display:flex; gap: 10px; justify-content: flex-end; align-items: center;">
-                <div style="display:flex; align-items:center; gap:5px; margin-right:auto;">
-                    <select id="graph-limit-select" onchange="onGraphLimitChange()" title="Graph / Commits limit" style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); font-size: 0.8rem; padding: 7px 10px; cursor: pointer; outline: none; transition: all 0.2s; height: 35px;">
-                        <option value="25">25</option>
-                        <option value="50" selected>50</option>
-                        <option value="75">75</option>
-                        <option value="100">100</option>
-                        <option value="150">150</option>
-                        <option value="300">300</option>
-                        <option value="500">500</option>
-                        <option value="1000">1000</option>
-                    </select>
-                </div>
-                <!-- Auto-exclude popover -->
-                <div style="position:relative; display:inline-block;">
-                    <button class="btn" id="git-exclude-btn" onclick="toggleGitExcludePopover(event)" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.3); color: #fbbf24; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(251,191,36,0.18)'; this.style.borderColor='rgba(251,191,36,0.55)'" onmouseleave="this.style.backgroundColor='rgba(251,191,36,0.08)'; this.style.borderColor='rgba(251,191,36,0.3)'" title="Auto-exclude files from commit">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-                        Exclude
-                    </button>
-                    <div id="git-exclude-popover" style="display:none; position:absolute; bottom: calc(100% + 8px); left:0; width:280px; background:var(--bg-card); border:1px solid var(--border-color); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.5); z-index:200; padding:12px; flex-direction:column; gap:8px;">
-                        <div style="font-size:0.78rem; font-weight:600; color:var(--text-primary); margin-bottom:2px;">Auto-exclude patterns</div>
-                        <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:6px; line-height:1.4;">Files matching these names or extensions start unchecked. E.g. <code style="background:var(--bg-main);padding:1px 4px;border-radius:3px;">*.json</code>, <code style="background:var(--bg-main);padding:1px 4px;border-radius:3px;">yarn.lock</code></div>
-                        <div id="git-exclude-list" style="display:flex; flex-direction:column; gap:4px; max-height:160px; overflow-y:auto;"></div>
-                        <div style="display:flex; gap:6px; margin-top:4px;">
-                            <input id="git-exclude-input" type="text" placeholder="*.json or filename.ext" autocomplete="off" spellcheck="false"
-                                style="flex:1; min-width:0; background:var(--bg-main); border:1px solid var(--border-color); border-radius:6px; color:var(--text-primary); padding:5px 8px; font-size:0.78rem; font-family:'JetBrainsMono NFP','JetBrains Mono','Fira Code',monospace; outline:none;"
-                                onfocus="this.style.borderColor='var(--accent-color)'" onblur="this.style.borderColor='var(--border-color)'"
-                                onkeydown="if(event.key==='Enter'){event.preventDefault();addGitExcludePattern();}">
-                            <button onclick="addGitExcludePattern()" style="padding:5px 10px; background:var(--accent-color); border:none; border-radius:6px; color:white; font-size:0.78rem; cursor:pointer; font-weight:500; flex-shrink:0;">Add</button>
-                        </div>
-                    </div>
-                </div>
-                <button class="btn" onclick="discardAllChanges()" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.3); color: #f87171; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(239,68,68,0.18)'; this.style.borderColor='rgba(239,68,68,0.55)'" onmouseleave="this.style.backgroundColor='rgba(239,68,68,0.08)'; this.style.borderColor='rgba(239,68,68,0.3)'" title="Discard all uncommitted changes (git restore .)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg> Discard</button>
-                <button class="btn" onclick="openGitDiffModal('HEAD', '')" style="padding: 7px 13px; font-size: 0.8rem; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3); color: #7dd3fc; border-radius: 8px; transition: all 0.2s; display:flex; align-items:center; gap:5px;" onmouseenter="this.style.backgroundColor='rgba(56,189,248,0.18)'; this.style.borderColor='rgba(56,189,248,0.55)'" onmouseleave="this.style.backgroundColor='rgba(56,189,248,0.08)'; this.style.borderColor='rgba(56,189,248,0.3)'" title="View current changes vs last commit">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
-                    Diff
-                </button>
-                <button class="btn btn-secondary" onclick="closeGitModal()" style="padding: 7px 14px; font-size: 0.8rem; border-radius: 8px;">Cancel</button>
-                <button class="btn btn-primary" id="git-commit-btn" onclick="runGitCommit()" style="padding: 7px 18px; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; min-width: 110px; box-sizing: border-box;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
-                    Commit
-                </button>
-                </div>
-                <div id="git-status-msg" role="status" aria-live="polite" style="font-size:0.78rem;color:var(--text-secondary);min-height:20px;line-height:1.45;text-align:center;overflow-wrap:anywhere;"></div>
             </div>
         </div>
     </div>
@@ -19990,8 +20268,74 @@ npm run build:app</pre>
         // ─── Git Commit & Push Modal ───────────────────────────────────────────────
 
         function toggleGitRescue() {
-            const panel = document.getElementById('git-rescue-panel');
-            if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+            const modal = document.getElementById('git-rescue-window-modal');
+            if (modal && modal.classList.contains('show')) {
+                closeGitSubModal('rescue');
+            } else {
+                openGitSubModal('rescue');
+            }
+        }
+
+        function _gitSubModalId(name) {
+            return {
+                commit: 'git-commit-window-modal',
+                branches: 'git-branches-window-modal',
+                graph: 'git-graph-window-modal',
+                stash: 'git-stash-window-modal',
+                rescue: 'git-rescue-window-modal'
+            }[name] || '';
+        }
+
+        function openGitSubModal(name) {
+            const id = _gitSubModalId(name);
+            const modal = id ? document.getElementById(id) : null;
+            if (!modal) return;
+            // Close any other open git sub-modal so windows stay focused and clean
+            closeAllGitSubModals();
+            modal.classList.add('show');
+            if (name === 'commit') {
+                populateGitAIModelDropdown();
+                const msgEl = document.getElementById('git-commit-msg');
+                if (msgEl) setTimeout(() => msgEl.focus(), 40);
+            } else if (name === 'branches') {
+                branchPanelOpen = true;
+                loadBranches();
+            } else if (name === 'graph') {
+                graphPanelOpen = true;
+                loadGitGraph();
+            } else if (name === 'stash') {
+                stashPanelOpen = true;
+                loadStashes();
+            }
+        }
+
+        function closeGitSubModal(name) {
+            const id = _gitSubModalId(name);
+            const modal = id ? document.getElementById(id) : null;
+            if (modal) modal.classList.remove('show');
+            if (name === 'branches') branchPanelOpen = false;
+            else if (name === 'graph') graphPanelOpen = false;
+            else if (name === 'stash') stashPanelOpen = false;
+        }
+
+        function closeAllGitSubModals() {
+            ['commit', 'branches', 'graph', 'stash', 'rescue'].forEach(closeGitSubModal);
+        }
+
+        function getOpenGitSubModalName() {
+            for (const name of ['commit', 'branches', 'graph', 'stash', 'rescue']) {
+                const modal = document.getElementById(_gitSubModalId(name));
+                if (modal && modal.classList.contains('show')) return name;
+            }
+            return null;
+        }
+
+        function _setGitHubStatus(text, color = 'var(--text-secondary)') {
+            const hubEl = document.getElementById('git-hub-status-msg');
+            if (hubEl) {
+                hubEl.style.color = color;
+                hubEl.innerText = text || '';
+            }
         }
 
         async function copyGitRescueOutput() {
@@ -20101,10 +20445,16 @@ npm run build:app</pre>
             const modal = document.getElementById('git-modal');
             const branchEl = document.getElementById('git-modal-branch');
             const subtitleEl = document.getElementById('git-modal-subtitle');
+            const commitSubEl = document.getElementById('git-commit-window-subtitle');
+            const commitBadge = document.getElementById('git-commit-tile-badge');
             const filesEl = document.getElementById('git-changed-files');
             const msgEl = document.getElementById('git-commit-msg');
             const statusEl = document.getElementById('git-status-msg');
+            const filterEl = document.getElementById('git-commit-filter-input');
             const btn = document.getElementById('git-commit-btn');
+
+            // Ensure sub-windows start closed when opening the hub
+            closeAllGitSubModals();
 
             // Restore saved graph limit
             const limitSel = document.getElementById('graph-limit-select');
@@ -20115,62 +20465,34 @@ npm run build:app</pre>
                 localStorage.setItem('graph-limit', limitSel.value);
             }
 
-            // Reset state
-            msgEl.value = '';
-            statusEl.innerText = '';
-            statusEl.style.color = 'var(--text-secondary)';
-            btn.disabled = false;
-            btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg> Commit`;
+            // Reset commit window state
+            if (msgEl) msgEl.value = '';
+            if (statusEl) { statusEl.innerText = ''; statusEl.style.color = 'var(--text-secondary)'; }
+            _setGitHubStatus('');
+            if (filterEl) filterEl.value = '';
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg> Commit`;
+            }
             populateGitAIModelDropdown();
-            filesEl.innerHTML = '<div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading changed files...</div>';
+            if (filesEl) filesEl.innerHTML = '<div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading changed files...</div>';
+            if (subtitleEl) subtitleEl.innerText = 'Checking changes...';
+            if (commitSubEl) commitSubEl.innerText = '';
+            if (commitBadge) { commitBadge.style.display = 'none'; commitBadge.innerText = '0'; }
 
-            // Reset past commits to collapsed
-            pastCommitsOpen = false;
-            const pastEl = document.getElementById('git-past-commits');
-            const arrow = document.getElementById('past-commits-arrow');
-            const refreshBtn = document.getElementById('past-commits-refresh-btn');
-            if (pastEl) pastEl.style.display = 'none';
-            if (arrow) arrow.style.transform = 'rotate(0deg)';
-            if (refreshBtn) refreshBtn.style.display = 'none';
-
-            // Reset branch panel to collapsed
-            branchPanelOpen = false;
-            const branchPanel = document.getElementById('branch-panel');
-            const branchArrow = document.getElementById('branch-panel-arrow');
-            const branchRefreshBtn = document.getElementById('branch-refresh-btn');
             const branchStatusMsg = document.getElementById('branch-status-msg');
-            if (branchPanel) branchPanel.style.display = 'none';
-
-            // Reset graph panel to collapsed
-            graphPanelOpen = false;
-            const graphPanel = document.getElementById('graph-panel');
-            const graphArrow = document.getElementById('graph-panel-arrow');
-            const graphRefreshBtn = document.getElementById('graph-refresh-btn');
-            if (graphPanel) graphPanel.style.display = 'none';
-            if (graphArrow) graphArrow.style.transform = 'rotate(0deg)';
-            if (graphRefreshBtn) graphRefreshBtn.style.display = 'none';
-            if (branchArrow) branchArrow.style.transform = 'rotate(0deg)';
-            if (branchRefreshBtn) branchRefreshBtn.style.display = 'none';
             if (branchStatusMsg) branchStatusMsg.innerText = '';
-
-            // Reset stash panel to collapsed
-            stashPanelOpen = false;
-            const stashPanel = document.getElementById('stash-panel');
-            const stashArrow = document.getElementById('stash-panel-arrow');
-            const stashRefreshBtn = document.getElementById('stash-refresh-btn');
             const stashStatusMsg = document.getElementById('stash-status-msg');
-            const stashBadge = document.getElementById('stash-count-badge');
-            if (stashPanel) stashPanel.style.display = 'none';
-            if (stashArrow) stashArrow.style.transform = 'rotate(0deg)';
-            if (stashRefreshBtn) stashRefreshBtn.style.display = 'none';
             if (stashStatusMsg) stashStatusMsg.innerText = '';
 
             // Set branch from status bar
             const gitBranchEl = document.getElementById('monitor-git-branch');
             if (branchEl && gitBranchEl) branchEl.innerText = gitBranchEl.innerText || 'main';
 
+            // Show hub modal and immediately load commits list
             modal.classList.add('show');
-            msgEl.focus();
+            pastCommitsOpen = true;
+            refreshPastCommits();
 
             // Hide init banner initially
             const initBanner = document.getElementById('git-init-banner');
@@ -20181,17 +20503,25 @@ npm run build:app</pre>
             if (caseBanner) caseBanner.style.display = 'none';
             checkGitCaseRenames();
 
-            // Fetch changed files
+            // Fetch changed files in the background to populate badge & Commit window
             try {
                 const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/files`);
                 if (res.ok) {
                     const data = await res.json();
                     const files = data.files || [];
                     if (files.length === 0) {
-                        filesEl.innerHTML = '<div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem; font-style: italic;">No changed files in this workspace folder.</div>';
-                        subtitleEl.innerText = 'No changes to commit';
+                        if (filesEl) filesEl.innerHTML = '<div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem; font-style: italic;">No changed files in this workspace folder.</div>';
+                        if (subtitleEl) subtitleEl.innerText = 'Clean';
+                        if (commitSubEl) commitSubEl.innerText = 'No changes to commit';
+                        if (commitBadge) commitBadge.style.display = 'none';
                     } else {
-                        subtitleEl.innerText = `${files.length} file${files.length !== 1 ? 's' : ''} changed`;
+                        const summaryText = `${files.length} file${files.length !== 1 ? 's' : ''} changed`;
+                        if (subtitleEl) subtitleEl.innerText = summaryText;
+                        if (commitSubEl) commitSubEl.innerText = summaryText;
+                        if (commitBadge) {
+                            commitBadge.innerText = String(files.length);
+                            commitBadge.style.display = 'inline-flex';
+                        }
                         // Track checked state — all checked by default, excluded patterns start unchecked
                         const _excludePatterns = gitExcludeGetPatterns();
                         window._gitCheckedFiles = new Set(
@@ -20200,28 +20530,30 @@ npm run build:app</pre>
                         const _checkedCount = window._gitCheckedFiles.size;
 
                         const allCheckId = 'git-files-check-all';
-                        filesEl.innerHTML = `
-                            <div id="git-file-selection-header" data-testid="git-file-selection-header" style="position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:5px 14px;border-bottom:1px solid var(--border-color);background:var(--bg-sidebar);">
-                                <input type="checkbox" id="${allCheckId}" ${_checkedCount === files.length ? 'checked' : ''} title="Select / deselect all"
-                                    style="width:13px;height:13px;accent-color:var(--accent-color);cursor:pointer;flex-shrink:0;"
-                                    onchange="gitToggleAllFiles(this.checked)">
-                                <span id="git-files-selection-summary" style="font-size:0.72rem;color:var(--text-muted);user-select:none;display:flex;align-items:center;gap:8px;">
-                                    <span id="git-files-checked-count" style="color:var(--text-primary);font-weight:700;">${_checkedCount} / ${files.length}</span><span>selected</span>
-                                    <span id="git-files-selected-size" style="padding:2px 7px;border-radius:10px;background:rgba(34,197,94,.12);color:#4ade80;font-weight:600;">${gitFormatBytes(files.filter(f => window._gitCheckedFiles.has(f.path)).reduce((sum, f) => sum + (f.size || 0), 0))}</span>
-                                    ${files.some(f => f.binary) ? '<span id="git-binary-warning" role="img" aria-label="Binary file detected" title="At least one changed file appears to be binary" style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:#fb7185;cursor:help;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>' : ''}
-                                </span>
-                            </div>
-                            ${files.map(f => `
-                            <div class="git-file-row" data-testid="git-file-row" data-size="${f.size || 0}" data-binary="${f.binary ? 'true' : 'false'}" style="display:flex; align-items:center; gap:10px; padding: 6px 14px; border-bottom: 1px solid var(--border-color); font-family: 'Fira Code', monospace; font-size: 0.78rem;">
-                                <input type="checkbox" class="git-file-check" data-path="${f.path.replace(/"/g,'&quot;')}" ${window._gitCheckedFiles.has(f.path) ? 'checked' : ''}
-                                    style="width:13px;height:13px;accent-color:var(--accent-color);cursor:pointer;flex-shrink:0;"
-                                    onchange="gitFileCheckChanged()">
-                                <span style="color:${f.color}; font-weight:600; min-width:90px; font-size:0.7rem; text-transform:uppercase;">${f.label}</span>
-                                <span style="color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(f.path)}</span>
-                                <span class="git-file-size" title="${f.binary ? 'Binary file detected; size is based on current working copy' : 'Approximate current file size; Git compression and deltas can change actual transfer size'}" style="flex-shrink:0;padding:2px 6px;border-radius:9px;font-size:.66rem;font-family:inherit;${gitSizeBadgeStyle(f.size || 0, !!f.binary)}">${f.binary ? 'BINARY · ' : ''}${gitFormatBytes(f.size || 0)}</span>
-                            </div>
-                            `).join('')}
-                        `;
+                        if (filesEl) {
+                            filesEl.innerHTML = `
+                                <div id="git-file-selection-header" data-testid="git-file-selection-header" style="position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:5px 14px;border-bottom:1px solid var(--border-color);background:var(--bg-sidebar);">
+                                    <input type="checkbox" id="${allCheckId}" ${_checkedCount === files.length ? 'checked' : ''} title="Select / deselect all"
+                                        style="width:13px;height:13px;accent-color:var(--accent-color);cursor:pointer;flex-shrink:0;"
+                                        onchange="gitToggleAllFiles(this.checked)">
+                                    <span id="git-files-selection-summary" style="font-size:0.72rem;color:var(--text-muted);user-select:none;display:flex;align-items:center;gap:8px;">
+                                        <span id="git-files-checked-count" style="color:var(--text-primary);font-weight:700;">${_checkedCount} / ${files.length}</span><span>selected</span>
+                                        <span id="git-files-selected-size" style="padding:2px 7px;border-radius:10px;background:rgba(34,197,94,.12);color:#4ade80;font-weight:600;">${gitFormatBytes(files.filter(f => window._gitCheckedFiles.has(f.path)).reduce((sum, f) => sum + (f.size || 0), 0))}</span>
+                                        ${files.some(f => f.binary) ? '<span id="git-binary-warning" role="img" aria-label="Binary file detected" title="At least one changed file appears to be binary" style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:#fb7185;cursor:help;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></span>' : ''}
+                                    </span>
+                                </div>
+                                ${files.map(f => `
+                                <div class="git-file-row" data-testid="git-file-row" data-size="${f.size || 0}" data-binary="${f.binary ? 'true' : 'false'}" style="display:flex; align-items:center; gap:10px; padding: 6px 14px; border-bottom: 1px solid var(--border-color); font-family: 'Fira Code', monospace; font-size: 0.78rem;">
+                                    <input type="checkbox" class="git-file-check" data-path="${f.path.replace(/"/g,'&quot;')}" ${window._gitCheckedFiles.has(f.path) ? 'checked' : ''}
+                                        style="width:13px;height:13px;accent-color:var(--accent-color);cursor:pointer;flex-shrink:0;"
+                                        onchange="gitFileCheckChanged()">
+                                    <span style="color:${f.color}; font-weight:600; min-width:90px; font-size:0.7rem; text-transform:uppercase;">${f.label}</span>
+                                    <span style="color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(f.path)}</span>
+                                    <span class="git-file-size" title="${f.binary ? 'Binary file detected; size is based on current working copy' : 'Approximate current file size; Git compression and deltas can change actual transfer size'}" style="flex-shrink:0;padding:2px 6px;border-radius:9px;font-size:.66rem;font-family:inherit;${gitSizeBadgeStyle(f.size || 0, !!f.binary)}">${f.binary ? 'BINARY · ' : ''}${gitFormatBytes(f.size || 0)}</span>
+                                </div>
+                                `).join('')}
+                            `;
+                        }
                         // Set indeterminate state on select-all if partial
                         const allCbEl = document.getElementById(allCheckId);
                         if (allCbEl && _checkedCount > 0 && _checkedCount < files.length) allCbEl.indeterminate = true;
@@ -20231,21 +20563,23 @@ npm run build:app</pre>
                     if (res.status === 400 && errData.error === 'Not a git repository') {
                         _showGitInitBanner();
                     } else if (errData.repositoryDetected) {
-                        filesEl.innerHTML = `<div style="padding:10px 14px;color:#f87171;font-size:.8rem;">Git found repository metadata but cannot read it. Use Rescue below to inspect and repair it.<div style="margin-top:5px;color:var(--text-muted);font-size:.7rem;">${escapeHtml(errData.error || '')}</div></div>`;
-                        const rescuePanel = document.getElementById('git-rescue-panel');
-                        if (rescuePanel) rescuePanel.style.display = 'block';
+                        if (subtitleEl) subtitleEl.innerText = 'Metadata error';
+                        if (filesEl) filesEl.innerHTML = `<div style="padding:10px 14px;color:#f87171;font-size:.8rem;">Git found repository metadata but cannot read it. Use Rescue to inspect and repair it.<div style="margin-top:5px;color:var(--text-muted);font-size:.7rem;">${escapeHtml(errData.error || '')}</div></div>`;
                         const rescueResult = document.getElementById('git-rescue-result');
                         if (rescueResult) rescueResult.style.display = 'block';
                         const rescueOutput = document.getElementById('git-rescue-output');
                         if (rescueOutput) {
                             rescueOutput.textContent = `Repository metadata detected, but Git cannot read it.\n${errData.error || ''}\n\nRun Check health, then Restore corrupt config if the config is invalid.`;
                         }
+                        openGitSubModal('rescue');
                     } else {
-                        filesEl.innerHTML = '<div style="padding: 10px 14px; color: #ef4444; font-size: 0.8rem;">Failed to load changed files.</div>';
+                        if (subtitleEl) subtitleEl.innerText = 'Status unavailable';
+                        if (filesEl) filesEl.innerHTML = '<div style="padding: 10px 14px; color: #ef4444; font-size: 0.8rem;">Failed to load changed files.</div>';
                     }
                 }
             } catch (e) {
-                filesEl.innerHTML = '<div style="padding: 10px 14px; color: #ef4444; font-size: 0.8rem;">Error loading files.</div>';
+                if (subtitleEl) subtitleEl.innerText = 'Error';
+                if (filesEl) filesEl.innerHTML = '<div style="padding: 10px 14px; color: #ef4444; font-size: 0.8rem;">Error loading files.</div>';
             }
         }
 
@@ -20614,7 +20948,9 @@ npm run build:app</pre>
         }
 
         function closeGitModal() {
-            document.getElementById('git-modal').classList.remove('show');
+            closeAllGitSubModals();
+            const gitModal = document.getElementById('git-modal');
+            if (gitModal) gitModal.classList.remove('show');
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -28515,11 +28851,28 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                 }
 
                 btn.innerHTML = '✓ Done';
-                setTimeout(() => closeGitModal(), 1800);
+                setTimeout(() => {
+                    closeGitSubModal('commit');
+                    btn.disabled = false;
+                    btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg> Commit`;
+                    const msgInput = document.getElementById('git-commit-msg');
+                    if (msgInput) msgInput.value = '';
+                }, 1200);
 
-                // Refresh git status + past commits in the bar
+                // Refresh git status + past commits in the hub
                 updateStatsMonitor();
                 refreshPastCommits();
+                // Refresh changed-files count badge
+                fetch(`/api/project/${encodeURIComponent(activeProject)}/git/files`).then(r => r.ok ? r.json() : null).then(fdata => {
+                    if (!fdata) return;
+                    const count = (fdata.files || []).length;
+                    const badge = document.getElementById('git-commit-tile-badge');
+                    const sub = document.getElementById('git-modal-subtitle');
+                    const csub = document.getElementById('git-commit-window-subtitle');
+                    if (badge) { badge.innerText = String(count); badge.style.display = count > 0 ? 'inline-flex' : 'none'; }
+                    if (sub) sub.innerText = count > 0 ? `${count} file${count !== 1 ? 's' : ''} changed` : 'Clean';
+                    if (csub) csub.innerText = count > 0 ? `${count} file${count !== 1 ? 's' : ''} changed` : 'No changes to commit';
+                }).catch(() => {});
             } catch (e) {
                 showGitCommitError(`Connection error: ${e?.message || e || 'Could not reach the server.'}`);
                 btn.disabled = false;
@@ -28549,50 +28902,64 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
             }
         }
 
-        let pastCommitsOpen = false;
+        let pastCommitsOpen = true;
+        window._gitAllCommits = [];
 
         function togglePastCommits() {
-            const el = document.getElementById('git-past-commits');
-            const arrow = document.getElementById('past-commits-arrow');
-            const refreshBtn = document.getElementById('past-commits-refresh-btn');
-            pastCommitsOpen = !pastCommitsOpen;
-            if (pastCommitsOpen) {
-                el.style.display = 'block';
-                arrow.style.transform = 'rotate(90deg)';
-                refreshBtn.style.display = 'inline-block';
-                refreshPastCommits();
-            } else {
-                el.style.display = 'none';
-                arrow.style.transform = 'rotate(0deg)';
-                refreshBtn.style.display = 'none';
+            refreshPastCommits();
+        }
+
+        function filterGitPastCommits() {
+            const input = document.getElementById('git-commit-filter-input');
+            const q = (input?.value || '').trim().toLowerCase();
+            const rows = document.querySelectorAll('#git-past-commits .git-commit-row-item');
+            let visible = 0;
+            rows.forEach(row => {
+                const hay = (row.dataset.search || '').toLowerCase();
+                const show = !q || hay.includes(q);
+                row.style.display = show ? 'flex' : 'none';
+                if (show) visible++;
+            });
+            const badge = document.getElementById('git-commits-count-badge');
+            if (badge && rows.length > 0) {
+                badge.innerText = q ? `${visible}/${rows.length}` : String(rows.length);
+                badge.style.display = 'inline-flex';
             }
         }
 
         async function refreshPastCommits() {
             if (!activeProject) return;
             const el = document.getElementById('git-past-commits');
-            el.innerHTML = '<div style="padding: 10px 14px; color: var(--text-secondary); font-size: 0.8rem;">Loading...</div>';
+            const badge = document.getElementById('git-commits-count-badge');
+            if (!el) return;
+            el.innerHTML = '<div style="padding: 14px 16px; color: var(--text-secondary); font-size: 0.82rem;">Loading commits...</div>';
             try {
                 const sel = document.getElementById('graph-limit-select');
                 const limit = sel ? sel.value : (localStorage.getItem('graph-limit') || '50');
                 const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/commits?limit=${limit}`);
                 if (!res.ok) {
                     const d = await res.json();
-                    el.innerHTML = `<div style="padding:10px 14px;color:#ef4444;font-size:0.8rem;">${d.error || 'Failed to load commits'}</div>`;
+                    el.innerHTML = `<div style="padding:14px 16px;color:#ef4444;font-size:0.8rem;">${d.error || 'Failed to load commits'}</div>`;
+                    if (badge) badge.style.display = 'none';
                     return;
                 }
                 const data = await res.json();
                 const commits = data.commits || [];
+                window._gitAllCommits = commits;
+                if (badge) {
+                    badge.innerText = String(commits.length);
+                    badge.style.display = commits.length ? 'inline-flex' : 'none';
+                }
                 if (commits.length === 0) {
-                    el.innerHTML = '<div style="padding:10px 14px;color:var(--text-secondary);font-size:0.8rem;font-style:italic;">No commits found.</div>';
+                    el.innerHTML = '<div style="padding:14px 16px;color:var(--text-secondary);font-size:0.8rem;font-style:italic;">No commits found.</div>';
                     return;
                 }
                 el.innerHTML = commits.map((c, i) => `
-                    <div id="commit-row-${c.hash}" class="${c.isHead ? 'git-current-commit-row' : ''}" style="padding:7px 10px; border-bottom: 1px solid var(--border-color); display:flex; align-items:center; gap:8px; transition: background-color 0.15s;" onmouseenter="this.style.backgroundColor='var(--bg-sidebar)'" onmouseleave="this.style.backgroundColor='${c.isHead ? 'rgba(56,189,248,0.075)' : 'transparent'}'">
-                        <span class="git-commit-hash" style="font-family:'Fira Code',monospace; font-size:0.7rem; color:#38bdf8; min-width:46px; flex-shrink:0;">${c.hash}</span>
-                        <span title="${c.date}" style="font-family:'Fira Code',monospace; font-size:0.73rem; color:#a7b4c7; width:40px; min-width:40px; flex-shrink:0;">${c.date}</span>
+                    <div id="commit-row-${c.hash}" class="git-commit-row-item ${c.isHead ? 'git-current-commit-row' : ''}" data-search="${escapeHtml((c.hash + ' ' + c.message + ' ' + (c.date || '')).toLowerCase())}" style="padding:8px 12px; border-bottom: 1px solid var(--border-color); display:flex; align-items:center; gap:10px; transition: background-color 0.15s;" onmouseenter="this.style.backgroundColor='var(--bg-sidebar)'" onmouseleave="this.style.backgroundColor='${c.isHead ? 'rgba(56,189,248,0.075)' : 'transparent'}'">
+                        <span class="git-commit-hash" style="font-family:'Fira Code',monospace; font-size:0.72rem; color:#38bdf8; min-width:54px; flex-shrink:0;">${c.hash}</span>
+                        <span title="${c.date}" style="font-family:'Fira Code',monospace; font-size:0.73rem; color:#a7b4c7; width:46px; min-width:46px; flex-shrink:0;">${c.date}</span>
                         <div style="flex:1; min-width:0; display:flex; align-items:center; gap:7px;" id="commit-msg-display-${c.hash}">
-                            <span style="font-size:0.78rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;${c.isHead ? 'flex:0 1 auto;max-width:100%;' : 'flex:1;'}min-width:0;" title="${c.message}">${c.message}</span>
+                            <span style="font-size:0.8rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;${c.isHead ? 'flex:0 1 auto;max-width:100%;' : 'flex:1;'}min-width:0;" title="${escapeHtml(c.message)}">${escapeHtml(c.message)}</span>
                             ${c.isHead ? '<span role="img" title="Current commit" aria-label="Current commit" style="width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#38bdf8;box-shadow:0 0 7px rgba(56,189,248,.65);"></span>' : ''}
                         </div>
                         <div style="display:grid;grid-template-columns:repeat(3,28px);gap:4px;flex:0 0 92px;align-items:center;justify-content:end;">
@@ -28610,14 +28977,15 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                         </div>
                     </div>
                 `).join('') + `
-                    <div id="git-checkout-returnbar" style="display:none; padding:8px 12px; background:rgba(167,139,250,0.1); border-top:1px solid #a78bfa; border-radius:0 0 8px 8px; display:none; align-items:center; gap:10px; justify-content:space-between;">
+                    <div id="git-checkout-returnbar" style="display:none; padding:8px 12px; background:rgba(167,139,250,0.1); border-top:1px solid #a78bfa; border-radius:0 0 8px 8px; align-items:center; gap:10px; justify-content:space-between;">
                         <span style="font-size:0.78rem; color:#a78bfa;">⏱ Viewing past commit — files are in read-only detached state</span>
                         <button onclick="returnToLatest()" style="background:#a78bfa; border:none; color:white; cursor:pointer; font-size:0.72rem; padding:3px 10px; border-radius:4px; white-space:nowrap;">↩ Return to latest</button>
                     </div>
                 `;
                 initGitCommitActionTooltips();
+                filterGitPastCommits();
             } catch (e) {
-                el.innerHTML = `<div style="padding:10px 14px;color:#ef4444;font-size:0.8rem;">Error loading commits.</div>`;
+                el.innerHTML = `<div style="padding:14px 16px;color:#ef4444;font-size:0.8rem;">Error loading commits.</div>`;
             }
         }
 
@@ -29076,31 +29444,19 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
         }
 
         function toggleGraphPanel() {
-            const panel = document.getElementById('graph-panel');
-            const arrow = document.getElementById('graph-panel-arrow');
-            const refreshBtn = document.getElementById('graph-refresh-btn');
-            graphPanelOpen = !graphPanelOpen;
-            if (graphPanelOpen) {
-                panel.style.display = 'block';
-                arrow.style.transform = 'rotate(90deg)';
-                refreshBtn.style.display = 'inline-block';
-                loadGitGraph();
-            } else {
-                panel.style.display = 'none';
-                arrow.style.transform = 'rotate(0deg)';
-                refreshBtn.style.display = 'none';
-            }
+            const modal = document.getElementById('git-graph-window-modal');
+            if (modal && modal.classList.contains('show')) closeGitSubModal('graph');
+            else openGitSubModal('graph');
         }
 
         function onGraphLimitChange() {
             const sel = document.getElementById('graph-limit-select');
             if (sel) localStorage.setItem('graph-limit', sel.value);
-            // Reload graph if open
-            const panel = document.getElementById('git-graph-container');
-            if (panel && panel.style.display !== 'none') loadGitGraph();
-            // Reload past commits if open
-            const pastEl = document.getElementById('git-past-commits');
-            if (pastEl && pastEl.style.display !== 'none') refreshPastCommits();
+            // Reload graph if its window is open
+            const graphModal = document.getElementById('git-graph-window-modal');
+            if (graphModal && graphModal.classList.contains('show')) loadGitGraph();
+            // Always reload past commits in hub
+            refreshPastCommits();
         }
 
         async function loadGitGraph() {
@@ -29302,20 +29658,9 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
         let stashPanelOpen = false;
 
         function toggleStashPanel() {
-            const panel = document.getElementById('stash-panel');
-            const arrow = document.getElementById('stash-panel-arrow');
-            const refreshBtn = document.getElementById('stash-refresh-btn');
-            stashPanelOpen = !stashPanelOpen;
-            if (stashPanelOpen) {
-                panel.style.display = 'block';
-                arrow.style.transform = 'rotate(90deg)';
-                refreshBtn.style.display = 'inline-block';
-                loadStashes();
-            } else {
-                panel.style.display = 'none';
-                arrow.style.transform = 'rotate(0deg)';
-                refreshBtn.style.display = 'none';
-            }
+            const modal = document.getElementById('git-stash-window-modal');
+            if (modal && modal.classList.contains('show')) closeGitSubModal('stash');
+            else openGitSubModal('stash');
         }
 
         async function loadStashes() {
@@ -29463,20 +29808,9 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
         }
 
         function toggleBranchPanel() {
-            const panel = document.getElementById('branch-panel');
-            const arrow = document.getElementById('branch-panel-arrow');
-            const refreshBtn = document.getElementById('branch-refresh-btn');
-            branchPanelOpen = !branchPanelOpen;
-            if (branchPanelOpen) {
-                panel.style.display = 'block';
-                arrow.style.transform = 'rotate(90deg)';
-                refreshBtn.style.display = 'inline-block';
-                loadBranches();
-            } else {
-                panel.style.display = 'none';
-                arrow.style.transform = 'rotate(0deg)';
-                refreshBtn.style.display = 'none';
-            }
+            const modal = document.getElementById('git-branches-window-modal');
+            if (modal && modal.classList.contains('show')) closeGitSubModal('branches');
+            else openGitSubModal('branches');
         }
 
         async function loadBranches() {
@@ -29705,9 +30039,7 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
         }
 
         async function checkoutCommit(hash) {
-            const statusEl = document.getElementById('git-status-msg');
-            statusEl.style.color = 'var(--text-secondary)';
-            statusEl.innerText = `Checking out ${hash}...`;
+            _setGitHubStatus(`Checking out ${hash}...`, 'var(--text-secondary)');
 
             try {
                 const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/checkout`, {
@@ -29717,18 +30049,15 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                 });
                 const data = await res.json();
                 if (!res.ok || data.error) {
-                    statusEl.style.color = '#ef4444';
-                    statusEl.innerText = `Checkout failed: ${data.error || 'Unknown error'}`;
+                    _setGitHubStatus(`Checkout failed: ${data.error || 'Unknown error'}`, '#ef4444');
                 } else {
-                    statusEl.style.color = '#a78bfa';
-                    statusEl.innerText = `Checked out ${hash} ✓ — in detached HEAD state`;
+                    _setGitHubStatus(`Checked out ${hash} ✓ — in detached HEAD state`, '#a78bfa');
                     // Show return bar
                     const returnBar = document.getElementById('git-checkout-returnbar');
                     if (returnBar) returnBar.style.display = 'flex';
                 }
             } catch (e) {
-                statusEl.style.color = '#ef4444';
-                statusEl.innerText = 'Connection error.';
+                _setGitHubStatus('Connection error.', '#ef4444');
             }
         }
 
@@ -29741,9 +30070,7 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
             );
             if (!confirmed) return;
 
-            const statusEl = document.getElementById('git-status-msg');
-            statusEl.style.color = 'var(--text-secondary)';
-            statusEl.innerText = `Restoring workspace folder to ${hash}...`;
+            _setGitHubStatus(`Restoring workspace folder to ${hash}...`, 'var(--text-secondary)');
             try {
                 const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/restore-folder`, {
                     method: 'POST',
@@ -29752,38 +30079,38 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                 });
                 const data = await res.json();
                 if (!res.ok || !data.success) {
-                    statusEl.style.color = '#ef4444';
-                    statusEl.innerText = `Restore failed: ${data.error || 'Unknown error'}`;
+                    _setGitHubStatus(`Restore failed: ${data.error || 'Unknown error'}`, '#ef4444');
                     return;
                 }
 
-                statusEl.style.color = '#fb923c';
-                statusEl.innerText = `Workspace folder restored to ${hash}; snapshot changes are staged.`;
+                _setGitHubStatus(`Workspace folder restored to ${hash}; snapshot changes are staged.`, '#fb923c');
                 updateStatsMonitor();
                 refreshPastCommits();
 
                 const filesEl = document.getElementById('git-changed-files');
                 const subtitleEl = document.getElementById('git-modal-subtitle');
-                filesEl.innerHTML = '<div style="padding:10px 14px;color:var(--text-secondary);font-size:0.8rem;">Reloading...</div>';
+                const commitSubEl = document.getElementById('git-commit-window-subtitle');
+                const commitBadge = document.getElementById('git-commit-tile-badge');
+                if (filesEl) filesEl.innerHTML = '<div style="padding:10px 14px;color:var(--text-secondary);font-size:0.8rem;">Reloading...</div>';
                 const fres = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/files`);
                 if (fres.ok) {
                     const fdata = await fres.json();
                     const files = fdata.files || [];
-                    subtitleEl.innerText = files.length ? `${files.length} file${files.length !== 1 ? 's' : ''} changed` : 'No changes to commit';
-                    filesEl.innerHTML = files.length
+                    const summaryText = files.length ? `${files.length} file${files.length !== 1 ? 's' : ''} changed` : 'No changes to commit';
+                    if (subtitleEl) subtitleEl.innerText = files.length ? summaryText : 'Clean';
+                    if (commitSubEl) commitSubEl.innerText = summaryText;
+                    if (commitBadge) { commitBadge.innerText = String(files.length); commitBadge.style.display = files.length ? 'inline-flex' : 'none'; }
+                    if (filesEl) filesEl.innerHTML = files.length
                         ? files.map(f => `<div style="display:flex;align-items:center;gap:10px;padding:6px 14px;border-bottom:1px solid var(--border-color);font-family:'Fira Code',monospace;font-size:0.78rem;"><span style="color:${f.color};font-weight:600;min-width:90px;font-size:0.7rem;text-transform:uppercase;">${f.label}</span><span style="color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.path}</span></div>`).join('')
                         : '<div style="padding:10px 14px;color:var(--text-secondary);font-size:0.8rem;font-style:italic;">No changed files.</div>';
                 }
             } catch (e) {
-                statusEl.style.color = '#ef4444';
-                statusEl.innerText = 'Connection error.';
+                _setGitHubStatus('Connection error.', '#ef4444');
             }
         }
 
         async function returnToLatest() {
-            const statusEl = document.getElementById('git-status-msg');
-            statusEl.style.color = 'var(--text-secondary)';
-            statusEl.innerText = 'Returning to latest commit...';
+            _setGitHubStatus('Returning to latest commit...', 'var(--text-secondary)');
 
             try {
                 const res = await fetch(`/api/project/${encodeURIComponent(activeProject)}/git/return-branch`, {
@@ -29792,11 +30119,9 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                 });
                 const data = await res.json();
                 if (!res.ok || data.error) {
-                    statusEl.style.color = '#ef4444';
-                    statusEl.innerText = `Failed: ${data.error || 'Unknown error'}`;
+                    _setGitHubStatus(`Failed: ${data.error || 'Unknown error'}`, '#ef4444');
                 } else {
-                    statusEl.style.color = '#22c55e';
-                    statusEl.innerText = `Returned to ${data.branch} ✓`;
+                    _setGitHubStatus(`Returned to ${data.branch} ✓`, '#22c55e');
                     // Hide return bar
                     const returnBar = document.getElementById('git-checkout-returnbar');
                     if (returnBar) returnBar.style.display = 'none';
@@ -29804,13 +30129,14 @@ If there is a \`@@FROM:\` mismatch or you need exact lines from a large file (in
                     updateStatsMonitor();
                 }
             } catch (e) {
-                statusEl.style.color = '#ef4444';
-                statusEl.innerText = 'Connection error.';
+                _setGitHubStatus('Connection error.', '#ef4444');
             }
         }
 
         window.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                const openSub = getOpenGitSubModalName();
+                if (openSub) { closeGitSubModal(openSub); return; }
                 const gitModal = document.getElementById('git-modal');
                 if (gitModal && gitModal.classList.contains('show')) { closeGitModal(); return; }
             }

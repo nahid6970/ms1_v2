@@ -7836,7 +7836,7 @@
     }
 
     async function triggerGitSuggestAndCommit() {
-        const modal = $('git-modal');
+        const modal = $('git-commit-window-modal') || $('git-modal');
         const suggestBtn = $('git-modal-ai-suggest-btn');
         const commitBtn = $('git-commit-btn');
         const comboBtn = $('git-modal-ai-suggest-commit-btn');
@@ -7968,7 +7968,7 @@
 
     function initGitSuggestAndCommitBtn() {
         ensureGitSuggestAndCommitBtn();
-        const modal = $('git-modal');
+        const modal = $('git-commit-window-modal') || $('git-modal');
         if (modal && !modal.dataset.gscBound && typeof MutationObserver === 'function') {
             modal.dataset.gscBound = '1';
             const mo = new MutationObserver(() => ensureGitSuggestAndCommitBtn());
