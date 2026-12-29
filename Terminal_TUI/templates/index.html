@@ -343,9 +343,6 @@
                         <button type="button" class="tchat-icon-btn icon-only" id="tchat-refresh-models-btn" title="Refresh Gemini, Codex, and Pi models" aria-label="Refresh models">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
                         </button>
-                        <button type="button" class="tchat-icon-btn icon-only" id="tchat-git-suggest-commit-btn" title="AI Suggest commit message and commit" aria-label="AI Suggest and Commit">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 9.6 6.4 13.5 8 9.6 9.6 8 13.5 6.4 9.6 2.5 8 6.4 6.4 8 2.5z" fill="currentColor" stroke="none"/><path d="M11 16.5l3.5 3.5 7-7.5"/></svg>
-                        </button>
                         <button type="button" class="tchat-icon-btn icon-only" id="tchat-summ-btn" title="Summarize older messages" aria-label="Summarize older messages">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8M8 17h5"/></svg>
                         </button>
@@ -433,6 +430,9 @@
                         <span id="monitor-git-branch" style="color:#38bdf8;"></span>
                         <span id="monitor-git-text" style="display:flex; align-items:center; gap:4px;"></span>
                     </span>
+                    <button type="button" id="monitor-git-ai-commit-btn" title="AI Suggest commit message and commit" aria-label="AI Suggest and Commit" style="display:none;">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 9.6 6.4 13.5 8 9.6 9.6 8 13.5 6.4 9.6 2.5 8 6.4 6.4 8 2.5z" fill="currentColor" stroke="none"/><path d="M11 16.5l3.5 3.5 7-7.5"/></svg>
+                    </button>
                     <!-- Mobile-only git status dot: green = clean, red = dirty -->
                     <span id="monitor-git-dot-mobile" onclick="openGitCommitModal()" title="Git status" style="display:none; width:9px; height:9px; border-radius:50%; background:#10b981; flex-shrink:0; cursor:pointer;"></span>
                     <!-- Shown for non-git projects -->

@@ -917,6 +917,8 @@
             if (branchEl) { branchEl.style.display = 'none'; branchEl.setAttribute('data-has-git', 'false'); }
             const gitInfoEl = document.getElementById('monitor-git-info');
             if (gitInfoEl) gitInfoEl.style.display = 'none';
+            const gitAiCommitBtn = document.getElementById('monitor-git-ai-commit-btn');
+            if (gitAiCommitBtn) gitAiCommitBtn.style.display = 'none';
             const gitDotMobile = document.getElementById('monitor-git-dot-mobile');
             if (gitDotMobile) gitDotMobile.style.display = 'none';
             const gitInitBtn = document.getElementById('monitor-git-init-btn');
@@ -992,9 +994,15 @@
                                 ? `${separator}<span style="color:#f87171;">metadata error · open Rescue</span>`
                                 : (parts.length ? separator + parts.join(separator) : '');
                             gitInfoEl.style.display = 'flex';
+                            const gitAiCommitBtn = document.getElementById('monitor-git-ai-commit-btn');
+                            if (gitAiCommitBtn) {
+                                gitAiCommitBtn.style.display = (isDirty && !g.needsRescue) ? 'inline-flex' : 'none';
+                            }
                             if (gitInitBtn) gitInitBtn.style.display = 'none';
                         } else {
                             gitInfoEl.style.display = 'none';
+                            const gitAiCommitBtn = document.getElementById('monitor-git-ai-commit-btn');
+                            if (gitAiCommitBtn) gitAiCommitBtn.style.display = 'none';
                             if (gitDotMobile) gitDotMobile.style.display = 'none';
                             const activeProj = projects.find(p => p.name === activeProject);
                             if (gitInitBtn) gitInitBtn.style.display = (activeProj && activeProj.hideGitInit) ? 'none' : 'flex';

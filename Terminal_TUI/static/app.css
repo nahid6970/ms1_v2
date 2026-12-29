@@ -3903,3 +3903,27 @@
         .todo-perm-del-btn:hover {
             opacity: 1;
         }
+        #monitor-git-ai-commit-btn {
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border-radius: 5px;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            background: rgba(56, 189, 248, 0.12);
+            color: #7dd3fc;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+        }
+        #monitor-git-ai-commit-btn:hover {
+            background: rgba(56, 189, 248, 0.24);
+            border-color: rgba(56, 189, 248, 0.65);
+            color: #e0f2fe;
+        }
+        #monitor-git-ai-commit-btn.busy,
+        #monitor-git-ai-commit-btn:disabled {
+            opacity: 0.55;
+            cursor: wait;
+        }

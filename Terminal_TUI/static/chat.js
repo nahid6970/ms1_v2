@@ -9162,9 +9162,10 @@
             if (sourceId) openChatThread(sourceId);
         });
         $('tchat-copy-chat-btn')?.addEventListener('click', copyConversation);
-        $('tchat-git-suggest-commit-btn')?.addEventListener('click', async () => {
-            const topBtn = $('tchat-git-suggest-commit-btn');
-            if (!topBtn || topBtn.disabled) return;
+        $('monitor-git-ai-commit-btn')?.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const btn = $('monitor-git-ai-commit-btn');
+            if (!btn || btn.disabled) return;
             ensureGitSuggestAndCommitBtn();
             let comboBtn = $('git-modal-ai-suggest-commit-btn');
             if (!comboBtn && typeof openGitCommitModal === 'function') {
@@ -9174,17 +9175,14 @@
                 comboBtn = $('git-modal-ai-suggest-commit-btn');
             }
             if (comboBtn) {
-                topBtn.disabled = true;
-                topBtn.classList.add('busy');
+                btn.disabled = true;
+                btn.classList.add('busy');
                 try {
                     await triggerGitSuggestAndCommit();
                 } finally {
-                    topBtn.disabled = false;
-                    topBtn.classList.remove('busy');
+                    btn.disabled = false;
+                    btn.classList.remove('busy');
                 }
-            } else {
-                topBtn.classList.add('busy');
-                setTimeout(() => topBtn.classList.remove('busy'), 400);
             }
         });
         $('tchat-summ-btn')?.addEventListener('click', summarizeActiveChat);
