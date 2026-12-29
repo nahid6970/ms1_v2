@@ -1,5 +1,14 @@
 # Recent Development Log
 
+> **Git documentation coverage:** Updated through commit `f36c938` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Configure Gemini Proxy Auto-Start
+- Added a setting to control whether using Gemini chat can ensure the local `Gemini_CLI` proxy is running; the backend and chat startup path now honor the configured behavior.
+
+## [2026-12-30] - Improve Conversation Switcher and Agent List Identity
+- Added workspace icons to conversation switcher and agent rows, and refined provider icons to display without badge backgrounds while keeping provider marks visible.
+- Preserved client-side errors across chat refreshes so they remain visible after the thread reloads.
+
 ## [2026-12-29] - Add Todo Search and Compact Section Picker
 - Added checklist search and replaced the expanded section chips with a compact section dropdown.
 
