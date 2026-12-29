@@ -2107,9 +2107,16 @@ body.tui-chat-open #terminal-wrapper {
     gap: 4px;
     padding: 1px 6px;
     border-radius: 999px;
-    background: rgba(56, 189, 248, 0.1);
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    color: #bae6fd;
+    background: transparent;
+    border: none;
+    color: transparent;
+}
+.tchat-switcher-prov .tchat-agent-prov-icon {
+    margin: 0;
+}
+.tchat-switcher-prov .tchat-agent-prov-icon svg {
+    width: 14px;
+    height: 14px;
 }
 .tchat-switcher-model {
     font-family: 'Fira Code', monospace;

@@ -7425,7 +7425,7 @@
                     </div>
                     <div class="tchat-switcher-row-meta">
                         <span class="tchat-switcher-ws">${wsIconHtml}${escHtml(it.project)}</span>
-                        ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span>${escHtml(providerBadgeText(prov))}</span>` : ''}
+                        ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span></span>` : ''}
                         ${modelTxt ? `<span class="tchat-switcher-model">${escHtml(modelTxt)}</span>` : ''}
                         ${Number(it.message_count) > 0 ? `<span class="tchat-switcher-msgs">${Number(it.message_count)} msgs</span>` : ''}
                     </div>
