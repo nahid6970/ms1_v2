@@ -1478,8 +1478,17 @@
     .pill-act.apply.ready {
       border-color: var(--green-border); background: var(--green-soft); color: var(--green-text);
     }
+    .pill-act.apply.done {
+      border-color: var(--border); background: var(--bg-subtle); color: var(--green-text); opacity: .88;
+    }
+    .pill-act.apply.err {
+      border-color: var(--red-border); background: var(--red-soft); color: var(--red-text);
+    }
     .pill-act.apply:hover:not(:disabled) {
       border-color: var(--green); background: var(--green); color: #fff;
+    }
+    .pill-act.apply.err:hover:not(:disabled) {
+      border-color: var(--red-text); background: var(--red-text); color: #fff;
     }
     .pill-act:disabled { opacity: .55; cursor: wait; }
     .mini-status {
@@ -2198,8 +2207,30 @@
     if (!st.expanded) {
       const pendingTxt = st.pendingApproval ? ' · Approval!' : (st.autoWatch ? ' · Auto' : '');
       const miniBlkCount = cm.previewBlocks?.length || 0;
-      const miniApplyReady = Boolean(cm.responseText.trim());
-      const miniApplyLabel = cm.applying ? '…' : (miniBlkCount ? `Apply (${miniBlkCount})` : 'Apply');
+      const miniHasResults = Array.isArray(cm.applyResults) && cm.applyResults.length > 0;
+      const miniOkCount = miniHasResults ? cm.applyResults.filter((r) => r.status === 'ok').length : 0;
+      const miniErrCount = miniHasResults ? cm.applyResults.length - miniOkCount : 0;
+      let miniApplyCls = '';
+      let miniApplyLabel = 'Apply';
+      let miniApplyTitle = 'Apply grabbed response to workspace';
+      if (cm.applying) {
+        miniApplyLabel = '…';
+        miniApplyTitle = 'Applying changes…';
+      } else if (miniHasResults) {
+        if (miniErrCount > 0) {
+          miniApplyCls = 'err';
+          miniApplyLabel = `Failed (${miniErrCount})`;
+          miniApplyTitle = `${miniOkCount} applied, ${miniErrCount} failed — click workspace name to inspect`;
+        } else {
+          miniApplyCls = 'done';
+          miniApplyLabel = 'Applied ✓';
+          miniApplyTitle = `Applied ${miniOkCount} change${miniOkCount === 1 ? '' : 's'}`;
+        }
+      } else if (cm.responseText.trim()) {
+        miniApplyCls = 'ready';
+        miniApplyLabel = miniBlkCount ? `Apply (${miniBlkCount})` : 'Apply';
+        miniApplyTitle = miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace';
+      }
       container.innerHTML = `
         <div class="${rootCls}">
           <div class="pill-wrap">
@@ -2208,7 +2239,7 @@
               <span class="pill-label">${st.project ? escHtml(st.project.slice(0, 16)) : 'Workspace'}${pendingTxt}</span>
               <span class="pill-sep" aria-hidden="true"></span>
               <button type="button" class="pill-act" id="mini-grab-btn" title="Grab latest AI Studio reply">Grab</button>
-              <button type="button" class="pill-act apply ${miniApplyReady ? 'ready' : ''}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace'}">${miniApplyLabel}</button>
+              <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
             </div>
             <div class="mini-status ${escHtml(st.statusKind)}" id="mini-status-bar" ${st.statusMsg ? '' : 'hidden'}>${escHtml(st.statusMsg)}</div>
           </div>
