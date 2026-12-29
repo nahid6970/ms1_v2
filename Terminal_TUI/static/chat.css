@@ -1530,19 +1530,19 @@ body.tui-chat-open #terminal-wrapper {
 /* Other / forked thread changes handoff indicator & /sync modal */
 #tchat-other-changes-bar {
     display: inline-flex;
-    align-self: flex-start;
+    align-self: center;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
     gap: 0;
-    min-width: 24px;
+    min-width: 34px;
     height: 24px;
     max-width: 100%;
-    padding: 0 7px;
+    padding: 0 11px;
     margin: 0 0 -2px 0;
     border-radius: 999px;
     background: rgba(245, 158, 11, 0.08);
-    border: 1.5px solid rgba(245, 158, 11, 0.38);
+    border: 1.5px solid rgba(245, 158, 11, 0.42);
     color: #fcd34d;
     font-size: 0.7rem;
     line-height: 1.2;
@@ -1552,20 +1552,20 @@ body.tui-chat-open #terminal-wrapper {
 #tchat-other-changes-bar[hidden] { display: none !important; }
 #tchat-other-changes-bar:hover,
 #tchat-other-changes-bar:focus-within {
-    justify-content: flex-start;
+    justify-content: center;
     gap: 6px;
-    padding: 0 4px 0 9px;
-    background: rgba(245, 158, 11, 0.11);
-    border-color: rgba(245, 158, 11, 0.5);
+    padding: 0 5px 0 10px;
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.52);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 #tchat-other-changes-dot {
-    width: 7px;
-    height: 7px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     background: #fbbf24;
     flex: 0 0 auto;
-    box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+    box-shadow: 0 0 7px rgba(251, 191, 36, 0.75);
 }
 #tchat-other-changes-summary {
     flex: 0 1 auto;
