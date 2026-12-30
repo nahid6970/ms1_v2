@@ -1546,6 +1546,28 @@
     .mini-status[hidden] { display: none; }
     .mini-status.ok { border-color: var(--green-border); background: var(--green-soft); color: var(--green-text); }
     .mini-status.err { border-color: var(--red-border); background: var(--red-soft); color: var(--red-text); }
+    .pill-proj-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      height: 22px; padding: 0 7px 0 6px; border-radius: 999px;
+      cursor: pointer; transition: background .12s ease, color .12s ease;
+    }
+    .pill-proj-btn:hover, .pill-proj-btn.open {
+      background: var(--bg-hover); color: var(--text);
+    }
+    .pill-chev { font-size: 9.5px; color: var(--text-muted); line-height: 1; }
+    .pill-act.sync.active {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+    }
+    .pill-act.expand {
+      width: 22px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .pill-act.expand svg { width: 11px; height: 11px; display: block; pointer-events: none; }
+    .proj-dd.mini-proj-dd {
+      top: calc(100% + 5px); left: auto; right: 0;
+      width: 270px; max-width: calc(100vw - 24px);
+    }
+    .proj-dd.mini-proj-dd.align-left { left: 0; right: auto; }
     .pill:hover { border-color: var(--accent); background: var(--bg-subtle); }
     .pill.watching { border-color: var(--green); }
     .pill.pending { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
@@ -1968,14 +1990,14 @@
         };
         applyHostPos();
       };
-      const onUp = () => {
+      const onUp = (upEv) => {
         el.classList.remove('dragging');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         if (moved) {
           savePrefs();
         } else if (typeof onClick === 'function') {
-          onClick();
+          onClick(upEv);
         }
       };
       window.addEventListener('pointermove', onMove);
@@ -2240,6 +2262,39 @@
       ${logsHtml}`;
   }
 
+  function wireProjPickerDropdown() {
+    if (!st.projPickerOpen) return;
+    updateProjPickerListDom();
+    const projSearchEl = container.querySelector('#proj-search');
+    if (projSearchEl) {
+      projSearchEl.oninput = (e) => {
+        st.projSearch = e.target.value;
+        st.projKbIdx = st.projSearch.trim() ? 0 : -1;
+        updateProjPickerListDom();
+      };
+      projSearchEl.onkeydown = (e) => {
+        const filtered = getFilteredProjects();
+        if (e.key === 'ArrowDown' && filtered.length) {
+          e.preventDefault();
+          st.projKbIdx = (st.projKbIdx + 1) % filtered.length;
+          updateProjPickerListDom();
+        } else if (e.key === 'ArrowUp' && filtered.length) {
+          e.preventDefault();
+          st.projKbIdx = st.projKbIdx <= 0 ? filtered.length - 1 : st.projKbIdx - 1;
+          updateProjPickerListDom();
+        } else if (e.key === 'Enter' && filtered.length) {
+          e.preventDefault();
+          const pick = filtered[st.projKbIdx >= 0 ? st.projKbIdx : 0];
+          if (pick) selectProjectByName(pick.name);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          st.projPickerOpen = false;
+          render();
+        }
+      };
+    }
+  }
+
   function render() {
     if (!st.enabled) {
       host.style.display = 'none';
@@ -2248,6 +2303,9 @@
     host.style.display = '';
     const dotCls = st.connected ? 'ok' : 'err';
     const rootCls = `root${st.theme === 'dark' ? ' dark' : ''}`;
+    const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
+    const expandIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+
     if (!st.expanded) {
       const pendingTxt = st.pendingApproval ? ' · Approval!' : (st.autoWatch ? ' · Auto' : '');
       const miniBlkCount = cm.previewBlocks?.length || 0;
@@ -2264,7 +2322,7 @@
         if (miniErrCount > 0) {
           miniApplyCls = 'err';
           miniApplyLabel = `Failed (${miniErrCount})`;
-          miniApplyTitle = `${miniOkCount} applied, ${miniErrCount} failed — click workspace name to inspect`;
+          miniApplyTitle = `${miniOkCount} applied, ${miniErrCount} failed — expand panel to inspect`;
         } else {
           miniApplyCls = 'done';
           miniApplyLabel = 'Applied ✓';
@@ -2275,28 +2333,76 @@
         miniApplyLabel = miniBlkCount ? `Apply (${miniBlkCount})` : 'Apply';
         miniApplyTitle = miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace';
       }
+
+      const alignLeft = Boolean(st.pos && st.pos.left < 180);
+      const miniProjDropdownHtml = st.projPickerOpen ? `
+        <div class="proj-dd mini-proj-dd ${alignLeft ? 'align-left' : ''}" id="proj-dd">
+          <div class="search-wrap">
+            <span class="search-ico">${projSearchSvg}</span>
+            <input type="text" id="proj-search" value="${escHtml(st.projSearch)}" placeholder="Search workspaces…" autocomplete="off" />
+          </div>
+          <div class="proj-dd-list" id="proj-dd-list"></div>
+        </div>` : '';
+
       container.innerHTML = `
         <div class="${rootCls}">
           <div class="pill-wrap">
-            <div class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" role="button" tabindex="0" title="Click workspace name to open · drag to move">
+            <div class="pill ${st.autoWatch ? 'watching' : ''} ${st.pendingApproval ? 'pending' : ''}" id="open-btn" title="Drag to move">
               <span class="dot ${dotCls}"></span>
-              <span class="pill-label">${st.project ? escHtml(st.project.slice(0, 16)) : 'Workspace'}${pendingTxt}</span>
+              <span class="pill-proj-btn ${st.projPickerOpen ? 'open' : ''}" id="mini-proj-btn" role="button" tabindex="0" aria-expanded="${st.projPickerOpen ? 'true' : 'false'}" title="${escHtml(st.project || 'Select workspace')} · Click to switch workspace · Drag to move">
+                <span class="pill-label">${st.project ? escHtml(st.project.slice(0, 16)) : 'Workspace'}${pendingTxt}</span>
+                <span class="pill-chev">▾</span>
+              </span>
+              <button type="button" class="pill-act sync ${st.syncActiveProject ? 'active' : ''}" id="mini-sync-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
               <span class="pill-sep" aria-hidden="true"></span>
               <button type="button" class="pill-act" id="mini-grab-btn" title="Grab latest AI Studio reply">Grab</button>
               <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
+              <button type="button" class="pill-act expand" id="mini-expand-btn" title="Expand panel" aria-label="Expand panel">${expandIconSvg}</button>
             </div>
-            <div class="mini-status ${escHtml(st.statusKind)}" id="mini-status-bar" ${st.statusMsg ? '' : 'hidden'}>${escHtml(st.statusMsg)}</div>
+            ${miniProjDropdownHtml}
+            <div class="mini-status ${escHtml(st.statusKind)}" id="mini-status-bar" ${st.statusMsg && !st.projPickerOpen ? '' : 'hidden'}>${escHtml(st.statusMsg)}</div>
           </div>
         </div>`;
+
+      const toggleMiniProjPicker = () => {
+        st.projPickerOpen = !st.projPickerOpen;
+        st.projSearch = '';
+        st.projKbIdx = -1;
+        if (st.projPickerOpen && !st.projects.length) loadProjects();
+        render();
+        if (st.projPickerOpen) {
+          setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
+        }
+      };
+
       bindDrag(container.querySelector('#open-btn'), {
         allowButtons: false,
-        onClick: () => {
-          st.expanded = true;
-          if (!st.projects.length) loadProjects();
-          else if (st.tab === 'merger' && !cm.files.length) cmLoadFiles();
-          if (st.tab === 'merger' && !cm.models.length) cmLoadModels();
-          render();
+        onClick: (upEv) => {
+          if (upEv?.target?.closest?.('#mini-proj-btn')) {
+            toggleMiniProjPicker();
+          }
         },
+      });
+      container.querySelector('#mini-proj-btn')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleMiniProjPicker();
+        }
+      });
+      wireProjPickerDropdown();
+
+      container.querySelector('#mini-sync-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.syncActiveProject = !st.syncActiveProject;
+        savePrefs();
+        if (st.syncActiveProject) {
+          syncActiveProjectOnce(true);
+        } else {
+          clearTimeout(st.syncTimer);
+          st.syncTimer = null;
+          setStatus('Project sync turned off');
+        }
+        render();
       });
       container.querySelector('#mini-grab-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2306,6 +2412,15 @@
         e.stopPropagation();
         cmApplyMerge();
       });
+      container.querySelector('#mini-expand-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.projPickerOpen = false;
+        st.expanded = true;
+        if (!st.projects.length) loadProjects();
+        else if (st.tab === 'merger' && !cm.files.length) cmLoadFiles();
+        if (st.tab === 'merger' && !cm.models.length) cmLoadModels();
+        render();
+      });
       return;
     }
 
@@ -2314,7 +2429,6 @@
       ? `${curProjObj.pinned ? '<span class="star">★</span>' : ''}${escHtml(curProjObj.name)}`
       : escHtml(st.connected ? 'Select project…' : 'Terminal TUI offline');
 
-    const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
     const projDropdownHtml = st.projPickerOpen ? `
       <div class="proj-dd" id="proj-dd">
         <div class="search-wrap">
@@ -2391,37 +2505,7 @@
         setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
       }
     };
-    if (st.projPickerOpen) {
-      updateProjPickerListDom();
-      const projSearchEl = container.querySelector('#proj-search');
-      if (projSearchEl) {
-        projSearchEl.oninput = (e) => {
-          st.projSearch = e.target.value;
-          st.projKbIdx = st.projSearch.trim() ? 0 : -1;
-          updateProjPickerListDom();
-        };
-        projSearchEl.onkeydown = (e) => {
-          const filtered = getFilteredProjects();
-          if (e.key === 'ArrowDown' && filtered.length) {
-            e.preventDefault();
-            st.projKbIdx = (st.projKbIdx + 1) % filtered.length;
-            updateProjPickerListDom();
-          } else if (e.key === 'ArrowUp' && filtered.length) {
-            e.preventDefault();
-            st.projKbIdx = st.projKbIdx <= 0 ? filtered.length - 1 : st.projKbIdx - 1;
-            updateProjPickerListDom();
-          } else if (e.key === 'Enter' && filtered.length) {
-            e.preventDefault();
-            const pick = filtered[st.projKbIdx >= 0 ? st.projKbIdx : 0];
-            if (pick) selectProjectByName(pick.name);
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            st.projPickerOpen = false;
-            render();
-          }
-        };
-      }
-    }
+    wireProjPickerDropdown();
 
     container.querySelectorAll('[data-tab]').forEach((b) => {
       b.onclick = () => {
@@ -2708,7 +2792,7 @@
 
   shadow.addEventListener('click', (e) => {
     let changed = false;
-    if (st.projPickerOpen && !e.target.closest('#proj-wrap')) {
+    if (st.projPickerOpen && !e.target.closest('#proj-wrap, #proj-dd, #mini-proj-btn')) {
       st.projPickerOpen = false;
       changed = true;
     }
@@ -2721,6 +2805,16 @@
       changed = true;
     }
     if (changed) render();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target === host) return;
+    if (st.projPickerOpen || cm.provPickerOpen || cm.modelPickerOpen) {
+      st.projPickerOpen = false;
+      cm.provPickerOpen = false;
+      cm.modelPickerOpen = false;
+      render();
+    }
   });
 
   try {
