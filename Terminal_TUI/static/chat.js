@@ -4814,6 +4814,310 @@
         modal.classList.add('show');
     }
 
+    let _attPreviewSeq = 0;
+
+    function openAttachmentPreviewModal({
+        title = 'Attachment',
+        badge = 'FILE',
+        badgeKind = 'file',
+        meta = '',
+        content = null,
+        loadFn = null,
+        actionLabel = '',
+        onAction = null,
+        emptyNote = 'No text preview available for this attachment.',
+    } = {}) {
+        let modal = $('tchat-att-preview-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-att-preview-modal';
+            modal.className = 'tchat-el-modal';
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.classList.remove('show');
+            });
+            document.body.appendChild(modal);
+        }
+
+        const seq = ++_attPreviewSeq;
+        let currentText = typeof content === 'string' ? content : '';
+        const hasLoader = typeof loadFn === 'function';
+
+        modal.innerHTML = `
+            <div class="tchat-el-modal-card tchat-att-modal-card" role="dialog" aria-label="${escHtml(title)}">
+                <div class="tchat-el-modal-head tchat-att-modal-head">
+                    <div class="tchat-att-modal-title-wrap">
+                        <span class="tchat-att-modal-badge ${escHtml(badgeKind)}">${escHtml(badge)}</span>
+                        <div class="tchat-att-modal-titles">
+                            <h4 title="${escHtml(title)}">${escHtml(title)}</h4>
+                            <span class="tchat-att-modal-meta" id="tchat-att-modal-meta"${meta ? '' : ' hidden'}>${escHtml(meta)}</span>
+                        </div>
+                    </div>
+                    <div class="tchat-att-modal-acts">
+                        ${actionLabel && typeof onAction === 'function' ? `<button type="button" class="tbr-btn secondary" id="tchat-att-action-btn">${escHtml(actionLabel)}</button>` : ''}
+                        <button type="button" class="tbr-btn secondary" id="tchat-att-copy-btn" ${currentText ? '' : 'disabled'}>Copy</button>
+                        <button type="button" class="tbr-icon-btn" id="tchat-att-modal-close" aria-label="Close">×</button>
+                    </div>
+                </div>
+                <div class="tchat-att-modal-body">
+                    <pre class="tchat-att-modal-code" id="tchat-att-modal-code">${escHtml(hasLoader && content === null ? 'Loading preview…' : (currentText || emptyNote))}</pre>
+                </div>
+            </div>`;
+
+        const codeEl = modal.querySelector('#tchat-att-modal-code');
+        const metaEl = modal.querySelector('#tchat-att-modal-meta');
+        const copyBtn = modal.querySelector('#tchat-att-copy-btn');
+
+        modal.querySelector('#tchat-att-modal-close').onclick = () => modal.classList.remove('show');
+        copyBtn.onclick = async () => {
+            if (!currentText) return;
+            const ok = await writeTextToClipboard(currentText);
+            if (ok) {
+                copyBtn.textContent = 'Copied';
+                setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = 'Copy'; }, 1300);
+            }
+        };
+        if (actionLabel && typeof onAction === 'function') {
+            modal.querySelector('#tchat-att-action-btn').onclick = () => {
+                modal.classList.remove('show');
+                onAction();
+            };
+        }
+
+        modal.classList.add('show');
+
+        if (hasLoader) {
+            Promise.resolve()
+                .then(loadFn)
+                .then((res) => {
+                    if (seq !== _attPreviewSeq) return;
+                    const text = typeof res === 'string' ? res : String(res?.text ?? '');
+                    const nextMeta = (res && typeof res === 'object' && res.meta) ? String(res.meta) : meta;
+                    currentText = text;
+                    if (codeEl) {
+                        codeEl.classList.toggle('empty', !text);
+                        codeEl.textContent = text || emptyNote;
+                    }
+                    if (metaEl) {
+                        metaEl.textContent = nextMeta;
+                        metaEl.hidden = !nextMeta;
+                    }
+                    if (copyBtn) copyBtn.disabled = !text;
+                })
+                .catch((err) => {
+                    if (seq !== _attPreviewSeq) return;
+                    currentText = '';
+                    if (codeEl) {
+                        codeEl.classList.add('empty');
+                        codeEl.textContent = err?.message || 'Could not load preview.';
+                    }
+                    if (copyBtn) copyBtn.disabled = true;
+                });
+        } else if (codeEl) {
+            codeEl.classList.toggle('empty', !currentText);
+        }
+    }
+
+    function formatTextAttachmentMeta(text, sizeBytes, extra = '') {
+        const parts = [];
+        if (extra) parts.push(extra);
+        const body = String(text || '');
+        if (body) {
+            const lines = body.split('\n').length;
+            parts.push(`${lines} line${lines === 1 ? '' : 's'}`);
+        }
+        const sz = Number(sizeBytes) || body.length;
+        if (sz > 0) parts.push(formatBytesShort(sz));
+        return parts.join(' · ');
+    }
+
+    function previewChatAttachment(att) {
+        if (!att) return;
+        if (att.type === 'image') {
+            const src = imageSrcFromAtt(att);
+            if (src) openLightbox(src, att.name || 'image');
+            return;
+        }
+        if (att.type === 'element') {
+            openElementPreviewModal(att);
+            return;
+        }
+        if (att.type === 'thread' && att.chat_id) {
+            previewReferencedThread(att);
+            return;
+        }
+
+        const isTerminal = att.source === 'terminal';
+        const name = String(att.name || 'Attachment');
+        const badge = isTerminal ? 'TERMINAL' : (String(att.type || '').toUpperCase() === 'TEXT' ? 'FILE' : String(att.type || 'FILE').toUpperCase());
+        const badgeKind = isTerminal ? 'terminal' : 'file';
+
+        if (typeof att.content === 'string') {
+            openAttachmentPreviewModal({
+                title: name,
+                badge,
+                badgeKind,
+                meta: formatTextAttachmentMeta(att.content, att.size, att.path ? '' : ''),
+                content: att.content,
+            });
+            return;
+        }
+
+        if (att.url) {
+            openAttachmentPreviewModal({
+                title: name,
+                badge,
+                badgeKind,
+                meta: formatBytesShort(att.size),
+                loadFn: async () => {
+                    const res = await fetch(att.url, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`Could not load attachment (HTTP ${res.status}).`);
+                    const text = await res.text();
+                    return { text, meta: formatTextAttachmentMeta(text, att.size || text.length) };
+                },
+            });
+            return;
+        }
+
+        if (name.startsWith('@') && state.project) {
+            previewReferencedFile(name.slice(1));
+            return;
+        }
+
+        openAttachmentPreviewModal({
+            title: name,
+            badge,
+            badgeKind,
+            meta: att.path || formatBytesShort(att.size),
+            content: '',
+            emptyNote: 'No inline content stored for this attachment.',
+        });
+    }
+
+    function previewReferencedFile(relPath) {
+        const clean = String(relPath || '').trim();
+        if (!clean) return;
+        const proj = state.project;
+        openAttachmentPreviewModal({
+            title: `@${clean}`,
+            badge: 'FILE',
+            badgeKind: 'file',
+            meta: proj || '',
+            loadFn: async () => {
+                if (!proj) throw new Error('Select a workspace first.');
+                const res = await fetch(`/api/project/${encodeURIComponent(proj)}/file-content?path=${encodeURIComponent(clean)}`, { cache: 'no-store' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `Could not read ${clean}`);
+                const text = String(data.content ?? '');
+                return { text, meta: formatTextAttachmentMeta(text, data.size, proj) };
+            },
+        });
+    }
+
+    function previewReferencedSkill(skillName) {
+        const clean = String(skillName || '').trim().replace(/^\$/, '');
+        if (!clean) return;
+        const findSkill = () => (state.skills || []).find(s => String(s?.name || '').toLowerCase() === clean.toLowerCase());
+        const existing = findSkill();
+        if (existing) {
+            openAttachmentPreviewModal({
+                title: `$${existing.name}`,
+                badge: 'SKILL',
+                badgeKind: 'skill',
+                meta: existing.filename || existing.description || '',
+                content: String(existing.content || ''),
+            });
+            return;
+        }
+        openAttachmentPreviewModal({
+            title: `$${clean}`,
+            badge: 'SKILL',
+            badgeKind: 'skill',
+            loadFn: async () => {
+                await loadSkills();
+                const found = findSkill();
+                if (!found) throw new Error(`Skill "$${clean}" was not found.`);
+                return {
+                    text: String(found.content || ''),
+                    meta: found.filename || found.description || '',
+                };
+            },
+        });
+    }
+
+    function previewReferencedAgent(agentRef) {
+        const key = (typeof agentRef === 'string' ? agentRef : (agentRef?.id || agentRef?.name || '')).trim();
+        if (!key) return;
+        const findAgent = () => (state.customAgents || []).find(
+            a => a && (String(a.id || '').toLowerCase() === key.toLowerCase() || String(a.name || '').toLowerCase() === key.toLowerCase())
+        );
+        const buildAgentText = (ag) => {
+            const header = [];
+            if (ag.description) header.push(`Description: ${ag.description}`);
+            if (ag.model) header.push(`Model: ${ag.model}`);
+            if (ag.effort) header.push(`Effort: ${ag.effort}`);
+            if (ag.thread_mode && ag.thread_mode !== 'current') header.push(`Thread mode: ${ag.thread_mode}`);
+            return header.length ? `${header.join('\n')}\n\n${ag.instructions || ''}` : String(ag.instructions || '');
+        };
+        const existing = findAgent();
+        if (existing) {
+            openAttachmentPreviewModal({
+                title: existing.name,
+                badge: 'AGENT',
+                badgeKind: 'agent',
+                meta: existing.model ? shortModelName(existing.model) : 'Custom agent',
+                content: buildAgentText(existing),
+            });
+            return;
+        }
+        openAttachmentPreviewModal({
+            title: (typeof agentRef === 'object' && agentRef?.name) ? agentRef.name : key,
+            badge: 'AGENT',
+            badgeKind: 'agent',
+            loadFn: async () => {
+                await loadCustomAgents();
+                const found = findAgent();
+                if (!found) throw new Error(`Agent "${key}" was not found.`);
+                return {
+                    text: buildAgentText(found),
+                    meta: found.model ? shortModelName(found.model) : 'Custom agent',
+                };
+            },
+        });
+    }
+
+    function previewReferencedThread(ref) {
+        const refProj = String(ref?.project || state.project || '').trim();
+        const refId = String(ref?.chat_id || '').trim();
+        if (!refProj || !refId) return;
+        const title = String(ref?.title || ref?.name || refId);
+        openAttachmentPreviewModal({
+            title,
+            badge: 'THREAD',
+            badgeKind: 'thread',
+            meta: refProj,
+            actionLabel: 'Open thread',
+            onAction: () => openReferencedThread(refProj, refId),
+            loadFn: async () => {
+                const res = await fetch(`/api/chat/projects/${encodeURIComponent(refProj)}/threads/${encodeURIComponent(refId)}`, { cache: 'no-store' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.chat) throw new Error(data.error || 'Could not load referenced thread.');
+                const chat = data.chat;
+                const lines = [];
+                if (chat.summary) lines.push(`## Summary\n${String(chat.summary).trim()}`);
+                for (const m of (chat.messages || [])) {
+                    const role = m.role === 'user' ? 'USER' : `ASSISTANT${m.model ? ` (${m.model})` : ''}`;
+                    const body = String(m.content || '').trim();
+                    const tcCount = Array.isArray(m.tool_calls) ? m.tool_calls.length : 0;
+                    const note = tcCount ? `\n[${tcCount} tool call${tcCount === 1 ? '' : 's'}]` : '';
+                    lines.push(`### ${role}${note}${body ? `\n${body}` : ''}`);
+                }
+                const text = lines.join('\n\n') || '(No messages in this thread yet.)';
+                const count = Array.isArray(chat.messages) ? chat.messages.length : 0;
+                return { text, meta: `${refProj} · ${count} msg${count === 1 ? '' : 's'}` };
+            },
+        });
+    }
+
     function renderEditAttachmentsHtml(draft) {
         if (!draft) return '';
         const parts = [];
@@ -4832,21 +5136,21 @@
                 const tag = String(a.tag || 'element');
                 const sel = String(a.selector || tag);
                 parts.push(`
-                    <span class="tchat-edit-chip element" title="${escHtml(sel)}">
+                    <span class="tchat-edit-chip element clickable" data-edit-preview-att="${i}" title="Click to preview ${escHtml(sel)}">
                         <span class="tchat-edit-chip-label">&lt;${escHtml(tag)}&gt; ${escHtml(sel)}</span>
                         <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove element" title="Remove element">×</button>
                     </span>`);
             } else if (a.type === 'thread') {
                 const lbl = a.title || a.name || a.chat_id || 'thread';
                 parts.push(`
-                    <span class="tchat-edit-chip thread" title="${escHtml(lbl)}">
+                    <span class="tchat-edit-chip thread clickable" data-edit-preview-att="${i}" title="Click to preview ${escHtml(lbl)}">
                         <span class="tchat-edit-chip-label">${escHtml(lbl)}</span>
                         <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove thread" title="Remove thread">×</button>
                     </span>`);
             } else {
                 const lbl = a.name || 'file';
                 parts.push(`
-                    <span class="tchat-edit-chip file" title="${escHtml(lbl)}">
+                    <span class="tchat-edit-chip file clickable" data-edit-preview-att="${i}" title="Click to preview ${escHtml(lbl)}">
                         <span class="tchat-edit-chip-label">${escHtml(lbl)}</span>
                         <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove attachment" title="Remove attachment">×</button>
                     </span>`);
@@ -4854,7 +5158,7 @@
         });
         (draft.skills || []).forEach((s, i) => {
             parts.push(`
-                <span class="tchat-edit-chip skill" title="$${escHtml(s)}">
+                <span class="tchat-edit-chip skill clickable" data-edit-preview-skill="${i}" title="Click to preview $${escHtml(s)}">
                     <span class="tchat-edit-chip-label">$${escHtml(s)}</span>
                     <button type="button" class="tchat-edit-chip-rm" data-edit-rm-skill="${i}" aria-label="Remove skill" title="Remove skill">×</button>
                 </span>`);
@@ -4983,7 +5287,7 @@
             const hasInlineImgs = segs.some(s => s && s.type === 'image');
             const imgParts = [];
             const chipParts = [];
-            atts.forEach(a => {
+            atts.forEach((a, idx) => {
                 const src = a.type === 'image' ? imageSrcFromAtt(a) : '';
                 if (src) {
                     imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
@@ -4995,10 +5299,12 @@
                     const countTxt = Number(a.message_count) > 0 ? ` · ${Number(a.message_count)} msgs` : '';
                     chipParts.push(`<button type="button" class="tchat-chip thread clickable" data-open-thread-project="${escHtml(refProj)}" data-open-thread-id="${escHtml(a.chat_id)}" title="Open referenced thread: ${escHtml(label)} (${escHtml(refProj)})">${THREAD_REF_ICON_SVG}<span>${escHtml(label)}${escHtml(countTxt)}</span></button>`);
                 } else {
-                    chipParts.push(`<span class="tchat-chip file">${escHtml(a.name || 'file')}</span>`);
+                    const isTerm = a.source === 'terminal';
+                    const cls = isTerm ? 'terminal' : 'file';
+                    chipParts.push(`<button type="button" class="tchat-chip ${cls} clickable" data-msg-att-preview="${idx}" title="Click to preview ${escHtml(a.name || 'attachment')}">${escHtml(a.name || 'file')}</button>`);
                 }
             });
-            (m.skills || []).forEach(s => chipParts.push(`<span class="tchat-chip skill">$${escHtml(s)}</span>`));
+            (m.skills || []).forEach(s => chipParts.push(`<button type="button" class="tchat-chip skill clickable" data-msg-skill-preview="${escHtml(s)}" title="Click to preview $${escHtml(s)}">$${escHtml(s)}</button>`));
             const inlineLinkHtml = (att) => {
                 const src = imageSrcFromAtt(att);
                 if (!src) return '';
@@ -5914,7 +6220,7 @@
         if (!el) return;
         const parts = [];
         state.referencedFiles.forEach((f, i) => {
-            parts.push(`<span class="tchat-chip file">@${escHtml(f)} <button type="button" data-rm-file="${i}">×</button></span>`);
+            parts.push(`<span class="tchat-chip file clickable" data-preview-file="${i}" title="Click to preview @${escHtml(f)}">@${escHtml(f)} <button type="button" data-rm-file="${i}" aria-label="Remove file">×</button></span>`);
         });
         state.referencedElements.forEach((el, i) => {
             const tag = String(el.tag || 'element');
@@ -5938,15 +6244,15 @@
         });
         state.referencedThreads.forEach((t, i) => {
             const countTxt = Number(t.message_count) > 0 ? ` · ${Number(t.message_count)}` : '';
-            parts.push(`<span class="tchat-chip thread" title="${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
+            parts.push(`<span class="tchat-chip thread clickable" data-preview-thread="${i}" title="Click to preview ${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
         });
         state.referencedAgents.forEach((ag, i) => {
             const name = typeof ag === 'string' ? ag : (ag.name || ag.id);
             const title = typeof ag === 'object' && ag.description ? ag.description : 'Custom agent';
-            parts.push(`<span class="tchat-chip agent" title="${escHtml(title)}">🤖 ${escHtml(name)} <button type="button" data-rm-agent="${i}" aria-label="Remove agent">×</button></span>`);
+            parts.push(`<span class="tchat-chip agent clickable" data-preview-agent="${i}" title="Click to preview ${escHtml(title)}">🤖 ${escHtml(name)} <button type="button" data-rm-agent="${i}" aria-label="Remove agent">×</button></span>`);
         });
         state.referencedSkills.forEach((s, i) => {
-            parts.push(`<span class="tchat-chip skill">$${escHtml(s)} <button type="button" data-rm-skill="${i}">×</button></span>`);
+            parts.push(`<span class="tchat-chip skill clickable" data-preview-skill="${i}" title="Click to preview $${escHtml(s)}">$${escHtml(s)} <button type="button" data-rm-skill="${i}" aria-label="Remove skill">×</button></span>`);
         });
         const inputEl = $('tchat-input');
         const inlineEntries = [];
@@ -5977,7 +6283,8 @@
                         <button type="button" class="tchat-img-tile-rm" data-rm-att="${i}" aria-label="Remove image">×</button>
                     </div>`);
             } else {
-                parts.push(`<span class="tchat-chip">${escHtml(a.name)} <button type="button" data-rm-att="${i}">×</button></span>`);
+                const cls = a.source === 'terminal' ? 'terminal' : 'file';
+                parts.push(`<span class="tchat-chip ${cls} clickable" data-preview-att="${i}" title="Click to preview ${escHtml(a.name || 'attachment')}">${escHtml(a.name)} <button type="button" data-rm-att="${i}" aria-label="Remove attachment">×</button></span>`);
             }
         });
         el.innerHTML = parts.join('');
@@ -5989,12 +6296,47 @@
                 if (picked) openElementPreviewModal(picked);
             };
         });
-        el.querySelectorAll('[data-rm-thread]').forEach(b => b.onclick = () => { state.referencedThreads.splice(Number(b.dataset.rmThread), 1); renderAttachmentChips(); });
-        el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => { state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
-        el.querySelectorAll('[data-rm-agent]').forEach(b => b.onclick = () => { state.referencedAgents.splice(Number(b.dataset.rmAgent), 1); renderAttachmentChips(); });
-        el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = () => { state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
-        el.querySelectorAll('[data-rm-inline-uid]').forEach(b => b.onclick = () => removeInlineImgByUid(b.dataset.rmInlineUid));
-        el.querySelectorAll('[data-rm-att]').forEach(b => b.onclick = () => { state.attachments.splice(Number(b.dataset.rmAtt), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-thread]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedThreads.splice(Number(b.dataset.rmThread), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedFiles.splice(Number(b.dataset.rmFile), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-agent]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedAgents.splice(Number(b.dataset.rmAgent), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-skill]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedSkills.splice(Number(b.dataset.rmSkill), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-rm-inline-uid]').forEach(b => b.onclick = (e) => { e.stopPropagation(); removeInlineImgByUid(b.dataset.rmInlineUid); });
+        el.querySelectorAll('[data-rm-att]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.attachments.splice(Number(b.dataset.rmAtt), 1); renderAttachmentChips(); });
+        el.querySelectorAll('[data-preview-file]').forEach(chip => {
+            chip.onclick = (e) => {
+                if (e.target.closest('button')) return;
+                const f = state.referencedFiles[Number(chip.dataset.previewFile)];
+                if (f) previewReferencedFile(f);
+            };
+        });
+        el.querySelectorAll('[data-preview-thread]').forEach(chip => {
+            chip.onclick = (e) => {
+                if (e.target.closest('button')) return;
+                const t = state.referencedThreads[Number(chip.dataset.previewThread)];
+                if (t) previewReferencedThread(t);
+            };
+        });
+        el.querySelectorAll('[data-preview-agent]').forEach(chip => {
+            chip.onclick = (e) => {
+                if (e.target.closest('button')) return;
+                const ag = state.referencedAgents[Number(chip.dataset.previewAgent)];
+                if (ag) previewReferencedAgent(ag);
+            };
+        });
+        el.querySelectorAll('[data-preview-skill]').forEach(chip => {
+            chip.onclick = (e) => {
+                if (e.target.closest('button')) return;
+                const s = state.referencedSkills[Number(chip.dataset.previewSkill)];
+                if (s) previewReferencedSkill(s);
+            };
+        });
+        el.querySelectorAll('[data-preview-att]').forEach(chip => {
+            chip.onclick = (e) => {
+                if (e.target.closest('button')) return;
+                const a = state.attachments[Number(chip.dataset.previewAtt)];
+                if (a) previewChatAttachment(a);
+            };
+        });
         el.querySelectorAll('[data-preview-src]').forEach(img => img.onclick = () => openLightbox(img.dataset.previewSrc, img.alt));
     }
 
@@ -6801,7 +7143,9 @@
             attachments: [
                 ...attsToSend.map(a => (a.type === 'thread' || a.type === 'element'
                     ? { ...a }
-                    : { name: a.name, type: a.type, url: a.url, mime: a.mime })),
+                    : (a.type === 'image'
+                        ? { name: a.name, type: a.type, url: a.url, mime: a.mime, size: a.size }
+                        : { name: a.name, type: a.type, url: a.url, mime: a.mime, size: a.size, source: a.source, path: a.path, content: a.content }))),
                 ...threadsToSend.map(t => ({
                     type: 'thread',
                     project: t.project,
@@ -12365,6 +12709,31 @@
                 openReferencedThread(threadRefBtn.dataset.openThreadProject, threadRefBtn.dataset.openThreadId);
                 return;
             }
+            const msgAttPreviewBtn = e.target.closest('[data-msg-att-preview]');
+            if (msgAttPreviewBtn && state.activeChat) {
+                const msgId = msgAttPreviewBtn.closest('.tchat-msg')?.dataset.msgId;
+                const msg = (state.activeChat.messages || []).find(m => m.id === msgId);
+                const att = msg?.attachments?.[Number(msgAttPreviewBtn.dataset.msgAttPreview)];
+                if (att) previewChatAttachment(att);
+                return;
+            }
+            const msgSkillPreviewBtn = e.target.closest('[data-msg-skill-preview]');
+            if (msgSkillPreviewBtn) {
+                previewReferencedSkill(msgSkillPreviewBtn.dataset.msgSkillPreview);
+                return;
+            }
+            const editPreviewAtt = e.target.closest('[data-edit-preview-att]');
+            if (editPreviewAtt && state.editingDraft && !e.target.closest('button')) {
+                const att = state.editingDraft.attachments?.[Number(editPreviewAtt.dataset.editPreviewAtt)];
+                if (att) previewChatAttachment(att);
+                return;
+            }
+            const editPreviewSkill = e.target.closest('[data-edit-preview-skill]');
+            if (editPreviewSkill && state.editingDraft && !e.target.closest('button')) {
+                const skillName = state.editingDraft.skills?.[Number(editPreviewSkill.dataset.editPreviewSkill)];
+                if (skillName) previewReferencedSkill(skillName);
+                return;
+            }
             const img = e.target.closest('[data-preview-src]');
             if (img) {
                 openLightbox(img.dataset.previewSrc, img.alt);
@@ -12884,6 +13253,10 @@
             }
             if (e.key === 'Escape' && $('tchat-el-preview-modal')?.classList.contains('show')) {
                 $('tchat-el-preview-modal').classList.remove('show');
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-att-preview-modal')?.classList.contains('show')) {
+                $('tchat-att-preview-modal').classList.remove('show');
                 return;
             }
             if (e.key === 'Escape' && $('tchat-thread-ctx-menu')?.classList.contains('show')) {

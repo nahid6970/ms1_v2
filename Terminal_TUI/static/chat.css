@@ -3370,6 +3370,45 @@ body.tui-chat-open .tterm-chat-bridge {
 
 .tchat-chip.skill { border-color: rgba(167,139,250,.45); color: #ddd6fe; }
 .tchat-chip.file { border-color: rgba(56,189,248,.4); color: #bae6fd; }
+.tchat-chip.terminal { border-color: rgba(52,211,153,.4); background: rgba(16,185,129,.1); color: #a7f3d0; }
+.tchat-chip.clickable {
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+.tchat-chip.clickable:hover {
+    background: rgba(148,163,184,.16);
+    border-color: rgba(148,163,184,.55);
+    color: #f8fafc;
+}
+.tchat-chip.file.clickable:hover {
+    background: rgba(56,189,248,.16);
+    border-color: rgba(56,189,248,.72);
+    color: #e0f2fe;
+}
+.tchat-chip.terminal.clickable:hover {
+    background: rgba(16,185,129,.22);
+    border-color: rgba(52,211,153,.72);
+    color: #ecfdf5;
+}
+.tchat-chip.skill.clickable:hover {
+    background: rgba(139,92,246,.2);
+    border-color: rgba(167,139,250,.72);
+    color: #f5f3ff;
+}
+.tchat-chip.agent.clickable:hover {
+    background: rgba(139,92,246,.28);
+    border-color: rgba(196,181,253,.78);
+    color: #f5f3ff;
+}
+.tchat-edit-chip.clickable {
+    cursor: pointer;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+.tchat-edit-chip.clickable:hover {
+    filter: brightness(1.16);
+    border-color: rgba(125,211,252,.72);
+}
 .tchat-chip.thread {
     border-color: rgba(45, 212, 191, 0.45);
     background: rgba(20, 184, 166, 0.12);
@@ -7087,6 +7126,119 @@ body.tui-chat-open .tterm-chat-bridge {
     background: #06090f;
     align-self: center;
 }
+
+/* Attachment / snippet / file / skill / agent preview modal */
+.tchat-att-modal-card {
+    width: min(760px, 95vw);
+    max-height: 84vh;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    border-color: rgba(148, 163, 184, 0.28);
+}
+.tchat-att-modal-head {
+    padding: 11px 14px;
+    background: #141c2b;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    flex-shrink: 0;
+}
+.tchat-att-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+}
+.tchat-att-modal-badge {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    background: rgba(14, 165, 233, 0.15);
+    color: #7dd3fc;
+    flex-shrink: 0;
+}
+.tchat-att-modal-badge.terminal {
+    border-color: rgba(52, 211, 153, 0.42);
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+}
+.tchat-att-modal-badge.skill,
+.tchat-att-modal-badge.agent {
+    border-color: rgba(167, 139, 250, 0.46);
+    background: rgba(139, 92, 246, 0.18);
+    color: #ddd6fe;
+}
+.tchat-att-modal-badge.thread {
+    border-color: rgba(45, 212, 191, 0.46);
+    background: rgba(20, 184, 166, 0.16);
+    color: #99f6e4;
+}
+.tchat-att-modal-titles {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.tchat-att-modal-titles h4 {
+    font-size: 0.84rem;
+    font-family: 'Fira Code', monospace;
+    color: #f8fafc;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-att-modal-meta {
+    font-size: 0.66rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-att-modal-meta[hidden] { display: none; }
+.tchat-att-modal-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.tchat-att-modal-acts .tbr-btn {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 0.7rem;
+}
+.tchat-att-modal-acts .tbr-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.tchat-att-modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 14px;
+    background: #070a10;
+}
+.tchat-att-modal-code {
+    margin: 0;
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.74rem;
+    line-height: 1.5;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.tchat-att-modal-code.empty {
+    color: var(--text-muted);
+    font-style: italic;
+}
+.tchat-att-modal-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.tchat-att-modal-body::-webkit-scrollbar-track { background: transparent; }
+.tchat-att-modal-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+.tchat-att-modal-body::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Running Agents Switcher (topbar pill, global terminal pill, popover, rail)
