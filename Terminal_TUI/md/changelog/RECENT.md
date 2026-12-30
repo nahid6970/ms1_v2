@@ -5,7 +5,11 @@
 - Added integrated Chat quota popovers for Codex and Kiro. They load per-account quota summaries, allow selecting the active account, and can automatically switch to the account with the most remaining quota when the current account is low or rate-limited. The warning threshold is configurable; switching is off by default.
 - Added cached account quota refresh and account selection routes, using the existing Codex and Kiro profile homes and account identity readers.
 
-> **Git documentation coverage:** Updated through commit `c525475` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `2bd639e` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Restore Context When Resuming Provider Sessions
+- When a Codex or Kiro provider session is new or its stored session can no longer be resumed, the chat backend now seeds it with a bounded briefing from the saved conversation summary and recent turns, including attachment names and tool-call context.
+- Added provider-session transcript checks and frontend recovery/status handling so a resumed chat can rebuild missing provider context while retaining the existing conversation history.
 
 ## [2026-12-30] - Add Prompt Snippets and Chat Notification Controls
 - Added customizable chat prompt snippets with search, quick insertion or auto-send, and a composer popover for adding, editing, reordering, and deleting snippets. Snippets are normalized and persisted in chat configuration through `GET/POST /api/chat/snippets`; starter snippets cover root-cause analysis, uncommitted-change review, and browser error checks.
