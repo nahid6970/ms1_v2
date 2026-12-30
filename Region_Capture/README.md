@@ -1,6 +1,6 @@
 # Region Capture
 
-A Windows desktop screenshot utility built with PyQt6 and Pillow. Capture a region, window, monitor, or freeform selection, then copy, save, route it to a destination folder, open it in a browser service, or extract text with offline OCR.
+A Windows desktop screenshot utility built with PyQt6 and Pillow. Capture one or more regions, windows, monitors, or freeform selections, then copy, save, route them to a destination folder, open them in a browser service, or extract text with offline OCR. The selector remembers its capture mode; the current default in `setting.json` is window.
 
 ## Documentation
 

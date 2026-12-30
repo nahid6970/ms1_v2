@@ -2,11 +2,11 @@
 
 ## Capture selector
 
-The application opens a frameless, topmost overlay over the virtual desktop. A compact capture toolbar exposes the four modes: rectangle, window, full screen, and freeform. The selection overlay provides visual feedback for the active selection/window/monitor. `Esc` cancels; mode shortcuts are documented in [Features](FEATURES.md).
+The application opens a frameless, topmost overlay over the virtual desktop. A compact capture toolbar exposes rectangle, window, full screen, freeform, and a multi-capture toggle. The selector defaults to the saved mode (`window` in the current settings). In multi-capture mode, queued regions receive numbered dashed outlines, the toolbar badge shows the count, and short toast messages explain capture/undo/finish actions. `M` toggles multi-capture; `Ctrl+Z` undoes the last queued shot; Enter finishes a nonempty queue; `Esc` cancels. Mode shortcuts are documented in [Features](FEATURES.md).
 
 ## Capture Studio
 
-`FolderChooser` is titled “CAPTURE STUDIO”. It presents a capture preview, quick actions for clipboard/copy plus path/save as, service tiles for Chrome/Claude/Google Lens/OCR, and a destination-folder area with an add-folder action. Header controls include settings and restart. Folder edit actions are available from the folder context menu. The UI uses a dark cyberpunk palette with cyan/yellow accents and JetBrainsMono NFP when available.
+`FolderChooser` is titled “CAPTURE STUDIO”. For one image it presents the existing preview and quick actions. For multiple images it grows vertically and adds a horizontal thumbnail strip; click a thumbnail to switch the preview, or right-click to copy/remove a shot. The primary copy action copies all images; additional controls copy the active shot or stitch all shots vertically into one bitmap. Copy Paths and Save All As replace the single-image labels. Left/right switches shots; Enter/Ctrl+C copies all and Ctrl+S saves all. OCR uses the active preview, while Claude copies the full queue. Header controls include settings and restart, and folder edit actions remain in the folder context menu. The UI uses a dark cyberpunk palette with cyan/yellow accents and JetBrainsMono NFP when available.
 
 ## Action icon settings
 

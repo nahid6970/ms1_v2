@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import io, json, os, struct, subprocess, sys, tempfile, time
 import shutil
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -332,7 +333,7 @@ UI_SVGS={
     "ocr":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
 }
 
-VALID_CAPTURE_MODES=("rect","window","fullscreen","freeform")
+VALID_CAPTURE_MODES=("rect","window","element","fullscreen","freeform")
 
 def ui_icon(name,color=CP_TEXT):
     return svg_icon(UI_SVGS[name].format(c=color))
@@ -384,11 +385,232 @@ QToolTip{{background:#141821;color:{CP_TEXT};border:1px solid {UI_BORDER};border
 CAPTURE_MODE_SVGS={
     "rect":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="16" height="14" rx="2"/><path d="M19 15v6M16 18h6"/></svg>',
     "window":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="6.5" cy="6.5" r="0.8" fill="{c}" stroke="none"/><circle cx="9.5" cy="6.5" r="0.8" fill="{c}" stroke="none"/></svg>',
+    "element":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h4"/><path d="M13 13l7 3-3 1-1 3-3-7z"/></svg>',
     "fullscreen":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
     "freeform":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4c4.5 0 7 2.8 7 6.5 0 2.5-1.4 3.5-3.2 3.5-1.2 0-2 .6-2 1.8 0 2.3-1.8 4.2-5 4.2C6 20 3.5 17 3.5 12.5 3.5 7.2 7.5 4 13 4z"/></svg>',
     "multi":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>',
     "close":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 }
+
+def _box_iou(a,b):
+    ix1=max(a[0],b[0]); iy1=max(a[1],b[1])
+    ix2=min(a[2],b[2]); iy2=min(a[3],b[3])
+    iw=max(0,ix2-ix1); ih=max(0,iy2-iy1)
+    inter=iw*ih
+    if inter==0: return 0.0
+    aa=max(1,(a[2]-a[0])*(a[3]-a[1])); ba=max(1,(b[2]-b[0])*(b[3]-b[1]))
+    return inter/float(aa+ba-inter)
+
+def _run_span_1d(arr,pos,max_gap=2):
+    n=len(arr)
+    if n==0: return (0,0)
+    pos=max(0,min(n-1,pos))
+    if not arr[pos]:
+        if pos>0 and arr[pos-1]: pos-=1
+        elif pos+1<n and arr[pos+1]: pos+=1
+        else: return (pos,pos)
+    l=pos; gap=0
+    while l>0:
+        if arr[l-1]: l-=1; gap=0
+        elif gap<max_gap: l-=1; gap+=1
+        else: break
+    l+=gap
+    r=pos; gap=0
+    while r<n-1:
+        if arr[r+1]: r+=1; gap=0
+        elif gap<max_gap: r+=1; gap+=1
+        else: break
+    r-=gap
+    return (l,r)
+
+class ElementDetector:
+    """Fast screenshot-based visual element detector for web divs, cards, images, buttons, and panels.
+
+    Uses 1:1 straight-edge CSS border/seam detection plus coarse background/foreground flood-fill,
+    returning nested candidate boxes sorted from tightest child to enclosing parent container.
+    Works on every browser and desktop app with zero extensions or accessibility lag.
+    """
+    def __init__(self,image):
+        self.image=image
+        self._np=None
+        try:
+            import numpy as np
+            self._np=np
+        except ImportError:
+            self._np=None
+        self._win_cache={}
+
+    def _get_win_data(self,wbox):
+        cached=self._win_cache.get(wbox)
+        if cached is not None: return cached
+        x1,y1,x2,y2=wbox
+        crop=self.image.crop(wbox).convert("RGB")
+        cw,ch=crop.size
+        step=max(2,min(5,max(cw,ch)//360))
+        small=crop.resize((max(1,cw//step),max(1,ch//step)),Image.Resampling.BILINEAR)
+        sw,sh=small.size
+        data={"wbox":wbox,"cw":cw,"ch":ch,"step":step,"sw":sw,"sh":sh}
+        if self._np is not None:
+            np=self._np
+            arr=np.asarray(crop,dtype=np.int16)
+            gx=np.abs(arr[:,1:,:]-arr[:,:-1,:]).max(axis=2)
+            gy=np.abs(arr[1:,:,:]-arr[:-1,:,:]).max(axis=2)
+            data["v_edge"]=(gx>=10)
+            data["h_edge"]=(gy>=10)
+            data["small"]=np.asarray(small,dtype=np.int16)
+        else:
+            data["v_edge"]=None
+            data["h_edge"]=None
+            data["small_px"]=small.load()
+        if len(self._win_cache)>6:
+            self._win_cache.clear()
+        self._win_cache[wbox]=data
+        return data
+
+    def _border_candidates(self,data,lx,ly):
+        v_edge=data["v_edge"]; h_edge=data["h_edge"]
+        if v_edge is None or h_edge is None: return []
+        cw,ch=data["cw"],data["ch"]
+        if lx<2 or lx>=cw-2 or ly<2 or ly>=ch-2: return []
+
+        # Collect continuous horizontal segments spanning over cursor X.
+        tops=[]; bots=[]
+        last_y=None
+        for y in range(ly-4,0,-1):
+            if y<h_edge.shape[0] and h_edge[y,min(lx,h_edge.shape[1]-1)]:
+                s,e=_run_span_1d(h_edge[y],min(lx,h_edge.shape[1]-1),max_gap=2)
+                if e-s>=32 and (last_y is None or last_y-y>=4 or abs(s-tops[-1][1])>16 or abs(e-tops[-1][2])>16):
+                    tops.append((y,s,e)); last_y=y
+                    if len(tops)>=9: break
+        last_y=None
+        for y in range(ly+4,ch-1):
+            if y<h_edge.shape[0] and h_edge[y,min(lx,h_edge.shape[1]-1)]:
+                s,e=_run_span_1d(h_edge[y],min(lx,h_edge.shape[1]-1),max_gap=2)
+                if e-s>=32 and (last_y is None or y-last_y>=4 or abs(s-bots[-1][1])>16 or abs(e-bots[-1][2])>16):
+                    bots.append((y,s,e)); last_y=y
+                    if len(bots)>=9: break
+
+        # Collect continuous vertical segments spanning alongside cursor Y.
+        lefts=[]; rights=[]
+        last_x=None
+        for x in range(lx-4,0,-1):
+            if x<v_edge.shape[1] and v_edge[min(ly,v_edge.shape[0]-1),x]:
+                s,e=_run_span_1d(v_edge[:,x],min(ly,v_edge.shape[0]-1),max_gap=2)
+                if e-s>=24 and (last_x is None or last_x-x>=4 or abs(s-lefts[-1][1])>16 or abs(e-lefts[-1][2])>16):
+                    lefts.append((x,s,e)); last_x=x
+                    if len(lefts)>=9: break
+        last_x=None
+        for x in range(lx+4,cw-1):
+            if x<v_edge.shape[1] and v_edge[min(ly,v_edge.shape[0]-1),x]:
+                s,e=_run_span_1d(v_edge[:,x],min(ly,v_edge.shape[0]-1),max_gap=2)
+                if e-s>=24 and (last_x is None or x-last_x>=4 or abs(s-rights[-1][1])>16 or abs(e-rights[-1][2])>16):
+                    rights.append((x,s,e)); last_x=x
+                    if len(rights)>=9: break
+
+        boxes=[]
+        for ty,ts,te in tops:
+            for by,bs,be in bots:
+                bh=by-ty
+                if bh<18: continue
+                if min(te,be)-max(ts,bs)<0.55*max(24,min(te-ts,be-bs)): continue
+                for l_x,ls,le in lefts:
+                    if l_x<min(ts,bs)-14 or l_x>lx-3: continue
+                    if min(le,by)-max(ls,ty)<0.68*bh: continue
+                    for r_x,rs,re in rights:
+                        bw=r_x-l_x
+                        if bw<24 or r_x>max(te,be)+14: continue
+                        if min(re,by)-max(rs,ty)<0.68*bh: continue
+                        if min(te,r_x)-max(ts,l_x)<0.68*bw: continue
+                        if min(be,r_x)-max(bs,l_x)<0.68*bw: continue
+                        boxes.append((max(0,l_x),max(0,ty),min(cw,r_x+2),min(ch,by+2)))
+        return boxes
+
+    def _fill_candidates(self,data,lx,ly):
+        step=data["step"]; sw,sh=data["sw"],data["sh"]
+        cw,ch=data["cw"],data["ch"]
+        gx=max(0,min(sw-1,lx//step)); gy=max(0,min(sh-1,ly//step))
+        total=sw*sh
+
+        if self._np is not None:
+            sarr=data["small"]
+            def get_px(x,y):
+                v=sarr[y,x]
+                return (int(v[0]),int(v[1]),int(v[2]))
+        else:
+            spx=data["small_px"]
+            def get_px(x,y):
+                v=spx[x,y]
+                return (v[0],v[1],v[2])
+
+        def flood(seed_x,seed_y,ref_rgb,tol,invert=False,limit=18000):
+            visited=bytearray(total)
+            q=deque([(seed_x,seed_y)])
+            visited[seed_y*sw+seed_x]=1
+            minx=maxx=seed_x; miny=maxy=seed_y; count=0
+            rr,rg,rb=ref_rgb
+            while q and count<limit:
+                x,y=q.popleft(); count+=1
+                if x<minx: minx=x
+                elif x>maxx: maxx=x
+                if y<miny: miny=y
+                elif y>maxy: maxy=y
+                for nx,ny in ((x-1,y),(x+1,y),(x,y-1),(x,y+1)):
+                    if 0<=nx<sw and 0<=ny<sh:
+                        idx=ny*sw+nx
+                        if visited[idx]: continue
+                        pr,pg,pb=get_px(nx,ny)
+                        d=max(abs(pr-rr),abs(pg-rg),abs(pb-rb))
+                        ok=(d>tol) if invert else (d<=tol)
+                        if ok:
+                            visited[idx]=1
+                            q.append((nx,ny))
+            if count<16 or count>int(total*0.92): return None
+            return (max(0,minx*step),max(0,miny*step),min(cw,(maxx+1)*step),min(ch,(maxy+1)*step))
+
+        out=[]
+        c0=get_px(gx,gy)
+        b_same=flood(gx,gy,c0,tol=12,invert=False)
+        if b_same and (b_same[2]-b_same[0]>=22 and b_same[3]-b_same[1]>=16):
+            out.append(b_same)
+
+        # If hovering on a textured photo/img/icon, flood non-background pixels vs sampled window bg.
+        if b_same is None or (b_same[2]-b_same[0]<42 and b_same[3]-b_same[1]<42):
+            samples=[]
+            for sx in range(0,sw,max(1,sw//12)):
+                samples.append(get_px(sx,0)); samples.append(get_px(sx,sh-1))
+            for sy in range(0,sh,max(1,sh//12)):
+                samples.append(get_px(0,sy)); samples.append(get_px(sw-1,sy))
+            if samples:
+                counts={}
+                for p in samples:
+                    q=(p[0]//16,p[1]//16,p[2]//16)
+                    counts[q]=counts.get(q,0)+1
+                dom=max(counts,key=counts.get)
+                bg=(dom[0]*16+8,dom[1]*16+8,dom[2]*16+8)
+                if max(abs(c0[0]-bg[0]),abs(c0[1]-bg[1]),abs(c0[2]-bg[2]))>16:
+                    b_fg=flood(gx,gy,bg,tol=16,invert=True)
+                    if b_fg and (b_fg[2]-b_fg[0]>=22 and b_fg[3]-b_fg[1]>=16):
+                        out.append(b_fg)
+        return out
+
+    def detect(self,ix,iy,window_box):
+        wx1,wy1,wx2,wy2=window_box
+        lx=max(0,min(wx2-wx1-1,ix-wx1))
+        ly=max(0,min(wy2-wy1-1,iy-wy1))
+        data=self._get_win_data(window_box)
+        raw=[]
+        raw.extend(self._border_candidates(data,lx,ly))
+        raw.extend(self._fill_candidates(data,lx,ly))
+        global_boxes=[(wx1+b[0],wy1+b[1],wx1+b[2],wy1+b[3]) for b in raw if b[2]-b[0]>=22 and b[3]-b[1]>=16]
+        global_boxes.sort(key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
+        dedup=[]
+        for b in global_boxes:
+            if not any(_box_iou(b,k)>0.84 for k in dedup):
+                dedup.append(b)
+                if len(dedup)>=10: break
+        if not any(_box_iou(window_box,k)>0.92 for k in dedup):
+            dedup.append(window_box)
+        return dedup
 
 def get_virtual_screen_origin(image):
     """Return physical (x, y, w, h) of the Windows virtual screen."""
@@ -448,6 +670,11 @@ class RegionSelector(QDialog):
         self.lasso_points=[]
         self.hover_window=None
         self.hover_monitor=None
+        self.element_detector=None
+        self.elem_candidates=[]
+        self.elem_depth=0
+        self.hover_element=None
+        self._last_elem_pos=None
         self.multi_mode=False
         self.captured_images=[]
         self.captured_boxes=[]
@@ -525,6 +752,7 @@ class RegionSelector(QDialog):
         for mode,tip in (
             ("rect","Rectangle snip (1 / R)"),
             ("window","Window snip (2 / W)"),
+            ("element","Element snip (5 / E) — click div/img/card, scroll or ↑/↓ to expand"),
             ("fullscreen","Full screen snip (3 / F)"),
             ("freeform","Freeform snip (4 / L)"),
         ):
@@ -666,6 +894,24 @@ class RegionSelector(QDialog):
             exclude=int(self.winId()) if self.isVisible() else None
             self.windows=enumerate_windows(self.image,self.origin,exclude_hwnd=exclude)
 
+    def _ensure_element_detector(self):
+        if self.element_detector is None:
+            self.element_detector=ElementDetector(self.image)
+
+    def _update_hover_element(self,pos,force=False):
+        if not force and self._last_elem_pos is not None and (pos-self._last_elem_pos).manhattanLength()<3:
+            return
+        self._last_elem_pos=pos
+        self._ensure_windows()
+        self._ensure_element_detector()
+        ix,iy=self._widget_to_image(pos)
+        win=self._window_at(pos)
+        wbox=win["box"] if win else (0,0,self.image.width,self.image.height)
+        self.elem_candidates=self.element_detector.detect(ix,iy,wbox)
+        self.elem_depth=0
+        self.hover_element=self.elem_candidates[0] if self.elem_candidates else None
+        self.update()
+
     def _widget_to_image(self,pt):
         if self.width()<=0 or self.height()<=0: return (0,0)
         ix=int(round(pt.x()*self.image.width/self.width()))
@@ -724,6 +970,10 @@ class RegionSelector(QDialog):
         self.lasso_points=[]
         self.hover_window=None
         self.hover_monitor=None
+        self.elem_candidates=[]
+        self.elem_depth=0
+        self.hover_element=None
+        self._last_elem_pos=None
         for m,btn in self.mode_buttons.items(): btn.setChecked(m==mode)
         self._refresh_mode_icons()
         cursor=Qt.CursorShape.CrossCursor if mode in ("rect","freeform") else Qt.CursorShape.PointingHandCursor
@@ -732,6 +982,9 @@ class RegionSelector(QDialog):
         if mode=="window":
             self._ensure_windows()
             self.hover_window=self._window_at(pos)
+        elif mode=="element":
+            self._update_hover_element(pos,force=True)
+            self._show_toast("Element mode  •  hover div/img/card  •  scroll or ↑/↓ to expand parent",2200)
         elif mode=="fullscreen":
             self.hover_monitor=self._monitor_at(pos)
         self.setFocus()
@@ -809,6 +1062,20 @@ class RegionSelector(QDialog):
             title=self.hover_window["title"]
             if len(title)>40: title=title[:39]+"…"
             self._draw_badge(p,f"{title}  •  {bx2-bx1} x {by2-by1}",r)
+        elif self.mode=="element" and self.hover_element:
+            r=self._image_box_to_widget_rect(self.hover_element)
+            p.drawPixmap(r,self.pixmap,r)
+            p.setPen(QPen(QColor(CP_CYAN),2)); p.drawRect(r)
+            # Crisp corner accent ticks (DevTools-style target frame)
+            cl=min(10,max(4,min(r.width(),r.height())//5))
+            p.setPen(QPen(QColor(CP_YELLOW),2.5))
+            p.drawLine(r.left(),r.top(),r.left()+cl,r.top()); p.drawLine(r.left(),r.top(),r.left(),r.top()+cl)
+            p.drawLine(r.right(),r.top(),r.right()-cl,r.top()); p.drawLine(r.right(),r.top(),r.right(),r.top()+cl)
+            p.drawLine(r.left(),r.bottom(),r.left()+cl,r.bottom()); p.drawLine(r.left(),r.bottom(),r.left(),r.bottom()-cl)
+            p.drawLine(r.right(),r.bottom(),r.right()-cl,r.bottom()); p.drawLine(r.right(),r.bottom(),r.right(),r.bottom()-cl)
+            bx1,by1,bx2,by2=self.hover_element
+            depth_txt=f"  •  {self.elem_depth+1}/{len(self.elem_candidates)} (Scroll/↑↓)" if len(self.elem_candidates)>1 else ""
+            self._draw_badge(p,f"ELEMENT  •  {bx2-bx1} × {by2-by1}{depth_txt}",r)
         elif self.mode=="fullscreen" and self.hover_monitor:
             idx,r=self.hover_monitor
             p.drawPixmap(r,self.pixmap,r)
@@ -855,6 +1122,12 @@ class RegionSelector(QDialog):
         elif self.mode=="window":
             win=self._window_at(pos)
             if win: self._finish_box(win["box"])
+        elif self.mode=="element":
+            if self.hover_element:
+                self._finish_box(self.hover_element)
+            else:
+                self._update_hover_element(pos,force=True)
+                if self.hover_element: self._finish_box(self.hover_element)
         elif self.mode=="fullscreen":
             mon=self._monitor_at(pos)
             if mon: self._finish_box(self._widget_rect_to_image_box(mon[1]))
@@ -873,6 +1146,9 @@ class RegionSelector(QDialog):
             win=self._window_at(pos)
             if win is not self.hover_window:
                 self.hover_window=win; self.update()
+        elif self.mode=="element":
+            if self.toolbar.geometry().contains(pos): return
+            self._update_hover_element(pos)
         elif self.mode=="fullscreen":
             if self.toolbar.geometry().contains(pos): return
             mon=self._monitor_at(pos)
@@ -891,6 +1167,21 @@ class RegionSelector(QDialog):
         elif self.mode=="freeform" and self.lasso_points:
             self._finish_freeform()
 
+    def wheelEvent(self,e):
+        if self.mode=="element" and len(self.elem_candidates)>1:
+            delta=e.angleDelta().y()
+            if delta>0 and self.elem_depth<len(self.elem_candidates)-1:
+                self.elem_depth+=1
+                self.hover_element=self.elem_candidates[self.elem_depth]
+                self.update()
+            elif delta<0 and self.elem_depth>0:
+                self.elem_depth-=1
+                self.hover_element=self.elem_candidates[self.elem_depth]
+                self.update()
+            e.accept()
+            return
+        super().wheelEvent(e)
+
     def keyPressEvent(self,e):
         k=e.key(); mods=e.modifiers()
         if k==Qt.Key.Key_Escape: self.reject()
@@ -903,9 +1194,16 @@ class RegionSelector(QDialog):
             self.result_image=self.captured_images[0]
             self.accept()
         elif k in (Qt.Key.Key_1,Qt.Key.Key_R): self.set_mode("rect")
-        elif k in (Qt.Key.Key_2,Qt.Key.W): self.set_mode("window")
+        elif k in (Qt.Key.Key_2,Qt.Key.Key_W): self.set_mode("window")
+        elif k in (Qt.Key.Key_5,Qt.Key.Key_E): self.set_mode("element")
         elif k in (Qt.Key.Key_3,Qt.Key.Key_F): self.set_mode("fullscreen")
         elif k in (Qt.Key.Key_4,Qt.Key.Key_L): self.set_mode("freeform")
+        elif self.mode=="element" and k==Qt.Key.Key_Up and len(self.elem_candidates)>1:
+            if self.elem_depth<len(self.elem_candidates)-1:
+                self.elem_depth+=1; self.hover_element=self.elem_candidates[self.elem_depth]; self.update()
+        elif self.mode=="element" and k==Qt.Key.Key_Down and len(self.elem_candidates)>1:
+            if self.elem_depth>0:
+                self.elem_depth-=1; self.hover_element=self.elem_candidates[self.elem_depth]; self.update()
         elif self.mode=="fullscreen" and k in (Qt.Key.Key_A,Qt.Key.Key_Return,Qt.Key.Key_Enter,Qt.Key.Key_Space):
             self._finish_box((0,0,self.image.width,self.image.height))
 
@@ -913,7 +1211,7 @@ class RegionSelector(QDialog):
     def select(cls,image):
         mode=load_last_capture_mode()
         origin=get_virtual_screen_origin(image)
-        windows=enumerate_windows(image,origin) if mode=="window" else None
+        windows=enumerate_windows(image,origin) if mode in ("window","element") else None
         _dbg_time(f"window enum (mode={mode})")
         d=cls(image,windows,mode=mode); _dbg_time("selector init")
         d.show(); d.raise_(); d.activateWindow(); _dbg_time("selector shown")

@@ -9,6 +9,7 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 - Full-screen mode supports monitor selection and an all-monitors option; a single monitor can be captured immediately.
 - Keyboard mode shortcuts: `1`/`R` rectangle, `2`/`W` window, `3`/`F` full screen, `4`/`L` freeform; `Esc` cancels. Full-screen offers `A`/`Enter` for all monitors.
 - Selected capture mode is persisted in `setting.json`.
+- Multi-capture toggle (`M` or toolbar button) keeps the selector open after each capture, draws numbered outlines for queued regions, and shows the queue count in a badge. `Ctrl+Z` removes the latest capture; `M` or Enter finishes once at least one shot is queued. `Esc` cancels the selector.
 
 ## Capture actions and destinations
 
@@ -18,6 +19,8 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 - Destination folders can be added and managed through context actions including rename, color, open folder, and remove. Display names/colors are metadata; rename does not rename the underlying directory.
 - Action icons are configurable as SVG with preview, reset, and invalid-markup status.
 - Claude action opens `https://claude.ai/new`, then starts the standalone helper. Helper success means a foreground-confirmed paste attempt, not confirmed upload.
+- With multiple captures, Capture Studio provides a thumbnail strip for preview/switching, Copy All, Copy selected, Stitch & Copy (vertical composite), Copy Paths, Save All As, and per-shot removal. Enter/Ctrl+C copies all; left/right switches the active preview; Ctrl+Shift+C copies paths; Ctrl+S saves all. Configured destination folders save all retained shots with a shared timestamp and numbered filenames. OCR and single-shot actions use the active shot; Claude copies the full queue.
+- Multi-file clipboard copy writes temporary PNG files under `%TEMP%\screenshot_temp` and publishes a Windows `CF_HDROP` file list without `CF_DIB`, allowing multi-file-aware apps to receive all shots. Copy Paths adds newline-separated Unicode path text. If Windows clipboard publication fails, the Qt fallback can publish text for Copy Paths or only the first image for Copy All.
 
 ## OCR
 
@@ -31,3 +34,4 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 - Lens flow copies the capture and opens Lens; the user may need to paste manually.
 - Claude automation depends on Chrome title detection, foreground focus, Windows Script Host, and clipboard state; service acceptance is not observed.
 - Static source inspection cannot establish correct coordinate mapping across every DPI/multi-monitor arrangement or successful behavior on a particular Windows machine.
+- Multi-file attachment behavior depends on the target app accepting `CF_HDROP`; the fallback clipboard path cannot represent multiple images. Temporary files are durable and this code does not clean them up.

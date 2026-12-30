@@ -3,8 +3,8 @@
 ## Runtime flow
 
 1. `main()` creates/reuses `QApplication`, applies the global QSS and font, then captures all screens with Pillow `ImageGrab`.
-2. `RegionSelector.select()` opens a frameless, always-on-top selector spanning the Qt virtual desktop. It lazily enumerates windows when window selection is needed and returns a cropped Pillow image or cancellation.
-3. `FolderChooser` displays the capture preview and action controls. Its `choice` determines the post-dialog path.
+2. `RegionSelector.select()` opens a frameless, always-on-top selector spanning the Qt virtual desktop. It lazily enumerates windows when window selection is needed and returns a list of captured Pillow images or cancellation. In normal mode the list has one image; multi-capture keeps the selector open between captures.
+3. `FolderChooser` displays the active capture preview and, for multiple captures, a thumbnail strip. Its `choice` determines the post-dialog path; it retains the possibly edited image list for bulk saving.
 4. Clipboard and file actions are handled directly. OCR opens `OCRDialog`; OCR work runs in `OCRWorker` (`QThread`). Claude clipboard/browser setup is performed by the chooser and `paste_to_claude.py` is launched as a separate process.
 
 ## Main components
@@ -20,8 +20,9 @@
 
 - `setting.json`: action icon SVG strings, `last_capture_mode`, `last_ocr_mode`.
 - `folders.json`: list of destination paths (legacy string list also accepted) or folder records with path/color/name metadata.
-- Clipboard publication uses Windows `CF_DIB` and `CF_HDROP` when available; the Qt clipboard is a fallback. Copy-plus-path also publishes text path data.
-- Saved captures use timestamped PNG names. Copy-to-clipboard creates a durable temporary PNG for `CF_HDROP`.
+- Clipboard publication uses Windows `CF_DIB` and `CF_HDROP` when available; the Qt clipboard is a fallback. Multi-copy uses a `CF_HDROP` list of temporary PNGs, omitting `CF_DIB` so multi-file-aware apps can receive every image. Copy-paths also publishes newline-separated Unicode paths. Single-image copy retains bitmap and file-drop behavior.
+- Saved captures use timestamped PNG names. Bulk folder saves use a shared timestamp and numbered suffixes. Clipboard file-drop operations create durable temporary PNGs under `%TEMP%\screenshot_temp`.
+- Multi-capture state lives in the selector/chooser session. The chooser can copy one shot, copy all shots, vertically stitch all shots into one bitmap, copy their paths, save all remaining shots, or remove a shot. OCR and single-shot actions use the active preview image; Claude copies the full queue before opening its chat URL.
 - Browser integrations open Chrome/service URLs. Google Lens receives a copied image for manual paste. Claude paste is an attempted keystroke; the helper does not verify service acceptance.
 
 ## Error handling

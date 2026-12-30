@@ -1,5 +1,11 @@
 # 1. Project DNA (Permanent)
 
+## 2026-12-30 — Multi-capture and selector badge
+
+- Added an optional multi-capture selector mode with queued region/window/full-screen/freeform captures, numbered outlines, a live count badge, toast feedback, `M` toggle, and `Ctrl+Z` undo. Enter or toggling off finishes a nonempty queue.
+- Capture Studio now previews/switches queued shots with thumbnails and supports copying all files, copying one shot, vertical stitch-and-copy, copying paths, saving all, and removing individual shots. Bulk clipboard uses temporary PNGs and Windows `CF_HDROP`; bulk folder saves use numbered names. OCR and single-shot actions use the active shot; Claude copies the full queue.
+- Set `last_capture_mode` to `window` in `setting.json`; the fallback for missing/invalid settings remains rectangle mode.
+
 Windows screenshot utility built with PyQt6 and Pillow, using a single Qt event loop with modular dialogs for region selection, destination actions, folder management, and lazy OCR. Its goal is to capture a screen region quickly and copy, save, move, open, search, or extract text from it.
 
 # 2. Latest Implementation
