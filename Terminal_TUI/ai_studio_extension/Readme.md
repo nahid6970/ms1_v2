@@ -15,6 +15,8 @@
 2. Click the floating **`TUI`** pill in the top-right corner of AI Studio *(drag its header to move it anywhere)*.
    - A **green dot** means it's connected to Terminal TUI (`127.0.0.1:5577`).
 3. Pick your **workspace** from the dropdown (pinned workspaces appear first with `★`; temporary workspaces follow with a `⚡` badge). Configured and temporary workspaces are both listed. If the active workspace is not in the extension's cached list, it refreshes the list from Terminal TUI before resolving the selection.
+   - In the compact pill, click the workspace label to open the same searchable picker. Use its search field with Arrow Up/Down and Enter to navigate/select, or Escape to close it.
+   - The compact pill's **Sync** control follows the active workspace reported by Terminal TUI. A manual workspace choice disables following until Sync is enabled again.
 4. Pick your safety mode:
    - **Ask** *(default)*: read/search runs automatically; edits & shell commands pause with **Allow / Allow all / Deny**.
    - **Full**: runs reads, edits, and shell commands automatically.
@@ -27,6 +29,14 @@
 
 **Quick notes:**
 - **Schemas** copies the raw JSON tool declarations if you ever want to paste them into AI Studio's native **Function calling** dialog.
+- The compact pill has **Grab** (apply the latest reply's `@@FILE` patch blocks) and **Apply** actions, plus an icon-only Sync toggle and expand control. Dragging the pill does not accidentally open its workspace picker or trigger a control.
+- **Grab & Run** in the Run tab finds command blocks in the latest AI Studio reply, runs them in order in the selected workspace, and copies the combined formatted output. A command block must be its own fenced code block, for example:
+  ```
+  [[TUI_RUN:]] python
+  print("check complete")
+  [[TUI_RUN_END]]
+  ```
+  Supported shell labels are `powershell`, `pwsh`, `cmd`, `python`, `bash`, and `sh`. Multiple blocks run sequentially; keep them outside `@@FILE` patch blocks. The existing Run controls still allow entering a command manually and copying or inserting its output.
 - If a Merger **Apply** operation fails while the panel is collapsed, the extension copies formatted per-file errors (or the top-level failure message) to the clipboard when possible and shows an **Errors copied** / **(copied)** status.
 - For file patches, keep all `@@FILE` / mode / end blocks together inside one Markdown code block, then put a brief change summary and any relevant caveats or next steps after the block. Do not begin prose outside the block with `@@FILE`.
 - **Multiple accounts:** You can keep different Google accounts open in separate incognito/profile windows at once; each window picks its own workspace and mode.

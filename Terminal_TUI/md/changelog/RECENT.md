@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add AI Studio Grab and Run and Compact Workspace Controls
+- Added `[[TUI_RUN:]] <shell>` / `[[TUI_RUN_END]]` reply blocks and a Run-tab **Grab & Run** action that executes supported command blocks sequentially in the selected workspace and copies their combined formatted output. Manual command entry remains available.
+- Expanded the compact AI Studio pill with a searchable workspace picker, Sync toggle, Grab, Apply, and expand controls. Picker search supports keyboard navigation, and dragging no longer triggers clicks.
+- Replaced compact Sync and Grab text labels with icons and prevented picker toggles after drag completion while allowing clicks inside the host.
+
+> **Git documentation coverage:** Updated through commit `77dbe4f` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Include Temporary Workspaces in AI Studio Picker
 - The AI Studio workspace API now combines configured and temporary workspace entries, deduplicates names without case sensitivity, and sorts pinned workspaces first followed by temporary workspaces.
 - The AI Studio extension labels temporary workspaces with a lightning badge and refreshes its project list from the API when the active workspace is missing from its cached list.
