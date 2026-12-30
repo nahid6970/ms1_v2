@@ -16401,6 +16401,12 @@
                 </button>
             </div>
             <div class="tcmp-controls">
+                <select class="tcmp-effort-sel tdlg-access-sel access-${escHtml(dlg.accessMode)}" id="tdlg-access-sel" title="Workspace tool access for both agents (Off / Read-only / Ask approval / Full access)">
+                    <option value="off" ${dlg.accessMode === 'off' ? 'selected' : ''}>Tools: Off</option>
+                    <option value="read" ${dlg.accessMode === 'read' ? 'selected' : ''}>Tools: Read-only</option>
+                    <option value="ask" ${dlg.accessMode === 'ask' ? 'selected' : ''}>Tools: Ask approval</option>
+                    <option value="full" ${dlg.accessMode === 'full' ? 'selected' : ''}>Tools: Full access</option>
+                </select>
                 <button type="button" class="tcmp-new-btn ${dlg.setupOpen ? 'active' : ''}" id="tdlg-setup-toggle">${dlg.setupOpen ? 'Hide Setup' : 'Setup & Personas'}</button>
                 ${dlg.messages.length ? `<button type="button" class="tcmp-new-btn" id="tdlg-save-btn" title="Save this discussion as a Chat thread">Save Thread</button>` : ''}
                 ${(dlg.messages.length && !dlg.running) ? `<button type="button" class="tcmp-new-btn" id="tdlg-cont-btn" title="Continue this discussion">Continue</button>` : ''}
@@ -16419,6 +16425,12 @@
                 localStorage.setItem('tui-chat-dlg-pb', dlg.personaB);
             } catch (_) {}
             renderDialogueAll();
+        });
+        tb.querySelector('#tdlg-access-sel')?.addEventListener('change', e => {
+            dlg.accessMode = e.target.value;
+            dlg.allowTools = dlg.accessMode !== 'off';
+            try { localStorage.setItem('tui-chat-dlg-access', dlg.accessMode); } catch (_) {}
+            e.target.className = `tcmp-effort-sel tdlg-access-sel access-${dlg.accessMode}`;
         });
         tb.querySelector('#tdlg-setup-toggle')?.addEventListener('click', () => {
             dlg.setupOpen = !dlg.setupOpen;
@@ -16475,12 +16487,6 @@
                     <option value="1500" ${dlg.delayMs === 1500 ? 'selected' : ''}>1.5s</option>
                     <option value="3000" ${dlg.delayMs === 3000 ? 'selected' : ''}>3s</option>
                 </select>
-                <select class="tcmp-effort-sel tdlg-access-sel access-${escHtml(dlg.accessMode)}" id="tdlg-access-sel" title="Workspace tool access for both agents (Off / Read-only / Ask approval / Full access)">
-                    <option value="off" ${dlg.accessMode === 'off' ? 'selected' : ''}>Tools: Off</option>
-                    <option value="read" ${dlg.accessMode === 'read' ? 'selected' : ''}>Tools: Read-only</option>
-                    <option value="ask" ${dlg.accessMode === 'ask' ? 'selected' : ''}>Tools: Ask approval</option>
-                    <option value="full" ${dlg.accessMode === 'full' ? 'selected' : ''}>Tools: Full access</option>
-                </select>
             </div>
             <div class="tdlg-personas">
                 <div class="tdlg-persona-card a">
@@ -16509,12 +16515,6 @@
         el.querySelector('#tdlg-max-turns')?.addEventListener('input', e => { dlg.maxTurns = Math.max(1, Math.min(100, Number(e.target.value) || 6)); });
         el.querySelector('#tdlg-effort-sel')?.addEventListener('change', e => { dlg.effort = e.target.value; });
         el.querySelector('#tdlg-delay-sel')?.addEventListener('change', e => { dlg.delayMs = Number(e.target.value) || 0; });
-        el.querySelector('#tdlg-access-sel')?.addEventListener('change', e => {
-            dlg.accessMode = e.target.value;
-            dlg.allowTools = dlg.accessMode !== 'off';
-            try { localStorage.setItem('tui-chat-dlg-access', dlg.accessMode); } catch (_) {}
-            e.target.className = `tcmp-effort-sel tdlg-access-sel access-${dlg.accessMode}`;
-        });
         el.querySelector('#tdlg-name-a')?.addEventListener('input', e => { dlg.nameA = e.target.value || 'Agent A'; });
         el.querySelector('#tdlg-name-b')?.addEventListener('input', e => { dlg.nameB = e.target.value || 'Agent B'; });
         el.querySelector('#tdlg-persona-a')?.addEventListener('input', e => {
@@ -16669,7 +16669,7 @@
                     delay_ms: dlg.delayMs,
                     codexAccountId: getSelectedCodexAccount(),
                     kiroAccountId: getSelectedKiroAccount(),
-                    history: isContinue ? dlg.messages.map(m => ({ speaker: m.speaker, name: m.name, text: m.text })) : [],
+                    history: isContinue ? dlg.messages.map(m => ({ speaker: m.speaker, name: m.name, text: m.text, tool_calls: m.toolCalls || [] })) : [],
                 }),
             });
             if (!resp.ok || !resp.body) {

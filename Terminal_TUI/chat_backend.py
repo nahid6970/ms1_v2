@@ -13148,12 +13148,28 @@ def api_chat_dialogue_stream():
             continue
         spk = str(entry.get("speaker") or "").lower()
         txt = str(entry.get("text") or "").strip()
-        if spk in ("a", "b", "mod") and txt:
-            transcript.append({
+        t_summary = str(entry.get("tools") or "").strip()
+        if not t_summary and isinstance(entry.get("tool_calls"), list) and entry["tool_calls"]:
+            lines_tc = []
+            for tc in entry["tool_calls"][-10:]:
+                if not isinstance(tc, dict):
+                    continue
+                tname = str(tc.get("name") or "tool")
+                tstat = str(tc.get("status") or "done")
+                targs = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                if len(targs) > 160:
+                    targs = targs[:157] + "..."
+                lines_tc.append(f"- `{tname}`({targs}) [{tstat}]")
+            t_summary = "\n".join(lines_tc)
+        if spk in ("a", "b", "mod") and (txt or t_summary):
+            item_rec: Dict[str, str] = {
                 "speaker": spk,
                 "name": str(entry.get("name") or (name_a if spk == "a" else (name_b if spk == "b" else "Moderator"))),
-                "text": txt[:6000],
-            })
+                "text": (txt or "(performed tool actions)")[:6000],
+            }
+            if t_summary:
+                item_rec["tools"] = t_summary[:2500]
+            transcript.append(item_rec)
 
     run_id = f"dlg_{uuid.uuid4().hex[:10]}"
     cond = threading.Condition()
@@ -13195,7 +13211,21 @@ def api_chat_dialogue_stream():
                 who = f"PARTNER ({item['name']})"
             t_note = f"\n[Tools used:\n{item['tools']}\n]" if item.get("tools") else ""
             lines.append(f"\n### {who}:{t_note}\n{item['text']}")
-        lines.append("\n---\nReply directly as yourself to the latest message(s). Stay in character. Do NOT prefix your message with your own name.")
+        tail = "\n---\nReply directly as yourself to the latest message(s). Stay in character. Do NOT prefix your message with your own name."
+        if access_mode in ("full", "ask"):
+            tail += (
+                f"\nWorkspace root: {proj['path']}\n"
+                "You DO have real tool access to this workspace. When the topic/task asks you to inspect, "
+                "create, edit files, or run commands, ACTUALLY call your tools to perform the work on disk "
+                "instead of only describing code or saying you lack access."
+            )
+        elif access_mode == "read":
+            tail += (
+                f"\nWorkspace root: {proj['path']}\n"
+                "You DO have read-only tool access to this workspace. Call your read/search/list tools "
+                "directly to inspect real files instead of guessing."
+            )
+        lines.append(tail)
         return "\n".join(lines)
 
     def _worker() -> None:
@@ -13240,9 +13270,13 @@ def api_chat_dialogue_stream():
                 cur_persona = persona_a if is_a else persona_b
 
                 sys_parts = [
-                    f"You are {cur_name} (using model `{cur_model}`) in a direct live conversation with {other_name}.",
+                    f"You are {cur_name} (using model `{cur_model}`) collaborating in a live multi-agent session with {other_name}.",
                     f"Stay genuinely engaged with {other_name}'s points — agree, challenge, build on ideas, or ask sharp follow-ups.",
-                    "Keep each turn focused and conversational (usually 1–3 concise paragraphs unless the topic demands code/details).",
+                    (
+                        "Keep replies concise and direct, and prioritize actually doing the requested work with your tools."
+                        if access_mode in ("full", "ask")
+                        else "Keep each turn focused and conversational (usually 1–3 concise paragraphs unless the topic demands code/details)."
+                    ),
                 ]
                 if cur_persona:
                     sys_parts.append(f"YOUR CHARACTER & BEHAVIOR:\n{cur_persona}")
@@ -13254,11 +13288,33 @@ def api_chat_dialogue_stream():
                         "Do NOT emit `[[TARGET_MET]]` prematurely."
                     )
                 if access_mode == "read":
-                    sys_parts.append(f"You have read-only tool access to workspace `{proj['name']}` ({proj['path']}). Do not attempt to edit files or run destructive commands.")
+                    sys_parts.append(
+                        f"Active project: {proj['name']}\n"
+                        f"Workspace root: {proj['path'] or '(no folder set)'}\n"
+                        f"OS: {os.name} ({'Windows' if os.name == 'nt' else 'POSIX'})\n"
+                        "TOOL ACCESS: READ-ONLY. You have working read/search/list tools in this workspace — "
+                        "use them directly to inspect real files. Do NOT attempt to edit files or run destructive commands."
+                    )
                 elif access_mode == "ask":
-                    sys_parts.append(f"You have read, write, edit, and command tool access to workspace `{proj['name']}` ({proj['path']}) in ASK APPROVAL mode. Mutating or shell actions will prompt the user for approval first.")
+                    sys_parts.append(
+                        f"Active project: {proj['name']}\n"
+                        f"Workspace root: {proj['path'] or '(no folder set)'}\n"
+                        f"OS: {os.name} ({'Windows' if os.name == 'nt' else 'POSIX'})\n"
+                        "TOOL ACCESS: ASK APPROVAL (read, write, edit, and run commands enabled; mutating/shell actions prompt the user first). "
+                        f"Actually invoke your tools to inspect, create, edit files, and run checks directly in the workspace instead of only proposing code. "
+                        f"Coordinate clearly with {other_name} so you do not overwrite each other's changes."
+                    )
                 elif access_mode == "full":
-                    sys_parts.append(f"You have FULL tool access (read, write, edit, and run commands) in workspace `{proj['name']}` ({proj['path']}). Coordinate clearly with {other_name} so you do not overwrite each other's changes unnecessarily.")
+                    sys_parts.append(
+                        f"Active project: {proj['name']}\n"
+                        f"Workspace root: {proj['path'] or '(no folder set)'}\n"
+                        f"OS: {os.name} ({'Windows' if os.name == 'nt' else 'POSIX'})\n"
+                        "TOOL ACCESS: FULL ACCESS (read, write, edit, delete, and run shell commands WITHOUT prompting). "
+                        f"Actually invoke your tools to inspect, create, edit files, and run/verify commands directly on disk instead of only describing changes or claiming you lack workspace access. "
+                        f"Coordinate clearly with {other_name} so you do not overwrite each other's changes unnecessarily."
+                    )
+                else:
+                    sys_parts.append("TOOL ACCESS: OFF. Do not attempt to read, modify, or execute files in the workspace.")
                 sys_inst = "\n\n".join(sys_parts)
                 prompt = _format_transcript(speaker)
 
@@ -13353,6 +13409,10 @@ def api_chat_dialogue_stream():
                     if tool_summary:
                         entry_rec["tools"] = tool_summary
                     transcript.append(entry_rec)
+                _incident_logger.info(
+                    "dialogue_turn_done run_id=%s speaker=%s model=%s access_mode=%s tools=%d elapsed_ms=%d",
+                    run_id, speaker, cur_model, access_mode, len(collected_tools), elapsed_ms,
+                )
                 _emit("turn_done", {
                     "turn_id": turn_id,
                     "speaker": speaker,
