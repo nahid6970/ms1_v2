@@ -1161,6 +1161,28 @@
     }
   }
 
+  async function copyTextSafe(text) {
+    if (!text) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
   async function cmApplyMerge() {
     if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
     if (!cm.responseText.trim()) { setStatus('Grab or paste an AI response first', 'err'); return; }
@@ -1175,9 +1197,21 @@
       cm.applyResults = results;
       const okCount = results.filter((r) => r.status === 'ok').length;
       const errCount = results.length - okCount;
-      setStatus(`Applied ${okCount}${errCount ? ` · Failed ${errCount}` : ''}`, errCount ? 'err' : 'ok');
+      let suffix = '';
+      if (!st.expanded && errCount > 0) {
+        const errText = cmFormatMergeErrors(results);
+        if (errText && await copyTextSafe(errText)) {
+          suffix = ' · Errors copied';
+        }
+      }
+      setStatus(`Applied ${okCount}${errCount ? ` · Failed ${errCount}` : ''}${suffix}`, errCount ? 'err' : 'ok');
     } catch (err) {
-      setStatus(err.message || 'Merge failed', 'err');
+      const errMsg = err.message || 'Merge failed';
+      let suffix = '';
+      if (!st.expanded && await copyTextSafe(errMsg)) {
+        suffix = ' (copied)';
+      }
+      setStatus(`${errMsg}${suffix}`, 'err');
     } finally {
       cm.applying = false;
       render();
