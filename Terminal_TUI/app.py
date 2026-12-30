@@ -8273,9 +8273,6 @@ def api_git_rename_commit(project):
         return jsonify({"success": True, "message": "Commit message updated successfully"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-            
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 
 @app.route('/api/project/<project>/git/push', methods=['POST'])
@@ -14234,16 +14231,6 @@ def api_ai_command():
                         args = json.loads(tc.get("function", {}).get("arguments", "{}"))
                     except:
                         args = {}
-                    # Emit live progress to frontend
-                    if project_name:
-                        socketio.emit('ai-status', {'text': f'Running: {func_name}...'}, namespace='/pty')
-                        socketio.emit('ai-activity-step', {'name': func_name, 'args': args}, namespace='/pty')
-
-                    # Emit live progress to frontend
-                    if project_name:
-                        socketio.emit('ai-status', {'text': f'Running: {func_name}...'}, namespace='/pty')
-                        socketio.emit('ai-activity-step', {'name': func_name, 'args': args}, namespace='/pty')
-
                     # Emit live progress to frontend
                     if project_name:
                         socketio.emit('ai-status', {'text': f'Running: {func_name}...'}, namespace='/pty')

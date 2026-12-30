@@ -128,8 +128,8 @@ const server = http.createServer(async (req, res) => {
     const turnState = { session: null, pendingBatches, finish };
     activeTurns.set(turnId, turnState);
 
-    req.on('close', () => {
-      if (!finished) finish();
+    res.on('close', () => {
+      if (!res.writableEnded && !finished) finish();
     });
 
     try {

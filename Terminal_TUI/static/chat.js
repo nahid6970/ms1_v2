@@ -949,6 +949,7 @@
             state.attachments = [];
             state.referencedFiles = [];
             state.referencedSkills = [];
+            state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
         } else {
@@ -1182,6 +1183,7 @@
             state.attachments = [];
             state.referencedFiles = [];
             state.referencedSkills = [];
+            state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
             try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
@@ -7305,6 +7307,7 @@
             renderAttachmentChips();
         }
         state.editingMsgId = null;
+        state.editingDraft = null;
 
         const runKey = runKeyFor(runProject, runChatId);
         const runState = {
@@ -7558,7 +7561,9 @@
             scheduleRender();
         } else if (evt === 'context_notice') {
             liveAssistant.context_notice = data;
-            if (isRunChatVisible()) renderActiveChat(false);
+            if (runState && state.project === runState.project && state.activeChat?.id === runState.chatId) {
+                renderActiveChat(false);
+            }
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
@@ -14343,6 +14348,7 @@
         const focusChat = () => {
             window.focus();
             if (typeof switchMainView === 'function') switchMainView('chat');
+            else if (!state.open && typeof window.toggleTUIChatView === 'function') window.toggleTUIChatView(true);
             if (projectName && projectName !== state.project) {
                 if (typeof selectProject === 'function') selectProject(projectName);
             } else if (chatId && chatId !== state.activeChat?.id) {
@@ -14386,6 +14392,7 @@
         const focusChat = () => {
             window.focus();
             if (typeof switchMainView === 'function') switchMainView('chat');
+            else if (!state.open && typeof window.toggleTUIChatView === 'function') window.toggleTUIChatView(true);
             if (projectName && projectName !== state.project) {
                 if (typeof selectProject === 'function') selectProject(projectName);
             } else if (chatId && chatId !== state.activeChat?.id) {

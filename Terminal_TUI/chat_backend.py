@@ -9058,8 +9058,8 @@ def api_chat_summarize(project: str, chat_id: str):
             "pi_session_id": "",
             "kiro_session_id": "",
             "summary": "",
-            "created_at": time.time(),
-            "updated_at": time.time(),
+            "created_at": _now_iso(),
+            "updated_at": _now_iso(),
             "context_tokens": 0,
             "messages": [{"id": f"summary_{uuid.uuid4().hex[:8]}", "role": "assistant", "content": summary_text, "model": model, "provider": provider, "tool_calls": [], "segments": []}],
             "summarized_from": {"chat_id": chat["id"], "title": chat.get("title", "")},
@@ -9919,22 +9919,7 @@ def _parse_orch_agent_tasks(text: str, max_agents: int) -> List[Dict[str, str]]:
     return tasks
 
 
-def _parse_sse_chunk(chunk: str) -> Tuple[str, Dict[str, Any]]:
-    """Parse a single `_sse(event, data)` string back into `(event_name, data_dict)`."""
-    evt_name = ""
-    data_str = ""
-    for line in (chunk or "").splitlines():
-        if line.startswith("event:"):
-            evt_name = line[6:].strip()
-        elif line.startswith("data:"):
-            data_str = line[5:].strip()
-    if not data_str:
-        return evt_name, {}
-    try:
-        parsed = json.loads(data_str)
-        return evt_name, parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        return evt_name, {}
+
 
 
 def _run_orch_impl_step(
@@ -11149,7 +11134,10 @@ def api_chat_stream():
                                 auto_continue_overload=bool(cfg.get("pi_auto_continue_overload")),
                             )
                             for ev_chunk in gen:
-                                ev_name, ev_data = _parse_sse_chunk(ev_chunk)
+                                parsed = _parse_sse_chunk(ev_chunk)
+                                if not parsed:
+                                    continue
+                                ev_name, ev_data = parsed
                                 if ev_name == "token":
                                     txt = str(ev_data.get("text") or "")
                                     if txt:
