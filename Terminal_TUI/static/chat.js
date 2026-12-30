@@ -11283,6 +11283,22 @@
         return clean;
     }
 
+    const DOCS_AUTO_COMMIT_KEY = 'tui-docs-auto-commit';
+
+    function getDocsAutoCommit() {
+        try {
+            return localStorage.getItem(DOCS_AUTO_COMMIT_KEY) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function setDocsAutoCommit(enabled) {
+        const next = Boolean(enabled);
+        try { localStorage.setItem(DOCS_AUTO_COMMIT_KEY, next ? '1' : '0'); } catch (_) {}
+        return next;
+    }
+
     function positionDocsCtxMenu(menu, anchorX, anchorY) {
         if (!menu) return;
         const mw = menu.offsetWidth || 340;
@@ -11559,6 +11575,10 @@
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
             <div id="tui-docs-mode-switch-wrap">${renderDocsModeSwitchHtml()}</div>
+            <label class="tui-docs-toggle-row" id="tui-docs-auto-commit-row" title="After updating .md docs finishes cleanly, automatically trigger the AI Suggest &amp; Commit button">
+                <input type="checkbox" id="tui-docs-auto-commit-chk" ${getDocsAutoCommit() ? 'checked' : ''} />
+                <span>Auto-commit after MD update</span>
+            </label>
             <div id="tui-docs-ctx-actions">${renderDocsCtxActionsHtml(status, mode)}</div>
             <div class="tui-docs-exts">
                 <div class="tui-docs-exts-head">Ignored extensions (global)</div>
@@ -11574,6 +11594,13 @@
 
         wireModeSwitch();
         wireCtxActionBtns();
+        menu.querySelector('#tui-docs-auto-commit-row')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+        menu.querySelector('#tui-docs-auto-commit-chk')?.addEventListener('change', (chgEv) => {
+            const on = setDocsAutoCommit(chgEv.target.checked);
+            showChatToast(on ? 'Auto-commit after MD update: ON' : 'Auto-commit after MD update: OFF');
+        });
 
         wireExtChips();
         const extForm = menu.querySelector('#tui-docs-ext-form');
@@ -11782,6 +11809,7 @@
         const target = String(projName || activeProjectName() || '').trim();
         if (!target || _docsBusy) return;
         _docsBusy = true;
+        let shouldAutoCommit = false;
         renderDocsDriftBadges();
         try {
             const cleanCustom = String(customPrompt || '').trim();
@@ -11835,6 +11863,7 @@
 
             await createNewChat({ model, title: threadTitle, clearDraft: true });
             if (!state.activeChat) throw new Error('Could not create a new chat thread.');
+            const docsChatId = state.activeChat.id;
             if (state.activeChat.access_mode === 'read') {
                 await patchActiveChat({ access_mode: 'full' });
             }
@@ -11850,11 +11879,34 @@
                 referencedThreads: [],
                 referencedElements: [],
             });
+            const lastMsg = (state.activeChat?.id === docsChatId && Array.isArray(state.activeChat.messages))
+                ? [...state.activeChat.messages].reverse().find(m => m && m.role === 'assistant')
+                : null;
+            shouldAutoCommit = Boolean(
+                getDocsAutoCommit()
+                && (!lastMsg || (!lastMsg.error && !lastMsg.stopped))
+            );
         } catch (err) {
             showDocsToast(err.message || 'Could not update .md docs.', '', null, 'err', 7000);
         } finally {
             _docsBusy = false;
-            await refreshDocsStatus(target);
+            const updatedStatus = await refreshDocsStatus(target);
+            if (shouldAutoCommit) {
+                const hasUncommitted = Boolean(
+                    (Number(updatedStatus?.uncommitted_md_count) || 0) > 0
+                    || (Number(updatedStatus?.uncommitted_code_count) || 0) > 0
+                );
+                const curActive = activeProjectName();
+                const commitBtn = $('monitor-git-ai-commit-btn');
+                if (hasUncommitted && commitBtn && (!curActive || curActive.toLowerCase() === target.toLowerCase())) {
+                    showChatToast('MD update finished — triggering AI commit…');
+                    setTimeout(() => {
+                        if (!commitBtn.disabled) commitBtn.click();
+                    }, 180);
+                } else if (!hasUncommitted) {
+                    showChatToast('MD update finished — no uncommitted changes to commit.');
+                }
+            }
         }
     }
 

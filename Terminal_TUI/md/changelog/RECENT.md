@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-31] - Add Optional Auto-Commit After Documentation Catch-Up
+- Added an **Auto-commit after MD update** toggle to the Git documentation badge menu, persisted in browser local storage (`tui-docs-auto-commit`). When enabled, a documentation catch-up that finishes cleanly triggers the existing AI Suggest & Commit action if the active workspace has uncommitted changes.
+- The automatic action is skipped after failed or stopped catch-ups, when there are no uncommitted changes, or when the user has switched to another workspace.
+
 ## [2026-12-31] - Refine the Clean Documentation Badge
 - Restyled the Git documentation coverage badge's clean state as a compact, borderless green check icon with a subtle hover emphasis; the Git modal uses a slightly larger version.
 
