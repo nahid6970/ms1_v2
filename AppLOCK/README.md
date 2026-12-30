@@ -1,0 +1,32 @@
+# PyAppLocker
+
+A Windows background application locker built with **Python + PyQt6**. Add any `.exe` application or desktop `.lnk` shortcut, and whenever someone tries to launch it, PyAppLocker intercepts it immediately and shows a PIN/password prompt before allowing it to launch.
+
+## Features
+
+- **Lock Any App or Desktop Shortcut**: Browse `.exe` files, `.lnk` desktop shortcuts (automatically resolved), or pick directly from currently running apps.
+- **Background Protection & System Tray**: Runs silently in the background (`--minimized` flag supported) and minimizes to the system tray when closed.
+- **Auto-Launch Prompt**: Immediately intercepts locked app launches, preserves the shortcut's command-line arguments/working directory, and relaunches the app once unlocked.
+- **Auto Re-Lock**: Automatically re-locks once all windows of the unlocked app close (or after a configurable timer).
+- **Dashboard & Quit Protection**: Optional PIN/password protection before opening the dashboard, pausing protection, or exiting from the system tray.
+- **Windows Auto-Start**: Toggle automatic launch on Windows login directly inside Settings.
+- **Secure Hashing**: Master PIN/password is salted and hashed with PBKDF2-HMAC-SHA256 (`200,000` iterations) and stored in `%APPDATA%\PyAppLocker\config.json`.
+
+## Setup & Run
+
+1. Install dependencies:
+
+    pip install -r requirements.txt
+
+2. Run the app:
+
+    python main.py
+
+   Or start directly hidden in the system tray:
+
+    python main.py --minimized
+
+## Tips
+
+- **Apps with Launcher Stubs (e.g., Discord, Spotify)**: Their desktop shortcuts sometimes point to `Update.exe` rather than the main executable. Launch the app once, click **Pick Running App**, and select the main executable.
+- **UAC / Elevated Apps**: If you want to lock an application that runs as Administrator, run PyAppLocker as Administrator as well.
