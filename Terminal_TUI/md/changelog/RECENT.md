@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Agent Dialogue and Game Arena
+- Added an Integrated Chat **Agent Chat** mode where two selected providers take turns discussing a topic. Configure names and personas, who speaks first, turn limits or continuous mode, a target goal, reasoning effort, delay, and optional read-only repository tools; pause/resume, inject moderator notes, continue a discussion, and save it as a chat thread.
+- Added **Game Arena** for model-versus-model matches in Tic-Tac-Toe, Connect 4, Gomoku 9×9, Rock-Paper-Scissors, custom referee-judged rules, and custom CLI games. The arena displays the board, move log, scoreboard, pause and stop controls, rematches, and configurable player models/personas.
+- Added streaming dialogue and game APIs with per-run stop/pause state and provider-neutral model turns. Git commit, AI commit suggestion, and documentation-context handlers now resolve workspaces through `runtime_project_details()` so they use runtime project details consistently.
+
+> **Git documentation coverage:** Updated through commit `9b66b7c` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Configure Ignored Extensions for Git Documentation Tracking
 - Added a global ignored-extension list for Git documentation drift tracking, stored in `tui_config.json` and managed from the documentation badge context menu. Extensions are normalized, deduplicated, validated, and `.md` cannot be excluded.
 - Excluded configured extensions from committed drift counts and pending commit/file previews; uncommitted files with those extensions no longer count as code drift. The context menu supports adding extensions and removing them from the list.
