@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Chat Telemetry and Improve Git File Tooltips
+- Added a **Telemetry & Speed** tab to the Chat Usage dialog with today, 7-day, 30-day, and all-time ranges plus workspace filtering. It summarizes chat turns by provider and model with response speed percentiles, estimated input/output tokens, tool usage and failures, errors, retries, stopped turns, and Side-by-Side Arena wins/losses. **Import Past** backfills bounded metrics from saved active and settled chat threads; telemetry is stored locally in ignored `chat_telemetry.json`, with event and Arena history caps.
+- Added telemetry recording for completed chat provider turns and Arena votes, including elapsed time, estimated token counts, tool-call outcomes, retries, and turn status.
+- Git status tooltips now render changed-file summaries in a styled popover with file paths and line-change details where available; the tooltip displays only its Git content without a duplicate title.
+
+> **Git documentation coverage:** Updated through commit `6b72b36` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Bridge Integrated Chat and Terminal Workflows
 - Added a Terminal → Chat bridge that attaches selected terminal text, the last command and its output, or a bounded tail of pane output to the chat composer. A **Fix last terminal error** action adds a focused prompt. The terminal pane list, output reader, and run-in-pane API preserve workspace and pane context, strip ANSI/OSC control sequences, and cap returned output; chat code blocks can be pasted or run in the active terminal pane with confirmation for multiline or risky commands.
 - Added a binary attachment type for common document, archive, media, database, and design formats. Binary files remain attached and can be opened in the host OS default application; the open-file route restricts targets to chat uploads or the active workspace. Saved thread attachments now preserve file metadata.

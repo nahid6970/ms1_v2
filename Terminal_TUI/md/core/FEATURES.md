@@ -66,6 +66,11 @@ The most recently opened Kiro login and AI Studio buttons are each highlighted a
 **Description:** Chat quota popovers show account quota summaries for Codex and Kiro, allow choosing the account used by subsequent chat turns, and support optional automatic switching to the account with the most quota remaining when the active account is below the configured threshold or rate-limited. Auto-switch is disabled by default; the warning threshold is configurable from 1–50 percent. Account quota reads use profile-specific homes and cached provider usage data.
 **API and settings:** `GET /api/chat/accounts/quota` returns provider account summaries and `POST /api/chat/accounts/select` updates the selected account. `chat_config.json` stores `quota_warn_threshold`, `quota_auto_switch`, `active_codex_account_id`, and `active_kiro_account_id`.
 
+## Chat Telemetry and Speed Analytics
+**Status:** ✅ Implemented
+**Description:** The Chat Usage dialog includes a **Telemetry & Speed** tab with today, 7-day, 30-day, and all-time ranges and an optional workspace filter. Its summaries and sortable model/provider tables report turn counts, response-time averages and percentiles, estimated input/output tokens, tool calls and failures, retries, errors, stopped turns, and Side-by-Side Arena outcomes. **Import Past** scans saved active and settled chat threads to backfill historical turn metrics; duplicate events are skipped. Estimates are approximate and derived from saved message content, tool arguments, and results.
+**Persistence:** New events and Arena wins are stored in local `chat_telemetry.json` (gitignored), capped at 5,000 events and 1,000 Arena wins. The summary endpoint is `GET /api/chat/telemetry` with `range` and `project` filters; `POST /api/chat/telemetry/backfill` imports saved thread history.
+
 ## Cross-Workspace Chat Conversation Switcher
 **Status:** ✅ Implemented
 **Description:** Press **F2** in Chat to open a searchable list of recent conversations across workspaces. Search covers conversation title, workspace, model, and provider; use Up/Down and Enter to open a result, or Escape/F2 to close.
