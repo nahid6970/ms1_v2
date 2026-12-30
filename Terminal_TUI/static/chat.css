@@ -157,6 +157,63 @@
     background: rgba(148, 163, 184, 0.16);
     color: #e2e8f0;
 }
+.tui-docs-badge.ok {
+    width: 24px;
+    padding: 0;
+    border-color: rgba(52, 211, 153, 0.38);
+    background: rgba(16, 185, 129, 0.12);
+    color: #34d399;
+}
+.tui-docs-badge.ok:hover:not(:disabled) {
+    border-color: rgba(52, 211, 153, 0.72);
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+}
+.tui-docs-badge.ok svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+}
+.tui-docs-badge.uncommitted {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(14, 165, 233, 0.16);
+    color: #7dd3fc;
+}
+.tui-docs-badge.uncommitted:hover:not(:disabled) {
+    border-color: rgba(125, 211, 252, 0.85);
+    background: rgba(14, 165, 233, 0.28);
+    color: #e0f2fe;
+}
+.tui-docs-mode-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    margin: 4px 6px 6px;
+    padding: 2px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(15, 23, 42, 0.55);
+}
+.tui-docs-mode-btn {
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 0.69rem;
+    font-weight: 600;
+    padding: 5px 8px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+.tui-docs-mode-btn:hover {
+    color: #e2e8f0;
+    background: rgba(148, 163, 184, 0.12);
+}
+.tui-docs-mode-btn.active {
+    background: rgba(56, 189, 248, 0.2);
+    color: #bae6fd;
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.42);
+}
 .tui-docs-ctx-menu {
     min-width: 310px;
     max-width: min(440px, calc(100vw - 20px));

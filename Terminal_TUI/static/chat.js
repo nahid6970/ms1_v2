@@ -11266,6 +11266,22 @@
     }
 
     let _docsCtxSeq = 0;
+    const DOCS_BADGE_MODE_KEY = 'tui-docs-badge-mode';
+
+    function getDocsBadgeMode() {
+        try {
+            return localStorage.getItem(DOCS_BADGE_MODE_KEY) === 'uncommitted' ? 'uncommitted' : 'committed';
+        } catch (_) {
+            return 'committed';
+        }
+    }
+
+    function setDocsBadgeMode(nextMode) {
+        const clean = nextMode === 'uncommitted' ? 'uncommitted' : 'committed';
+        try { localStorage.setItem(DOCS_BADGE_MODE_KEY, clean); } catch (_) {}
+        renderDocsDriftBadges();
+        return clean;
+    }
 
     function positionDocsCtxMenu(menu, anchorX, anchorY) {
         if (!menu) return;
@@ -11369,11 +11385,22 @@
         }
         let status = _docsStatus;
         const proj = _docsStatusProject || activeProjectName();
-        const mode = badgeEl?.dataset.docsMode || 'since_last_doc';
+        let mode = badgeEl?.dataset.docsMode || 'since_last_doc';
         const headShort = status.head_short || 'HEAD';
         const anchorX = ev.clientX;
         const anchorY = ev.clientY;
         const seq = ++_docsCtxSeq;
+
+        const renderDocsModeSwitchHtml = () => {
+            const pref = getDocsBadgeMode();
+            return `
+                <div class="tui-docs-mode-switch" role="group" aria-label="MD badge click mode">
+                    <button type="button" class="tui-docs-mode-btn ${pref === 'committed' ? 'active' : ''}" data-docs-set-mode="committed" title="Clicking MD updates docs from commits since last .md update">Committed</button>
+                    <button type="button" class="tui-docs-mode-btn ${pref === 'uncommitted' ? 'active' : ''}" data-docs-set-mode="uncommitted" title="Clicking MD updates docs from current uncommitted files only">Uncommitted</button>
+                </div>`;
+        };
+
+        const effectivePreviewMode = () => (getDocsBadgeMode() === 'uncommitted' ? 'uncommitted' : mode);
 
         const renderDocsCtxActionsHtml = (curStatus, curMode) => {
             const curHeadShort = curStatus.head_short || 'HEAD';
@@ -11432,7 +11459,7 @@
                     } else if (act === 'init' || act === 'since_last_doc' || act === 'uncommitted') {
                         runCatchUpDocs(act, proj);
                     } else if (act === 'update') {
-                        runCatchUpDocs(mode, proj);
+                        runCatchUpDocs(mode === 'ok' ? 'since_last_doc' : mode, proj);
                     }
                 };
             });
@@ -11447,12 +11474,37 @@
             });
         };
 
+        const wireModeSwitch = () => {
+            menu.querySelectorAll('[data-docs-set-mode]').forEach(btn => {
+                btn.onclick = (clickEv) => {
+                    clickEv.stopPropagation();
+                    const nextPref = setDocsBadgeMode(btn.dataset.docsSetMode);
+                    mode = badgeEl?.dataset.docsMode || (nextPref === 'uncommitted' ? 'uncommitted' : 'since_last_doc');
+                    const swEl = menu.querySelector('#tui-docs-mode-switch-wrap');
+                    if (swEl) {
+                        swEl.innerHTML = renderDocsModeSwitchHtml();
+                        wireModeSwitch();
+                    }
+                    const actionsEl = menu.querySelector('#tui-docs-ctx-actions');
+                    if (actionsEl) {
+                        actionsEl.innerHTML = renderDocsCtxActionsHtml(status, mode);
+                        wireCtxActionBtns();
+                    }
+                    const previewEl = menu.querySelector('#tui-docs-preview');
+                    if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(status, effectivePreviewMode());
+                    positionDocsCtxMenu(menu, anchorX, anchorY);
+                    showChatToast(nextPref === 'uncommitted' ? 'MD click mode: Uncommitted only' : 'MD click mode: Committed changes');
+                };
+            });
+        };
+
         const applyUpdatedDetails = (details) => {
             if (!details || typeof details !== 'object') return;
             status = details;
             _docsStatus = details;
             _docsStatusProject = proj;
             renderDocsDriftBadges();
+            mode = badgeEl?.dataset.docsMode || mode;
             const actionsEl = menu.querySelector('#tui-docs-ctx-actions');
             if (actionsEl) {
                 actionsEl.innerHTML = renderDocsCtxActionsHtml(details, mode);
@@ -11464,7 +11516,7 @@
                 wireExtChips();
             }
             const previewEl = menu.querySelector('#tui-docs-preview');
-            if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(details, mode);
+            if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(details, effectivePreviewMode());
             positionDocsCtxMenu(menu, anchorX, anchorY);
         };
 
@@ -11506,6 +11558,7 @@
 
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
+            <div id="tui-docs-mode-switch-wrap">${renderDocsModeSwitchHtml()}</div>
             <div id="tui-docs-ctx-actions">${renderDocsCtxActionsHtml(status, mode)}</div>
             <div class="tui-docs-exts">
                 <div class="tui-docs-exts-head">Ignored extensions (global)</div>
@@ -11519,6 +11572,7 @@
                 <div class="tui-docs-preview-empty">Loading commits &amp; files…</div>
             </div>`;
 
+        wireModeSwitch();
         wireCtxActionBtns();
 
         wireExtChips();
@@ -11558,6 +11612,7 @@
             el.hidden = false;
             el.disabled = true;
             el.className = 'tui-docs-badge busy';
+            el.removeAttribute('aria-label');
             el.textContent = 'MD…';
             el.title = 'Updating .md documentation with AI…';
             return;
@@ -11570,16 +11625,44 @@
         const behind = Number(status.commits_behind) || 0;
         const uncommCode = Number(status.uncommitted_code_count) || 0;
         const uncommMd = Number(status.uncommitted_md_count) || 0;
+        const prefMode = getDocsBadgeMode();
+        const showCheckBadge = (titleText, ariaText = 'MD docs up to date') => {
+            el.hidden = false;
+            el.className = 'tui-docs-badge ok';
+            el.dataset.docsMode = 'ok';
+            el.setAttribute('aria-label', ariaText);
+            el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+            el.title = titleText;
+        };
+
         if (!status.has_md_files && !status.ignore_active) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
+            el.removeAttribute('aria-label');
             el.textContent = modal ? 'MD · Init docs' : 'MD init';
             el.dataset.docsMode = 'init';
-            el.title = 'No .md docs found yet. Click to initialize Terminal_TUI docs layout. Right-click to ignore for current commit.';
+            el.title = 'No .md docs found yet. Click to initialize Terminal_TUI docs layout. Right-click for mode or ignore options.';
+        } else if (prefMode === 'uncommitted') {
+            if (uncommCode > 0) {
+                el.hidden = false;
+                el.className = 'tui-docs-badge uncommitted';
+                el.removeAttribute('aria-label');
+                el.textContent = modal ? `MD · ${uncommCode} WIP` : `MD* · ${uncommCode}`;
+                el.dataset.docsMode = 'uncommitted';
+                const mdNote = uncommMd > 0 ? ` (${uncommMd} .md already changed)` : '';
+                el.title = `Mode: Uncommitted only · ${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'}${mdNote}. Click to update .md docs · Right-click to switch mode or configure.`;
+            } else {
+                const behindNote = behind > 0 ? ` (${behind} commit${behind === 1 ? '' : 's'} behind)` : '';
+                showCheckBadge(
+                    `Mode: Uncommitted only · No uncommitted code changes${behindNote}. Click or right-click to switch mode or configure.`,
+                    'MD docs up to date (uncommitted mode)'
+                );
+            }
         } else if (behind > 0) {
             const cls = behind >= 6 ? 'stale' : (behind >= 3 ? 'warn' : '');
             el.hidden = false;
             el.className = `tui-docs-badge${cls ? ' ' + cls : ''}`;
+            el.removeAttribute('aria-label');
             el.textContent = modal ? `MD · ${behind} behind` : `MD · ${behind}`;
             el.dataset.docsMode = 'since_last_doc';
             const baseShort = status.baseline_short || status.last_doc_short || '';
@@ -11589,21 +11672,38 @@
                 ? ` (${baseLabel}: ${baseShort}${baseSubj ? ` — ${baseSubj}` : ''})`
                 : ' (no .md commit yet)';
             const uncommHint = uncommCode > 0 ? ` · ${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'}` : '';
-            el.title = `${behind} commit${behind === 1 ? '' : 's'} since ${status.ignore_active ? 'skipped commit' : 'last .md update'}${lastInfo}${uncommHint}. Click to update .md docs · Right-click for options (including uncommitted only).`;
+            el.title = `Mode: Committed · ${behind} commit${behind === 1 ? '' : 's'} since ${status.ignore_active ? 'skipped commit' : 'last .md update'}${lastInfo}${uncommHint}. Click to update .md docs · Right-click to switch mode or configure.`;
         } else if (uncommCode > 0 && uncommMd === 0) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
+            el.removeAttribute('aria-label');
             el.textContent = 'MD?';
             el.dataset.docsMode = 'uncommitted';
-            el.title = `${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'} without .md updates. Click to update docs from uncommitted changes · Right-click for options.`;
+            el.title = `Mode: Committed · ${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'} without .md updates. Click to update docs from uncommitted changes · Right-click to switch mode or configure.`;
         } else if (modal && status.ignore_active) {
             el.hidden = false;
             el.className = 'tui-docs-badge ignored';
+            el.removeAttribute('aria-label');
             el.textContent = 'MD · skipped';
             el.dataset.docsMode = 'since_last_doc';
-            el.title = `Docs drift ignored through ${status.ignored_short || 'HEAD'}. Right-click to reset ignored commits.`;
+            el.title = `Docs drift ignored through ${status.ignored_short || 'HEAD'}. Right-click to switch mode or reset ignored commits.`;
         } else {
-            el.hidden = true;
+            const lastShort = status.last_doc_short || '';
+            const lastInfo = lastShort ? ` (last: ${lastShort})` : '';
+            if (status.ignore_active) {
+                showCheckBadge(
+                    `Mode: Committed · Docs drift ignored through ${status.ignored_short || 'HEAD'}. Click or right-click to switch mode, configure, or reset.`,
+                    'MD docs skipped'
+                );
+            } else if (uncommCode > 0 && uncommMd > 0) {
+                showCheckBadge(
+                    `Mode: Committed · MD docs up to date (${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'}, .md updated). Click or right-click to switch mode or configure.`
+                );
+            } else {
+                showCheckBadge(
+                    `Mode: Committed · MD docs up to date${lastInfo}. Click or right-click to switch mode or configure.`
+                );
+            }
         }
     }
 
@@ -11617,7 +11717,12 @@
             badge.hidden = true;
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
-                runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
+                const m = badge.dataset.docsMode || 'since_last_doc';
+                if (m === 'ok') {
+                    openDocsDriftCtxMenu(e, badge);
+                    return;
+                }
+                runCatchUpDocs(m);
             });
             badge.addEventListener('contextmenu', (e) => openDocsDriftCtxMenu(e, badge));
             monitorBtn.insertAdjacentElement('afterend', badge);
@@ -11631,7 +11736,12 @@
             badge.hidden = true;
             badge.addEventListener('click', (e) => {
                 e.stopPropagation();
-                runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
+                const m = badge.dataset.docsMode || 'since_last_doc';
+                if (m === 'ok') {
+                    openDocsDriftCtxMenu(e, badge);
+                    return;
+                }
+                runCatchUpDocs(m);
             });
             badge.addEventListener('contextmenu', (e) => openDocsDriftCtxMenu(e, badge));
             comboBtn.insertAdjacentElement('afterend', badge);

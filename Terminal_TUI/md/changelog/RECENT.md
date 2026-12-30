@@ -1,6 +1,8 @@
 # Recent Development Log
 
 ## [2026-12-31] - Improve Git Documentation Catch-Up Actions
+- Added a persistent **Committed / Uncommitted** preference to the documentation badge menu (`tui-docs-badge-mode`). Left-click follows the selected mode: committed drift by default, or current uncommitted code files only; the badge shows mode-specific counts and a green check icon when the selected scope has no pending work.
+- The badge menu includes a two-button mode switch and keeps one-off committed or uncommitted catch-up actions available. Switching modes refreshes the menu preview and actions immediately.
 - Documentation previews now include uncommitted code changes alongside pending commits, and show WIP counts in the summary whenever present. The WIP section opens automatically when there are no pending commits.
 - The badge context menu refreshes its actions after loading detailed status, offering committed or uncommitted-only catch-up as appropriate, plus initialization and ignore/reset actions when available. Badge help text now includes the number of uncommitted code files and points to the right-click options.
 
