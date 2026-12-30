@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Saved Chat Library and Codex/Kiro Quota Switching
+- Added a project-scoped Saved library for AI replies and code blocks, with search, reply/code filters, preview, copy, composer insertion, source-chat navigation, title/tag editing, and deletion. Message and code-block save controls can add or remove an item, and the library shows its saved-item count.
+- Added integrated Chat quota popovers for Codex and Kiro. They load per-account quota summaries, allow selecting the active account, and can automatically switch to the account with the most remaining quota when the current account is low or rate-limited. The warning threshold is configurable; switching is off by default.
+- Added cached account quota refresh and account selection routes, using the existing Codex and Kiro profile homes and account identity readers.
+
+> **Git documentation coverage:** Updated through commit `c525475` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Prompt Snippets and Chat Notification Controls
 - Added customizable chat prompt snippets with search, quick insertion or auto-send, and a composer popover for adding, editing, reordering, and deleting snippets. Snippets are normalized and persisted in chat configuration through `GET/POST /api/chat/snippets`; starter snippets cover root-cause analysis, uncommitted-change review, and browser error checks.
 - Added a Chat Providers setting to disable documentation-drift toasts while retaining the default enabled behavior; the preference is saved as `chat_notify_docs_toast`.

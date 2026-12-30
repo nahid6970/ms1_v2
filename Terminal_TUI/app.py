@@ -4783,15 +4783,51 @@ def _read_kiro_usage(kiro_home=None):
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding='utf-8', errors='replace', timeout=30, creationflags=creationflags, env=process_env,
     )
+    if result.returncode != 0 and '--v2' in (result.stderr or ''):
+        fallback_cmd = [part for part in command if part != '--v2']
+        if os.name == 'nt' and kiro_executable.lower().endswith(('.cmd', '.bat')):
+            fallback_cmd = [os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/s', '/c',
+                            f'"{kiro_executable}" chat --no-interactive "/usage"']
+        result = subprocess.run(
+            fallback_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding='utf-8', errors='replace', timeout=30, creationflags=creationflags, env=process_env,
+        )
     if result.returncode != 0:
-        raise RuntimeError('Kiro CLI could not read subscription usage. Check that Kiro CLI is signed in.')
+        detail = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', (result.stderr or result.stdout or '')).strip()
+        raise RuntimeError(detail[:220] if detail else 'Kiro CLI could not read subscription usage. Check that Kiro CLI is signed in.')
 
-    output = result.stdout or ''
+    ansi_re = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
+    output = ansi_re.sub('', result.stdout or '')
+    if not output.strip() and result.stderr:
+        output = ansi_re.sub('', result.stderr or '')
     usage_match = re.search(
         r'Credits\s*\(\s*([\d,]+(?:\.\d+)?)\s+of\s+([\d,]+(?:\.\d+)?)\s+covered in plan\s*\)\s*,\s*([\d.]+)%',
         output, re.IGNORECASE,
     )
     if not usage_match:
+        alt_match = re.search(
+            r'([\d,]+(?:\.\d+)?)\s*(?:of|/)\s*([\d,]+(?:\.\d+)?)\s*(?:credits?|covered)[^\r\n%]*?([\d.]+)%',
+            output, re.IGNORECASE,
+        )
+        if alt_match:
+            usage_match = alt_match
+    if not usage_match:
+        pct_only = re.search(r'(\d+(?:\.\d+)?)\s*%\s*(?:used|of\s+plan|credits)', output, re.IGNORECASE)
+        if pct_only:
+            used_percent = max(0.0, min(100.0, float(pct_only.group(1))))
+            reset_match = re.search(r'resets\s+on\s+(\d{4}-\d{2}-\d{2})', output, re.IGNORECASE)
+            plan_match = re.search(r'\bKIRO\s+([^\r\n]+)', output, re.IGNORECASE)
+            return {
+                'available': True,
+                'accountEmail': _read_kiro_account_email(kiro_home),
+                'plan': plan_match.group(1).strip() if plan_match else '',
+                'usedCredits': 0.0,
+                'includedCredits': 0.0,
+                'remainingCredits': 0.0,
+                'leftPercent': round(100.0 - used_percent, 1),
+                'resetsOn': reset_match.group(1) if reset_match else None,
+                'fetchedAt': int(time.time()),
+            }
         raise RuntimeError('Kiro CLI returned an unrecognized usage format.')
 
     used_credits = float(usage_match.group(1).replace(',', ''))

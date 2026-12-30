@@ -56,6 +56,16 @@ The most recently opened Kiro login and AI Studio buttons are each highlighted a
 **Description:** The chat composer has a searchable snippets popover for reusable prompts. Selecting a snippet inserts its prompt or sends it immediately when **Auto-send** is enabled. Users can add, edit, reorder, and remove snippets in the same popover. Starter snippets cover root-cause-first investigation, reviewing uncommitted changes, and checking the active browser for errors.
 **Persistence and API:** Snippets are stored in `chat_config.json` as `chat_snippets`. `GET/POST /api/chat/snippets` reads and saves the list; the backend validates labels and prompts, limits list size and field lengths, and assigns unique IDs. The Chat Providers setting `chat_notify_docs_toast` controls documentation-drift toast notifications and defaults to enabled.
 
+## Saved Chat Messages and Code Snippets
+**Status:** ✅ Implemented
+**Description:** Save an AI reply or an individual code block from a chat message into the active workspace's Saved library. The library supports searching and filtering replies versus code, previewing, copying, inserting into the composer, jumping to a source chat message, editing titles and tags, and deleting items. Save controls toggle the saved state, and the chat header shows a saved-item count.
+**Persistence and API:** Saved items are scoped to a workspace and exposed through `GET/POST /api/chat/projects/<project>/saved` and `PATCH/DELETE /api/chat/projects/<project>/saved/<item_id>`. The library is available across chats in that workspace.
+
+## Chat Codex and Kiro Quota Accounts
+**Status:** ✅ Implemented
+**Description:** Chat quota popovers show account quota summaries for Codex and Kiro, allow choosing the account used by subsequent chat turns, and support optional automatic switching to the account with the most quota remaining when the active account is below the configured threshold or rate-limited. Auto-switch is disabled by default; the warning threshold is configurable from 1–50 percent. Account quota reads use profile-specific homes and cached provider usage data.
+**API and settings:** `GET /api/chat/accounts/quota` returns provider account summaries and `POST /api/chat/accounts/select` updates the selected account. `chat_config.json` stores `quota_warn_threshold`, `quota_auto_switch`, `active_codex_account_id`, and `active_kiro_account_id`.
+
 ## Cross-Workspace Chat Conversation Switcher
 **Status:** ✅ Implemented
 **Description:** Press **F2** in Chat to open a searchable list of recent conversations across workspaces. Search covers conversation title, workspace, model, and provider; use Up/Down and Enter to open a result, or Escape/F2 to close.

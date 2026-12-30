@@ -2250,8 +2250,10 @@
             updateComposerMeta();
         }
         const prov = providerForModelId(modelId);
-        if ((prov === 'codex' || prov === 'kiro') && !state.quota.lastFetchedAt) {
-            loadAccountQuotas(false, prov);
+        if (prov === 'codex' && !state.quota.codex?.accounts?.some(a => a.cached)) {
+            loadAccountQuotas(false, 'codex');
+        } else if (prov === 'kiro' && !state.quota.kiro?.accounts?.some(a => a.cached)) {
+            loadAccountQuotas(false, 'kiro');
         }
     }
 
@@ -5072,10 +5074,12 @@
         const standaloneOptsHtml = (!chatIsRunning && !m.in_progress && isLastMsg && !hasPlanApproval && m.content)
             ? renderPlanOptionsPanel(`msg:${m.id}`, m.content, 'chat', '')
             : '';
+        const ctxNoticeHtml = renderContextNoticeHtml(m, chatIsRunning);
         const cpBarHtml = (!isMsgRunning && m.checkpoint?.file_count) ? renderCheckpointBar(m) : '';
         const orchStripHtml = renderOrchStripHtml(m, isMsgRunning);
         return `
             <div class="tchat-msg assistant${isPinned ? ' is-pinned' : ''}" data-msg-id="${escHtml(m.id || '')}">
+                ${ctxNoticeHtml}
                 <div class="tchat-msg-bubble tchat-timeline">
                     ${innerHtml}
                     ${standaloneOptsHtml}
@@ -6734,6 +6738,7 @@
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
             kiroAccountId: getSelectedKiroAccount(),
+            force_reseed: Boolean(overrideOpts?.forceReseed),
             orchestrate: !!(overrideOpts?.orchestrate ?? state.orchestrateEnabled),
             orchestrate_auto_review: !!(overrideOpts?.orchestrate_auto_review ?? state.orchestrateConfig?.orchestrate_auto_review),
             orchestrate_auto_fix: !!(overrideOpts?.orchestrate_auto_fix ?? state.orchestrateConfig?.orchestrate_auto_fix),
@@ -7069,6 +7074,9 @@
             const leftPart = typeof data.to_left === 'number' ? ` (${data.to_left}% left)` : '';
             showChatToast(`Auto-switched ${cap(data.provider)} account: ${fromLbl} → ${toLbl}${leftPart}`);
             scheduleRender();
+        } else if (evt === 'context_notice') {
+            liveAssistant.context_notice = data;
+            if (isRunChatVisible()) renderActiveChat(false);
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
@@ -7119,7 +7127,8 @@
             if (data.assistant) Object.assign(liveAssistant, data.assistant);
             if (runChat) {
                 runChat.context_tokens = data.context_tokens || 0;
-                if (data.codex_thread_id) runChat.codex_thread_id = data.codex_thread_id;
+                if (data.codex_thread_id !== undefined) runChat.codex_thread_id = data.codex_thread_id;
+                if (data.kiro_session_id !== undefined) runChat.kiro_session_id = data.kiro_session_id;
                 if (data.title) runChat.title = data.title;
             }
             if (data.usage) state.usage = data.usage;
@@ -8422,6 +8431,37 @@
                     </div>
                 </div>
 
+                <div class="tchat-ctx-session-card">
+                    <div class="tchat-ctx-session-head">
+                        <span class="tchat-ctx-session-title">Provider Session &amp; Context Recovery</span>
+                        <span class="tchat-ctx-session-badge">${escHtml(cap(providerForModelId(chat?.model || state.selectedModel)))}</span>
+                    </div>
+                    <div class="tchat-ctx-session-info">
+                        ${(() => {
+                            const prov = providerForModelId(chat?.model || state.selectedModel);
+                            const sid = prov === 'kiro'
+                                ? (chat?.kiro_session_id || '')
+                                : (prov === 'codex' ? (chat?.codex_thread_id || '') : (prov === 'pi' ? (chat?.pi_session_id || '') : ''));
+                            if (prov === 'kiro' || prov === 'codex' || prov === 'pi') {
+                                return sid
+                                    ? `Active native session: <code>${escHtml(sid)}</code>. If the agent seems to have lost memory, reset or re-sync below to re-inject prior messages.`
+                                    : `No active native ${cap(prov)} session yet — your next message will automatically re-inject prior conversation history.`;
+                            }
+                            return `Stateless turn history is sent on every message for ${cap(prov)}.`;
+                        })()}
+                    </div>
+                    ${chat ? (() => {
+                        const prov = providerForModelId(chat?.model || state.selectedModel);
+                        const hasNative = (prov === 'kiro' || prov === 'codex' || prov === 'pi');
+                        return `
+                        <div class="tchat-ctx-session-acts">
+                            ${hasNative ? `<button type="button" class="tchat-cp-btn" id="tchat-ctx-reset-session-btn" title="Clear native session ID so the next message starts fresh with full conversation history">Reset Native Session</button>` : ''}
+                            <button type="button" class="tchat-cp-btn redo" id="tchat-ctx-resync-now-btn" title="${hasNative ? 'Reset native session and immediately send a context catch-up turn' : 'Rebuild conversation context briefing and send a catch-up turn'}">Re-sync Context Now</button>
+                            <button type="button" class="tchat-cp-btn" id="tchat-ctx-summ-btn" title="Condense conversation into a summary">Summarize (/summ)</button>
+                        </div>`;
+                    })() : ''}
+                </div>
+
                 <div style="background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);border-radius:8px;padding:10px;font-size:0.75rem;color:var(--text-secondary);">
                     <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
@@ -8431,6 +8471,32 @@
                 </div>
             </div>
         `;
+
+        body.querySelector('#tchat-ctx-reset-session-btn')?.addEventListener('click', async () => {
+            if (!state.project || !state.activeChat) return;
+            await patchActiveChat({ reset_provider_session: true, kiro_session_id: '', codex_thread_id: '', pi_session_id: '' });
+            modal.classList.remove('show');
+            showChatToast('Native session reset — next message will re-inject conversation history');
+        });
+        body.querySelector('#tchat-ctx-resync-now-btn')?.addEventListener('click', async () => {
+            modal.classList.remove('show');
+            if (!state.project || !state.activeChat || isActiveChatStreaming()) return;
+            await sendMessage({
+                queuedSend: true,
+                forceReseed: true,
+                text: 'Briefly review the conversation context above so we are back in sync, and reply with a 1-line confirmation of what we were working on.',
+                segments: [],
+                attachments: [],
+                referencedFiles: [],
+                skills: [],
+                referencedThreads: [],
+                referencedElements: [],
+            });
+        });
+        body.querySelector('#tchat-ctx-summ-btn')?.addEventListener('click', async () => {
+            modal.classList.remove('show');
+            await summarizeActiveChat();
+        });
 
         modal.classList.add('show');
     }
@@ -9229,46 +9295,55 @@
         }
 
         const summary = prov === 'codex' ? state.quota.codex : state.quota.kiro;
-        if (!summary) {
+        const hasCachedProvider = Boolean(summary?.accounts?.some(a => a.cached));
+        if (!summary || (prov === 'kiro' && !hasCachedProvider && !state.quota.kiroAttempted)) {
             btn.hidden = false;
             btn.className = 'tchat-quota-btn';
             lbl.textContent = `${cap(prov)} · …`;
             btn.title = `Loading ${cap(prov)} account quota…`;
             if (warnBar) warnBar.hidden = true;
-            if (!state.quota.loading && !state.quota.lastFetchedAt) {
+            if (!state.quota.loading) {
+                if (prov === 'kiro') state.quota.kiroAttempted = true;
                 loadAccountQuotas(false, prov);
             }
             return;
         }
 
         const accounts = Array.isArray(summary.accounts) ? summary.accounts : [];
-        if (prov === 'kiro' && accounts.length <= 1 && summary.active_min_left == null) {
-            btn.hidden = true;
-            if (warnBar) warnBar.hidden = true;
-            return;
-        }
-
         const activeName = summary.active_name || 'Default';
         const minLeft = summary.active_min_left;
         const th = Number(summary.threshold || 15);
+        const activeEntry = accounts.find(a => a.id === summary.active_id);
         let levelCls = '';
         if (typeof minLeft === 'number') {
             if (minLeft <= 0) levelCls = 'crit';
             else if (minLeft <= th) levelCls = 'warn';
             else levelCls = 'ok';
+        } else if (activeEntry?.error) {
+            levelCls = 'warn';
         }
         const autoOn = Boolean(summary.auto_switch);
         btn.hidden = false;
         btn.className = `tchat-quota-btn${levelCls ? ' ' + levelCls : ''}${autoOn ? ' auto-on' : ''}`;
         lbl.textContent = typeof minLeft === 'number'
             ? `${activeName} · ${Math.round(minLeft)}%`
-            : activeName;
+            : (activeEntry?.error ? `${activeName} · !` : activeName);
 
-        const activeEntry = accounts.find(a => a.id === summary.active_id);
         const winLines = (activeEntry?.windows || []).map(w => {
             const eta = formatQuotaResetEta(w.resetsAt);
             return `${w.label}: ${Math.round(w.leftPercent)}% left${eta ? ` (${eta})` : ''}`;
         });
+        if (prov === 'kiro' && typeof minLeft === 'number' && !winLines.length) {
+            const rem = activeEntry?.remaining_credits;
+            const inc = activeEntry?.included_credits;
+            const crTxt = (typeof rem === 'number' && typeof inc === 'number' && inc > 0)
+                ? ` (${rem}/${inc} credits)`
+                : '';
+            const eta = formatQuotaResetEta(activeEntry?.resets_on);
+            winLines.push(`Remaining: ${Math.round(minLeft)}%${crTxt}${eta ? ` · ${eta}` : ''}`);
+        } else if (activeEntry?.error) {
+            winLines.push(`Status: ${activeEntry.error}`);
+        }
         btn.title = [
             `${cap(prov)} account: ${activeName}${activeEntry?.email ? ` (${activeEntry.email})` : ''}`,
             ...winLines,
@@ -9376,12 +9451,16 @@
                 }).join('');
             } else if (typeof ml === 'number') {
                 const eta = formatQuotaResetEta(acc.resets_on);
-                metricsHtml = `<span class="tchat-qwin ${lvl}" title="${escHtml(`${ml}% left${eta ? ` · ${eta}` : ''}`)}">
+                const crTxt = (typeof acc.remaining_credits === 'number' && typeof acc.included_credits === 'number' && acc.included_credits > 0)
+                    ? `${Math.round(acc.remaining_credits)}/${Math.round(acc.included_credits)} cr · `
+                    : '';
+                metricsHtml = `<span class="tchat-qwin ${lvl}" title="${escHtml(`${crTxt}${ml}% left${eta ? ` · ${eta}` : ''}`)}">
+                    ${crTxt ? `<span class="tchat-qwin-lbl">${escHtml(crTxt.replace(/ · $/, ''))}</span>` : ''}
                     <span class="tchat-qwin-bar"><i style="width:${Math.max(0, Math.min(100, ml))}%"></i></span>
                     <span class="tchat-qwin-pct">${Math.round(ml)}%</span>
                 </span>`;
             } else {
-                metricsHtml = `<span class="tchat-qacc-err" title="${escHtml(acc.error || 'Quota not checked')}">${escHtml(acc.error ? 'Unavailable' : 'Unchecked')}</span>`;
+                metricsHtml = `<span class="tchat-qacc-err" title="${escHtml(acc.error || 'Quota not checked')}">${escHtml(acc.error ? acc.error.slice(0, 28) : 'Unchecked')}</span>`;
             }
             return `
                 <button type="button" class="tchat-qacc-row${isAct ? ' active' : ''} ${lvl}" data-qacc-id="${escHtml(acc.id)}" title="${escHtml(acc.email || acc.name)}">
@@ -12418,6 +12497,31 @@
                 });
                 return;
             }
+            const ctxRetryBtn = e.target.closest('[data-ctx-retry-reseed]');
+            if (ctxRetryBtn && state.activeChat && !isActiveChatStreaming()) {
+                const msgId = ctxRetryBtn.dataset.ctxRetryReseed;
+                const msgs = state.activeChat.messages || [];
+                const idx = msgs.findIndex(m => m.id === msgId);
+                let prevUser = null;
+                for (let i = idx - 1; i >= 0; i--) {
+                    if (msgs[i].role === 'user') { prevUser = msgs[i]; break; }
+                }
+                if (prevUser) {
+                    await sendMessage({
+                        replaceFromId: prevUser.id,
+                        forceReseed: true,
+                        text: prevUser.content || '',
+                        attachments: prevUser.attachments || [],
+                        skills: prevUser.skills || [],
+                    });
+                }
+                return;
+            }
+            const ctxSummBtn = e.target.closest('[data-ctx-summ]');
+            if (ctxSummBtn && state.activeChat && !isActiveChatStreaming()) {
+                await summarizeActiveChat();
+                return;
+            }
             const forkBtn = e.target.closest('[data-msg-fork]');
             if (forkBtn && state.activeChat) {
                 await forkChatThread(state.activeChat.id, forkBtn.dataset.msgFork, e);
@@ -15325,6 +15429,26 @@
                 btn.setAttribute('aria-label', btn.title);
             }
         });
+    }
+
+    function renderContextNoticeHtml(m, chatIsRunning) {
+        const cn = m?.context_notice;
+        if (!cn || typeof cn !== 'object') return '';
+        const isInterrupted = cn.status === 'recovered_interrupted';
+        const cls = isInterrupted ? 'info' : 'warn';
+        const label = String(cn.label || 'Session context was re-seeded');
+        const detail = String(cn.detail || label);
+        const actions = !chatIsRunning && !m.in_progress && m.id ? `
+            <span class="tchat-ctx-notice-acts">
+                <button type="button" class="tchat-ctx-notice-btn" data-ctx-retry-reseed="${escHtml(m.id)}" title="Reset session and regenerate this reply with full conversation history">Retry w/ Full History</button>
+                <button type="button" class="tchat-ctx-notice-btn" data-ctx-summ="${escHtml(m.id)}" title="Summarize conversation into a compact briefing">Summarize</button>
+            </span>` : '';
+        return `
+            <div class="tchat-ctx-notice ${cls}" title="${escHtml(detail)}">
+                <span class="tchat-ctx-notice-dot" aria-hidden="true"></span>
+                <span class="tchat-ctx-notice-txt">${escHtml(label)}</span>
+                ${actions}
+            </div>`;
     }
 
     function syncSavedButtonBadge() {

@@ -2861,6 +2861,100 @@ def _kiro_account_label(account_id: str) -> str:
     return "Default" if not account_id else account_id[:8]
 
 
+def _kiro_acp_session_transcript_count(kiro_home: Optional[str], session_id: str) -> Optional[int]:
+    """Return message line count if a Kiro session transcript file is found on disk, else None."""
+    if not session_id:
+        return None
+    profile_home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    base_dir = Path(kiro_home or os.environ.get("KIRO_HOME") or os.path.join(profile_home, ".kiro")) / "sessions"
+    if not base_dir.is_dir():
+        return None
+    try:
+        candidates: List[Path] = [
+            base_dir / "cli" / f"{session_id}.jsonl",
+            base_dir / session_id / "messages.jsonl",
+        ]
+        for sub in base_dir.iterdir():
+            if sub.is_dir():
+                cand = sub / session_id / "messages.jsonl"
+                if cand.is_file():
+                    candidates.insert(0, cand)
+                    break
+        for cand in candidates:
+            if cand.is_file():
+                text = cand.read_text(encoding="utf-8", errors="replace")
+                return sum(1 for ln in text.splitlines() if ln.strip())
+    except OSError:
+        pass
+    return None
+
+
+def _build_reseed_context_block(
+    chat: Dict[str, Any],
+    max_msgs: int = 18,
+    max_chars: int = 24000,
+) -> Tuple[str, int]:
+    """Build a compact, tool-aware context briefing for a restarted/new provider session."""
+    sections: List[str] = []
+    if chat.get("summary"):
+        sections.append(f"Conversation summary so far:\n{str(chat['summary']).strip()[:6000]}")
+
+    msgs = (chat.get("messages") or [])[:-2]
+    recent = msgs[-max_msgs:] if max_msgs > 0 else msgs
+    turn_blocks: List[str] = []
+    included_count = 0
+
+    for pm in recent:
+        if not isinstance(pm, dict):
+            continue
+        role_lbl = "User" if pm.get("role") == "user" else "Assistant"
+        parts: List[str] = []
+        atts = pm.get("attachments") or []
+        if atts and pm.get("role") == "user":
+            att_names = [str(a.get("name") or a.get("title") or a.get("type") or "file") for a in atts if isinstance(a, dict)]
+            if att_names:
+                parts.append(f"[Attachments: {', '.join(att_names[:6])}]")
+        tcs = pm.get("tool_calls") or []
+        if tcs and pm.get("role") == "assistant":
+            tc_lines: List[str] = []
+            for tc in tcs[-8:]:
+                if not isinstance(tc, dict):
+                    continue
+                tname = str(tc.get("name") or "tool")
+                tstatus = str(tc.get("status") or "done")
+                targs = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                if len(targs) > 160:
+                    targs = targs[:157] + "..."
+                tc_lines.append(f"- {tname}({targs}) -> {tstatus}")
+            if tc_lines:
+                parts.append("Tools run:\n" + "\n".join(tc_lines))
+        body = str(pm.get("content") or "").strip()
+        if body:
+            parts.append(body[:3500] + ("\n...[truncated]" if len(body) > 3500 else ""))
+        elif pm.get("stopped") or pm.get("interrupted") or pm.get("error"):
+            parts.append(f"[{pm.get('error') or 'Turn was interrupted before finishing'}]")
+        if parts:
+            turn_blocks.append(f"{role_lbl}:\n" + "\n".join(parts))
+            included_count += 1
+
+    if not sections and not turn_blocks:
+        return "", 0
+
+    if turn_blocks:
+        # Keep the newest turns if total size exceeds max_chars
+        kept: List[str] = []
+        used = sum(len(s) for s in sections)
+        for blk in reversed(turn_blocks):
+            if kept and used + len(blk) + 8 > max_chars:
+                break
+            kept.append(blk)
+            used += len(blk) + 8
+        kept.reverse()
+        sections.append("Recent conversation history (in chronological order):\n\n" + "\n\n---\n\n".join(kept))
+
+    return "\n\n".join(sections), included_count
+
+
 def _extract_codex_quota_metrics(data: Dict[str, Any]) -> Dict[str, Any]:
     windows = data.get("windows") if isinstance(data.get("windows"), list) else []
     available = bool(data.get("available")) and bool(windows)
@@ -3348,6 +3442,7 @@ def _run_codex_app_server_turn(
     status_event: Callable[[str], str],
     save_chat_fn: Callable[[Dict[str, Any]], None],
     user_segments: Optional[List[Dict[str, Any]]] = None,
+    enable_context_recovery: bool = False,
 ) -> Generator[str, None, None]:
     """Run one turn directly against `codex --no-daemon app-server --listen stdio://`."""
     cmd = _resolve_codex_command()
@@ -3489,6 +3584,18 @@ def _run_codex_app_server_turn(
 
         existing_tid = str(chat.get("codex_thread_id") or "").strip()
         thread_id = ""
+        resumed_existing = False
+        has_prior_turns = len(chat.get("messages") or []) > 2
+        prev_assistant = next(
+            (m for m in reversed((chat.get("messages") or [])[:-2]) if isinstance(m, dict) and m.get("role") == "assistant"),
+            None,
+        )
+        prev_was_interrupted = bool(
+            prev_assistant and (prev_assistant.get("stopped") or prev_assistant.get("interrupted") or prev_assistant.get("error"))
+        )
+        load_fail_reason = ""
+        load_fail_detail = ""
+
         if existing_tid:
             yield status_event("Resuming Codex thread…")
             res_id = alloc_id()
@@ -3504,9 +3611,27 @@ def _run_codex_app_server_turn(
             send({"id": res_id, "method": "thread/resume", "params": params})
             try:
                 res = wait_for_id(res_id, timeout=20.0)
-                thread_id = str((res.get("thread") or {}).get("id") or existing_tid)
-            except Exception:
+                res_thread = res.get("thread") or {}
+                returned_tid = str(res_thread.get("id") or existing_tid).strip()
+                turns_list = res_thread.get("turns")
+                if returned_tid != existing_tid:
+                    load_fail_reason = "session_replaced"
+                    load_fail_detail = f"Codex returned a new thread ({returned_tid}) instead of {existing_tid}."
+                    thread_id = ""
+                    chat["codex_thread_id"] = ""
+                elif enable_context_recovery and has_prior_turns and isinstance(turns_list, list) and len(turns_list) == 0:
+                    load_fail_reason = "empty_session_history"
+                    load_fail_detail = f"Codex thread {existing_tid} resumed with 0 turns."
+                    thread_id = ""
+                    chat["codex_thread_id"] = ""
+                else:
+                    thread_id = returned_tid
+                    resumed_existing = True
+            except Exception as resume_exc:
+                load_fail_reason = "thread_resume_failed"
+                load_fail_detail = str(resume_exc)[:240]
                 thread_id = ""
+                chat["codex_thread_id"] = ""
 
         if not thread_id:
             yield status_event("Creating Codex thread…")
@@ -3527,11 +3652,66 @@ def _run_codex_app_server_turn(
             chat["codex_thread_id"] = thread_id
             save_chat_fn(chat)
 
+        context_prefix = ""
+        if enable_context_recovery and has_prior_turns:
+            if not resumed_existing:
+                reseed_block, reseed_count = _build_reseed_context_block(chat)
+                if reseed_block:
+                    context_prefix = (
+                        "[Session Context Recovery — your previous Codex thread was not active or could not be resumed. "
+                        "Use the conversation history below to continue seamlessly without asking the user to repeat themselves.]\n\n"
+                        + reseed_block
+                    )
+                reason = load_fail_reason or ("recovered_interrupted" if prev_was_interrupted else "new_session_reseeded")
+                if load_fail_reason == "thread_resume_failed":
+                    summary_msg = f"Codex thread restarted · re-injected {reseed_count} prior messages"
+                elif load_fail_reason == "empty_session_history":
+                    summary_msg = f"Codex thread was empty · re-injected {reseed_count} prior messages"
+                elif load_fail_reason == "session_replaced":
+                    summary_msg = f"Codex opened a new thread · re-injected {reseed_count} prior messages"
+                else:
+                    summary_msg = f"New Codex thread · re-injected {reseed_count} prior messages"
+                notice = {
+                    "status": "reseeded",
+                    "provider": "codex",
+                    "reason": reason,
+                    "label": summary_msg,
+                    "detail": load_fail_detail or summary_msg,
+                    "reseeded_messages": reseed_count,
+                    "old_session_id": existing_tid,
+                    "new_session_id": thread_id,
+                }
+                assistant_msg["context_notice"] = notice
+                checkpoint(force=True)
+                yield _sse("context_notice", notice)
+            elif prev_was_interrupted:
+                reseed_block, reseed_count = _build_reseed_context_block(chat, max_msgs=4, max_chars=8000)
+                if reseed_block:
+                    context_prefix = (
+                        "[Context Check — the previous turn in this chat was interrupted before finishing. "
+                        "Ensure you still have full context from these recent turns:]\n\n"
+                        + reseed_block
+                    )
+                    notice = {
+                        "status": "recovered_interrupted",
+                        "provider": "codex",
+                        "reason": "prev_turn_interrupted",
+                        "label": "Previous turn was interrupted · reinforced recent context",
+                        "detail": "The previous Codex turn stopped or errored before completing, so recent turns were re-attached.",
+                        "reseeded_messages": reseed_count,
+                        "new_session_id": thread_id,
+                    }
+                    assistant_msg["context_notice"] = notice
+                    checkpoint(force=True)
+                    yield _sse("context_notice", notice)
+
         # Build UserInput array (native text + localImage for attached images)
         inputs: List[Dict[str, Any]] = []
         has_inline_imgs = bool(user_segments and any(isinstance(s, dict) and s.get("type") == "image" for s in user_segments))
         if has_inline_imgs:
             file_chunks: List[str] = []
+            if context_prefix:
+                file_chunks.append(context_prefix)
             for att in attachments:
                 if att.get("type") == "text" and att.get("content"):
                     file_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
@@ -3561,6 +3741,8 @@ def _run_codex_app_server_turn(
                     inputs.append({"type": "localImage", "path": img_path})
         else:
             text_chunks: List[str] = []
+            if context_prefix:
+                text_chunks.append(context_prefix)
             for att in attachments:
                 if att.get("type") == "text" and att.get("content"):
                     text_chunks.append(f"[Attached file: {att.get('name', 'file')}]\n```\n{att['content']}\n```")
@@ -3873,6 +4055,37 @@ def _run_codex_app_server_turn(
         _terminate_process_tree(proc)
 
 
+def _pi_session_transcript_count(session_dir: Path, session_id: str) -> Optional[int]:
+    """Return message count if a Pi JSONL session file exists on disk, else None."""
+    if not session_id or not session_dir.is_dir():
+        return None
+    try:
+        matches: List[Path] = []
+        exact = session_dir / f"{session_id}.jsonl"
+        if exact.is_file():
+            matches.append(exact)
+        for p in session_dir.glob(f"*{session_id}*.jsonl"):
+            if p not in matches and p.is_file():
+                matches.append(p)
+        if not matches:
+            return None
+        msg_count = 0
+        for cand in matches:
+            for raw_ln in cand.read_text(encoding="utf-8", errors="replace").splitlines():
+                ln = raw_ln.strip()
+                if not ln:
+                    continue
+                try:
+                    rec = json.loads(ln)
+                    if isinstance(rec, dict) and rec.get("type") == "message":
+                        msg_count += 1
+                except Exception:
+                    continue
+        return msg_count
+    except OSError:
+        return None
+
+
 def _run_pi_rpc_turn(
     *, chat: Dict[str, Any], assistant_msg: Dict[str, Any], model_ref: str,
     effort: str, access_mode: str, cwd: str, user_text: str,
@@ -3881,6 +4094,7 @@ def _run_pi_rpc_turn(
     run_id: str, run_state: Dict[str, Any], cancel_event: threading.Event,
     checkpoint: Callable[..., None], status_event: Callable[[str], str],
     user_segments: Optional[List[Dict[str, Any]]] = None,
+    enable_context_recovery: bool = False,
 ) -> Generator[str, None, None]:
     """Run a persistent Pi agent session using its documented JSONL RPC protocol."""
     try:
@@ -3894,7 +4108,30 @@ def _run_pi_rpc_turn(
     target_cwd = cwd if cwd and os.path.isdir(cwd) else str(BASE_DIR)
     session_dir = _project_chat_dir(str(chat.get("project") or "project")) / "pi_sessions"
     session_dir.mkdir(parents=True, exist_ok=True)
-    is_new_session = not str(chat.get("pi_session_id") or "").strip()
+    existing_pi_sid = str(chat.get("pi_session_id") or "").strip()
+    has_prior_turns = len(chat.get("messages") or []) > 2
+    prev_assistant = next(
+        (m for m in reversed((chat.get("messages") or [])[:-2]) if isinstance(m, dict) and m.get("role") == "assistant"),
+        None,
+    )
+    prev_was_interrupted = bool(
+        prev_assistant and (prev_assistant.get("stopped") or prev_assistant.get("interrupted") or prev_assistant.get("error"))
+    )
+    pi_fail_reason = ""
+    pi_fail_detail = ""
+    is_new_session = not existing_pi_sid
+    if existing_pi_sid and enable_context_recovery and has_prior_turns:
+        pi_count = _pi_session_transcript_count(session_dir, existing_pi_sid)
+        if pi_count is None:
+            pi_fail_reason = "missing_session_file"
+            pi_fail_detail = f"Pi session file for {existing_pi_sid} was not found on disk."
+            is_new_session = True
+            chat["pi_session_id"] = ""
+        elif pi_count == 0:
+            pi_fail_reason = "empty_session_history"
+            pi_fail_detail = f"Pi session {existing_pi_sid} had 0 saved messages on disk."
+            is_new_session = True
+            chat["pi_session_id"] = ""
     if not chat.get("pi_session_id"):
         chat["pi_session_id"] = f"tui_{chat['id']}_{uuid.uuid4().hex[:6]}"
     session_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(chat["pi_session_id"]))[:80]
@@ -4008,17 +4245,55 @@ def _run_pi_rpc_turn(
         wait_response(think_req)
 
         prompt_parts: List[str] = []
-        if chat.get("summary") and is_new_session:
-            prompt_parts.append(f"Conversation summary so far:\n{chat['summary']}")
-        if is_new_session:
-            prior_lines: List[str] = []
-            for previous in (chat.get("messages") or [])[:-2][-12:]:
-                body = str(previous.get("content") or "").strip()
-                if body:
-                    role = "User" if previous.get("role") == "user" else "Assistant"
-                    prior_lines.append(f"{role}:\n{body[:3000]}")
-            if prior_lines:
-                prompt_parts.append("Previous conversation context:\n\n" + "\n\n---\n\n".join(prior_lines))
+        if is_new_session and has_prior_turns:
+            reseed_block, reseed_count = _build_reseed_context_block(chat)
+            if reseed_block:
+                prompt_parts.append(
+                    "[Session Context Recovery — your previous Pi session was not active or had no saved history. "
+                    "Use the conversation history below to continue seamlessly without asking the user to repeat themselves.]\n\n"
+                    + reseed_block
+                )
+            if enable_context_recovery:
+                reason = pi_fail_reason or ("recovered_interrupted" if prev_was_interrupted else "new_session_reseeded")
+                if pi_fail_reason == "missing_session_file":
+                    summary_msg = f"Pi session file missing · re-injected {reseed_count} prior messages"
+                elif pi_fail_reason == "empty_session_history":
+                    summary_msg = f"Pi session history was empty · re-injected {reseed_count} prior messages"
+                else:
+                    summary_msg = f"New Pi session · re-injected {reseed_count} prior messages"
+                notice = {
+                    "status": "reseeded",
+                    "provider": "pi",
+                    "reason": reason,
+                    "label": summary_msg,
+                    "detail": pi_fail_detail or summary_msg,
+                    "reseeded_messages": reseed_count,
+                    "old_session_id": existing_pi_sid,
+                    "new_session_id": session_id,
+                }
+                assistant_msg["context_notice"] = notice
+                checkpoint(force=True)
+                yield _sse("context_notice", notice)
+        elif enable_context_recovery and not is_new_session and prev_was_interrupted and has_prior_turns:
+            reseed_block, reseed_count = _build_reseed_context_block(chat, max_msgs=4, max_chars=8000)
+            if reseed_block:
+                prompt_parts.append(
+                    "[Context Check — the previous turn in this chat was interrupted before finishing. "
+                    "Ensure you still have full context from these recent turns:]\n\n"
+                    + reseed_block
+                )
+                notice = {
+                    "status": "recovered_interrupted",
+                    "provider": "pi",
+                    "reason": "prev_turn_interrupted",
+                    "label": "Previous turn was interrupted · reinforced recent context",
+                    "detail": "The previous Pi turn stopped or errored before completing, so recent turns were re-attached.",
+                    "reseeded_messages": reseed_count,
+                    "new_session_id": session_id,
+                }
+                assistant_msg["context_notice"] = notice
+                checkpoint(force=True)
+                yield _sse("context_notice", notice)
         for attachment in attachments:
             if attachment.get("type") == "text" and attachment.get("content"):
                 prompt_parts.append(
@@ -4517,18 +4792,43 @@ def _run_kiro_acp_turn(
         session_id = ""
         config_options: List[Dict[str, Any]] = []
         loaded_existing = False
+        has_prior_turns = len(chat.get("messages") or []) > 2
+        prev_assistant = next(
+            (m for m in reversed((chat.get("messages") or [])[:-2]) if isinstance(m, dict) and m.get("role") == "assistant"),
+            None,
+        )
+        prev_was_interrupted = bool(
+            prev_assistant and (prev_assistant.get("stopped") or prev_assistant.get("interrupted") or prev_assistant.get("error"))
+        )
+        load_fail_reason = ""
+        load_fail_detail = ""
 
         if existing_sid:
             yield status_event("Resuming Kiro session…")
             try:
                 load_id = rpc_send("session/load", {"sessionId": existing_sid, "cwd": target_cwd, "mcpServers": []})
                 load_res = wait_response(load_id, timeout=25.0)
-                session_id = existing_sid
-                opts = load_res.get("configOptions")
-                if isinstance(opts, list):
-                    config_options = opts
-                loaded_existing = True
-            except Exception:
+                returned_sid = str(load_res.get("sessionId") or existing_sid).strip()
+                disk_count = _kiro_acp_session_transcript_count(kiro_home, existing_sid)
+                if returned_sid != existing_sid:
+                    load_fail_reason = "session_replaced"
+                    load_fail_detail = f"Kiro returned a new session ({returned_sid}) instead of {existing_sid}."
+                    session_id = ""
+                    chat["kiro_session_id"] = ""
+                elif has_prior_turns and disk_count is not None and disk_count == 0:
+                    load_fail_reason = "empty_session_history"
+                    load_fail_detail = f"Kiro session {existing_sid} had no saved messages on disk."
+                    session_id = ""
+                    chat["kiro_session_id"] = ""
+                else:
+                    session_id = existing_sid
+                    opts = load_res.get("configOptions")
+                    if isinstance(opts, list):
+                        config_options = opts
+                    loaded_existing = True
+            except Exception as load_exc:
+                load_fail_reason = "session_load_failed"
+                load_fail_detail = str(load_exc)[:240]
                 session_id = ""
                 chat["kiro_session_id"] = ""
 
@@ -4596,17 +4896,56 @@ def _run_kiro_acp_turn(
             agents_md_block = _get_agents_md_prompt_block()
             if agents_md_block:
                 prompt_parts.append(agents_md_block)
-        if not loaded_existing and len(chat.get("messages") or []) > 2:
-            prior_lines: List[str] = []
-            if chat.get("summary"):
-                prior_lines.append(f"Conversation summary so far:\n{chat['summary']}")
-            for pm in (chat.get("messages") or [])[:-2][-12:]:
-                body = str(pm.get("content") or "").strip()
-                if body:
-                    role_lbl = "User" if pm.get("role") == "user" else "Assistant"
-                    prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
-            if prior_lines:
-                prompt_parts.append("Previous conversation context:\n\n" + "\n\n---\n\n".join(prior_lines))
+        if not loaded_existing and has_prior_turns:
+            reseed_block, reseed_count = _build_reseed_context_block(chat)
+            if reseed_block:
+                prompt_parts.append(
+                    "[Session Context Recovery — your previous Kiro ACP session was not active or had no saved history. "
+                    "Use the conversation history below to continue seamlessly without asking the user to repeat themselves.]\n\n"
+                    + reseed_block
+                )
+            reason = load_fail_reason or ("recovered_interrupted" if prev_was_interrupted else "new_session_reseeded")
+            if load_fail_reason == "session_load_failed":
+                summary_msg = f"Kiro ACP session restarted · re-injected {reseed_count} prior messages"
+            elif load_fail_reason == "empty_session_history":
+                summary_msg = f"Kiro session history was empty on disk · re-injected {reseed_count} prior messages"
+            elif load_fail_reason == "session_replaced":
+                summary_msg = f"Kiro ACP opened a new session · re-injected {reseed_count} prior messages"
+            else:
+                summary_msg = f"New Kiro session · re-injected {reseed_count} prior messages"
+            notice = {
+                "status": "reseeded",
+                "provider": "kiro",
+                "reason": reason,
+                "label": summary_msg,
+                "detail": load_fail_detail or summary_msg,
+                "reseeded_messages": reseed_count,
+                "old_session_id": existing_sid,
+                "new_session_id": session_id,
+            }
+            assistant_msg["context_notice"] = notice
+            checkpoint(force=True)
+            yield _sse("context_notice", notice)
+        elif loaded_existing and prev_was_interrupted and has_prior_turns:
+            reseed_block, reseed_count = _build_reseed_context_block(chat, max_msgs=4, max_chars=8000)
+            if reseed_block:
+                prompt_parts.append(
+                    "[Context Check — the previous turn in this chat was interrupted before finishing. "
+                    "Ensure you still have full context from these recent turns:]\n\n"
+                    + reseed_block
+                )
+                notice = {
+                    "status": "recovered_interrupted",
+                    "provider": "kiro",
+                    "reason": "prev_turn_interrupted",
+                    "label": "Previous turn was interrupted · reinforced recent context",
+                    "detail": "The previous Kiro turn stopped or errored before completing, so recent turns were re-attached to keep context intact.",
+                    "reseeded_messages": reseed_count,
+                    "new_session_id": session_id,
+                }
+                assistant_msg["context_notice"] = notice
+                checkpoint(force=True)
+                yield _sse("context_notice", notice)
         for sk in skill_blocks:
             prompt_parts.append(f"--- Active Skill: ${sk['name']} ---\n{sk['content']}")
         for att in attachments:
@@ -7123,6 +7462,10 @@ def api_chat_thread_detail(project: str, chat_id: str):
             chat["orchestrate_enabled"] = bool(data["orchestrate_enabled"])
         if "enabled_tools" in data and isinstance(data["enabled_tools"], list):
             chat["enabled_tools"] = [str(x) for x in data["enabled_tools"] if isinstance(x, str)]
+        if data.get("reset_provider_session"):
+            chat["codex_thread_id"] = ""
+            chat["pi_session_id"] = ""
+            chat["kiro_session_id"] = ""
         if data.get("reset_messages"):
             chat["messages"] = []
             chat["summary"] = ""
@@ -8486,6 +8829,68 @@ def _pick_default_model_for_provider(provider: str, fallback: str = "") -> str:
     return fallback
 
 
+def _is_context_limit_error(err_text: str) -> bool:
+    low = str(err_text or "").lower()
+    if not low:
+        return False
+    return any(tok in low for tok in (
+        "maximum number of tokens",
+        "token count exceeds",
+        "exceeds the maximum",
+        "context length",
+        "context_length_exceeded",
+        "too many tokens",
+        "input_token_limit",
+        "payload too large",
+    ))
+
+
+def _trim_gemini_history(
+    chat: Dict[str, Any],
+    history_messages: List[Dict[str, Any]],
+    sys_inst: str,
+    budget_tokens: int,
+) -> Tuple[List[Dict[str, Any]], int, int, int]:
+    """Keep Gemini history within context budget while preserving a compact briefing of older turns."""
+    sys_tok = _estimate_tokens(sys_inst)
+    msg_toks = [_estimate_message_tokens(m) for m in history_messages]
+    total_tok = sys_tok + sum(msg_toks)
+    if total_tok <= int(budget_tokens * 0.92) or len(history_messages) <= 2:
+        return history_messages, 0, total_tok, total_tok
+
+    target_msg_budget = max(8000, int(budget_tokens * 0.72) - sys_tok)
+    kept_rev: List[Dict[str, Any]] = []
+    used = 0
+    for m, tok in zip(reversed(history_messages), reversed(msg_toks)):
+        if kept_rev and used + tok > target_msg_budget:
+            break
+        kept_rev.append(m)
+        used += tok
+    kept = list(reversed(kept_rev))
+    dropped_count = len(history_messages) - len(kept)
+    if dropped_count <= 0:
+        return history_messages, 0, total_tok, total_tok
+
+    dropped_msgs = history_messages[:dropped_count]
+    recap_lines = []
+    for dm in dropped_msgs[-12:]:
+        role_lbl = "User" if dm.get("role") == "user" else "Assistant"
+        body = str(dm.get("content") or "").strip()
+        if body:
+            recap_lines.append(f"{role_lbl}: {body[:400]}")
+    if recap_lines:
+        recap_msg = {
+            "role": "user",
+            "content": (
+                f"[Context Trim Notice — {dropped_count} earlier message(s) were condensed to stay within the "
+                "context budget. Highlights of earlier turns:]\n\n" + "\n".join(recap_lines)
+            ),
+        }
+        kept = [recap_msg] + kept
+    after_tok = sys_tok + sum(_estimate_message_tokens(m) for m in kept)
+    return kept, dropped_count, total_tok, after_tok
+
+
 def _run_gemini_turn(
     *,
     proj: Dict[str, Any],
@@ -8504,6 +8909,8 @@ def _run_gemini_turn(
     checkpoint: Callable[..., None],
     status_event: Callable[[str], str],
     on_before_mutating_tool: Optional[Callable[[], None]] = None,
+    enable_context_recovery: bool = False,
+    force_reseed: bool = False,
 ) -> Generator[str, None, None]:
     get_proxy = _DEPS.get("get_gemini_proxy_config")
     ensure_proxy = _DEPS.get("ensure_gemini_proxy_running")
@@ -8534,7 +8941,45 @@ def _run_gemini_turn(
         if not any(s.get("type") == "tool" and s.get("id") == tc_id for s in segs):
             segs.append({"type": "tool", "id": tc_id})
 
-    contents = _messages_to_gemini_contents(history_messages)
+    cfg_now = _load_chat_config()
+    ctx_budget = int(cfg_now.get("context_budget_tokens") or 128000)
+    effective_history = history_messages
+    if enable_context_recovery:
+        effective_history, dropped_cnt, tok_before, tok_after = _trim_gemini_history(
+            chat, history_messages, sys_inst, ctx_budget
+        )
+        if dropped_cnt > 0:
+            notice = {
+                "status": "reseeded",
+                "provider": "gemini",
+                "reason": "context_trimmed",
+                "label": f"Context exceeded budget (~{tok_before // 1000}k tok) · trimmed {dropped_cnt} older messages (~{tok_after // 1000}k tok)",
+                "detail": "Older messages were condensed to stay within the configured context budget. Use Summarize (/summ) to create a clean briefing.",
+                "reseeded_messages": len(effective_history),
+            }
+            assistant_msg["context_notice"] = notice
+            checkpoint(force=True)
+            yield _sse("context_notice", notice)
+        elif force_reseed and len(history_messages) > 1:
+            reseed_block, reseed_count = _build_reseed_context_block(chat)
+            if reseed_block:
+                effective_history = [
+                    {"role": "user", "content": "[Context Re-sync]\n\n" + reseed_block},
+                    history_messages[-1],
+                ]
+            notice = {
+                "status": "reseeded",
+                "provider": "gemini",
+                "reason": "force_reseed",
+                "label": f"Re-synced Gemini context · {reseed_count} prior messages",
+                "detail": "Rebuilt conversation context briefing for this turn.",
+                "reseeded_messages": reseed_count,
+            }
+            assistant_msg["context_notice"] = notice
+            checkpoint(force=True)
+            yield _sse("context_notice", notice)
+
+    contents = _messages_to_gemini_contents(effective_history)
     tools_decl: List[Dict[str, Any]] = []
     gcli_mod = None
     if enabled_tools:
@@ -8545,6 +8990,7 @@ def _run_gemini_turn(
             yield status_event(f"Tools unavailable: {exc}")
 
     target_cwd = Path(proj["path"]) if (proj.get("path") and os.path.isdir(proj["path"])) else BASE_DIR
+    compacted_on_error = False
 
     for _loop_idx in range(max_loops):
         if cancel_event.is_set():
@@ -8566,23 +9012,54 @@ def _run_gemini_turn(
         turn_text = ""
 
         yield status_event("Thinking…" if _loop_idx == 0 else "Continuing with tool results…")
-        for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=240):
-            if cancel_event.is_set():
-                break
-            for cand in chunk.get("candidates") or []:
-                for part in (cand.get("content") or {}).get("parts") or []:
-                    if part.get("functionCall"):
-                        function_calls.append(part["functionCall"])
-                        model_parts_raw.append(part)
-                    elif part.get("text"):
-                        if part.get("thought"):
-                            continue
-                        txt = str(part["text"])
-                        turn_text += txt
-                        assistant_msg["content"] += txt
-                        _append_text(txt)
-                        checkpoint()
-                        yield _sse("token", {"text": txt})
+        try:
+            for chunk in _call_proxy_stream(proxy_url, proxy_key, model, payload, cancel_event, timeout=240):
+                if cancel_event.is_set():
+                    break
+                for cand in chunk.get("candidates") or []:
+                    for part in (cand.get("content") or {}).get("parts") or []:
+                        if part.get("functionCall"):
+                            function_calls.append(part["functionCall"])
+                            model_parts_raw.append(part)
+                        elif part.get("text"):
+                            if part.get("thought"):
+                                continue
+                            txt = str(part["text"])
+                            turn_text += txt
+                            assistant_msg["content"] += txt
+                            _append_text(txt)
+                            checkpoint()
+                            yield _sse("token", {"text": txt})
+        except Exception as gemini_exc:
+            if (
+                enable_context_recovery
+                and not compacted_on_error
+                and not turn_text
+                and not assistant_msg["content"]
+                and len(effective_history) > 1
+                and _is_context_limit_error(str(gemini_exc))
+            ):
+                compacted_on_error = True
+                reseed_block, reseed_count = _build_reseed_context_block(chat, max_msgs=8, max_chars=10000)
+                compact_msgs = []
+                if reseed_block:
+                    compact_msgs.append({"role": "user", "content": "[Compacted Conversation Context]\n\n" + reseed_block})
+                compact_msgs.append(effective_history[-1])
+                contents = _messages_to_gemini_contents(compact_msgs)
+                notice = {
+                    "status": "reseeded",
+                    "provider": "gemini",
+                    "reason": "context_limit_compacted",
+                    "label": f"Gemini token limit reached · compacted history to {reseed_count} recent turns",
+                    "detail": str(gemini_exc)[:240],
+                    "reseeded_messages": reseed_count,
+                }
+                assistant_msg["context_notice"] = notice
+                checkpoint(force=True)
+                yield _sse("context_notice", notice)
+                yield status_event("Context limit hit — retrying with compacted history…")
+                continue
+            raise
 
         if cancel_event.is_set() or not function_calls:
             break
@@ -9034,6 +9511,7 @@ def api_chat_stream():
     req_kiro_account_id = str(data.get("kiroAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
     replace_attachments = bool(data.get("replace_attachments", False))
+    force_reseed = bool(data.get("force_reseed", False))
     orchestrate_enabled = bool(data.get("orchestrate", False))
     orchestrate_auto_review = bool(data.get("orchestrate_auto_review", False))
     orchestrate_auto_fix_req = data.get("orchestrate_auto_fix")
@@ -9105,6 +9583,10 @@ def api_chat_stream():
     chat["effort"] = effort
     chat["access_mode"] = access_mode
     chat["enabled_tools"] = enabled_tools
+    if force_reseed:
+        chat["codex_thread_id"] = ""
+        chat["pi_session_id"] = ""
+        chat["kiro_session_id"] = ""
     if not orchestrate_enabled:
         if _provider_for_model(model) != "pi":
             chat["pi_session_id"] = ""
@@ -10378,24 +10860,6 @@ def api_chat_stream():
                 raw_model_id = model.split(":", 1)[1].strip()
                 tried_codex_ids = {codex_account_id}
                 for attempt in range(3):
-                    codex_prompt = user_text
-                    # If history was rewritten (edit/regenerate) or we switched accounts/providers without a Codex thread id,
-                    # carry prior conversation turns into the new Codex thread.
-                    if (rewrote_history or not chat.get("codex_thread_id")) and len(chat.get("messages") or []) > 2:
-                        prior_lines: List[str] = []
-                        if chat.get("summary"):
-                            prior_lines.append(f"Conversation summary:\n{chat['summary']}")
-                        for pm in (chat.get("messages") or [])[:-2][-12:]:
-                            role_lbl = "User" if pm.get("role") == "user" else "Assistant"
-                            body = str(pm.get("content") or "").strip()
-                            if body:
-                                prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
-                        if prior_lines:
-                            codex_prompt = (
-                                "Previous conversation context:\n\n"
-                                + "\n\n---\n\n".join(prior_lines)
-                                + f"\n\n---\n\nCurrent User message:\n{user_text}"
-                            )
                     try:
                         yield from _run_codex_app_server_turn(
                             chat=chat,
@@ -10404,7 +10868,7 @@ def api_chat_stream():
                             effort=effort,
                             access_mode=access_mode,
                             cwd=proj["path"],
-                            user_text=codex_prompt,
+                            user_text=user_text,
                             attachments=attachments,
                             skill_blocks=skill_blocks,
                             codex_account_id=codex_account_id,
@@ -10415,6 +10879,7 @@ def api_chat_stream():
                             status_event=status_event,
                             save_chat_fn=_save_chat,
                             user_segments=user_segments or None,
+                            enable_context_recovery=True,
                         )
                         break
                     except Exception as codex_exc:
@@ -10501,6 +10966,7 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     user_segments=user_segments or None,
+                    enable_context_recovery=True,
                 )
             elif is_ollama:
                 ollama_model_id = model.split(":", 1)[1].strip()
@@ -10613,6 +11079,8 @@ def api_chat_stream():
                     checkpoint=checkpoint,
                     status_event=status_event,
                     on_before_mutating_tool=ensure_turn_baseline,
+                    enable_context_recovery=True,
+                    force_reseed=force_reseed,
                 )
 
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
