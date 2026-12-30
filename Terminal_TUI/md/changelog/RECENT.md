@@ -1,5 +1,16 @@
 # Recent Development Log
 
+## [2026-12-30] - Manage Workspace Category Icons and Categories
+- Added persistent custom SVG icons for workspace categories, with a management modal to search categories, edit or clear SVG markup, and preview each icon.
+- Added overlapping category icon strips beneath the workspace filters in the sidebar and workspace dropdown. Selecting an icon filters that list to its category; selecting the active icon again clears the category filter.
+- Added category rename and merge actions. Rename updates matching workspace categories and moves the category icon; merge reassigns selected categories to a target and retains the target icon when present, otherwise using the first available source icon.
+- Added `GET`/`POST /api/category-icons`, `POST /api/categories/rename`, and `POST /api/categories/merge`; icon configuration is saved in `tui_config.json`.
+- Updated workspace category/filter documentation and the dark modal scrollbar styling.
+
+**Files Modified:** `app.py`, `static/chat.js`, `static/chat.css`, `tui_config.json`, `md/changelog/RECENT.md`, `md/core/FEATURES.md`, `md/core/ARCHITECTURE.md`, `md/core/UI_UX.md`.
+
+> **Git documentation coverage:** Updated through commit `7ccdacc` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Adaptive Orchestration Agents and Improve Patch Guidance
 - Added an adaptive implementer option: the read-only Scout decides whether the task needs one implementer or up to five parallel implementers, splitting work only when assignments use disjoint files. The option is stored in chat configuration and reusable presets; manual agent counts remain available.
 - Forwarded the user's attachments and ordered message segments to every implementer so parallel agents receive the same input context.

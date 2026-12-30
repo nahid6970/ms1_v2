@@ -70,6 +70,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - The Workspace Todo panel has Checklist, Notes, Preview, and Agent.md tabs. In Checklist, compact section chips choose the section for new tasks, with General as the unsectioned choice; **+ Section** reveals an inline name field, and Enter or leaving the field commits the new section. Agent.md edits the shared `md/AGENTS.md` master, with Save & Sync and Sync actions plus an expandable list of target paths and their sync status.
 - Agent Session Picker trigger (`#agent-session-picker-btn`): 34×34px icon button with a subtle violet→cyan gradient tint, purple-tinted border, glow/lift hover state, and a robot SVG (`fill="currentColor"`).
 - The active workspace selector displays its configured custom workspace icon when available, replacing the default leading icon; it restores the default if the custom icon cannot load.
+- Category filters appear as overlapping circular SVG icon buttons beneath the connected workspace filter controls in both the sidebar and workspace dropdown. The active category icon is highlighted; clicking it again clears the category filter. A management button opens a searchable modal with SVG text inputs, live previews, clear actions, inline rename controls, and a merge bar for selected categories.
 
 ### Status Bar
 - Anchored to bottom

@@ -50,3 +50,9 @@
 - After implementing, you may briefly confirm what was done (1-2 sentences max), but spend your effort on the actual work, not the explanation.
 - Only ask questions when genuinely critical information is missing that prevents any implementation. Don't ask about preferences, style choices, or approach — make a reasonable decision and implement.
 - Exception: When "Suggestion-First Workflow" conflicts with this rule for NEW features, offer options first. But once the user picks or says to proceed, implement immediately without further discussion.
+
+# Dark UI Scrollbars & Form Controls [ACTIVE]
+- Always set `color-scheme: dark;` on any dark modal, panel, or scrollable form control (`textarea`, `input`, `select`). Without `color-scheme: dark;`, Chromium renders native checkboxes, scrollbar corners, and `<textarea>` resize grips as bright white boxes once scrollbars appear.
+- Whenever styling custom `::-webkit-scrollbar` on dark containers or resizable `<textarea>`s, also style:
+  1. `::-webkit-scrollbar-corner` with a matching dark background (or `transparent`).
+  2. `::-webkit-resizer` with an explicit solid `background-color` matching the textarea's background (never rely solely on `background: transparent` or `linear-gradient` without `background-color`, or Blink paints a white square underneath).
