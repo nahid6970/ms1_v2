@@ -7475,6 +7475,171 @@ def api_session_stats(project):
         "git": git_info
     })
 
+
+_OSC_PROMPT_RE = re.compile(r'\x1b\]9;ttui;prompt;[^\x07]*\x07')
+_OSC_ANY_RE = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
+_ANSI_CSI_RE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]')
+
+
+def _clean_terminal_text(raw: str) -> str:
+    if not raw:
+        return ''
+    text = _OSC_PROMPT_RE.sub('', raw)
+    text = _OSC_ANY_RE.sub('', text)
+    text = _ANSI_CSI_RE.sub('', text)
+    text = text.replace('\r\n', '\n')
+    cleaned_lines = []
+    for line in text.split('\n'):
+        # Resolve bare carriage returns (spinners / progress bars) to final visible text
+        if '\r' in line:
+            line = line.rsplit('\r', 1)[-1]
+        cleaned_lines.append(line.rstrip())
+    return '\n'.join(cleaned_lines).strip()
+
+
+def _find_project_session(project: str, pane_id: str = ''):
+    target_key = get_session_key(project, pane_id or 'main')
+    with sessions_lock:
+        sess = active_sessions.get(target_key)
+        if sess and sess.pty.isalive():
+            return sess.pane_id, sess
+        for key, item in active_sessions.items():
+            if session_belongs_to_project(key, project) and item.pty.isalive():
+                return item.pane_id, item
+    return None, None
+
+
+@app.route('/api/session/<project>/panes', methods=['GET'])
+def api_session_panes(project):
+    proj_details = runtime_project_details(project)
+    if not proj_details:
+        return jsonify({'error': 'Project not found'}), 404
+    canonical = proj_details['name']
+    panes = []
+    with sessions_lock:
+        for key, sess in active_sessions.items():
+            if session_belongs_to_project(key, canonical) and sess.pty.isalive():
+                panes.append({
+                    'paneId': sess.pane_id,
+                    'cwd': getattr(sess, 'cwd', proj_details['path']),
+                    'alive': True,
+                    'historyChars': getattr(sess, 'history_len', 0),
+                })
+    panes.sort(key=lambda p: (0 if p['paneId'] == 'main' else 1, p['paneId']))
+    return jsonify({'project': canonical, 'panes': panes})
+
+
+@app.route('/api/session/<project>/output', methods=['GET'])
+def api_session_output(project):
+    proj_details = runtime_project_details(project)
+    if not proj_details:
+        return jsonify({'error': 'Project not found'}), 404
+    canonical = proj_details['name']
+    wanted_pane = str(request.args.get('paneId') or 'main').strip()
+    mode = str(request.args.get('mode') or 'tail').strip().lower()
+    if mode not in ('tail', 'last_command'):
+        mode = 'tail'
+    try:
+        max_lines = max(5, min(400, int(request.args.get('lines') or 60)))
+    except (TypeError, ValueError):
+        max_lines = 60
+
+    pane_id, sess = _find_project_session(canonical, wanted_pane)
+    if not sess:
+        return jsonify({'error': 'No active terminal session for this workspace.'}), 404
+
+    raw_hist = sess.get_history()
+    output_text = ''
+    used_mode = mode
+
+    if mode == 'last_command':
+        segments = _OSC_PROMPT_RE.split(raw_hist)
+        for seg in reversed(segments):
+            cleaned = _clean_terminal_text(seg)
+            if not cleaned:
+                continue
+            lines_list = cleaned.splitlines()
+            # Skip bare idle prompt-only lines (e.g. "Terminal TUI ❯")
+            if len(lines_list) == 1 and lines_list[0].rstrip().endswith('❯') and len(lines_list[0]) < 120:
+                continue
+            output_text = cleaned
+            break
+        if not output_text:
+            used_mode = 'tail'
+
+    if not output_text:
+        cleaned_all = _clean_terminal_text(raw_hist)
+        lines_list = cleaned_all.splitlines()
+        output_text = '\n'.join(lines_list[-max_lines:]) if lines_list else ''
+
+    max_chars = 24000
+    if len(output_text) > max_chars:
+        output_text = '...(older output truncated)...\n' + output_text[-max_chars:]
+
+    return jsonify({
+        'ok': True,
+        'project': canonical,
+        'paneId': pane_id,
+        'cwd': getattr(sess, 'cwd', proj_details['path']),
+        'mode': used_mode,
+        'text': output_text,
+        'lineCount': len(output_text.splitlines()) if output_text else 0,
+        'alive': sess.pty.isalive(),
+    })
+
+
+@app.route('/api/session/<project>/run-in-pane', methods=['POST'])
+def api_session_run_in_pane(project):
+    proj_details = runtime_project_details(project)
+    if not proj_details:
+        return jsonify({'error': 'Project not found'}), 404
+    canonical = proj_details['name']
+    data = request.get_json(silent=True) or {}
+    command = str(data.get('command') or '').strip('\r\n')
+    if not command.strip():
+        return jsonify({'error': 'Command is empty'}), 400
+    if len(command) > 32000:
+        return jsonify({'error': 'Command exceeds 32 KB limit'}), 413
+    wanted_pane = str(data.get('paneId') or 'main').strip() or 'main'
+    execute = bool(data.get('execute', True))
+
+    pane_id, sess = _find_project_session(canonical, wanted_pane)
+    started_new = False
+    if not sess:
+        session_key = get_session_key(canonical, wanted_pane)
+        try:
+            sess = TerminalSession(canonical, proj_details['path'], pane_id=wanted_pane)
+        except Exception as exc:
+            return jsonify({'error': f'Could not start terminal pane: {exc}'}), 500
+        with sessions_lock:
+            existing = active_sessions.get(session_key)
+            if existing and existing.pty.isalive():
+                threading.Thread(target=sess.kill, daemon=True).start()
+                sess = existing
+            else:
+                active_sessions[session_key] = sess
+                started_new = True
+        pane_id = sess.pane_id
+        if started_new:
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                with sess.command_state_lock:
+                    if sess.command_prompt_seen:
+                        break
+                time.sleep(0.08)
+
+    payload = command.replace('\r\n', '\r').replace('\n', '\r')
+    if execute and not payload.endswith('\r'):
+        payload += '\r'
+    sess.write(payload)
+    return jsonify({
+        'ok': True,
+        'project': canonical,
+        'paneId': pane_id,
+        'startedNew': started_new,
+        'executed': execute,
+    })
+
 @app.route('/api/project/<project>/git/files', methods=['GET'])
 def api_git_changed_files(project):
     projects_list = scan_projects()

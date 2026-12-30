@@ -425,11 +425,15 @@
             const lang = langMatch ? langMatch[1] : 'code';
             const rawCode = code ? code.textContent : (pre.textContent || '');
             const isCodePinned = Boolean(findSavedCodeItem(rawCode, lang));
+            const isShellRunnable = new Set(['bash', 'sh', 'shell', 'zsh', 'powershell', 'pwsh', 'ps1', 'cmd', 'bat', 'console', 'terminal']).has(String(lang || '').toLowerCase());
+            const runBtnHtml = isShellRunnable
+                ? `<button class="tchat-code-run" type="button" aria-label="Run in terminal" title="Run in active terminal (Shift+Click to paste without Enter)">${PLAY_ICON_SVG}</button>`
+                : '';
             const wrap = document.createElement('div');
             wrap.className = 'tchat-code-wrap' + (isCodePinned ? ' is-pinned' : '');
             const head = document.createElement('div');
             head.className = 'tchat-code-head';
-            head.innerHTML = `<span>${escHtml(lang)}</span><span class="tchat-code-acts"><button class="tchat-code-pin${isCodePinned ? ' pinned' : ''}" type="button" aria-label="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}" title="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}">${isCodePinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button></span>`;
+            head.innerHTML = `<span>${escHtml(lang)}</span><span class="tchat-code-acts">${runBtnHtml}<button class="tchat-code-pin${isCodePinned ? ' pinned' : ''}" type="button" aria-label="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}" title="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}">${isCodePinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button></span>`;
             pre.parentNode.insertBefore(wrap, pre);
             wrap.appendChild(head);
             wrap.appendChild(pre);
@@ -1742,7 +1746,7 @@
     }
 
     let _chatToastTimer = null;
-    function showChatToast(message) {
+    function showChatToast(message, opts = null) {
         let el = $('tchat-toast');
         if (!el) {
             el = document.createElement('div');
@@ -1752,10 +1756,26 @@
             el.setAttribute('aria-live', 'polite');
             document.body.appendChild(el);
         }
-        el.textContent = message;
+        el.innerHTML = '';
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = String(message || '');
+        el.appendChild(msgSpan);
+        if (opts && opts.actionLabel && typeof opts.onAction === 'function') {
+            const actBtn = document.createElement('button');
+            actBtn.type = 'button';
+            actBtn.className = 'tchat-toast-btn';
+            actBtn.textContent = String(opts.actionLabel);
+            actBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                el.classList.remove('show');
+                opts.onAction();
+            });
+            el.appendChild(actBtn);
+        }
         el.classList.add('show');
         clearTimeout(_chatToastTimer);
-        _chatToastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+        const dur = Number(opts?.duration) > 0 ? Number(opts.duration) : (opts?.actionLabel ? 4200 : 2200);
+        _chatToastTimer = setTimeout(() => el.classList.remove('show'), dur);
     }
 
     async function writeTextToClipboard(text) {
@@ -2311,6 +2331,7 @@
             'tchat-usage-pill',
             'tchat-ctx-pill',
             'tchat-tools-btn',
+            'tchat-term-grab-btn',
             'tchat-snippets-btn',
             'tchat-open-chats-folder-btn',
             'tchat-attach-btn',
@@ -9088,6 +9109,7 @@
             footerLeft.appendChild(btn);
         }
         initChatSnippetsButton();
+        initTerminalGrabButton();
 
         const modelBtn = $('tchat-model-btn');
         if (modelBtn && modelBtn.parentNode && !$('tchat-ollama-eject-btn')) {
@@ -11929,6 +11951,7 @@
         initRunningAgentsUI();
         initComparePanel();
         initSavedItemsUI();
+        initTerminalChatBridge();
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -12253,6 +12276,15 @@
             const img = e.target.closest('[data-preview-src]');
             if (img) {
                 openLightbox(img.dataset.previewSrc, img.alt);
+                return;
+            }
+            const runCodeBtn = e.target.closest('.tchat-code-run');
+            if (runCodeBtn) {
+                const wrap = runCodeBtn.closest('.tchat-code-wrap');
+                const pre = wrap?.querySelector('pre');
+                const code = pre?.querySelector('code');
+                const text = code ? code.textContent : (pre?.textContent || '');
+                runCodeInTerminal(text, { execute: !e.shiftKey, btn: runCodeBtn });
                 return;
             }
             const pinCodeBtn = e.target.closest('.tchat-code-pin');
@@ -12682,6 +12714,14 @@
             if (state.quota.popoverOpen && qPop && !qPop.contains(e.target) && !e.target.closest('#tchat-quota-btn')) {
                 closeQuotaPopover();
             }
+            const tgPop = $('tchat-term-grab-popover');
+            if (tgPop?.classList.contains('show') && !tgPop.contains(e.target) && !e.target.closest('#tchat-term-grab-btn')) {
+                closeTerminalGrabPopover();
+            }
+            const tbMenu = $('tterm-bridge-menu');
+            if (tbMenu?.classList.contains('show') && !tbMenu.contains(e.target) && !e.target.closest('#tterm-bridge-menu-btn')) {
+                tbMenu.classList.remove('show');
+            }
             if (state.settledOpen || state.trashOpen) {
                 const dock = $('tchat-settled-dock');
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -12728,6 +12768,14 @@
             }
             if (e.key === 'Escape' && state.quota.popoverOpen) {
                 closeQuotaPopover();
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-term-grab-popover')?.classList.contains('show')) {
+                closeTerminalGrabPopover();
+                return;
+            }
+            if (e.key === 'Escape' && $('tterm-bridge-menu')?.classList.contains('show')) {
+                $('tterm-bridge-menu').classList.remove('show');
                 return;
             }
             if (e.key === 'Escape' && $('tchat-saved-modal')?.classList.contains('show')) {
@@ -15935,5 +15983,349 @@
         const cmpBtn = $('tchat-compare-toggle-btn') || $('tchat-browser-toggle-btn');
         topActions.insertBefore(btn, cmpBtn || topActions.lastElementChild || null);
         if (state.project) refreshSavedItemsCount(state.project);
+    }
+
+    // ------------------------------------------------------------------
+    // Terminal <-> Chat Bridge
+    // ------------------------------------------------------------------
+
+    const TERM_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`;
+
+    function getActiveTerminalPaneId() {
+        try {
+            const activeDom = document.querySelector('#terminal-wrapper .terminal-pane.active, #terminal-wrapper [data-pane-id].active');
+            if (activeDom?.dataset?.paneId) return activeDom.dataset.paneId;
+            if (typeof terminalPanes !== 'undefined' && terminalPanes) {
+                let firstId = '';
+                terminalPanes.forEach((p, k) => {
+                    if (p?.active || p?.isActive) firstId = p.paneId || p.id || (typeof k === 'string' ? k : '');
+                    if (!firstId) firstId = p?.paneId || p?.id || (typeof k === 'string' ? k : '');
+                });
+                if (firstId) return firstId;
+            }
+        } catch (_) {}
+        return 'main';
+    }
+
+    function getTerminalSelectionFromPanes() {
+        try {
+            if (typeof terminalPanes === 'undefined' || !terminalPanes) return null;
+            let found = null;
+            terminalPanes.forEach((p, key) => {
+                if (found) return;
+                const sel = typeof p?.term?.getSelection === 'function' ? p.term.getSelection() : '';
+                if (sel && sel.trim()) {
+                    found = {
+                        paneId: p.paneId || p.id || (typeof key === 'string' ? key : 'main'),
+                        text: sel.trim(),
+                    };
+                }
+            });
+            return found;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    async function runCodeInTerminal(rawCode, { execute = true, btn = null } = {}) {
+        const command = String(rawCode || '').trim();
+        if (!command) return;
+        const proj = state.project || activeProjectName();
+        if (!proj) {
+            showChatToast('Select a workspace first');
+            return;
+        }
+        if (execute) {
+            const isMultiline = command.includes('\n');
+            const isRisky = /\b(?:rm\s+-rf|del\s+\/[sq]|remove-item\b[^\n]*-recurse|git\s+reset\s+--hard|git\s+push\b[^\n]*--force|format\s+[a-z]:)/i.test(command);
+            if (isMultiline || isRisky) {
+                const ok = await showConfirmDialog(
+                    'Run in Terminal',
+                    `Execute ${isMultiline ? 'multiline commands' : 'this command'} in your active terminal pane?\n\n${command.slice(0, 420)}${command.length > 420 ? '\n…' : ''}`,
+                    'Run',
+                    'Cancel'
+                );
+                if (!ok) return;
+            }
+        }
+
+        const paneId = getActiveTerminalPaneId();
+        try {
+            const res = await fetch(`/api/session/${encodeURIComponent(proj)}/run-in-pane`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command, paneId, execute }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not send command to terminal');
+
+            if (btn) {
+                btn.innerHTML = CHECK_ICON_SVG;
+                btn.style.color = '#34d399';
+                setTimeout(() => { btn.innerHTML = PLAY_ICON_SVG; btn.style.color = ''; }, 1400);
+            }
+            const verb = execute ? 'Running' : 'Pasted';
+            showChatToast(`${verb} in Terminal (${data.paneId || paneId})`, {
+                actionLabel: 'View Terminal',
+                onAction: () => window.toggleTUIChatView(false),
+            });
+        } catch (err) {
+            showChatToast(err.message || 'Could not send command to terminal');
+        }
+    }
+
+    function attachTerminalSnippetToComposer({ text, label, promptPrefix = '' }) {
+        const clean = String(text || '').trim();
+        if (!clean) {
+            showChatToast('No terminal output to attach');
+            return false;
+        }
+        const safeName = String(label || 'Terminal output').slice(0, 64);
+        const dup = state.attachments.findIndex(a => a && a.source === 'terminal' && a.name === safeName);
+        if (dup >= 0) state.attachments.splice(dup, 1);
+        state.attachments.push({
+            type: 'text',
+            source: 'terminal',
+            name: safeName,
+            size: clean.length,
+            content: clean,
+        });
+        renderAttachmentChips();
+        if (promptPrefix && !getComposerText().trim()) {
+            setComposerTextOnly(promptPrefix);
+            persistComposerDraft();
+            autoResizeInput();
+        }
+        $('tchat-input')?.focus();
+        return true;
+    }
+
+    async function sendTerminalOutputToChat({ mode = 'last_command', lines = 60, paneId = '', fixPrompt = false, openChat = false } = {}) {
+        const proj = state.project || activeProjectName();
+        if (!proj) {
+            showChatToast('Select a workspace first');
+            return;
+        }
+        let snippetText = '';
+        let snippetLabel = '';
+
+        if (mode === 'selection') {
+            const sel = getTerminalSelectionFromPanes();
+            if (!sel) {
+                showChatToast('Select text in a terminal pane first');
+                return;
+            }
+            snippetText = sel.text;
+            snippetLabel = `Terminal selection (${sel.paneId})`;
+        } else {
+            const targetPane = paneId || getActiveTerminalPaneId();
+            try {
+                const qs = new URLSearchParams({
+                    paneId: targetPane,
+                    mode: mode === 'last_command' ? 'last_command' : 'tail',
+                    lines: String(lines || 60),
+                });
+                const res = await fetch(`/api/session/${encodeURIComponent(proj)}/output?${qs.toString()}`, { cache: 'no-store' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not read terminal output');
+                snippetText = String(data.text || '').trim();
+                snippetLabel = data.mode === 'last_command'
+                    ? `Terminal last cmd (${data.paneId})`
+                    : `Terminal last ${data.lineCount || lines} lines (${data.paneId})`;
+            } catch (err) {
+                showChatToast(err.message || 'Could not read terminal output');
+                return;
+            }
+        }
+
+        if (!snippetText) {
+            showChatToast('Terminal output is empty');
+            return;
+        }
+        if (openChat && !state.open) {
+            await window.toggleTUIChatView(true);
+        }
+        attachTerminalSnippetToComposer({
+            text: snippetText,
+            label: snippetLabel,
+            promptPrefix: fixPrompt ? 'Explain and fix this terminal error:\n' : '',
+        });
+        showChatToast(`Attached ${snippetLabel}`);
+    }
+
+    function closeTerminalGrabPopover() {
+        const pop = $('tchat-term-grab-popover');
+        if (pop) {
+            pop.classList.remove('show');
+            pop.innerHTML = '';
+        }
+        $('tchat-term-grab-btn')?.classList.remove('active');
+    }
+
+    async function toggleTerminalGrabPopover(anchor) {
+        let pop = $('tchat-term-grab-popover');
+        if (pop?.classList.contains('show')) {
+            closeTerminalGrabPopover();
+            return;
+        }
+        closeDropdown();
+        closeThreadContextMenu();
+        closeRunningAgentsPopover();
+        closeSnippetsPopover();
+        closeQuotaPopover();
+
+        if (!state.project) {
+            showChatToast('Select a workspace first');
+            return;
+        }
+        if (!pop) {
+            pop = document.createElement('div');
+            pop.id = 'tchat-term-grab-popover';
+            pop.className = 'tchat-term-grab-popover';
+            pop.setAttribute('role', 'dialog');
+            pop.setAttribute('aria-label', 'Grab Terminal Output');
+            document.body.appendChild(pop);
+        }
+        anchor.classList.add('active');
+
+        let panes = [];
+        try {
+            const res = await fetch(`/api/session/${encodeURIComponent(state.project)}/panes`, { cache: 'no-store' });
+            if (res.ok) {
+                const data = await res.json();
+                panes = Array.isArray(data.panes) ? data.panes : [];
+            }
+        } catch (_) {}
+
+        let selectedPane = panes[0]?.paneId || getActiveTerminalPaneId();
+        const selObj = getTerminalSelectionFromPanes();
+
+        const paint = () => {
+            const panesHtml = panes.length > 1 ? `
+                <div class="tchat-tgrab-panes">
+                    ${panes.map(p => `<button type="button" class="tchat-tgrab-pane ${p.paneId === selectedPane ? 'active' : ''}" data-tgrab-pane="${escHtml(p.paneId)}">${escHtml(p.paneId)}</button>`).join('')}
+                </div>` : '';
+
+            pop.innerHTML = `
+                <div class="tchat-tgrab-head">
+                    <span class="tchat-tgrab-title">${TERM_ICON_SVG}<span>Terminal → Chat</span></span>
+                    ${panes.length ? `<span class="tchat-tgrab-status">${panes.length} active</span>` : `<span class="tchat-tgrab-status off">No shell</span>`}
+                </div>
+                ${panesHtml}
+                ${panes.length ? `
+                <div class="tchat-tgrab-list">
+                    ${selObj ? `<button type="button" class="tchat-tgrab-item" data-tgrab-act="selection"><span>Attach selected text</span><span class="tchat-tgrab-sub">${selObj.text.length} chars</span></button>` : ''}
+                    <button type="button" class="tchat-tgrab-item" data-tgrab-act="last_command"><span>Attach last command &amp; output</span><span class="tchat-tgrab-sub">smart</span></button>
+                    <button type="button" class="tchat-tgrab-item" data-tgrab-act="tail50"><span>Attach last 50 lines</span><span class="tchat-tgrab-sub">${escHtml(selectedPane)}</span></button>
+                    <button type="button" class="tchat-tgrab-item" data-tgrab-act="tail120"><span>Attach last 120 lines</span><span class="tchat-tgrab-sub">${escHtml(selectedPane)}</span></button>
+                    <button type="button" class="tchat-tgrab-item accent" data-tgrab-act="fix_last"><span>Fix last terminal error</span><span class="tchat-tgrab-sub">attach + prompt</span></button>
+                </div>` : `<div class="tchat-tgrab-empty">Open the Terminal view first to start a PowerShell session.</div>`}`;
+
+            const r = anchor.getBoundingClientRect();
+            pop.classList.add('show');
+            const pw = pop.offsetWidth || 275;
+            const ph = pop.offsetHeight || 190;
+            const left = Math.min(window.innerWidth - pw - 10, Math.max(10, r.left));
+            let top = r.top - ph - 8;
+            if (top < 10) top = Math.min(window.innerHeight - ph - 10, r.bottom + 8);
+            pop.style.left = `${Math.round(left)}px`;
+            pop.style.top = `${Math.round(top)}px`;
+
+            pop.querySelectorAll('[data-tgrab-pane]').forEach(b => {
+                b.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    selectedPane = b.dataset.tgrabPane || 'main';
+                    paint();
+                });
+            });
+            pop.querySelectorAll('[data-tgrab-act]').forEach(b => {
+                b.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const act = b.dataset.tgrabAct;
+                    closeTerminalGrabPopover();
+                    if (act === 'selection') await sendTerminalOutputToChat({ mode: 'selection' });
+                    else if (act === 'last_command') await sendTerminalOutputToChat({ mode: 'last_command', paneId: selectedPane });
+                    else if (act === 'tail50') await sendTerminalOutputToChat({ mode: 'tail', lines: 50, paneId: selectedPane });
+                    else if (act === 'tail120') await sendTerminalOutputToChat({ mode: 'tail', lines: 120, paneId: selectedPane });
+                    else if (act === 'fix_last') await sendTerminalOutputToChat({ mode: 'last_command', paneId: selectedPane, fixPrompt: true });
+                });
+            });
+        };
+        paint();
+    }
+
+    function initTerminalGrabButton() {
+        const footerLeft = document.querySelector('.tchat-footer-left');
+        if (!footerLeft || $('tchat-term-grab-btn')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'tchat-term-grab-btn';
+        btn.className = 'tchat-icon-ctrl';
+        btn.title = 'Grab output from active terminal pane';
+        btn.setAttribute('aria-label', 'Grab output from active terminal pane');
+        btn.innerHTML = TERM_ICON_SVG;
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleTerminalGrabPopover(btn);
+        });
+        const snpBtn = $('tchat-snippets-btn');
+        if (snpBtn && snpBtn.parentNode === footerLeft) {
+            footerLeft.insertBefore(btn, snpBtn);
+        } else {
+            footerLeft.appendChild(btn);
+        }
+        fitComposerFooterSingleLine(true);
+    }
+
+    function initTerminalChatBridge() {
+        const termWrap = $('terminal-wrapper');
+        if (!termWrap || $('tterm-chat-bridge')) return;
+        if (getComputedStyle(termWrap).position === 'static') {
+            termWrap.style.position = 'relative';
+        }
+        const bar = document.createElement('div');
+        bar.id = 'tterm-chat-bridge';
+        bar.className = 'tterm-chat-bridge';
+        bar.innerHTML = `
+            <button type="button" class="tterm-bridge-btn" id="tterm-send-chat-btn" title="Send selected terminal text (or last command output) to Chat">
+                ${TERM_ICON_SVG}<span>→ Chat</span>
+            </button>
+            <button type="button" class="tterm-bridge-chev" id="tterm-bridge-menu-btn" title="More Terminal → Chat options" aria-label="More Terminal to Chat options">▾</button>
+            <div class="tterm-bridge-menu" id="tterm-bridge-menu">
+                <button type="button" data-tb-act="selection">Send selection to Chat</button>
+                <button type="button" data-tb-act="last_command">Send last command &amp; output</button>
+                <button type="button" data-tb-act="tail50">Send last 50 lines</button>
+                <button type="button" data-tb-act="tail120">Send last 120 lines</button>
+                <button type="button" class="accent" data-tb-act="fix_last">Fix last error in Chat</button>
+            </div>`;
+        termWrap.appendChild(bar);
+
+        bar.querySelector('#tterm-send-chat-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const sel = getTerminalSelectionFromPanes();
+            if (sel) sendTerminalOutputToChat({ mode: 'selection', openChat: true });
+            else sendTerminalOutputToChat({ mode: 'last_command', openChat: true });
+        });
+        bar.querySelector('#tterm-bridge-menu-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const menu = $('tterm-bridge-menu');
+            if (!menu) return;
+            const selBtn = menu.querySelector('[data-tb-act="selection"]');
+            const hasSel = Boolean(getTerminalSelectionFromPanes());
+            if (selBtn) selBtn.disabled = !hasSel;
+            menu.classList.toggle('show');
+        });
+        bar.querySelectorAll('[data-tb-act]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                $('tterm-bridge-menu')?.classList.remove('show');
+                const act = btn.dataset.tbAct;
+                if (act === 'selection') sendTerminalOutputToChat({ mode: 'selection', openChat: true });
+                else if (act === 'last_command') sendTerminalOutputToChat({ mode: 'last_command', openChat: true });
+                else if (act === 'tail50') sendTerminalOutputToChat({ mode: 'tail', lines: 50, openChat: true });
+                else if (act === 'tail120') sendTerminalOutputToChat({ mode: 'tail', lines: 120, openChat: true });
+                else if (act === 'fix_last') sendTerminalOutputToChat({ mode: 'last_command', fixPrompt: true, openChat: true });
+            });
+        });
     }
 })();
