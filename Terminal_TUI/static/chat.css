@@ -5392,6 +5392,20 @@ body.tui-chat-open .tterm-chat-bridge {
     display: none !important;
 }
 
+.tchat-upill-ctx {
+    font-weight: 700;
+}
+
+.tchat-upill-sep {
+    color: rgba(148, 163, 184, 0.48);
+    font-weight: 400;
+    margin: 0 1px;
+}
+
+.tchat-upill-req {
+    color: #d8b4fe;
+}
+
 .tchat-live-mic-btn { width: 30px; height: 30px; padding: 7px; }
 .tchat-live-mic-btn svg { width: 16px; height: 16px; }
 .tchat-live-mic-btn.recording { color: #fca5a5; background: rgba(220,38,38,.2); border-color: rgba(239,68,68,.65); animation: tchat-mic-pulse 1.2s ease-in-out infinite; }

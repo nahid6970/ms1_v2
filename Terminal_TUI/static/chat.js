@@ -3898,16 +3898,22 @@
             toolsBtn.style.opacity = (selectedProvider === 'gemini' || selectedProvider === 'ollama' || selectedProvider === 'live') ? '1' : '0.65';
             toolsBtn.disabled = false;
         }
+        const ctxTokens = Number(chat?.context_tokens || 0);
+        const ctxPct = Math.min(100, Math.round((ctxTokens / Math.max(1, state.contextBudget)) * 100));
         if (ctxPill) {
-            const tokens = Number(chat?.context_tokens || 0);
-            const pct = Math.min(100, Math.round((tokens / Math.max(1, state.contextBudget)) * 100));
-            ctxPill.textContent = `${pct}% ctx`;
-            ctxPill.title = `~${tokens.toLocaleString()} / ${state.contextBudget.toLocaleString()} tokens (click for details)`;
-            ctxPill.style.cursor = 'pointer';
+            ctxPill.hidden = true;
+            ctxPill.textContent = `${ctxPct}% ctx`;
         }
-        if (usagePill && state.usage) {
-            usagePill.textContent = `${state.usage.today_total || 0}/${state.usage.daily_soft_cap || 200}`;
-            usagePill.title = `Today's Gemini CLI requests (${state.usage.date}) — click for Quota & Telemetry`;
+        if (usagePill) {
+            const ctxColor = ctxPct < 50 ? '#6ee7b7' : (ctxPct < 75 ? '#fde68a' : (ctxPct < 90 ? '#fdba74' : '#fca5a5'));
+            if (state.usage) {
+                const usageTxt = `${state.usage.today_total || 0}/${state.usage.daily_soft_cap || 200}`;
+                usagePill.innerHTML = `<span class="tchat-upill-ctx" style="color:${ctxColor};">${ctxPct}%</span><span class="tchat-upill-sep" aria-hidden="true">|</span><span class="tchat-upill-req">${escHtml(usageTxt)}</span>`;
+                usagePill.title = `Context ${ctxPct}% (~${ctxTokens.toLocaleString()} / ${state.contextBudget.toLocaleString()} tokens) · Today's Gemini CLI requests: ${usageTxt} (${state.usage.date}) — click for Quota, Context & Telemetry`;
+            } else {
+                usagePill.innerHTML = `<span class="tchat-upill-ctx" style="color:${ctxColor};">${ctxPct}%</span>`;
+                usagePill.title = `Context ${ctxPct}% (~${ctxTokens.toLocaleString()} / ${state.contextBudget.toLocaleString()} tokens) — click for Quota, Context & Telemetry`;
+            }
         }
         const sendBtn = $('tchat-send-btn');
         const orchBtn = $('tchat-orchestrate-btn');
