@@ -9860,6 +9860,14 @@ button.tchat-thread-running-icon.error:hover {
     transform: translateY(-4px) scale(0.97);
 }
 
+.tui-tooltip.wide {
+    max-width: min(500px, calc(100vw - 16px));
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.69rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
 .tui-tooltip.show {
     opacity: 1;
     transform: translateY(0) scale(1);

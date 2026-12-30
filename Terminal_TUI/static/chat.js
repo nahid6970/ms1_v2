@@ -11817,13 +11817,15 @@
         let activeEl = null;
         let showTimer = null;
         let lastClosedAt = 0;
+        let gitFilesCache = { key: '', fetchedAt: 0, text: null };
+        let gitFilesSeq = 0;
 
         const hideTooltip = () => {
             clearTimeout(showTimer);
             showTimer = null;
             if (tipEl.classList.contains('show')) {
                 lastClosedAt = Date.now();
-                tipEl.classList.remove('show');
+                tipEl.classList.remove('show', 'wide');
                 tipEl.setAttribute('aria-hidden', 'true');
             }
             activeEl = null;
@@ -11839,6 +11841,7 @@
                 hideTooltip();
                 return;
             }
+            tipEl.classList.toggle('wide', el.id === 'monitor-git-info');
             tipEl.textContent = text;
             tipEl.classList.add('show');
             tipEl.setAttribute('aria-hidden', 'false');
@@ -11869,25 +11872,93 @@
             return String(el.dataset.tuiTip || '').trim();
         };
 
+        const formatGitFilesList = (data) => {
+            const files = Array.isArray(data?.files) ? data.files : [];
+            if (!files.length) return 'Working tree clean';
+            const wsPrefix = data?.workspaceRelativePath
+                ? String(data.workspaceRelativePath).replace(/\\/g, '/').replace(/\/+$/, '') + '/'
+                : '';
+            const maxShown = 20;
+            const lines = [`Changed files (${files.length}):`];
+            for (const f of files.slice(0, maxShown)) {
+                let fpath = String(f.path || '').replace(/\\/g, '/');
+                if (wsPrefix && fpath.startsWith(wsPrefix)) fpath = fpath.slice(wsPrefix.length);
+                const code = f.label === 'untracked'
+                    ? '?'
+                    : (f.label === 'staged' ? 'S' : (f.label === 'modified+staged' ? 'M+S' : 'M'));
+                let stat = '';
+                if (f.binary) {
+                    stat = ' (bin)';
+                } else {
+                    const ins = Number(f.insertions) || 0;
+                    const del = Number(f.deletions) || 0;
+                    if (ins && del) stat = ` (+${ins}/-${del})`;
+                    else if (ins) stat = ` (+${ins})`;
+                    else if (del) stat = ` (-${del})`;
+                }
+                lines.push(`${code.padEnd(3, ' ')} ${fpath}${stat}`);
+            }
+            if (files.length > maxShown) {
+                lines.push(`…and ${files.length - maxShown} more`);
+            }
+            return lines.join('\n');
+        };
+
+        const loadMonitorGitTooltip = async (el, baseTip) => {
+            const proj = activeProjectName();
+            if (!proj) return { ok: false, text: baseTip };
+            const cacheKey = `${proj}::${el.textContent?.trim() || ''}`;
+            if (gitFilesCache.key === cacheKey && (Date.now() - gitFilesCache.fetchedAt) < 4000 && gitFilesCache.text !== null) {
+                const combined = baseTip ? `${baseTip}\n\n${gitFilesCache.text}` : gitFilesCache.text;
+                return { ok: true, text: combined };
+            }
+            const seq = ++gitFilesSeq;
+            try {
+                const res = await fetch(`/api/project/${encodeURIComponent(proj)}/git/files`, { cache: 'no-store' });
+                if (!res.ok) {
+                    if (seq === gitFilesSeq && activeEl === el && tipEl.classList.contains('show')) {
+                        if (baseTip) positionAndShow(el, baseTip);
+                        else hideTooltip();
+                    }
+                    return { ok: false, text: baseTip };
+                }
+                const data = await res.json();
+                const listText = formatGitFilesList(data);
+                gitFilesCache = { key: cacheKey, fetchedAt: Date.now(), text: listText };
+                const combined = baseTip ? `${baseTip}\n\n${listText}` : listText;
+                if (seq === gitFilesSeq && activeEl === el && tipEl.classList.contains('show')) {
+                    positionAndShow(el, combined);
+                }
+                return { ok: true, text: combined };
+            } catch (_) {
+                if (seq === gitFilesSeq && activeEl === el && tipEl.classList.contains('show')) {
+                    if (baseTip) positionAndShow(el, baseTip);
+                    else hideTooltip();
+                }
+                return { ok: false, text: baseTip };
+            }
+        };
+
         document.addEventListener('mouseover', (e) => {
             const rawTarget = e.target;
             if (!rawTarget || typeof rawTarget.closest !== 'function') return;
             if (rawTarget.closest('#tui-custom-tooltip')) return;
-            let el = rawTarget.closest('[title], [data-tui-tip]');
+            let el = rawTarget.closest('[title], [data-tui-tip], #monitor-git-info');
             if (el && el.tagName?.toLowerCase() === 'title') {
-                el = el.parentElement?.closest?.('[title], [data-tui-tip]') || null;
+                el = el.parentElement?.closest?.('[title], [data-tui-tip], #monitor-git-info') || null;
             }
             if (!el) {
                 if (activeEl) hideTooltip();
                 return;
             }
+            const isGitInfo = el.id === 'monitor-git-info';
             const text = consumeTitle(el);
-            if (!text) {
+            if (!text && !isGitInfo) {
                 if (activeEl) hideTooltip();
                 return;
             }
             if (el === activeEl && (showTimer || tipEl.classList.contains('show'))) {
-                if (tipEl.classList.contains('show') && tipEl.textContent !== text) {
+                if (!isGitInfo && tipEl.classList.contains('show') && tipEl.textContent !== text) {
                     positionAndShow(el, text);
                 }
                 return;
@@ -11895,9 +11966,30 @@
             clearTimeout(showTimer);
             activeEl = el;
             const fastScrub = (Date.now() - lastClosedAt) < 280;
+            let gitResult = null;
+            const gitPromise = isGitInfo
+                ? loadMonitorGitTooltip(el, text).then((r) => { gitResult = r; return r; })
+                : null;
             showTimer = setTimeout(() => {
                 showTimer = null;
-                if (activeEl === el) positionAndShow(el, consumeTitle(el) || text);
+                if (activeEl !== el) return;
+                if (isGitInfo) {
+                    const base = consumeTitle(el) || text;
+                    if (gitResult) {
+                        if (gitResult.text) positionAndShow(el, gitResult.text);
+                        else hideTooltip();
+                        return;
+                    }
+                    const cacheKey = `${activeProjectName() || ''}::${el.textContent?.trim() || ''}`;
+                    if (gitFilesCache.key === cacheKey && (Date.now() - gitFilesCache.fetchedAt) < 4000 && gitFilesCache.text !== null) {
+                        positionAndShow(el, base ? `${base}\n\n${gitFilesCache.text}` : gitFilesCache.text);
+                    } else {
+                        positionAndShow(el, base ? `${base}\n\nLoading changed files…` : 'Loading changed files…');
+                        void gitPromise;
+                    }
+                } else {
+                    positionAndShow(el, consumeTitle(el) || text);
+                }
             }, fastScrub ? 70 : 220);
         });
 
