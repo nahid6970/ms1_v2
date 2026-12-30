@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Context Usage Details and Documentation Setup Modes
+- The Chat Usage dialog now includes a **Context** tab, and the composer usage pill combines context size with usage statistics. Context usage is also displayed in the pill when context data is available.
+- Added `init` and `organize` modes to Git documentation catch-up. They can work outside a Git repository, gather a bounded workspace overview (top-level folders/files, plus recent commits when available), and provide the standard Terminal TUI documentation structure and migration guidance to the chat model. Added an **Init / organize docs (TUI layout)** prompt snippet.
+- AI Studio Merger Apply now disables merge backups (`backup: false`). Cleaned whitespace artifacts from the chat composer editor.
+
+> **Git documentation coverage:** Updated through commit `0f80b3c` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Chat Telemetry and Improve Git File Tooltips
 - Added a **Telemetry & Speed** tab to the Chat Usage dialog with today, 7-day, 30-day, and all-time ranges plus workspace filtering. It summarizes chat turns by provider and model with response speed percentiles, estimated input/output tokens, tool usage and failures, errors, retries, stopped turns, and Side-by-Side Arena wins/losses. **Import Past** backfills bounded metrics from saved active and settled chat threads; telemetry is stored locally in ignored `chat_telemetry.json`, with event and Arena history caps.
 - Added telemetry recording for completed chat provider turns and Arena votes, including elapsed time, estimated token counts, tool-call outcomes, retries, and turn status.
