@@ -2330,9 +2330,7 @@
         // #tchat-send-btn > #tchat-live-mic-btn > #tchat-model-btn >
         // #tchat-mode-btn > #tchat-orchestrate-btn > #tchat-effort-btn > everything else
         const hideOrder = [
-            'tchat-stats-pill',
             'tchat-usage-pill',
-            'tchat-ctx-pill',
             'tchat-tools-btn',
             'tchat-term-grab-btn',
             'tchat-snippets-btn',
@@ -8588,7 +8586,7 @@
     let usageActiveTab = (() => {
         try {
             const v = localStorage.getItem('tui-usage-modal-tab');
-            return (v === 'telemetry' || v === 'quota') ? v : 'quota';
+            return (v === 'telemetry' || v === 'quota' || v === 'context') ? v : 'quota';
         } catch (_) { return 'quota'; }
     })();
     const telemetryState = {
@@ -8889,6 +8887,7 @@
             tabs.setAttribute('role', 'tablist');
             tabs.innerHTML = `
                 <button type="button" class="tusage-main-tab" data-usage-tab="quota" role="tab">Gemini Quota</button>
+                <button type="button" class="tusage-main-tab" data-usage-tab="context" role="tab" id="tusage-ctx-tab-btn">Context</button>
                 <button type="button" class="tusage-main-tab" data-usage-tab="telemetry" role="tab">Telemetry &amp; Speed</button>`;
             dialog.insertBefore(tabs, body);
             tabs.querySelectorAll('[data-usage-tab]').forEach(btn => {
@@ -8900,6 +8899,13 @@
                     paintActiveUsageModalTab();
                 });
             });
+        }
+        const ctxTabBtn = $('tusage-ctx-tab-btn');
+        if (ctxTabBtn) {
+            const tokens = Number(state.activeChat?.context_tokens || 0);
+            const budget = state.contextBudget || 128000;
+            const pct = Math.min(100, Math.round((tokens / Math.max(1, budget)) * 100));
+            ctxTabBtn.textContent = state.activeChat ? `Context (${pct}%)` : 'Context';
         }
         return tabs;
     }
@@ -9214,43 +9220,9 @@
         body.querySelector('#ttel-empty-import-btn')?.addEventListener('click', backfillTelemetryFromChats);
     }
 
-    async function paintActiveUsageModalTab() {
-        const modal = $('tchat-usage-modal');
-        if (!modal) return;
-        const dialog = modal.querySelector(':scope > div');
-        const tabs = ensureUsageModalTabs(modal);
-        tabs?.querySelectorAll('[data-usage-tab]').forEach(btn => {
-            const act = btn.dataset.usageTab === usageActiveTab;
-            btn.classList.toggle('active', act);
-            btn.setAttribute('aria-selected', act ? 'true' : 'false');
-        });
-        dialog?.classList.toggle('tusage-wide', usageActiveTab === 'telemetry');
-        if (usageActiveTab === 'telemetry') {
-            renderTelemetryTabBody();
-            await loadTelemetry(false);
-        } else {
-            usageMetricMode = null;
-            renderUsageModalBody(state.usage);
-        }
-    }
-
-    async function openUsageModal() {
-        const modal = $('tchat-usage-modal');
-        if (!modal) return;
-        ensureUsageModalTabs(modal);
-        modal.classList.add('show');
-        if (usageActiveTab === 'telemetry') {
-            await paintActiveUsageModalTab();
-        } else {
-            await loadUsage();
-            await paintActiveUsageModalTab();
-        }
-    }
-
-    function openContextDetailsModal() {
-        const modal = $('tchat-context-modal');
-        const body = $('tchat-context-body');
-        if (!modal || !body) return;
+    function renderContextTabBody(modal) {
+        const body = $('tchat-usage-body');
+        if (!body) return;
 
         const chat = state.activeChat;
         const tokens = Number(chat?.context_tokens || 0);
@@ -9258,17 +9230,15 @@
         const pct = Math.min(100, Math.round((tokens / Math.max(1, budget)) * 100));
         const remaining = Math.max(0, budget - tokens);
 
-        const getStatusColor = () => {
-            if (pct < 50) return '#10b981'; // green
-            if (pct < 75) return '#f59e0b'; // yellow
-            if (pct < 90) return '#f97316'; // orange
-            return '#ef4444'; // red
-        };
-
-        const statusColor = getStatusColor();
+        const statusColor = pct < 50 ? '#10b981' : (pct < 75 ? '#f59e0b' : (pct < 90 ? '#f97316' : '#ef4444'));
+        const prov = providerForModelId(chat?.model || state.selectedModel);
+        const sid = prov === 'kiro'
+            ? (chat?.kiro_session_id || '')
+            : (prov === 'codex' ? (chat?.codex_thread_id || '') : (prov === 'pi' ? (chat?.pi_session_id || '') : ''));
+        const hasNative = (prov === 'kiro' || prov === 'codex' || prov === 'pi');
 
         body.innerHTML = `
-            <div style="display:flex;flex-direction:column;gap:16px;">
+            <div style="display:flex;flex-direction:column;gap:14px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:rgba(0,0,0,0.3);border-radius:8px;border-left:3px solid ${statusColor};">
                     <div>
                         <div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:4px;">Context Usage</div>
@@ -9279,7 +9249,7 @@
                         <div style="font-size:1.1rem;font-weight:500;">${tokens.toLocaleString()}</div>
                     </div>
                 </div>
-                
+
                 <div style="background:rgba(0,0,0,0.2);border-radius:8px;padding:12px;">
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.8rem;">
                         <span style="color:var(--text-secondary);">Context Budget</span>
@@ -9297,32 +9267,21 @@
                 <div class="tchat-ctx-session-card">
                     <div class="tchat-ctx-session-head">
                         <span class="tchat-ctx-session-title">Provider Session &amp; Context Recovery</span>
-                        <span class="tchat-ctx-session-badge">${escHtml(cap(providerForModelId(chat?.model || state.selectedModel)))}</span>
+                        <span class="tchat-ctx-session-badge">${escHtml(cap(prov))}</span>
                     </div>
                     <div class="tchat-ctx-session-info">
-                        ${(() => {
-                            const prov = providerForModelId(chat?.model || state.selectedModel);
-                            const sid = prov === 'kiro'
-                                ? (chat?.kiro_session_id || '')
-                                : (prov === 'codex' ? (chat?.codex_thread_id || '') : (prov === 'pi' ? (chat?.pi_session_id || '') : ''));
-                            if (prov === 'kiro' || prov === 'codex' || prov === 'pi') {
-                                return sid
-                                    ? `Active native session: <code>${escHtml(sid)}</code>. If the agent seems to have lost memory, reset or re-sync below to re-inject prior messages.`
-                                    : `No active native ${cap(prov)} session yet — your next message will automatically re-inject prior conversation history.`;
-                            }
-                            return `Stateless turn history is sent on every message for ${cap(prov)}.`;
-                        })()}
+                        ${hasNative
+                            ? (sid
+                                ? `Active native session: <code>${escHtml(sid)}</code>. If the agent seems to have lost memory, reset or re-sync below to re-inject prior messages.`
+                                : `No active native ${cap(prov)} session yet — your next message will automatically re-inject prior conversation history.`)
+                            : `Stateless turn history is sent on every message for ${cap(prov)}.`}
                     </div>
-                    ${chat ? (() => {
-                        const prov = providerForModelId(chat?.model || state.selectedModel);
-                        const hasNative = (prov === 'kiro' || prov === 'codex' || prov === 'pi');
-                        return `
+                    ${chat ? `
                         <div class="tchat-ctx-session-acts">
                             ${hasNative ? `<button type="button" class="tchat-cp-btn" id="tchat-ctx-reset-session-btn" title="Clear native session ID so the next message starts fresh with full conversation history">Reset Native Session</button>` : ''}
                             <button type="button" class="tchat-cp-btn redo" id="tchat-ctx-resync-now-btn" title="${hasNative ? 'Reset native session and immediately send a context catch-up turn' : 'Rebuild conversation context briefing and send a catch-up turn'}">Re-sync Context Now</button>
                             <button type="button" class="tchat-cp-btn" id="tchat-ctx-summ-btn" title="Condense conversation into a summary">Summarize (/summ)</button>
-                        </div>`;
-                    })() : ''}
+                        </div>` : ''}
                 </div>
 
                 <div style="background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);border-radius:8px;padding:10px;font-size:0.75rem;color:var(--text-secondary);">
@@ -9338,11 +9297,11 @@
         body.querySelector('#tchat-ctx-reset-session-btn')?.addEventListener('click', async () => {
             if (!state.project || !state.activeChat) return;
             await patchActiveChat({ reset_provider_session: true, kiro_session_id: '', codex_thread_id: '', pi_session_id: '' });
-            modal.classList.remove('show');
+            modal?.classList.remove('show');
             showChatToast('Native session reset — next message will re-inject conversation history');
         });
         body.querySelector('#tchat-ctx-resync-now-btn')?.addEventListener('click', async () => {
-            modal.classList.remove('show');
+            modal?.classList.remove('show');
             if (!state.project || !state.activeChat || isActiveChatStreaming()) return;
             await sendMessage({
                 queuedSend: true,
@@ -9357,11 +9316,50 @@
             });
         });
         body.querySelector('#tchat-ctx-summ-btn')?.addEventListener('click', async () => {
-            modal.classList.remove('show');
+            modal?.classList.remove('show');
             await summarizeActiveChat();
         });
+    }
 
+    async function paintActiveUsageModalTab() {
+        const modal = $('tchat-usage-modal');
+        if (!modal) return;
+        const dialog = modal.querySelector(':scope > div');
+        const tabs = ensureUsageModalTabs(modal);
+        tabs?.querySelectorAll('[data-usage-tab]').forEach(btn => {
+            const act = btn.dataset.usageTab === usageActiveTab;
+            btn.classList.toggle('active', act);
+            btn.setAttribute('aria-selected', act ? 'true' : 'false');
+        });
+        dialog?.classList.toggle('tusage-wide', usageActiveTab === 'telemetry');
+        if (usageActiveTab === 'telemetry') {
+            renderTelemetryTabBody();
+            await loadTelemetry(false);
+        } else if (usageActiveTab === 'context') {
+            renderContextTabBody(modal);
+        } else {
+            usageMetricMode = null;
+            renderUsageModalBody(state.usage);
+        }
+    }
+
+    async function openUsageModal() {
+        const modal = $('tchat-usage-modal');
+        if (!modal) return;
+        ensureUsageModalTabs(modal);
         modal.classList.add('show');
+        if (usageActiveTab === 'telemetry' || usageActiveTab === 'context') {
+            await paintActiveUsageModalTab();
+        } else {
+            await loadUsage();
+            await paintActiveUsageModalTab();
+        }
+    }
+
+    function openContextDetailsModal() {
+        usageActiveTab = 'context';
+        try { localStorage.setItem('tui-usage-modal-tab', 'context'); } catch (_) {}
+        openUsageModal();
     }
 
     // ------------------------------------------------------------------
@@ -10796,27 +10794,6 @@
         await loadChatSnippets(false);
         if (!state.snippetsOpen) return;
         renderSnippetsPopover(anchor);
-    }
-
-    function initStatsMergedPill() {
-        const ctxPill = $('tchat-ctx-pill');
-        const usagePill = $('tchat-usage-pill');
-        if (!ctxPill || !usagePill || $('tchat-stats-pill')) return;
-        const parent = ctxPill.parentNode;
-        if (!parent) return;
-
-        const merged = document.createElement('div');
-        merged.id = 'tchat-stats-pill';
-        merged.className = 'tchat-stats-pill';
-
-        const sep = document.createElement('span');
-        sep.className = 'tchat-stats-sep';
-        sep.setAttribute('aria-hidden', 'true');
-
-        parent.insertBefore(merged, ctxPill);
-        merged.appendChild(ctxPill);
-        merged.appendChild(sep);
-        merged.appendChild(usagePill);
     }
 
     function initChatSnippetsButton() {
@@ -13213,8 +13190,6 @@
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         initChatFolderButton();
-        initStatsMergedPill();
-        initStatsMergedPill();
         initComposerFooterFit();
     }
 
