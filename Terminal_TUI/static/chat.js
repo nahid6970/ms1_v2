@@ -12800,13 +12800,13 @@
             const fastScrub = (Date.now() - lastClosedAt) < 280;
             let gitResult = null;
             const gitPromise = isGitInfo
-                ? loadMonitorGitTooltip(el, text).then((r) => { gitResult = r; return r; })
+                ? loadMonitorGitTooltip(el, '').then((r) => { gitResult = r; return r; })
                 : null;
             showTimer = setTimeout(() => {
                 showTimer = null;
                 if (activeEl !== el) return;
                 if (isGitInfo) {
-                    const base = consumeTitle(el) || text;
+                    consumeTitle(el);
                     if (gitResult) {
                         if (gitResult.text) positionAndShow(el, gitResult.text);
                         else hideTooltip();
@@ -12814,9 +12814,9 @@
                     }
                     const cacheKey = `${activeProjectName() || ''}::${el.textContent?.trim() || ''}`;
                     if (gitFilesCache.key === cacheKey && (Date.now() - gitFilesCache.fetchedAt) < 4000 && gitFilesCache.text !== null) {
-                        positionAndShow(el, base ? `${base}\n\n${gitFilesCache.text}` : gitFilesCache.text);
+                        positionAndShow(el, gitFilesCache.text);
                     } else {
-                        positionAndShow(el, base ? `${base}\n\nLoading changed files…` : 'Loading changed files…');
+                        positionAndShow(el, 'Loading changed files…');
                         void gitPromise;
                     }
                 } else {
