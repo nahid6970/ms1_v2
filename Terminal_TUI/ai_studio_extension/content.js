@@ -1192,6 +1192,7 @@
     try {
       const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/merge-apply`, 'POST', {
         response: cm.responseText,
+        backup: false,
       });
       const results = Array.isArray(data.results) ? data.results : [];
       cm.applyResults = results;
