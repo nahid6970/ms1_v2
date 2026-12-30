@@ -71,6 +71,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - Agent Session Picker trigger (`#agent-session-picker-btn`): 34×34px icon button with a subtle violet→cyan gradient tint, purple-tinted border, glow/lift hover state, and a robot SVG (`fill="currentColor"`).
 - The active workspace selector displays its configured custom workspace icon when available, replacing the default leading icon; it restores the default if the custom icon cannot load.
 - Category filters appear as overlapping circular SVG icon buttons beneath the connected workspace filter controls in both the sidebar and workspace dropdown. The active category icon is highlighted; clicking it again clears the category filter. A management button opens a searchable modal with SVG text inputs, live previews, clear actions, inline rename controls, and a merge bar for selected categories.
+- A shared custom tooltip replaces native browser title popups. It preserves title text as tooltip content, positions above or below the hovered element to fit the viewport, and dismisses on pointer press, keyboard input, scrolling, or window blur. Category icon tooltips show the category name and workspace count; inline category SVG IDs and their local references are uniquely scoped per rendered icon to prevent definition collisions.
 
 ### Status Bar
 - Anchored to bottom
@@ -185,7 +186,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 ---
 
 ## Accessibility Notes
-- All interactive elements have `title` attributes for tooltips
+- Interactive elements can use `title` text for tooltips; the shared tooltip handler consumes it into `data-tui-tip` when hovered and displays the styled tooltip.
 - Interface SVG controls use `stroke="currentColor"` where inheriting the surrounding control color is intended. Bookmark and subcommand SVGs retain their own artwork colors and do not inherit the command label color.
 - Focus states via `outline` or `border-color` change
 - High contrast text on dark backgrounds

@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Custom Tooltips and Isolate Category SVGs
+- Replaced native browser title popups with a shared styled tooltip that follows hovered controls, adapts its placement near viewport edges, and hides during pointer, keyboard, scroll, and window-focus changes. Existing title text is retained as tooltip data when consumed.
+- Improved category SVG safety and rendering by removing embedded SVG `<title>` nodes and assigning each inline SVG unique IDs. Rewrites local fragment and `url(#...)` references so gradients, filters, and other definitions do not collide between category icons.
+- Made category SVG content ignore pointer input and kept category button titles concise, showing the category name and workspace count.
+
+> **Git documentation coverage:** Updated through commit `d147111` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Manage Workspace Category Icons and Categories
 - Added persistent custom SVG icons for workspace categories, with a management modal to search categories, edit or clear SVG markup, and preview each icon.
 - Added overlapping category icon strips beneath the workspace filters in the sidebar and workspace dropdown. Selecting an icon filters that list to its category; selecting the active icon again clears the category filter.
