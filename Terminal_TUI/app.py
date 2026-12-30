@@ -9402,8 +9402,8 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
     mode = str(mode or 'uncommitted').strip().lower()
     custom_prompt = str(custom_prompt or '').strip()
 
-    if mode not in {'uncommitted', 'last_commit', 'since_last_doc', 'custom'}:
-        return None, ('Invalid mode. Use uncommitted, last_commit, since_last_doc, or custom.', 400)
+    if mode not in {'uncommitted', 'last_commit', 'since_last_doc', 'init', 'organize', 'custom'}:
+        return None, ('Invalid mode. Use uncommitted, last_commit, since_last_doc, init, organize, or custom.', 400)
     if mode == 'custom' and not custom_prompt:
         return None, ('Custom prompt text is required.', 400)
 
@@ -9423,11 +9423,16 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             cwd=workspace, capture_output=True, text=True, encoding='utf-8', errors='replace',
             creationflags=cf, timeout=5
         )
-        if res_root.returncode != 0:
-            return None, ('Not a git repository', 400)
-        git_root = os.path.normpath((res_root.stdout or '').strip())
-        rel_ws = os.path.relpath(workspace, git_root)
-        pathspec = '.' if rel_ws == '.' else rel_ws
+        is_git_repo = (res_root.returncode == 0)
+        if not is_git_repo:
+            if mode not in {'init', 'organize'}:
+                return None, ('Not a git repository', 400)
+            git_root = workspace
+            pathspec = '.'
+        else:
+            git_root = os.path.normpath((res_root.stdout or '').strip())
+            rel_ws = os.path.relpath(workspace, git_root)
+            pathspec = '.' if rel_ws == '.' else rel_ws
 
         commits_behind = 0
         last_doc_short = ''
@@ -9532,6 +9537,40 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
                     "No previous .md update commit was found in this workspace. "
                     f"Recent commits (up to 25):\n{log_text}"
                 )
+        elif mode in {'init', 'organize'}:
+            top_dirs = []
+            top_files = []
+            skip_top = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', '.next', '.cache', 'Project_data', 'chat_uploads'}
+            try:
+                with os.scandir(workspace) as entries:
+                    for entry in entries:
+                        if entry.name in skip_top:
+                            continue
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                top_dirs.append(entry.name + '/')
+                            elif entry.is_file(follow_symlinks=False):
+                                top_files.append(entry.name)
+                        except OSError:
+                            continue
+            except OSError:
+                pass
+            top_dirs.sort(key=str.lower)
+            top_files.sort(key=str.lower)
+            overview_lines = [
+                f"Top-level folders: {', '.join(top_dirs[:40]) or '(none)'}",
+                f"Top-level files: {', '.join(top_files[:60]) or '(none)'}",
+            ]
+            if is_git_repo:
+                log_res = subprocess.run(
+                    ['git', 'log', '-10', '--oneline', '--', pathspec],
+                    cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                    creationflags=cf, timeout=5
+                )
+                overview_lines.append(f"Recent commits:\n{(log_res.stdout or '').strip() or '(none yet)'}")
+            else:
+                overview_lines.append("Git status: (not a git repository yet)")
+            change_context = "\n\n".join(overview_lines)
         else:
             st = subprocess.run(
                 ['git', 'status', '--short', '--', pathspec],
@@ -9585,30 +9624,74 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             'uncommitted': "Update the project's markdown documentation to reflect these UNCOMMITTED changes.",
             'last_commit': "Update the project's markdown documentation to reflect the LAST COMMIT (HEAD).",
             'since_last_doc': "Update the project's markdown documentation to catch up on ALL commits made since the last .md update.",
+            'init': "Initialize the project's markdown documentation using the standard Terminal_TUI structure (and migrate any existing notes cleanly).",
+            'organize': "Reorganize and consolidate existing markdown documentation into the standard Terminal_TUI structure without losing any history.",
             'custom': f"Update the project's markdown documentation according to this user request:\n{custom_prompt}",
         }[mode]
 
         md_list_text = (
             "\n".join(f"- {p}" for p in md_rel_paths)
             if md_rel_paths
-            else "- (none yet; you may create README.md or md/changelog/RECENT.md)"
+            else "- (none yet)"
         )
-        thread_prompt = (
-            "You are maintaining technical markdown documentation for a software project.\n\n"
-            f"Project name: {proj['name']}\n"
-            f"Workspace root: {workspace}\n"
-            f"Task: {mode_instruction}\n\n"
-            "Available .md files in the workspace:\n"
-            f"{md_list_text}\n\n"
-            "Git / workspace context:\n"
-            f"{change_context}\n\n"
-            "Rules:\n"
-            "- Read the relevant `.md` files first using your file/search tools, then edit or create ONLY `.md` files.\n"
-            "- Do NOT modify any source code or non-`.md` files.\n"
-            "- Do NOT delete or rename files.\n"
-            "- Preserve existing history and formatting; for changelogs (`md/changelog/RECENT.md`), insert a dated entry right after the top heading.\n"
-            "- When done, list the relative `.md` file paths you updated and a 1-line summary for each.\n"
-        )
+        if mode in {'init', 'organize'}:
+            extra_notes = f"\nAdditional user instructions:\n{custom_prompt}\n" if custom_prompt else ""
+            thread_prompt = (
+                "You are setting up and organizing technical markdown documentation for a software project "
+                "using the exact Terminal_TUI documentation architecture.\n\n"
+                f"Project name: {proj['name']}\n"
+                f"Workspace root: {workspace}\n"
+                f"Mode: {mode.upper()}\n"
+                f"Task: {mode_instruction}\n"
+                f"{extra_notes}\n"
+                "Target Documentation Structure:\n"
+                "```\n"
+                "project-root/\n"
+                "├── README.md                          # Concise overview, quick setup, run, and links into md/\n"
+                "└── md/\n"
+                "    ├── core/                          # Living 'current truth' — keep concise & accurate\n"
+                "    │   ├── AI_CONTEXT.md              # Short, stable AI handoff brief (~1 page max)\n"
+                "    │   ├── ARCHITECTURE.md            # Modules, entry points, data flow, storage, API/routes/CLI\n"
+                "    │   ├── FEATURES.md                # Feature inventory & status (✅ / 🚧 / 📋)\n"
+                "    │   └── UI_UX.md                   # Layout, theme, interactions, shortcuts (only if project has a UI)\n"
+                "    ├── changelog/                     # Time-ordered history & developer operations\n"
+                "    │   ├── RECENT.md                  # Session log — newest entry right under top heading; never delete history\n"
+                "    │   └── DEV.md                     # Setup, run/build/test, debugging, deployment notes\n"
+                "    └── incidents/\n"
+                "        └── PROBLEMS_AND_FIXES.md      # Dated bug/incident log (Symptom, Root Cause, Fix, Files Modified)\n"
+                "```\n\n"
+                "Existing .md files in this workspace:\n"
+                f"{md_list_text}\n\n"
+                "Workspace snapshot:\n"
+                f"{change_context}\n\n"
+                "Guidelines:\n"
+                "1. **Separate current truth from history:** Put stable facts in `md/core/`, session chronology in `md/changelog/RECENT.md`, dev/ops steps in `md/changelog/DEV.md`, and bugs/fixes in `md/incidents/PROBLEMS_AND_FIXES.md`.\n"
+                "2. **Inspect real code first:** Read key entry points, config/dependency files, and every existing `.md` file before writing. Do NOT invent features, commands, ports, or timestamps — omit `md/core/UI_UX.md` for headless/CLI-only projects, or mark unknowns as `TBD`.\n"
+                "3. **Keep `md/core/AI_CONTEXT.md` tight:** Include what the app is, main entry points, critical invariants / what not to break, preferred workflow, and gotchas.\n"
+                "4. **Preserve full history:** When reorganizing old docs (e.g. flat `dev.md`, `RECENT.md`, `PROBLEMS_AND_FIXES.md`), migrate all existing entries intact. Only split old history into `md/changelog/RECENT_LEGACY.md` if `RECENT.md` is very large (> ~800 lines).\n"
+                "5. **RECENT.md format:** Keep `# Recent Development Log` at top with a note instructing AI readers to read only the last 5 sessions when relevant. Add newest entries directly beneath the top heading.\n"
+                "6. **Cross-link cleanly:** Use relative Markdown links between `README.md` and `md/*/*.md`.\n"
+                "7. **Skip `AGENTS.md`:** Do NOT create `AGENTS.md` or `md/AGENTS.md` unless explicitly requested in the additional user instructions.\n"
+                "8. **Safety rules:** Create or edit ONLY `.md` files. Do NOT modify source code or delete old `.md` files silently — if an old `.md` file becomes superseded, either turn it into a short redirect stub pointing to its new path or list it for the user to confirm deletion.\n"
+                "9. **Final summary:** Output a concise table of every `.md` file created/updated/reorganized and a 1-line summary of each (plus any old `.md` files that can safely be removed).\n"
+            )
+        else:
+            thread_prompt = (
+                "You are maintaining technical markdown documentation for a software project.\n\n"
+                f"Project name: {proj['name']}\n"
+                f"Workspace root: {workspace}\n"
+                f"Task: {mode_instruction}\n\n"
+                "Available .md files in the workspace:\n"
+                f"{md_list_text}\n\n"
+                "Git / workspace context:\n"
+                f"{change_context}\n\n"
+                "Rules:\n"
+                "- Read the relevant `.md` files first using your file/search tools, then edit or create ONLY `.md` files.\n"
+                "- Do NOT modify any source code or non-`.md` files.\n"
+                "- Do NOT delete or rename files.\n"
+                "- Preserve existing history and formatting; for changelogs (`md/changelog/RECENT.md`), insert a dated entry right after the top heading.\n"
+                "- When done, list the relative `.md` file paths you updated and a 1-line summary for each.\n"
+            )
 
         return {
             'project': proj['name'],

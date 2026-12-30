@@ -213,6 +213,8 @@
         { cmd: '/usage', desc: 'Open Gemini CLI usage summary' },
         { cmd: '/effort', desc: 'Set effort (/effort low|medium|high|xhigh)' },
         { cmd: '/folder', desc: 'Open active project folder in Explorer' },
+        { cmd: '/docs-init', desc: 'Initialize project .md docs using Terminal_TUI layout' },
+        { cmd: '/docs-organize', desc: 'Reorganize existing .md docs into Terminal_TUI md/ layout' },
     ];
 
     const $ = (id) => document.getElementById(id);
@@ -7136,6 +7138,13 @@
                 await openSyncChangesModal();
                 return;
             }
+            if (cmd === '/docs-init' || cmd === '/docs-organize') {
+                const extraNote = rest.join(' ').trim();
+                clearComposerEditor();
+                persistComposerDraft();
+                await runCatchUpDocs(cmd === '/docs-organize' ? 'organize' : 'init', state.project, extraNote);
+                return;
+            }
             if (cmd === '/agent' || cmd === '/agents') {
                 clearComposerEditor();
                 persistComposerDraft();
@@ -11164,7 +11173,13 @@
         const behind = Number(status.commits_behind) || 0;
         const uncommCode = Number(status.uncommitted_code_count) || 0;
         const uncommMd = Number(status.uncommitted_md_count) || 0;
-        if (behind > 0) {
+        if (!status.has_md_files) {
+            el.hidden = false;
+            el.className = 'tui-docs-badge hint';
+            el.textContent = modal ? 'MD · Init docs' : 'MD init';
+            el.dataset.docsMode = 'init';
+            el.title = 'No .md docs found yet. Click to open a new thread and initialize the Terminal_TUI docs layout (md/core, md/changelog, md/incidents).';
+        } else if (behind > 0) {
             const cls = behind >= 6 ? 'stale' : (behind >= 3 ? 'warn' : '');
             el.hidden = false;
             el.className = `tui-docs-badge${cls ? ' ' + cls : ''}`;
@@ -11244,15 +11259,23 @@
         }
     }
 
-    async function runCatchUpDocs(mode = 'since_last_doc', projName) {
+    async function runCatchUpDocs(mode = 'since_last_doc', projName, customPrompt = '') {
         const target = String(projName || activeProjectName() || '').trim();
         if (!target || _docsBusy) return;
         _docsBusy = true;
         renderDocsDriftBadges();
         try {
-            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-context?mode=${encodeURIComponent(mode)}`, {
-                cache: 'no-store',
-            });
+            const cleanCustom = String(customPrompt || '').trim();
+            const res = cleanCustom
+                ? await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-context`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode, custom_prompt: cleanCustom }),
+                    cache: 'no-store',
+                })
+                : await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-context?mode=${encodeURIComponent(mode)}`, {
+                    cache: 'no-store',
+                });
             const ctx = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(ctx.error || `HTTP ${res.status}`);
             if (!ctx.prompt) throw new Error('Could not build documentation update prompt.');
@@ -11283,9 +11306,13 @@
             }
 
             const behind = Number(ctx.commits_behind) || 0;
-            const threadTitle = mode === 'since_last_doc'
-                ? (behind > 0 ? `Docs catch-up (${behind} commit${behind === 1 ? '' : 's'})` : 'Update .md docs')
-                : (mode === 'uncommitted' ? 'Update .md docs (uncommitted)' : (mode === 'last_commit' ? 'Update .md docs (HEAD)' : 'Update .md docs'));
+            const threadTitle = mode === 'init'
+                ? 'Initialize project docs'
+                : (mode === 'organize'
+                    ? 'Organize project docs'
+                    : (mode === 'since_last_doc'
+                        ? (behind > 0 ? `Docs catch-up (${behind} commit${behind === 1 ? '' : 's'})` : 'Update .md docs')
+                        : (mode === 'uncommitted' ? 'Update .md docs (uncommitted)' : (mode === 'last_commit' ? 'Update .md docs (HEAD)' : 'Update .md docs'))));
 
             await createNewChat({ model, title: threadTitle, clearDraft: true });
             if (!state.activeChat) throw new Error('Could not create a new chat thread.');

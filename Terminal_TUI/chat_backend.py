@@ -119,6 +119,19 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
             "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
             "auto_send": False,
         },
+        {
+            "id": "snp_docs_init",
+            "label": "Init / organize docs (TUI layout)",
+            "prompt": (
+                "Inspect this project and initialize or reorganize its markdown documentation "
+                "using the Terminal_TUI layout: README.md, "
+                "md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, "
+                "md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. "
+                "Separate current truth (md/core/) from history (md/changelog/, md/incidents/). "
+                "Verify everything from real code, preserve all existing history, and edit ONLY .md files."
+            ),
+            "auto_send": False,
+        },
     ],
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
