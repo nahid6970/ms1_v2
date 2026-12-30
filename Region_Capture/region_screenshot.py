@@ -68,12 +68,12 @@ def ensure_dependencies(deps=CORE_DEPENDENCIES):
 ensure_dependencies()
 _dbg_time("core deps checked")
 
-from PIL import Image, ImageDraw, ImageGrab, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageGrab, ImageOps
 from PyQt6.QtCore import QByteArray, QPoint, QPointF, QRect, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygon, QPolygonF
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect,
-    QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QTextEdit,
+    QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSlider, QTextEdit,
     QToolButton, QVBoxLayout, QWidget, QInputDialog, QMenu, QStyle, QColorDialog)
 
 # CYBERPUNK THEME PALETTE (THEME_GUIDE.md)
@@ -333,7 +333,7 @@ UI_SVGS={
     "ocr":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
 }
 
-VALID_CAPTURE_MODES=("rect","window","element","fullscreen","freeform")
+VALID_CAPTURE_MODES=("rect","window","element","fullscreen","freeform","color")
 
 def ui_icon(name,color=CP_TEXT):
     return svg_icon(UI_SVGS[name].format(c=color))
@@ -388,9 +388,51 @@ CAPTURE_MODE_SVGS={
     "element":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h4"/><path d="M13 13l7 3-3 1-1 3-3-7z"/></svg>',
     "fullscreen":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
     "freeform":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4c4.5 0 7 2.8 7 6.5 0 2.5-1.4 3.5-3.2 3.5-1.2 0-2 .6-2 1.8 0 2.3-1.8 4.2-5 4.2C6 20 3.5 17 3.5 12.5 3.5 7.2 7.5 4 13 4z"/></svg>',
+    "color":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>',
     "multi":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>',
     "close":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 }
+
+def _flood_mask_bytes(mask_bytes,w,h,seeds):
+    """Fast scanline flood fill returning bytes(w*h) connected to any seed."""
+    out=bytearray(w*h)
+    stack=[]
+    for sx,sy in seeds:
+        if 0<=sx<w and 0<=sy<h:
+            idx=sy*w+sx
+            if mask_bytes[idx] and not out[idx]:
+                stack.append((sx,sy))
+    while stack:
+        x,y=stack.pop()
+        row=y*w
+        if not mask_bytes[row+x] or out[row+x]:
+            continue
+        lx=x
+        while lx>0 and mask_bytes[row+lx-1] and not out[row+lx-1]:
+            lx-=1
+        rx=x
+        while rx+1<w and mask_bytes[row+rx+1] and not out[row+rx+1]:
+            rx+=1
+        out[row+lx:row+rx+1]=b"\xff"*(rx-lx+1)
+        if y>0:
+            prow=(y-1)*w
+            in_span=False
+            for nx in range(lx,rx+1):
+                ok=mask_bytes[prow+nx] and not out[prow+nx]
+                if ok and not in_span:
+                    stack.append((nx,y-1)); in_span=True
+                elif not ok:
+                    in_span=False
+        if y+1<h:
+            nrow=(y+1)*w
+            in_span=False
+            for nx in range(lx,rx+1):
+                ok=mask_bytes[nrow+nx] and not out[nrow+nx]
+                if ok and not in_span:
+                    stack.append((nx,y+1)); in_span=True
+                elif not ok:
+                    in_span=False
+    return bytes(out)
 
 def _box_iou(a,b):
     ix1=max(a[0],b[0]); iy1=max(a[1],b[1])
@@ -675,6 +717,19 @@ class RegionSelector(QDialog):
         self.elem_depth=0
         self.hover_element=None
         self._last_elem_pos=None
+        self.color_ranges=[]
+        self.color_active_idx=-1
+        self.color_default_tol=28
+        self.color_flood=False
+        self.color_cutout=True
+        self.color_invert=False
+        self.color_sync_all=False
+        self._color_full_rgb=None
+        self._color_preview_rgb=None
+        self._color_overlay_pix=None
+        self._color_bbox=None
+        self._color_hover_pos=None
+        self._color_tol_labels=[]
         self.multi_mode=False
         self.captured_images=[]
         self.captured_boxes=[]
@@ -700,6 +755,7 @@ class RegionSelector(QDialog):
         self.setGeometry(self.virtual_rect)
 
         self._build_toolbar()
+        self._build_color_hud()
 
     def _build_toolbar(self):
         self.toolbar=QFrame(self)
@@ -755,6 +811,7 @@ class RegionSelector(QDialog):
             ("element","Element snip (5 / E) — click div/img/card, scroll or ↑/↓ to expand"),
             ("fullscreen","Full screen snip (3 / F)"),
             ("freeform","Freeform snip (4 / L)"),
+            ("color","Color range snip (6 / C) — click to add colors, scroll to adjust range"),
         ):
             btn=QToolButton(self.toolbar)
             btn.setToolTip(tip)
@@ -875,12 +932,508 @@ class RegionSelector(QDialog):
             self.result_image=img
             self.accept()
 
+    def _build_color_hud(self):
+        self.color_hud=QFrame(self)
+        self.color_hud.setObjectName("colorHud")
+        self.color_hud.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation,True)
+        self.color_hud.setCursor(Qt.CursorShape.ArrowCursor)
+        self.color_hud.setMaximumWidth(min(780,max(420,self.primary_local.width()-40)))
+        self.color_hud.setStyleSheet(f"""
+            QFrame#colorHud {{
+                background: rgba(14, 16, 22, 240);
+                border: 1px solid {CP_DIM};
+                border-radius: 10px;
+            }}
+            QLabel {{
+                background: transparent;
+                border: none;
+                color: {CP_TEXT};
+                font-family: '{UI_FONT}';
+                font-size: 8.5pt;
+            }}
+            QToolButton {{
+                background: #1a1e29;
+                border: 1px solid {CP_DIM};
+                border-radius: 6px;
+                color: {CP_TEXT};
+                font-family: '{UI_FONT}';
+                font-size: 8pt;
+                font-weight: bold;
+                padding: 3px 8px;
+            }}
+            QToolButton:hover {{
+                background: #252b3b;
+                border-color: {CP_CYAN};
+                color: {CP_CYAN};
+            }}
+            QToolButton:checked {{
+                background: rgba(0, 240, 255, 36);
+                border: 1px solid {CP_CYAN};
+                color: {CP_CYAN};
+            }}
+            QToolButton#colorCaptureBtn {{
+                background: rgba(0, 240, 255, 42);
+                border: 1px solid {CP_CYAN};
+                color: {CP_CYAN};
+                padding: 3px 11px;
+            }}
+            QToolButton#colorCaptureBtn:hover {{
+                background: {CP_CYAN};
+                color: #050505;
+            }}
+            QToolButton#colorCaptureBtn:disabled {{
+                background: #151820;
+                border-color: #262b38;
+                color: #5b6273;
+            }}
+            QToolButton#colorClearBtn:hover {{
+                background: rgba(255, 0, 60, 36);
+                border-color: {CP_RED};
+                color: {CP_RED};
+            }}
+            QSlider::groove:horizontal {{
+                background: #262b38;
+                height: 5px;
+                border-radius: 2px;
+            }}
+            QSlider::sub-page:horizontal {{
+                background: {CP_CYAN};
+                border-radius: 2px;
+            }}
+            QSlider::handle:horizontal {{
+                background: {CP_YELLOW};
+                border: 1px solid #050505;
+                width: 13px;
+                height: 13px;
+                margin: -4px 0;
+                border-radius: 6px;
+            }}
+        """)
+        shadow=QGraphicsDropShadowEffect(self.color_hud)
+        shadow.setBlurRadius(20); shadow.setOffset(0,6); shadow.setColor(QColor(0,0,0,180))
+        self.color_hud.setGraphicsEffect(shadow)
+
+        root=QVBoxLayout(self.color_hud); root.setContentsMargins(10,7,10,7); root.setSpacing(6)
+
+        row1=QHBoxLayout(); row1.setSpacing(5)
+        lbl=QLabel("RANGE")
+        lbl.setStyleSheet(f"color:{CP_YELLOW};font-weight:bold;font-size:8pt;letter-spacing:0.8px;")
+        row1.addWidget(lbl)
+
+        self.color_minus_btn=QToolButton(self.color_hud)
+        self.color_minus_btn.setText("-"); self.color_minus_btn.setFixedSize(24,24)
+        self.color_minus_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_minus_btn.setToolTip("Decrease color range (- / ↓ / Scroll Down)")
+        self.color_minus_btn.clicked.connect(lambda:self._adjust_color_tol(-5))
+        row1.addWidget(self.color_minus_btn)
+
+        self.color_slider=QSlider(Qt.Orientation.Horizontal,self.color_hud)
+        self.color_slider.setRange(0,255); self.color_slider.setValue(self.color_default_tol)
+        self.color_slider.setFixedWidth(120)
+        self.color_slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_slider.setToolTip("Adjust color range tolerance on the fly (0-255)")
+        self.color_slider.valueChanged.connect(self._on_color_slider)
+        row1.addWidget(self.color_slider)
+
+        self.color_plus_btn=QToolButton(self.color_hud)
+        self.color_plus_btn.setText("+"); self.color_plus_btn.setFixedSize(24,24)
+        self.color_plus_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_plus_btn.setToolTip("Increase color range (+ / ↑ / Scroll Up)")
+        self.color_plus_btn.clicked.connect(lambda:self._adjust_color_tol(5))
+        row1.addWidget(self.color_plus_btn)
+
+        self.color_tol_lbl=QLabel(f"±{self.color_default_tol}")
+        self.color_tol_lbl.setFixedWidth(40)
+        self.color_tol_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.color_tol_lbl.setStyleSheet(f"color:{CP_CYAN};font-weight:bold;font-size:8.5pt;")
+        row1.addWidget(self.color_tol_lbl)
+
+        self.color_all_btn=QToolButton(self.color_hud)
+        self.color_all_btn.setText("ALL"); self.color_all_btn.setCheckable(True); self.color_all_btn.setFixedHeight(24)
+        self.color_all_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_all_btn.setToolTip("Sync slider/scroll across ALL added color ranges (or hold Shift+Scroll)")
+        self.color_all_btn.toggled.connect(self._toggle_color_sync_all)
+        row1.addWidget(self.color_all_btn)
+
+        sep1=QFrame(self.color_hud); sep1.setFixedSize(1,16); sep1.setStyleSheet(f"background:{CP_DIM};border:none;")
+        row1.addWidget(sep1)
+
+        self.color_flood_btn=QToolButton(self.color_hud)
+        self.color_flood_btn.setText("FLOOD"); self.color_flood_btn.setCheckable(True); self.color_flood_btn.setFixedHeight(24)
+        self.color_flood_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_flood_btn.setToolTip("Contiguous flood fill from clicked points only (G)")
+        self.color_flood_btn.toggled.connect(self._toggle_color_flood)
+        row1.addWidget(self.color_flood_btn)
+
+        self.color_cutout_btn=QToolButton(self.color_hud)
+        self.color_cutout_btn.setText("CUTOUT"); self.color_cutout_btn.setCheckable(True); self.color_cutout_btn.setChecked(True); self.color_cutout_btn.setFixedHeight(24)
+        self.color_cutout_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_cutout_btn.setToolTip("Transparent RGBA cutout vs solid bounding box crop (T)")
+        self.color_cutout_btn.toggled.connect(self._toggle_color_cutout)
+        row1.addWidget(self.color_cutout_btn)
+
+        self.color_invert_btn=QToolButton(self.color_hud)
+        self.color_invert_btn.setText("INVERT"); self.color_invert_btn.setCheckable(True); self.color_invert_btn.setFixedHeight(24)
+        self.color_invert_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_invert_btn.setToolTip("Invert selection mask (I)")
+        self.color_invert_btn.toggled.connect(self._toggle_color_invert)
+        row1.addWidget(self.color_invert_btn)
+
+        sep2=QFrame(self.color_hud); sep2.setFixedSize(1,16); sep2.setStyleSheet(f"background:{CP_DIM};border:none;")
+        row1.addWidget(sep2)
+
+        self.color_clear_btn=QToolButton(self.color_hud)
+        self.color_clear_btn.setObjectName("colorClearBtn")
+        self.color_clear_btn.setText("CLEAR"); self.color_clear_btn.setFixedHeight(24)
+        self.color_clear_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_clear_btn.setToolTip("Clear all sampled color ranges")
+        self.color_clear_btn.clicked.connect(self._clear_color_ranges)
+        row1.addWidget(self.color_clear_btn)
+
+        self.color_capture_btn=QToolButton(self.color_hud)
+        self.color_capture_btn.setObjectName("colorCaptureBtn")
+        self.color_capture_btn.setText("CAPTURE ✓"); self.color_capture_btn.setFixedHeight(24)
+        self.color_capture_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color_capture_btn.setEnabled(False)
+        self.color_capture_btn.setToolTip("Capture selected color range(s) (Enter / Space)")
+        self.color_capture_btn.clicked.connect(self._finish_color_range)
+        row1.addWidget(self.color_capture_btn)
+        root.addLayout(row1)
+
+        self.color_swatch_scroll=QScrollArea(self.color_hud)
+        self.color_swatch_scroll.setFixedHeight(28)
+        self.color_swatch_scroll.setWidgetResizable(True)
+        self.color_swatch_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.color_swatch_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.color_swatch_scroll.setStyleSheet(f"QScrollArea{{background:transparent;border:none;}} QScrollBar:horizontal{{background:transparent;height:4px;}} QScrollBar::handle:horizontal{{background:#2e3444;border-radius:2px;}} QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal{{width:0;}}")
+        self.color_swatch_host=QWidget(self.color_swatch_scroll)
+        self.color_swatch_host.setStyleSheet("background:transparent;")
+        self.color_swatch_layout=QHBoxLayout(self.color_swatch_host)
+        self.color_swatch_layout.setContentsMargins(0,0,0,0); self.color_swatch_layout.setSpacing(6)
+        self.color_swatch_scroll.setWidget(self.color_swatch_host)
+        root.addWidget(self.color_swatch_scroll)
+
+        self.color_hud.setVisible(False)
+
+    def _position_color_hud(self):
+        if not hasattr(self,"color_hud"): return
+        self.color_hud.adjustSize()
+        x=self.primary_local.center().x()-self.color_hud.width()//2
+        y=self.toolbar.geometry().bottom()+8
+        self.color_hud.move(x,y)
+        self.color_hud.raise_()
+
     def _position_toolbar(self):
         self.toolbar.adjustSize()
         x=self.primary_local.center().x()-self.toolbar.width()//2
         y=self.primary_local.top()+18
         self.toolbar.move(x,y)
         self.toolbar.raise_()
+        self._position_color_hud()
+
+    def _ensure_color_buffers(self):
+        if self._color_full_rgb is None:
+            self._color_full_rgb=self.image.convert("RGB")
+        if self._color_preview_rgb is None:
+            iw,ih=self._color_full_rgb.size
+            scale=min(1.0,1280.0/max(1,iw,ih))
+            if scale<1.0:
+                pw=max(1,int(round(iw*scale))); ph=max(1,int(round(ih*scale)))
+                self._color_preview_rgb=self._color_full_rgb.resize((pw,ph),Image.Resampling.NEAREST)
+            else:
+                self._color_preview_rgb=self._color_full_rgb
+
+    def _compute_color_mask(self,rgb_img,ranges,flood=False,invert=False,scale_from=None):
+        if not ranges: return None
+        total=None
+        for item in ranges:
+            r,g,b=item["rgb"]
+            tol=max(0,min(255,int(item["tol"])))
+            diff=ImageChops.difference(rgb_img,Image.new("RGB",rgb_img.size,(r,g,b)))
+            dr,dg,db=diff.split()
+            mx=ImageChops.lighter(ImageChops.lighter(dr,dg),db)
+            lut=[255 if v<=tol else 0 for v in range(256)]
+            m=mx.point(lut)
+            total=m if total is None else ImageChops.lighter(total,m)
+        if total is None: return None
+        if flood:
+            w,h=rgb_img.size
+            buf=total.tobytes()
+            seeds=[]
+            for item in ranges:
+                ix,iy=item["seed"]
+                if scale_from is not None:
+                    iw,ih=scale_from
+                    sx=max(0,min(w-1,int(ix*w/max(1,iw))))
+                    sy=max(0,min(h-1,int(iy*h/max(1,ih))))
+                    if not buf[sy*w+sx]:
+                        found=False
+                        for dy in (-1,0,1):
+                            for dx in (-1,0,1):
+                                nx,ny=sx+dx,sy+dy
+                                if 0<=nx<w and 0<=ny<h and buf[ny*w+nx]:
+                                    sx,sy=nx,ny; found=True; break
+                            if found: break
+                else:
+                    sx=max(0,min(w-1,ix)); sy=max(0,min(h-1,iy))
+                seeds.append((sx,sy))
+            total=Image.frombytes("L",(w,h),_flood_mask_bytes(buf,w,h,seeds))
+        if invert:
+            total=ImageChops.invert(total)
+        return total
+
+    def _rebuild_color_overlay(self):
+        if self.mode!="color" or not self.color_ranges:
+            self._color_overlay_pix=None
+            self._color_bbox=None
+            self._update_color_capture_btn()
+            self.update()
+            return
+        self._ensure_color_buffers()
+        iw,ih=self._color_full_rgb.size
+        mask=self._compute_color_mask(self._color_preview_rgb,self.color_ranges,flood=self.color_flood,invert=self.color_invert,scale_from=(iw,ih))
+        pw,ph=mask.size
+        bbox=mask.getbbox()
+        if not bbox:
+            self._color_bbox=None
+            rgba=Image.new("RGBA",(pw,ph),(5,7,12,165))
+        else:
+            sx=iw/pw; sy=ih/ph
+            self._color_bbox=(int(round(bbox[0]*sx)),int(round(bbox[1]*sy)),int(round(bbox[2]*sx)),int(round(bbox[3]*sy)))
+            edge=ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(3)),mask)
+            rgba=Image.new("RGBA",(pw,ph),(5,7,12,160))
+            rgba.paste(Image.new("RGBA",(pw,ph),(0,240,255,24)),(0,0),mask)
+            rgba.paste(Image.new("RGBA",(pw,ph),(0,240,255,235)),(0,0),edge)
+        self._color_overlay_pix=pil_to_pixmap(rgba)
+        self._update_color_capture_btn()
+        self.update()
+
+    def _update_color_capture_btn(self):
+        if not hasattr(self,"color_capture_btn"): return
+        has_sel=bool(self.color_ranges and self._color_bbox)
+        self.color_capture_btn.setEnabled(has_sel)
+        if has_sel:
+            x1,y1,x2,y2=self._color_bbox
+            self.color_capture_btn.setText(f"CAPTURE {x2-x1}×{y2-y1} ✓")
+        else:
+            self.color_capture_btn.setText("CAPTURE ✓")
+        self.color_clear_btn.setEnabled(bool(self.color_ranges))
+
+    def _refresh_color_hud(self):
+        if not hasattr(self,"color_hud"): return
+        if 0<=self.color_active_idx<len(self.color_ranges):
+            tol=self.color_ranges[self.color_active_idx]["tol"]
+        else:
+            tol=self.color_default_tol
+        self.color_slider.blockSignals(True)
+        self.color_slider.setValue(tol)
+        self.color_slider.blockSignals(False)
+        self.color_tol_lbl.setText(f"±{tol}")
+        self._refresh_color_swatches()
+        self._update_color_capture_btn()
+        self._position_color_hud()
+
+    def _refresh_color_swatches(self):
+        self._color_tol_labels=[]
+        while self.color_swatch_layout.count():
+            item=self.color_swatch_layout.takeAt(0)
+            if item.widget(): item.widget().deleteLater()
+        if not self.color_ranges:
+            hint=QLabel("Click anywhere on screen to sample a color range  •  Click more points to add multiple ranges")
+            hint.setStyleSheet(f"color:{UI_MUTED};font-size:8pt;")
+            self.color_swatch_layout.addWidget(hint)
+            self.color_swatch_layout.addStretch()
+            return
+        for i,item in enumerate(self.color_ranges):
+            r,g,b=item["rgb"]; tol=item["tol"]
+            active=(i==self.color_active_idx)
+            chip=QFrame(self.color_swatch_host)
+            border=CP_CYAN if active else CP_DIM
+            bg="rgba(0, 240, 255, 22)" if active else "#171b24"
+            chip.setStyleSheet(f"QFrame{{background:{bg};border:1px solid {border};border-radius:6px;}}")
+            cl=QHBoxLayout(chip); cl.setContentsMargins(5,2,4,2); cl.setSpacing(4)
+
+            sel_btn=QToolButton(chip)
+            sel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            sel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            sel_btn.setStyleSheet("QToolButton{background:transparent;border:none;padding:0;}")
+            sl=QHBoxLayout(sel_btn); sl.setContentsMargins(0,0,0,0); sl.setSpacing(4)
+            dot=QLabel(sel_btn); dot.setFixedSize(12,12)
+            dot.setStyleSheet(f"background:rgb({r},{g},{b});border:1px solid rgba(255,255,255,0.45);border-radius:3px;")
+            tl=QLabel(f"±{tol}",sel_btn)
+            tl.setStyleSheet(f"color:{CP_CYAN if active else CP_TEXT};font-size:7.5pt;font-weight:bold;")
+            for w in (dot,tl): w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            sl.addWidget(dot); sl.addWidget(tl)
+            sel_btn.setToolTip(f"Range #{i+1}: #{r:02X}{g:02X}{b:02X} (±{tol}) — click to adjust")
+            sel_btn.clicked.connect(lambda checked=False,idx=i:self._select_color_range(idx))
+            cl.addWidget(sel_btn)
+            self._color_tol_labels.append(tl)
+
+            del_btn=QToolButton(chip)
+            del_btn.setText("×"); del_btn.setFixedSize(16,16)
+            del_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            del_btn.setToolTip(f"Remove color range #{i+1}")
+            del_btn.setStyleSheet(f"QToolButton{{background:transparent;border:none;color:{UI_MUTED};font-size:9pt;padding:0;}} QToolButton:hover{{color:{CP_RED};}}")
+            del_btn.clicked.connect(lambda checked=False,idx=i:self._remove_color_range(idx))
+            cl.addWidget(del_btn)
+
+            self.color_swatch_layout.addWidget(chip)
+        self.color_swatch_layout.addStretch()
+
+    def _select_color_range(self,idx):
+        if 0<=idx<len(self.color_ranges):
+            self.color_active_idx=idx
+            self._refresh_color_hud()
+
+    def _add_color_sample(self,pos):
+        self._ensure_color_buffers()
+        ix,iy=self._widget_to_image(pos)
+        ix=max(0,min(self._color_full_rgb.width-1,ix))
+        iy=max(0,min(self._color_full_rgb.height-1,iy))
+        rgb=self._color_full_rgb.getpixel((ix,iy))
+        tol=self.color_ranges[self.color_active_idx]["tol"] if 0<=self.color_active_idx<len(self.color_ranges) else self.color_default_tol
+        self.color_ranges.append({"rgb":rgb,"tol":tol,"seed":(ix,iy)})
+        self.color_active_idx=len(self.color_ranges)-1
+        self._refresh_color_hud()
+        self._rebuild_color_overlay()
+
+    def _remove_color_range(self,idx=None):
+        if not self.color_ranges: return
+        if idx is None:
+            idx=self.color_active_idx if 0<=self.color_active_idx<len(self.color_ranges) else len(self.color_ranges)-1
+        if 0<=idx<len(self.color_ranges):
+            self.color_ranges.pop(idx)
+            self.color_active_idx=min(idx,len(self.color_ranges)-1) if self.color_ranges else -1
+            self._refresh_color_hud()
+            self._rebuild_color_overlay()
+
+    def _clear_color_ranges(self):
+        if not self.color_ranges: return
+        self.color_ranges=[]
+        self.color_active_idx=-1
+        self._refresh_color_hud()
+        self._rebuild_color_overlay()
+
+    def _set_color_tol(self,val,sync_all=False):
+        val=max(0,min(255,int(val)))
+        self.color_default_tol=val
+        if self.color_ranges:
+            if sync_all or self.color_sync_all:
+                for idx,item in enumerate(self.color_ranges):
+                    item["tol"]=val
+                    if idx<len(self._color_tol_labels):
+                        self._color_tol_labels[idx].setText(f"±{val}")
+            else:
+                idx=self.color_active_idx if 0<=self.color_active_idx<len(self.color_ranges) else len(self.color_ranges)-1
+                self.color_active_idx=idx
+                self.color_ranges[idx]["tol"]=val
+                if idx<len(self._color_tol_labels):
+                    self._color_tol_labels[idx].setText(f"±{val}")
+        self.color_tol_lbl.setText(f"±{val}")
+        self.color_slider.blockSignals(True)
+        self.color_slider.setValue(val)
+        self.color_slider.blockSignals(False)
+        if self.color_ranges:
+            self._rebuild_color_overlay()
+        else:
+            self.update()
+
+    def _on_color_slider(self,val):
+        self._set_color_tol(val,sync_all=self.color_sync_all)
+
+    def _adjust_color_tol(self,delta,sync_all=False):
+        if self.color_ranges and 0<=self.color_active_idx<len(self.color_ranges):
+            cur=self.color_ranges[self.color_active_idx]["tol"]
+        else:
+            cur=self.color_default_tol
+        self._set_color_tol(cur+delta,sync_all=sync_all or self.color_sync_all)
+
+    def _toggle_color_sync_all(self,checked):
+        self.color_sync_all=bool(checked)
+
+    def _toggle_color_flood(self,checked):
+        self.color_flood=bool(checked)
+        self._rebuild_color_overlay()
+
+    def _toggle_color_cutout(self,checked):
+        self.color_cutout=bool(checked)
+
+    def _toggle_color_invert(self,checked):
+        self.color_invert=bool(checked)
+        self._rebuild_color_overlay()
+
+    def _finish_color_range(self):
+        if not self.color_ranges:
+            self._show_toast("Click at least one color on screen first",1600)
+            return
+        self._ensure_color_buffers()
+        mask=self._compute_color_mask(self._color_full_rgb,self.color_ranges,flood=self.color_flood,invert=self.color_invert,scale_from=None)
+        bbox=mask.getbbox() if mask else None
+        if not bbox:
+            self._show_toast("No pixels match the current color range",1800)
+            return
+        if self.color_cutout:
+            crop=self.image.crop(bbox).convert("RGBA")
+            crop.putalpha(mask.crop(bbox))
+        else:
+            crop=self.image.crop(bbox)
+        self.color_ranges=[]
+        self.color_active_idx=-1
+        self._color_overlay_pix=None
+        self._color_bbox=None
+        self._refresh_color_hud()
+        self._record_capture(bbox,crop)
+
+    def _draw_color_loupe(self,p,pos):
+        if self._color_full_rgb is None: return
+        iw,ih=self._color_full_rgb.size
+        ix,iy=self._widget_to_image(pos)
+        ix=max(0,min(iw-1,ix)); iy=max(0,min(ih-1,iy))
+        r,g,b=self._color_full_rgb.getpixel((ix,iy))
+
+        patch=Image.new("RGB",(9,9),(17,17,17))
+        sx1=max(0,ix-4); sy1=max(0,iy-4)
+        sx2=min(iw,ix+5); sy2=min(ih,iy+5)
+        if sx2>sx1 and sy2>sy1:
+            patch.paste(self._color_full_rgb.crop((sx1,sy1,sx2,sy2)),(4-(ix-sx1),4-(iy-sy1)))
+        lpix=pil_to_pixmap(patch).scaled(54,54,Qt.AspectRatioMode.IgnoreAspectRatio,Qt.TransformationMode.FastTransformation)
+
+        cur_tol=self.color_ranges[self.color_active_idx]["tol"] if 0<=self.color_active_idx<len(self.color_ranges) else self.color_default_tol
+        line1=f"#{r:02X}{g:02X}{b:02X}  ±{cur_tol}"
+        line2=f"Click: +Add (#{len(self.color_ranges)+1}) • Scroll: Range"
+        fm=p.fontMetrics()
+        tw=max(fm.horizontalAdvance(line1)+22,fm.horizontalAdvance(line2))
+        box_w=64+tw+16; box_h=68
+
+        bx=pos.x()+20; by=pos.y()+20
+        if bx+box_w>self.width()-8: bx=pos.x()-box_w-16
+        if by+box_h>self.height()-8: by=pos.y()-box_h-16
+        bx=max(8,bx); by=max(8,by)
+
+        panel=QRect(bx,by,box_w,box_h)
+        p.setPen(QPen(QColor(CP_CYAN),1))
+        p.setBrush(QColor(14,16,22,235))
+        p.drawRoundedRect(panel,8,8)
+
+        lrect=QRect(bx+7,by+7,54,54)
+        p.drawPixmap(lrect,lpix)
+        p.setPen(QPen(QColor(CP_DIM),1)); p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(lrect)
+        # Highlight the exact sampled center pixel (4, 4) inside the 9x9 loupe
+        p.setPen(QPen(QColor(CP_YELLOW),1.5))
+        p.drawRect(QRect(lrect.left()+24,lrect.top()+24,6,6))
+
+        tx=lrect.right()+10
+        sw=QRect(tx,by+11,14,14)
+        p.setPen(QPen(QColor(255,255,255,140),1))
+        p.setBrush(QColor(r,g,b))
+        p.drawRoundedRect(sw,3,3)
+
+        p.setPen(QColor(CP_TEXT))
+        p.drawText(tx+20,by+22,line1)
+        p.setPen(QColor(CP_YELLOW))
+        p.drawText(tx,by+44,line2)
 
     def _refresh_pixmap(self):
         if self.width()<=0 or self.height()<=0 or self._base_pixmap.isNull(): return
@@ -976,8 +1529,10 @@ class RegionSelector(QDialog):
         self._last_elem_pos=None
         for m,btn in self.mode_buttons.items(): btn.setChecked(m==mode)
         self._refresh_mode_icons()
-        cursor=Qt.CursorShape.CrossCursor if mode in ("rect","freeform") else Qt.CursorShape.PointingHandCursor
+        cursor=Qt.CursorShape.CrossCursor if mode in ("rect","freeform","color") else Qt.CursorShape.PointingHandCursor
         self.setCursor(cursor)
+        if hasattr(self,"color_hud"):
+            self.color_hud.setVisible(mode=="color")
         pos=self.mapFromGlobal(self.cursor().pos())
         if mode=="window":
             self._ensure_windows()
@@ -987,6 +1542,12 @@ class RegionSelector(QDialog):
             self._show_toast("Element mode  •  hover div/img/card  •  scroll or ↑/↓ to expand parent",2200)
         elif mode=="fullscreen":
             self.hover_monitor=self._monitor_at(pos)
+        elif mode=="color":
+            self._ensure_color_buffers()
+            self._color_hover_pos=pos
+            self._refresh_color_hud()
+            self._rebuild_color_overlay()
+            self._show_toast("Color range mode  •  click to add colors  •  scroll to adjust range  •  Enter to capture",2400)
         self.setFocus()
         self.update()
 
@@ -1095,12 +1656,24 @@ class RegionSelector(QDialog):
             p.setPen(pen); p.drawPolyline(poly)
             dash=QPen(QColor(CP_YELLOW),1.5,Qt.PenStyle.DashLine)
             p.setPen(dash); p.drawLine(self.lasso_points[-1],self.lasso_points[0])
+        elif self.mode=="color":
+            if self._color_overlay_pix is not None:
+                p.drawPixmap(0,0,self.pixmap)
+                p.drawPixmap(self.rect(),self._color_overlay_pix)
+                if self._color_bbox:
+                    r=self._image_box_to_widget_rect(self._color_bbox)
+                    p.setPen(QPen(QColor(CP_YELLOW),1,Qt.PenStyle.DashLine))
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.drawRect(r)
+            if self._color_hover_pos is not None and not self.toolbar.geometry().contains(self._color_hover_pos) and not (self.color_hud.isVisible() and self.color_hud.geometry().contains(self._color_hover_pos)):
+                self._draw_color_loupe(p,self._color_hover_pos)
 
         if self.toast_text:
             fm=p.fontMetrics()
             tw=fm.horizontalAdvance(self.toast_text)+24; th=fm.height()+12
             tx=self.primary_local.center().x()-tw//2
-            ty=self.toolbar.geometry().bottom()+10
+            anchor_bottom=self.color_hud.geometry().bottom() if (hasattr(self,"color_hud") and self.color_hud.isVisible()) else self.toolbar.geometry().bottom()
+            ty=anchor_bottom+10
             toast=QRect(tx,ty,tw,th)
             p.setPen(QPen(QColor(CP_YELLOW),1))
             p.setBrush(QColor(17,17,17,235))
@@ -1115,9 +1688,12 @@ class RegionSelector(QDialog):
                 self.start=self.end=None; self.update(); return
             if self.mode=="freeform" and self.lasso_points:
                 self.lasso_points=[]; self.update(); return
+            if self.mode=="color" and self.color_ranges:
+                self._remove_color_range(); return
             self.reject(); return
         if e.button()!=Qt.MouseButton.LeftButton: return
         if self.toolbar.geometry().contains(pos): return
+        if self.mode=="color" and self.color_hud.isVisible() and self.color_hud.geometry().contains(pos): return
         if self.mode=="rect":
             self.start=self.end=pos; self.update()
         elif self.mode=="window":
@@ -1134,6 +1710,8 @@ class RegionSelector(QDialog):
             if mon: self._finish_box(self._widget_rect_to_image_box(mon[1]))
         elif self.mode=="freeform":
             self.lasso_points=[pos]; self.update()
+        elif self.mode=="color":
+            self._add_color_sample(pos)
 
     def mouseMoveEvent(self,e):
         pos=e.position().toPoint()
@@ -1155,6 +1733,9 @@ class RegionSelector(QDialog):
             mon=self._monitor_at(pos)
             if mon!=self.hover_monitor:
                 self.hover_monitor=mon; self.update()
+        elif self.mode=="color":
+            self._color_hover_pos=pos
+            self.update()
 
     def mouseReleaseEvent(self,e):
         if e.button()!=Qt.MouseButton.LeftButton: return
@@ -1169,6 +1750,14 @@ class RegionSelector(QDialog):
             self._finish_freeform()
 
     def wheelEvent(self,e):
+        if self.mode=="color":
+            delta=e.angleDelta().y()
+            if delta!=0:
+                mods=e.modifiers()
+                step=1 if (mods&Qt.KeyboardModifier.ControlModifier) else 5
+                self._adjust_color_tol(step if delta>0 else -step,sync_all=bool(mods&Qt.KeyboardModifier.ShiftModifier))
+            e.accept()
+            return
         if self.mode=="element" and len(self.elem_candidates)>1:
             delta=e.angleDelta().y()
             if delta>0 and self.elem_depth<len(self.elem_candidates)-1:
@@ -1187,10 +1776,15 @@ class RegionSelector(QDialog):
         k=e.key(); mods=e.modifiers()
         if k==Qt.Key.Key_Escape: self.reject()
         elif k==Qt.Key.Key_M: self.toggle_multi()
-        elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_Z and self.multi_mode and self.captured_images:
-            self.captured_images.pop(); self.captured_boxes.pop()
-            self._refresh_mode_icons()
-            self._show_toast("Undid last shot",1200)
+        elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_Z:
+            if self.mode=="color" and self.color_ranges:
+                self._remove_color_range()
+            elif self.multi_mode and self.captured_images:
+                self.captured_images.pop(); self.captured_boxes.pop()
+                self._refresh_mode_icons()
+                self._show_toast("Undid last shot",1200)
+        elif self.mode=="color" and self.color_ranges and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter,Qt.Key.Key_Space):
+            self._finish_color_range()
         elif self.multi_mode and self.captured_images and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
             self.result_image=self.captured_images[0]
             self.accept()
@@ -1199,6 +1793,21 @@ class RegionSelector(QDialog):
         elif k in (Qt.Key.Key_5,Qt.Key.Key_E): self.set_mode("element")
         elif k in (Qt.Key.Key_3,Qt.Key.Key_F): self.set_mode("fullscreen")
         elif k in (Qt.Key.Key_4,Qt.Key.Key_L): self.set_mode("freeform")
+        elif k in (Qt.Key.Key_6,Qt.Key.Key_C): self.set_mode("color")
+        elif self.mode=="color":
+            step=1 if (mods&Qt.KeyboardModifier.ShiftModifier) else 5
+            if k in (Qt.Key.Key_Plus,Qt.Key.Key_Equal,Qt.Key.Key_Up):
+                self._adjust_color_tol(step)
+            elif k in (Qt.Key.Key_Minus,Qt.Key.Key_Underscore,Qt.Key.Key_Down):
+                self._adjust_color_tol(-step)
+            elif k==Qt.Key.Key_G:
+                self.color_flood_btn.toggle()
+            elif k==Qt.Key.Key_T:
+                self.color_cutout_btn.toggle()
+            elif k==Qt.Key.Key_I:
+                self.color_invert_btn.toggle()
+            elif k in (Qt.Key.Key_Backspace,Qt.Key.Key_Delete) and self.color_ranges:
+                self._remove_color_range()
         elif self.mode=="element" and k==Qt.Key.Key_Up and len(self.elem_candidates)>1:
             if self.elem_depth<len(self.elem_candidates)-1:
                 self.elem_depth+=1; self.hover_element=self.elem_candidates[self.elem_depth]; self.update()
