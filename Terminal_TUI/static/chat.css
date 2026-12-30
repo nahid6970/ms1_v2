@@ -10240,6 +10240,169 @@ button.tchat-thread-running-icon.error:hover {
     white-space: pre-wrap;
 }
 
+.tui-tooltip.wide.git-html {
+    white-space: normal;
+    padding: 8px 10px;
+}
+
+.tui-gtip {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 210px;
+}
+
+.tui-gtip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.tui-gtip-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #cbd5e1;
+}
+
+.tui-gtip-count {
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.63rem;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+    color: #f1f5f9;
+}
+
+.tui-gtip-totals {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.66rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.tui-gtip-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tui-gtip-row {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.69rem;
+    line-height: 1.35;
+}
+
+.tui-gtip-badge {
+    min-width: 20px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.6rem;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.25;
+}
+
+.tui-gtip-badge.mod {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(251, 191, 36, 0.34);
+}
+
+.tui-gtip-badge.staged {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.36);
+}
+
+.tui-gtip-badge.both {
+    color: #fdba74;
+    background: rgba(249, 115, 22, 0.18);
+    border: 1px solid rgba(251, 146, 60, 0.38);
+}
+
+.tui-gtip-badge.new {
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+}
+
+.tui-gtip-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tui-gtip-dir {
+    color: #94a3b8;
+}
+
+.tui-gtip-file {
+    color: #f8fafc;
+    font-weight: 500;
+}
+
+.tui-gtip-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.tui-gtip-add {
+    color: #4ade80;
+}
+
+.tui-gtip-del {
+    color: #f87171;
+}
+
+.tui-gtip-bin {
+    color: #c4b5fd;
+    font-size: 0.63rem;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(139, 92, 246, 0.16);
+}
+
+.tui-gtip-more {
+    padding-top: 2px;
+    font-size: 0.64rem;
+    color: #94a3b8;
+    font-style: italic;
+}
+
+.tui-gtip-clean {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #6ee7b7;
+    font-weight: 600;
+    font-size: 0.7rem;
+}
+
+.tui-gtip-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 7px rgba(52, 211, 153, 0.7);
+}
+
 .tui-tooltip.show {
     opacity: 1;
     transform: translateY(0) scale(1);
