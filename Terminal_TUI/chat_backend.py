@@ -44,6 +44,10 @@ BASE_DIR = Path(__file__).resolve().parent
 PROJECT_DATA_DIR = BASE_DIR / "Project_data"
 CHAT_UPLOADS_DIR = BASE_DIR / "chat_uploads"
 CHAT_CONFIG_FILE = BASE_DIR / "chat_config.json"
+TELEMETRY_FILE = BASE_DIR / "chat_telemetry.json"
+_TELEMETRY_LOCK = threading.RLock()
+_TELEMETRY_MAX_EVENTS = 5000
+_TELEMETRY_MAX_ARENA = 1000
 
 GEMINI_CLI_DIR = Path(os.environ.get("GEMINI_CLI_DIR", r"C:\Users\nahid\delta\ms1\Gemini_CLI"))
 GEMINI_TOOLS_JSON = GEMINI_CLI_DIR / "tools.json"
@@ -4571,6 +4575,7 @@ def _run_pi_rpc_turn(
                 retry_kind = "truncated" if truncated and auto_continue_truncated else ("overload" if overload and auto_continue_overload else "")
                 if retry_kind and retry_counts[retry_kind] < 3 and not cancel_event.is_set() and not rec.get("aborted"):
                     retry_counts[retry_kind] += 1
+                    assistant_msg["retries"] = int(assistant_msg.get("retries") or 0) + 1
                     delay = 0.5 if retry_kind == "truncated" else (10, 20, 30)[retry_counts[retry_kind] - 1]
                     yield status_event(f"Provider retry: {retry_kind} response, attempt {retry_counts[retry_kind]}/3 in {delay:g}s…")
                     if cancel_event.wait(delay):
@@ -6730,6 +6735,460 @@ def api_chat_agent_detail(agent_id: str):
 @chat_bp.route("/api/chat/usage", methods=["GET"])
 def api_chat_usage():
     return jsonify(_load_usage_summary())
+
+
+def _pt_now_date_str() -> str:
+    try:
+        from zoneinfo import ZoneInfo
+
+        return dt.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:
+        now_utc = dt.datetime.now(dt.timezone.utc)
+        year = now_utc.year
+        march_first = dt.date(year, 3, 1)
+        march_first_sunday = 1 + ((6 - march_first.weekday()) % 7)
+        dst_start = dt.datetime(year, 3, march_first_sunday + 7, 10, tzinfo=dt.timezone.utc)
+        november_first = dt.date(year, 11, 1)
+        november_first_sunday = 1 + ((6 - november_first.weekday()) % 7)
+        dst_end = dt.datetime(year, 11, november_first_sunday, 9, tzinfo=dt.timezone.utc)
+        pacific_offset = dt.timedelta(hours=-7 if dst_start <= now_utc < dst_end else -8)
+        return now_utc.astimezone(dt.timezone(pacific_offset)).date().isoformat()
+
+
+def _load_telemetry_store() -> Dict[str, Any]:
+    with _TELEMETRY_LOCK:
+        raw = _read_json(TELEMETRY_FILE, {})
+        if not isinstance(raw, dict):
+            raw = {}
+        events = raw.get("events")
+        arena_wins = raw.get("arena_wins")
+        return {
+            "version": 1,
+            "events": [e for e in events if isinstance(e, dict)] if isinstance(events, list) else [],
+            "arena_wins": [w for w in arena_wins if isinstance(w, dict)] if isinstance(arena_wins, list) else [],
+        }
+
+
+def _save_telemetry_store(store: Dict[str, Any]) -> None:
+    with _TELEMETRY_LOCK:
+        events = store.get("events") or []
+        arena_wins = store.get("arena_wins") or []
+        if len(events) > _TELEMETRY_MAX_EVENTS:
+            store["events"] = events[-_TELEMETRY_MAX_EVENTS:]
+        if len(arena_wins) > _TELEMETRY_MAX_ARENA:
+            store["arena_wins"] = arena_wins[-_TELEMETRY_MAX_ARENA:]
+        _atomic_write_json(TELEMETRY_FILE, store, compact=True)
+
+
+def _estimate_turn_io_tokens(
+    user_msg: Optional[Dict[str, Any]],
+    assistant_msg: Dict[str, Any],
+) -> Tuple[int, int]:
+    in_tok = _estimate_message_tokens(user_msg) if isinstance(user_msg, dict) else 0
+    out_tok = _estimate_tokens(str(assistant_msg.get("content") or ""))
+    for tc in (assistant_msg.get("tool_calls") or []):
+        if not isinstance(tc, dict):
+            continue
+        out_tok += _estimate_tokens(json.dumps(tc.get("args") or {}, ensure_ascii=False))
+        in_tok += _estimate_tokens(str(tc.get("result") or "")[:4000])
+    return in_tok, out_tok
+
+
+def _build_telemetry_event_dict(
+    *,
+    event_id: str,
+    project_name: str,
+    model: str,
+    provider: str,
+    source: str,
+    user_msg: Optional[Dict[str, Any]],
+    assistant_msg: Dict[str, Any],
+    elapsed_ms: int = 0,
+    retries: int = 0,
+    is_retry: bool = False,
+    error: bool = False,
+    stopped: bool = False,
+    ts_iso: str = "",
+) -> Dict[str, Any]:
+    ts_val = str(ts_iso or assistant_msg.get("finished_at") or assistant_msg.get("created_at") or _now_iso())
+    date_val = ts_val[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", ts_val) else _pt_now_date_str()
+    tcs = [tc for tc in (assistant_msg.get("tool_calls") or []) if isinstance(tc, dict)]
+    tool_errors = sum(1 for tc in tcs if str(tc.get("status") or "").lower() in ("error", "failed", "denied"))
+    in_tok, out_tok = _estimate_turn_io_tokens(user_msg, assistant_msg)
+    clean_model = str(model or assistant_msg.get("model") or "").strip()
+    clean_prov = str(provider or assistant_msg.get("provider") or _provider_for_model(clean_model)).strip().lower()
+    return {
+        "id": str(event_id or f"ev_{uuid.uuid4().hex[:12]}"),
+        "ts": ts_val,
+        "date": date_val,
+        "project": str(project_name or ""),
+        "provider": clean_prov or "gemini",
+        "model": clean_model or clean_prov or "unknown",
+        "source": str(source or "chat"),
+        "elapsed_ms": max(0, int(elapsed_ms or assistant_msg.get("elapsed_ms") or 0)),
+        "tool_calls": len(tcs),
+        "tool_errors": tool_errors,
+        "input_tokens": int(in_tok),
+        "output_tokens": int(out_tok),
+        "error": bool(error or assistant_msg.get("error")),
+        "stopped": bool(stopped or assistant_msg.get("stopped") or assistant_msg.get("interrupted")),
+        "retries": max(0, int(retries or assistant_msg.get("retries") or 0)),
+        "is_retry": bool(is_retry),
+    }
+
+
+def _record_telemetry_event(**kwargs: Any) -> None:
+    try:
+        ev = _build_telemetry_event_dict(**kwargs)
+        with _TELEMETRY_LOCK:
+            store = _load_telemetry_store()
+            ev_id = ev["id"]
+            if ev_id and any(str(existing.get("id") or "") == ev_id for existing in store["events"][-400:]):
+                return
+            store["events"].append(ev)
+            _save_telemetry_store(store)
+    except Exception:
+        pass
+
+
+def _record_arena_winner(
+    *,
+    round_key: str,
+    project_name: str,
+    model_a: str,
+    model_b: str,
+    winner_slot: str,
+) -> Dict[str, Any]:
+    rk = str(round_key or "").strip()[:120]
+    with _TELEMETRY_LOCK:
+        store = _load_telemetry_store()
+        wins = store["arena_wins"]
+        if rk:
+            wins = [w for w in wins if str(w.get("id") or "") != rk]
+        if winner_slot in ("a", "b") and (model_a or model_b):
+            winner_model = model_a if winner_slot == "a" else model_b
+            loser_model = model_b if winner_slot == "a" else model_a
+            now_iso = _now_iso()
+            wins.append({
+                "id": rk or f"aw_{uuid.uuid4().hex[:10]}",
+                "ts": now_iso,
+                "date": _pt_now_date_str(),
+                "project": str(project_name or ""),
+                "winner_model": str(winner_model or "").strip(),
+                "winner_provider": _provider_for_model(winner_model),
+                "loser_model": str(loser_model or "").strip(),
+                "loser_provider": _provider_for_model(loser_model),
+            })
+        store["arena_wins"] = wins
+        _save_telemetry_store(store)
+    return {"ok": True, "recorded": winner_slot in ("a", "b"), "total_arena_wins": len(store["arena_wins"])}
+
+
+def _backfill_telemetry_from_chats() -> Dict[str, int]:
+    """Import historical turn metrics from saved active & settled chat JSON files."""
+    with _TELEMETRY_LOCK:
+        store = _load_telemetry_store()
+        seen_ids = {str(e.get("id") or "") for e in store["events"] if e.get("id")}
+        added = 0
+        skipped = 0
+        seen_dirs = set()
+        new_events: List[Dict[str, Any]] = []
+
+        for proj in _projects_list():
+            pname = proj["name"]
+            cdir = _project_chat_dir(pname)
+            try:
+                dir_key = str(cdir.resolve())
+            except OSError:
+                dir_key = str(cdir)
+            if dir_key in seen_dirs:
+                continue
+            seen_dirs.add(dir_key)
+            for scan_dir in (cdir, cdir / "settled"):
+                if not scan_dir.is_dir():
+                    continue
+                for fp in scan_dir.glob("*.json"):
+                    if fp.name.startswith("_"):
+                        continue
+                    chat = _read_json(fp)
+                    if not isinstance(chat, dict) or not chat.get("id"):
+                        continue
+                    cid = str(chat["id"])
+                    msgs = chat.get("messages") or []
+                    last_user: Optional[Dict[str, Any]] = None
+                    for m in msgs:
+                        if not isinstance(m, dict):
+                            continue
+                        if m.get("role") == "user":
+                            last_user = m
+                            continue
+                        if m.get("role") != "assistant" or m.get("in_progress"):
+                            continue
+                        mid = str(m.get("id") or "")
+                        if not mid:
+                            continue
+                        ev_id = f"msg:{pname}:{cid}:{mid}"
+                        if ev_id in seen_ids:
+                            skipped += 1
+                            continue
+                        model_val = str(m.get("model") or chat.get("model") or "").strip()
+                        if not model_val:
+                            continue
+                        ev = _build_telemetry_event_dict(
+                            event_id=ev_id,
+                            project_name=pname,
+                            model=model_val,
+                            provider=str(m.get("provider") or _provider_for_model(model_val)),
+                            source="orchestrate" if m.get("orchestrated") else "chat",
+                            user_msg=last_user,
+                            assistant_msg=m,
+                            elapsed_ms=int(m.get("elapsed_ms") or 0),
+                            retries=int(m.get("retries") or 0),
+                            is_retry=False,
+                            error=bool(m.get("error")),
+                            stopped=bool(m.get("stopped") or m.get("interrupted")),
+                            ts_iso=str(m.get("finished_at") or m.get("created_at") or chat.get("updated_at") or _now_iso()),
+                        )
+                        seen_ids.add(ev_id)
+                        new_events.append(ev)
+                        added += 1
+
+        if new_events:
+            combined = store["events"] + new_events
+            combined.sort(key=lambda e: str(e.get("ts") or ""))
+            store["events"] = combined[-_TELEMETRY_MAX_EVENTS:]
+            _save_telemetry_store(store)
+        return {"added": added, "skipped": skipped, "total": len(store["events"])}
+
+
+def _percentile(sorted_vals: List[int], pct: float) -> int:
+    if not sorted_vals:
+        return 0
+    if len(sorted_vals) == 1:
+        return int(sorted_vals[0])
+    pos = (len(sorted_vals) - 1) * max(0.0, min(1.0, pct))
+    low = int(pos)
+    high = min(len(sorted_vals) - 1, low + 1)
+    frac = pos - low
+    return int(round(sorted_vals[low] * (1.0 - frac) + sorted_vals[high] * frac))
+
+
+def _compute_telemetry_summary(project_filter: str = "", range_key: str = "all") -> Dict[str, Any]:
+    store = _load_telemetry_store()
+    all_events = store["events"]
+    all_wins = store["arena_wins"]
+
+    proj_norm = str(project_filter or "").strip().casefold()
+    range_norm = str(range_key or "all").strip().lower()
+    if range_norm not in ("today", "7d", "30d", "all"):
+        range_norm = "all"
+
+    today_pt = _pt_now_date_str()
+    cutoff_ts = 0.0
+    if range_norm == "7d":
+        cutoff_ts = time.time() - 7 * 86400
+    elif range_norm == "30d":
+        cutoff_ts = time.time() - 30 * 86400
+
+    def _in_range(entry: Dict[str, Any]) -> bool:
+        if range_norm == "all":
+            return True
+        if range_norm == "today":
+            return str(entry.get("date") or str(entry.get("ts") or "")[:10]) == today_pt
+        entry_ts = _parse_iso_ts(str(entry.get("ts") or ""))
+        return entry_ts >= cutoff_ts if entry_ts > 0 else False
+
+    def _in_project(entry: Dict[str, Any]) -> bool:
+        if not proj_norm:
+            return True
+        return str(entry.get("project") or "").strip().casefold() == proj_norm
+
+    filtered_events = [e for e in all_events if _in_range(e) and _in_project(e)]
+    filtered_wins = [w for w in all_wins if _in_range(w) and _in_project(w)]
+
+    def _new_bucket() -> Dict[str, Any]:
+        return {
+            "runs": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "retries": 0,
+            "retry_runs": 0,
+            "tool_calls": 0,
+            "tool_errors": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_ms": 0,
+            "speed_ms": 0,
+            "speed_out_tokens": 0,
+            "durations": [],
+            "arena_wins": 0,
+            "arena_losses": 0,
+        }
+
+    def _add_ev(b: Dict[str, Any], ev: Dict[str, Any]) -> None:
+        b["runs"] += 1
+        err = bool(ev.get("error"))
+        stp = bool(ev.get("stopped"))
+        dur = max(0, int(ev.get("elapsed_ms") or 0))
+        in_tok = max(0, int(ev.get("input_tokens") or 0))
+        out_tok = max(0, int(ev.get("output_tokens") or 0))
+        retries = max(0, int(ev.get("retries") or 0))
+        is_retry = bool(ev.get("is_retry"))
+
+        if err:
+            b["errors"] += 1
+        elif stp:
+            b["stopped"] += 1
+        else:
+            b["completed"] += 1
+            if dur > 0:
+                b["durations"].append(dur)
+                b["speed_ms"] += dur
+                b["speed_out_tokens"] += out_tok
+
+        b["total_ms"] += dur
+        b["retries"] += retries
+        if retries > 0 or is_retry:
+            b["retry_runs"] += 1
+        b["tool_calls"] += max(0, int(ev.get("tool_calls") or 0))
+        b["tool_errors"] += max(0, int(ev.get("tool_errors") or 0))
+        b["input_tokens"] += in_tok
+        b["output_tokens"] += out_tok
+
+    def _finalize_bucket(b: Dict[str, Any]) -> Dict[str, Any]:
+        durs = sorted(b.pop("durations"))
+        denom = b["completed"] + b["errors"]
+        err_rate = round((b["errors"] / denom) * 100.0, 1) if denom > 0 else 0.0
+        retry_rate = round((b["retry_runs"] / b["runs"]) * 100.0, 1) if b["runs"] > 0 else 0.0
+        avg_ms = int(round(sum(durs) / len(durs))) if durs else 0
+        med_ms = _percentile(durs, 0.5)
+        p95_ms = _percentile(durs, 0.95)
+        tok_per_sec = round(b["speed_out_tokens"] / (b["speed_ms"] / 1000.0), 1) if b["speed_ms"] >= 200 else 0.0
+        arena_total = b["arena_wins"] + b["arena_losses"]
+        win_rate = round((b["arena_wins"] / arena_total) * 100.0, 1) if arena_total > 0 else 0.0
+        return {
+            "runs": b["runs"],
+            "completed": b["completed"],
+            "errors": b["errors"],
+            "stopped": b["stopped"],
+            "retries": b["retries"],
+            "retry_runs": b["retry_runs"],
+            "error_rate": err_rate,
+            "retry_rate": retry_rate,
+            "tool_calls": b["tool_calls"],
+            "tool_errors": b["tool_errors"],
+            "input_tokens": b["input_tokens"],
+            "output_tokens": b["output_tokens"],
+            "total_tokens": b["input_tokens"] + b["output_tokens"],
+            "total_ms": b["total_ms"],
+            "avg_ms": avg_ms,
+            "median_ms": med_ms,
+            "p95_ms": p95_ms,
+            "tok_per_sec": tok_per_sec,
+            "arena_wins": b["arena_wins"],
+            "arena_losses": b["arena_losses"],
+            "win_rate": win_rate,
+        }
+
+    total_b = _new_bucket()
+    prov_buckets: Dict[str, Dict[str, Any]] = {}
+    model_buckets: Dict[str, Dict[str, Any]] = {}
+    ws_buckets: Dict[str, Dict[str, Any]] = {}
+
+    for ev in filtered_events:
+        prov = str(ev.get("provider") or "gemini").lower()
+        model = str(ev.get("model") or prov)
+        ws = str(ev.get("project") or "Unknown")
+        _add_ev(total_b, ev)
+        _add_ev(prov_buckets.setdefault(prov, _new_bucket()), ev)
+        mb = model_buckets.setdefault(model, {**_new_bucket(), "provider": prov})
+        _add_ev(mb, ev)
+        _add_ev(ws_buckets.setdefault(ws, _new_bucket()), ev)
+
+    for w in filtered_wins:
+        wp = str(w.get("winner_provider") or "").lower()
+        wm = str(w.get("winner_model") or "")
+        lp = str(w.get("loser_provider") or "").lower()
+        lm = str(w.get("loser_model") or "")
+        ws = str(w.get("project") or "Unknown")
+        total_b["arena_wins"] += 1
+        if wp:
+            prov_buckets.setdefault(wp, _new_bucket())["arena_wins"] += 1
+        if lp:
+            prov_buckets.setdefault(lp, _new_bucket())["arena_losses"] += 1
+        if wm:
+            mb_w = model_buckets.setdefault(wm, {**_new_bucket(), "provider": wp or _provider_for_model(wm)})
+            mb_w["arena_wins"] += 1
+        if lm:
+            mb_l = model_buckets.setdefault(lm, {**_new_bucket(), "provider": lp or _provider_for_model(lm)})
+            mb_l["arena_losses"] += 1
+        ws_buckets.setdefault(ws, _new_bucket())["arena_wins"] += 1
+
+    totals = _finalize_bucket(total_b)
+    totals["arena_matches"] = len(filtered_wins)
+
+    provider_order = ("gemini", "codex", "pi", "kiro", "ollama", "live")
+    providers_out = []
+    for pname, pb in prov_buckets.items():
+        providers_out.append({"provider": pname, **_finalize_bucket(pb)})
+    providers_out.sort(key=lambda x: (-x["runs"], provider_order.index(x["provider"]) if x["provider"] in provider_order else 99))
+
+    models_out = []
+    for mname, mb in model_buckets.items():
+        prov = mb.pop("provider", _provider_for_model(mname))
+        models_out.append({"model": mname, "provider": prov, **_finalize_bucket(mb)})
+    models_out.sort(key=lambda x: (-x["runs"], x["median_ms"] or 10**9))
+
+    # Mark fastest & most reliable models (prefer models with >=2 completed runs when available)
+    speed_pool = [m for m in models_out if m["completed"] >= 2 and m["median_ms"] > 0]
+    if not speed_pool:
+        speed_pool = [m for m in models_out if m["completed"] >= 1 and m["median_ms"] > 0]
+    fastest_model = min(speed_pool, key=lambda m: m["median_ms"])["model"] if speed_pool else ""
+
+    rel_pool = [m for m in models_out if (m["completed"] + m["errors"]) >= 2]
+    if not rel_pool:
+        rel_pool = [m for m in models_out if (m["completed"] + m["errors"]) >= 1]
+    reliable_model = min(rel_pool, key=lambda m: (m["error_rate"], m["retry_rate"], -m["completed"]))["model"] if rel_pool else ""
+
+    for m in models_out:
+        m["is_fastest"] = bool(fastest_model and m["model"] == fastest_model)
+        m["is_reliable"] = bool(reliable_model and m["model"] == reliable_model)
+
+    workspaces_out = [{"project": ws, **_finalize_bucket(wb)} for ws, wb in ws_buckets.items()]
+    workspaces_out.sort(key=lambda x: -x["runs"])
+
+    known_projects = sorted(
+        {p["name"] for p in _projects_list()} | {str(e.get("project") or "") for e in all_events if e.get("project")} | {str(w.get("project") or "") for w in all_wins if w.get("project")},
+        key=str.lower,
+    )
+
+    return {
+        "range": range_norm,
+        "project": str(project_filter or ""),
+        "projects": known_projects,
+        "total_stored_events": len(all_events),
+        "total_stored_arena_wins": len(all_wins),
+        "totals": totals,
+        "fastest_model": fastest_model,
+        "reliable_model": reliable_model,
+        "providers": providers_out,
+        "models": models_out,
+        "workspaces": workspaces_out,
+    }
+
+
+@chat_bp.route("/api/chat/telemetry", methods=["GET"])
+def api_chat_telemetry():
+    project_filter = str(request.args.get("project") or "").strip()
+    range_key = str(request.args.get("range") or "all").strip().lower()
+    return jsonify(_compute_telemetry_summary(project_filter=project_filter, range_key=range_key))
+
+
+@chat_bp.route("/api/chat/telemetry/backfill", methods=["POST"])
+def api_chat_telemetry_backfill():
+    res = _backfill_telemetry_from_chats()
+    return jsonify({"ok": True, **res})
 
 
 @chat_bp.route("/api/chat/accounts/quota", methods=["GET"])
@@ -9945,6 +10404,9 @@ def api_chat_stream():
                 segs.append({"type": "tool", "id": tc_id})
         chat["messages"].append(assistant_msg)
         last_checkpoint = [0.0]
+        stream_retries = [0]
+        is_retry_turn = bool(replace_from_id)
+        telemetry_recorded = [False]
 
         def checkpoint(force: bool = False) -> None:
             now = time.monotonic()
@@ -10410,6 +10872,7 @@ def api_chat_stream():
                                 raise
 
                             yield status_event(f"Scout failed ({str(scout_exc)[:80]}) — retrying with fallback {scout_fallback_model}…")
+                            stream_retries[0] += 1
                             fb_scout_label = f"{scout_label} (Fallback)"
                             st_scout_fb = _begin_orch_step("scout", fb_scout_label, scout_fallback_model, scout_effort)
                             yield _step_sse(st_scout_fb)
@@ -10856,6 +11319,7 @@ def api_chat_stream():
                             rev_recovered = False
                             if review_fallback_model and review_fallback_model != review_model:
                                 yield status_event(f"Review failed ({str(rev_exc)[:80]}) — retrying with fallback {review_fallback_model}…")
+                                stream_retries[0] += 1
                                 fb_rev_label = f"{rev_label} (Fallback)"
                                 st_rev_fb = _begin_orch_step("review", fb_rev_label, review_fallback_model, review_effort)
                                 yield _step_sse(st_rev_fb)
@@ -11007,6 +11471,7 @@ def api_chat_stream():
                         ):
                             raise
                         _mark_codex_account_exhausted(codex_account_id)
+                        stream_retries[0] += 1
                         next_acc = _pick_best_codex_account(exclude_ids=tried_codex_ids, refresh=True)
                         if not next_acc:
                             raise
@@ -11226,6 +11691,22 @@ def api_chat_stream():
             # polls never show a completed turn as still running.
             final_status = "stopped" if cancel_event.is_set() else "completed"
             _finish_active_run(run_state, chat_key, final_status, assistant_msg["elapsed_ms"])
+            if not telemetry_recorded[0]:
+                telemetry_recorded[0] = True
+                _record_telemetry_event(
+                    event_id=f"msg:{proj['name']}:{chat['id']}:{assistant_msg['id']}",
+                    project_name=proj["name"],
+                    model=str(assistant_msg.get("model") or model),
+                    provider=str(assistant_msg.get("provider") or provider),
+                    source="orchestrate" if use_orchestrate else "chat",
+                    user_msg=user_msg,
+                    assistant_msg=assistant_msg,
+                    elapsed_ms=int(assistant_msg.get("elapsed_ms") or 0),
+                    retries=stream_retries[0] + int(assistant_msg.get("retries") or 0),
+                    is_retry=is_retry_turn,
+                    error=bool(assistant_msg.get("error")),
+                    stopped=bool(cancel_event.is_set()),
+                )
 
             try:
                 usage_summary = _load_usage_summary()
@@ -11275,6 +11756,22 @@ def api_chat_stream():
                 _save_chat(chat, persist_index=True)
             _finish_active_run(run_state, chat_key, "error", assistant_msg["elapsed_ms"], err_text)
             yield _sse("error", {"message": err_text, "run_id": run_id})
+            if not telemetry_recorded[0]:
+                telemetry_recorded[0] = True
+                _record_telemetry_event(
+                    event_id=f"msg:{proj['name']}:{chat['id']}:{assistant_msg['id']}",
+                    project_name=proj["name"],
+                    model=str(assistant_msg.get("model") or model),
+                    provider=str(assistant_msg.get("provider") or provider),
+                    source="orchestrate" if use_orchestrate else "chat",
+                    user_msg=user_msg,
+                    assistant_msg=assistant_msg,
+                    elapsed_ms=int(assistant_msg.get("elapsed_ms") or 0),
+                    retries=stream_retries[0] + int(assistant_msg.get("retries") or 0),
+                    is_retry=is_retry_turn,
+                    error=True,
+                    stopped=False,
+                )
         finally:
             if assistant_msg in chat.get("messages", []) and assistant_msg.get("in_progress"):
                 assistant_msg.pop("in_progress", None)
@@ -11994,6 +12491,19 @@ def api_chat_compare_stream():
                 "stopped": cancel_ev.is_set(),
                 "diff": diff_summary,
             })
+            _record_telemetry_event(
+                event_id=f"arena:{compare_id}:{slot}:{assistant_msg['id']}",
+                project_name=proj["name"],
+                model=mdl,
+                provider=_provider_for_model(mdl),
+                source="arena",
+                user_msg=user_msg,
+                assistant_msg=assistant_msg,
+                elapsed_ms=int(assistant_msg.get("elapsed_ms") or 0),
+                retries=int(assistant_msg.get("retries") or 0),
+                error=False,
+                stopped=bool(cancel_ev.is_set()),
+            )
         except Exception as exc:
             assistant_msg["elapsed_ms"] = int((time.time() - started) * 1000)
             assistant_msg["finished_at"] = _now_iso()
@@ -12006,6 +12516,19 @@ def api_chat_compare_stream():
                 "message": str(exc),
                 "elapsed_ms": assistant_msg["elapsed_ms"],
             })
+            _record_telemetry_event(
+                event_id=f"arena:{compare_id}:{slot}:{assistant_msg['id']}",
+                project_name=proj["name"],
+                model=mdl,
+                provider=_provider_for_model(mdl),
+                source="arena",
+                user_msg=user_msg,
+                assistant_msg=assistant_msg,
+                elapsed_ms=int(assistant_msg.get("elapsed_ms") or 0),
+                retries=int(assistant_msg.get("retries") or 0),
+                error=True,
+                stopped=False,
+            )
 
     def _arena_coordinator() -> None:
         _emit_compare("compare_meta", {
@@ -12058,6 +12581,28 @@ def api_chat_compare_stop():
             for ev in cancels.values():
                 ev.set()
     return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/compare/winner", methods=["POST"])
+def api_chat_compare_winner():
+    data = request.get_json(silent=True) or {}
+    proj_name = str(data.get("project") or "").strip()
+    compare_id = str(data.get("compare_id") or "").strip()
+    round_key = str(data.get("round_key") or compare_id or "").strip()
+    model_a = str(data.get("model_a") or "").strip()
+    model_b = str(data.get("model_b") or "").strip()
+    winner_slot = str(data.get("winner_slot") or "").strip().lower()
+    if winner_slot not in ("a", "b", ""):
+        return jsonify({"error": "Invalid winner slot"}), 400
+    proj = _find_project(proj_name) if proj_name else None
+    canonical_proj = proj["name"] if proj else proj_name
+    return jsonify(_record_arena_winner(
+        round_key=round_key,
+        project_name=canonical_proj,
+        model_a=model_a,
+        model_b=model_b,
+        winner_slot=winner_slot,
+    ))
 
 
 @chat_bp.route("/api/chat/compare/<compare_id>/diff", methods=["GET"])

@@ -8575,6 +8575,22 @@
         '#22d3ee', '#fb923c', '#818cf8', '#4ade80', '#f87171',
     ];
     let usageMetricMode = null; // null = auto ('today' if >0, else 'total')
+    let usageActiveTab = (() => {
+        try {
+            const v = localStorage.getItem('tui-usage-modal-tab');
+            return (v === 'telemetry' || v === 'quota') ? v : 'quota';
+        } catch (_) { return 'quota'; }
+    })();
+    const telemetryState = {
+        data: null,
+        loading: false,
+        backfilling: false,
+        project: '', // '' = all workspaces
+        range: 'all', // 'today' | '7d' | '30d' | 'all'
+        provMetric: 'runs', // 'runs' | 'speed' | 'tokens' | 'tools' | 'errors'
+        sortCol: 'runs',
+        sortDir: 'desc',
+    };
 
     function renderUsageModalBody(u) {
         const body = $('tchat-usage-body');
@@ -8833,13 +8849,392 @@
         }
     }
 
-    async function openUsageModal() {
-        await loadUsage();
+    function formatTelemetryMs(ms) {
+        const n = Number(ms) || 0;
+        if (n <= 0) return '—';
+        if (n < 1000) return `${Math.round(n)}ms`;
+        const sec = n / 1000;
+        if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
+        const m = Math.floor(sec / 60);
+        const s = Math.round(sec % 60);
+        return `${m}m ${s}s`;
+    }
+
+    function formatCompactNum(n) {
+        const v = Number(n) || 0;
+        if (v < 1000) return String(Math.round(v));
+        if (v < 1000000) return `${(v / 1000).toFixed(v < 10000 ? 1 : 0)}k`;
+        return `${(v / 1000000).toFixed(2)}M`;
+    }
+
+    function ensureUsageModalTabs(modal) {
+        const dialog = modal?.querySelector(':scope > div');
+        const body = $('tchat-usage-body');
+        if (!dialog || !body) return null;
+        let tabs = $('tusage-main-tabs');
+        if (!tabs) {
+            tabs = document.createElement('div');
+            tabs.id = 'tusage-main-tabs';
+            tabs.className = 'tusage-main-tabs';
+            tabs.setAttribute('role', 'tablist');
+            tabs.innerHTML = `
+                <button type="button" class="tusage-main-tab" data-usage-tab="quota" role="tab">Gemini Quota</button>
+                <button type="button" class="tusage-main-tab" data-usage-tab="telemetry" role="tab">Telemetry &amp; Speed</button>`;
+            dialog.insertBefore(tabs, body);
+            tabs.querySelectorAll('[data-usage-tab]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const nextTab = btn.dataset.usageTab;
+                    if (nextTab === usageActiveTab) return;
+                    usageActiveTab = nextTab;
+                    try { localStorage.setItem('tui-usage-modal-tab', nextTab); } catch (_) {}
+                    paintActiveUsageModalTab();
+                });
+            });
+        }
+        return tabs;
+    }
+
+    async function loadTelemetry(force = false) {
+        if (telemetryState.loading && !force) return;
+        telemetryState.loading = true;
+        if (usageActiveTab === 'telemetry') renderTelemetryTabBody();
+        try {
+            const qs = new URLSearchParams({ range: telemetryState.range });
+            if (telemetryState.project) qs.set('project', telemetryState.project);
+            const res = await fetch('/api/chat/telemetry?' + qs.toString(), { cache: 'no-store' });
+            if (!res.ok) return;
+            telemetryState.data = await res.json();
+        } catch (_) {
+        } finally {
+            telemetryState.loading = false;
+            if (usageActiveTab === 'telemetry') renderTelemetryTabBody();
+        }
+    }
+
+    async function backfillTelemetryFromChats() {
+        if (telemetryState.backfilling) return;
+        telemetryState.backfilling = true;
+        renderTelemetryTabBody();
+        try {
+            const res = await fetch('/api/chat/telemetry/backfill', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Import failed');
+            showChatToast(`Imported ${Number(data.added) || 0} turn${Number(data.added) === 1 ? '' : 's'} from saved chats`);
+            await loadTelemetry(true);
+        } catch (err) {
+            showChatToast(err.message || 'Could not import past chats');
+        } finally {
+            telemetryState.backfilling = false;
+            if (usageActiveTab === 'telemetry') renderTelemetryTabBody();
+        }
+    }
+
+    function renderTelemetryTabBody() {
+        const body = $('tchat-usage-body');
+        if (!body) return;
+        const d = telemetryState.data;
+        const projects = Array.isArray(d?.projects) ? d.projects : (state.project ? [state.project] : []);
+        const totals = d?.totals || {};
+        const providers = Array.isArray(d?.providers) ? d.providers : [];
+        const modelsRaw = Array.isArray(d?.models) ? [...d.models] : [];
+        const pMetric = telemetryState.provMetric;
+
+        const sortCol = telemetryState.sortCol;
+        const sortDir = telemetryState.sortDir === 'asc' ? 1 : -1;
+        modelsRaw.sort((a, b) => {
+            if (sortCol === 'model') return a.model.localeCompare(b.model) * sortDir;
+            const av = Number(a[sortCol]) || 0;
+            const bv = Number(b[sortCol]) || 0;
+            if (av === bv) return (b.runs || 0) - (a.runs || 0);
+            if (sortCol === 'median_ms' || sortCol === 'avg_ms') {
+                if (!av && bv) return 1;
+                if (av && !bv) return -1;
+            }
+            return (av - bv) * sortDir;
+        });
+
+        const sortInd = (col) => (sortCol === col ? `<span class="ttel-sort-ind">${sortDir > 0 ? '▲' : '▼'}</span>` : '');
+
+        const provVal = (p) => {
+            if (pMetric === 'speed') return Number(p.median_ms) || 0;
+            if (pMetric === 'tokens') return Number(p.total_tokens) || 0;
+            if (pMetric === 'tools') return Number(p.tool_calls) || 0;
+            if (pMetric === 'errors') return Number(p.error_rate) || 0;
+            return Number(p.runs) || 0;
+        };
+        const provColors = {
+            gemini: '#a78bfa',
+            codex: '#22d3ee',
+            pi: '#f472b6',
+            kiro: '#c084fc',
+            ollama: '#34d399',
+            live: '#2dd4bf',
+        };
+        const provSorted = [...providers].sort((a, b) => {
+            const av = provVal(a);
+            const bv = provVal(b);
+            if (pMetric === 'speed') {
+                if (!av && bv) return 1;
+                if (av && !bv) return -1;
+                return av - bv;
+            }
+            return bv - av;
+        });
+        const provMax = provSorted.reduce((m, p) => Math.max(m, provVal(p)), 0);
+
+        const provBarsHtml = provSorted.length
+            ? `<div class="tusage-bars">${provSorted.map((p, i) => {
+                const v = provVal(p);
+                const col = provColors[p.provider] || USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const barPct = provMax > 0 ? Math.max(v > 0 ? 4 : 0, (v / provMax) * 100) : 0;
+                const valTxt = pMetric === 'speed' ? formatTelemetryMs(v)
+                    : (pMetric === 'tokens' ? formatCompactNum(v)
+                    : (pMetric === 'tools' ? `${v} calls`
+                    : (pMetric === 'errors' ? `${p.error_rate}%` : `${v} runs`)));
+                const secParts = [];
+                if (pMetric !== 'speed' && p.median_ms) secParts.push(`med ${formatTelemetryMs(p.median_ms)}`);
+                if (p.tok_per_sec) secParts.push(`${p.tok_per_sec} t/s`);
+                if (pMetric !== 'errors' && (p.errors || p.retries)) secParts.push(`${p.error_rate}% err`);
+                if (p.arena_wins) secParts.push(`${p.arena_wins}W`);
+                return `
+                    <div class="tusage-bar-row">
+                        <div class="tusage-bar-top">
+                            <span class="tusage-bar-name">
+                                <span class="ttel-prov-ico">${providerIconHtml(p.provider)}</span>
+                                <span class="name">${escHtml(providerBadgeText(p.provider))}</span>
+                            </span>
+                            <span class="tusage-bar-stats">
+                                <span class="tusage-bar-secondary">${escHtml(secParts.join(' · '))}</span>
+                                <span class="tusage-bar-count">${escHtml(valTxt)}</span>
+                            </span>
+                        </div>
+                        <div class="tusage-bar-track">
+                            <div class="tusage-bar-fill" style="width:${barPct.toFixed(1)}%;background:linear-gradient(90deg, ${col}bb, ${col});animation-delay:${i * 35}ms;"></div>
+                        </div>
+                    </div>`;
+            }).join('')}</div>`
+            : `<div class="tusage-empty">No provider runs recorded in this filter yet.</div>`;
+
+        const arenaLeader = [...modelsRaw].filter(m => m.arena_wins > 0).sort((a, b) => b.arena_wins - a.arena_wins || b.win_rate - a.win_rate)[0] || null;
+        const fastObj = d?.fastest_model ? modelsRaw.find(m => m.model === d.fastest_model) : null;
+        const relObj = d?.reliable_model ? modelsRaw.find(m => m.model === d.reliable_model) : null;
+
+        const hasData = (Number(totals.runs) || 0) > 0 || (Number(totals.arena_matches) || 0) > 0;
+        const tableHtml = modelsRaw.length ? `
+            <div class="ttel-table-wrap">
+                <table class="ttel-table">
+                    <thead>
+                        <tr>
+                            <th data-tel-sort="model">Model${sortInd('model')}</th>
+                            <th class="num" data-tel-sort="runs">Runs${sortInd('runs')}</th>
+                            <th class="num" data-tel-sort="median_ms" title="Median elapsed time (avg in subtext)">Med / Avg${sortInd('median_ms')}</th>
+                            <th class="num" data-tel-sort="tok_per_sec" title="Estimated output tokens per second">Tok/s${sortInd('tok_per_sec')}</th>
+                            <th class="num" data-tel-sort="tool_calls" title="Total tool calls (tool errors in subtext)">Tools${sortInd('tool_calls')}</th>
+                            <th class="num" data-tel-sort="error_rate" title="Turn error rate / retry rate">Err / Retry${sortInd('error_rate')}</th>
+                            <th class="num" data-tel-sort="total_tokens" title="Estimated input + output tokens">Tokens${sortInd('total_tokens')}</th>
+                            <th class="num" data-tel-sort="arena_wins" title="Arena wins / losses">Arena${sortInd('arena_wins')}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${modelsRaw.map(m => {
+                            const errCls = m.error_rate >= 20 ? 'bad' : (m.error_rate > 0 ? 'warn' : 'ok');
+                            const arenaTxt = (m.arena_wins || m.arena_losses)
+                                ? `${m.arena_wins}W / ${m.arena_losses}L`
+                                : '—';
+                            const badges = [];
+                            if (m.is_fastest) badges.push('<span class="ttel-badge-mini fastest" title="Fastest median latency">Fast</span>');
+                            if (m.is_reliable && m.error_rate === 0) badges.push('<span class="ttel-badge-mini reliable" title="Most reliable error rate">Top</span>');
+                            if (arenaLeader && m.model === arenaLeader.model) badges.push('<span class="ttel-badge-mini arena" title="Most Arena wins">★</span>');
+                            return `
+                                <tr>
+                                    <td>
+                                        <div class="ttel-model-cell" title="${escHtml(m.model)}">
+                                            <span class="ttel-prov-ico">${providerIconHtml(m.provider)}</span>
+                                            <span class="ttel-model-name">${escHtml(shortModelName(m.model))}</span>
+                                            ${badges.join('')}
+                                        </div>
+                                    </td>
+                                    <td class="num">
+                                        <div>${m.runs}</div>
+                                        <div class="ttel-sub">${m.completed} ok${m.stopped ? ` · ${m.stopped} stp` : ''}</div>
+                                    </td>
+                                    <td class="num">
+                                        <div>${escHtml(formatTelemetryMs(m.median_ms))}</div>
+                                        <div class="ttel-sub">avg ${escHtml(formatTelemetryMs(m.avg_ms))}</div>
+                                    </td>
+                                    <td class="num">${m.tok_per_sec ? `${m.tok_per_sec}` : '—'}</td>
+                                    <td class="num">
+                                        <div>${m.tool_calls}</div>
+                                        ${m.tool_errors ? `<div class="ttel-sub warn">${m.tool_errors} err</div>` : ''}
+                                    </td>
+                                    <td class="num">
+                                        <div class="ttel-rate ${errCls}">${m.error_rate}%</div>
+                                        <div class="ttel-sub">${m.retry_rate}% rty</div>
+                                    </td>
+                                    <td class="num">
+                                        <div>${escHtml(formatCompactNum(m.total_tokens))}</div>
+                                        <div class="ttel-sub">${escHtml(formatCompactNum(m.input_tokens))}/${escHtml(formatCompactNum(m.output_tokens))}</div>
+                                    </td>
+                                    <td class="num">
+                                        <div>${escHtml(arenaTxt)}</div>
+                                        ${(m.arena_wins || m.arena_losses) ? `<div class="ttel-sub">${m.win_rate}%</div>` : ''}
+                                    </td>
+                                </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>` : `<div class="tusage-empty">No model telemetry yet. Run a chat/Arena turn or click <b>Import Past</b> to scan saved threads.</div>`;
+
+        body.innerHTML = `
+            <div class="tusage-wrap">
+                <div class="ttel-filters">
+                    <select class="ttel-ws-select" id="ttel-ws-select" title="Filter telemetry by workspace">
+                        <option value="" ${!telemetryState.project ? 'selected' : ''}>All Workspaces</option>
+                        ${projects.map(p => `<option value="${escHtml(p)}" ${telemetryState.project.toLowerCase() === p.toLowerCase() ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
+                    </select>
+                    <div class="tusage-seg" role="tablist" aria-label="Time range">
+                        ${['today', '7d', '30d', 'all'].map(r => `<button type="button" class="tusage-seg-btn ${telemetryState.range === r ? 'active' : ''}" data-tel-range="${r}">${r === 'today' ? 'Today' : (r === 'all' ? 'All' : r.toUpperCase())}</button>`).join('')}
+                    </div>
+                    <div class="ttel-filter-acts">
+                        <button type="button" class="tusage-refresh-btn" id="ttel-backfill-btn" ${telemetryState.backfilling ? 'disabled' : ''} title="Scan saved chat histories across workspaces to populate speed, tools, error, and rough token stats">
+                            <span>${telemetryState.backfilling ? 'Importing…' : 'Import Past'}</span>
+                        </button>
+                        <button type="button" class="tusage-refresh-btn ${telemetryState.loading ? 'spinning' : ''}" id="ttel-refresh-btn" ${telemetryState.loading ? 'disabled' : ''} title="Refresh telemetry">
+                            ${RETRY_ICON_SVG}
+                            <span>Refresh</span>
+                        </button>
+                    </div>
+                </div>
+
+                ${(!hasData && !telemetryState.loading) ? `
+                    <div class="tusage-empty" style="padding:26px 16px;">
+                        <div style="margin-bottom:10px;">No telemetry recorded${telemetryState.project ? ` for <b>${escHtml(telemetryState.project)}</b>` : ''} in this range yet.</div>
+                        <button type="button" class="tusage-refresh-btn" id="ttel-empty-import-btn">Import Past Chats</button>
+                    </div>
+                ` : `
+                    <div class="ttel-kpis">
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#38bdf8;"></span>Turns</div>
+                            <div class="tusage-kpi-value">${(totals.runs || 0).toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${totals.completed || 0} ok · ${totals.errors || 0} err · ${totals.stopped || 0} stp</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#34d399;"></span>Fastest</div>
+                            <div class="tusage-kpi-value compact" title="${escHtml(fastObj?.model || '')}">${fastObj ? escHtml(shortModelName(fastObj.model)) : '—'}</div>
+                            <div class="tusage-kpi-foot">${fastObj ? `med ${escHtml(formatTelemetryMs(fastObj.median_ms))}${fastObj.tok_per_sec ? ` · ${fastObj.tok_per_sec} t/s` : ''}` : `avg ${escHtml(formatTelemetryMs(totals.avg_ms))}`}</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#a78bfa;"></span>Most Reliable</div>
+                            <div class="tusage-kpi-value compact" title="${escHtml(relObj?.model || '')}">${relObj ? escHtml(shortModelName(relObj.model)) : '—'}</div>
+                            <div class="tusage-kpi-foot">${relObj ? `${(100 - relObj.error_rate).toFixed(1)}% ok · ${relObj.retry_rate}% rty` : `${totals.error_rate || 0}% err`}</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#22d3ee;"></span>Rough Tokens</div>
+                            <div class="tusage-kpi-value">${escHtml(formatCompactNum(totals.total_tokens || 0))}</div>
+                            <div class="tusage-kpi-foot">in ${escHtml(formatCompactNum(totals.input_tokens || 0))} · out ${escHtml(formatCompactNum(totals.output_tokens || 0))}</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#f472b6;"></span>Tool Calls</div>
+                            <div class="tusage-kpi-value">${(totals.tool_calls || 0).toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${totals.tool_errors || 0} failed · ${totals.retries || 0} retries</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#fbbf24;"></span>Arena Leader</div>
+                            <div class="tusage-kpi-value compact" title="${escHtml(arenaLeader?.model || '')}">${arenaLeader ? escHtml(shortModelName(arenaLeader.model)) : '—'}</div>
+                            <div class="tusage-kpi-foot">${arenaLeader ? `${arenaLeader.arena_wins}W / ${arenaLeader.arena_losses}L (${arenaLeader.win_rate}%)` : `${totals.arena_matches || 0} matches`}</div>
+                        </div>
+                    </div>
+
+                    <div class="tusage-section">
+                        <div class="tusage-section-head">
+                            <span class="tusage-section-title">Providers</span>
+                            <div class="tusage-seg" role="tablist" aria-label="Provider metric">
+                                ${[
+                                    ['runs', 'Runs'],
+                                    ['speed', 'Speed'],
+                                    ['tokens', 'Tokens'],
+                                    ['tools', 'Tools'],
+                                    ['errors', 'Err%'],
+                                ].map(([k, lbl]) => `<button type="button" class="tusage-seg-btn ${pMetric === k ? 'active' : ''}" data-tel-pmetric="${k}">${lbl}</button>`).join('')}
+                            </div>
+                        </div>
+                        ${provBarsHtml}
+                    </div>
+
+                    <div class="tusage-section">
+                        <div class="tusage-section-head">
+                            <span class="tusage-section-title">Model Leaderboard</span>
+                            <span class="tusage-bar-secondary">${modelsRaw.length} model${modelsRaw.length === 1 ? '' : 's'} · click header to sort</span>
+                        </div>
+                        ${tableHtml}
+                    </div>
+                `}
+            </div>`;
+
+        body.querySelector('#ttel-ws-select')?.addEventListener('change', (e) => {
+            telemetryState.project = e.target.value;
+            loadTelemetry(true);
+        });
+        body.querySelectorAll('[data-tel-range]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                telemetryState.range = btn.dataset.telRange;
+                loadTelemetry(true);
+            });
+        });
+        body.querySelectorAll('[data-tel-pmetric]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                telemetryState.provMetric = btn.dataset.telPmetric;
+                renderTelemetryTabBody();
+            });
+        });
+        body.querySelectorAll('[data-tel-sort]').forEach(th => {
+            th.addEventListener('click', () => {
+                const col = th.dataset.telSort;
+                if (telemetryState.sortCol === col) {
+                    telemetryState.sortDir = telemetryState.sortDir === 'desc' ? 'asc' : 'desc';
+                } else {
+                    telemetryState.sortCol = col;
+                    telemetryState.sortDir = (col === 'median_ms' || col === 'avg_ms' || col === 'model') ? 'asc' : 'desc';
+                }
+                renderTelemetryTabBody();
+            });
+        });
+        body.querySelector('#ttel-refresh-btn')?.addEventListener('click', () => loadTelemetry(true));
+        body.querySelector('#ttel-backfill-btn')?.addEventListener('click', backfillTelemetryFromChats);
+        body.querySelector('#ttel-empty-import-btn')?.addEventListener('click', backfillTelemetryFromChats);
+    }
+
+    async function paintActiveUsageModalTab() {
         const modal = $('tchat-usage-modal');
         if (!modal) return;
-        usageMetricMode = null;
-        renderUsageModalBody(state.usage);
+        const dialog = modal.querySelector(':scope > div');
+        const tabs = ensureUsageModalTabs(modal);
+        tabs?.querySelectorAll('[data-usage-tab]').forEach(btn => {
+            const act = btn.dataset.usageTab === usageActiveTab;
+            btn.classList.toggle('active', act);
+            btn.setAttribute('aria-selected', act ? 'true' : 'false');
+        });
+        dialog?.classList.toggle('tusage-wide', usageActiveTab === 'telemetry');
+        if (usageActiveTab === 'telemetry') {
+            renderTelemetryTabBody();
+            await loadTelemetry(false);
+        } else {
+            usageMetricMode = null;
+            renderUsageModalBody(state.usage);
+        }
+    }
+
+    async function openUsageModal() {
+        const modal = $('tchat-usage-modal');
+        if (!modal) return;
+        ensureUsageModalTabs(modal);
         modal.classList.add('show');
+        if (usageActiveTab === 'telemetry') {
+            await paintActiveUsageModalTab();
+        } else {
+            await loadUsage();
+            await paintActiveUsageModalTab();
+        }
     }
 
     function openContextDetailsModal() {
@@ -15477,6 +15872,20 @@
             showChatToast(`Picked Model ${slot.toUpperCase()} (${shortModelName(slot === 'a' ? cmp.modelA : cmp.modelB)}) as winner!`);
         }
         try { localStorage.setItem('tui-chat-cmp-wins', JSON.stringify(cmp.wins)); } catch (_) {}
+        const roundNum = Math.max(1, cmp.slots.a.messages.filter(m => m.role === 'user').length);
+        const roundKey = `${cmp.compareId || 'cmp'}:r${roundNum}`;
+        fetch('/api/chat/compare/winner', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                project: state.project || '',
+                compare_id: cmp.compareId || '',
+                round_key: roundKey,
+                model_a: cmp.modelA,
+                model_b: cmp.modelB,
+                winner_slot: cmp.winner,
+            }),
+        }).catch(() => {});
         renderCompareSlotHead('a');
         renderCompareSlotHead('b');
     }
@@ -15691,6 +16100,7 @@
         }
 
         if (!cmp.compareId) cmp.compareId = `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        cmp.winner = '';
 
         const attsToSend = [...cmp.attachments];
         const filesToSend = [...cmp.referencedFiles];

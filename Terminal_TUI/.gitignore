@@ -26,6 +26,7 @@ agent_session_index_cache.json
 hidden_models.json
 chat_config.json
 chat_models_cache.json
+chat_telemetry.json
 
 # Temporary/backup files
 *.bak

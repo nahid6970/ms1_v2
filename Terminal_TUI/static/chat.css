@@ -5773,6 +5773,226 @@ body.tui-chat-open .tterm-chat-bridge {
 }
 #tchat-usage-body::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.48); }
 
+#tchat-usage-modal > div.tusage-wide {
+    width: min(920px, 96vw) !important;
+    max-width: 920px !important;
+}
+
+.tusage-main-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 3px;
+    margin-bottom: 12px;
+    border-radius: 9px;
+    background: rgba(2, 6, 23, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    flex-shrink: 0;
+}
+
+.tusage-main-tab {
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.tusage-main-tab:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.tusage-main-tab.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: #e0f2fe;
+}
+
+.ttel-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ttel-ws-select {
+    height: 28px;
+    max-width: 210px;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #0d1320;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.73rem;
+    outline: none;
+}
+
+.ttel-ws-select:focus {
+    border-color: rgba(56, 189, 248, 0.6);
+}
+
+.ttel-filter-acts {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ttel-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+
+@media (max-width: 680px) {
+    .ttel-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.ttel-prov-ico {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.ttel-prov-ico img,
+.ttel-prov-ico svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    border-radius: 3px;
+}
+
+.ttel-table-wrap {
+    overflow-x: auto;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(5, 8, 14, 0.55);
+}
+
+.ttel-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.73rem;
+    min-width: 660px;
+}
+
+.ttel-table thead th {
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    background: rgba(15, 23, 42, 0.8);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.ttel-table thead th:hover {
+    color: #e2e8f0;
+}
+
+.ttel-table th.num,
+.ttel-table td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-family: 'Fira Code', monospace;
+}
+
+.ttel-table tbody td {
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    color: #e2e8f0;
+    vertical-align: middle;
+}
+
+.ttel-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.ttel-table tbody tr:hover {
+    background: rgba(56, 189, 248, 0.06);
+}
+
+.ttel-model-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    min-width: 0;
+}
+
+.ttel-model-name {
+    font-weight: 600;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ttel-badge-mini {
+    font-size: 0.56rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 1px 4px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    line-height: 1.25;
+}
+
+.ttel-badge-mini.fastest {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    color: #6ee7b7;
+}
+
+.ttel-badge-mini.reliable {
+    background: rgba(139, 92, 246, 0.18);
+    border: 1px solid rgba(167, 139, 250, 0.4);
+    color: #ddd6fe;
+}
+
+.ttel-badge-mini.arena {
+    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    color: #fde68a;
+}
+
+.ttel-sub {
+    font-size: 0.61rem;
+    color: var(--text-muted);
+    margin-top: 1px;
+}
+
+.ttel-sub.warn {
+    color: #fca5a5;
+}
+
+.ttel-rate.ok { color: #6ee7b7; }
+.ttel-rate.warn { color: #fde68a; }
+.ttel-rate.bad { color: #fca5a5; }
+
+.ttel-sort-ind {
+    margin-left: 3px;
+    font-size: 0.58rem;
+    color: #38bdf8;
+}
+
 .tusage-wrap {
     display: flex;
     flex-direction: column;
