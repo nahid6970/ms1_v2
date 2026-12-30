@@ -9289,8 +9289,24 @@ def api_git_save_ignore(project):
         return jsonify({'error': f'Could not write .gitignore: {exc}'}), 500
 
 
-def _get_git_docs_status(workspace, git_root, pathspec, cf):
-    """Compute how many commits in this workspace occurred since the last .md update."""
+def _git_is_ancestor(git_root, anc, desc, cf):
+    if not anc or not desc:
+        return False
+    if anc == desc:
+        return True
+    try:
+        res = subprocess.run(
+            ['git', 'merge-base', '--is-ancestor', anc, desc],
+            cwd=git_root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=cf, timeout=4,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
+    """Compute how many commits in this workspace occurred since the last .md update or ignored HEAD."""
     rel_ws_posix = pathspec.replace('\\', '/').strip('/')
     if not rel_ws_posix or rel_ws_posix == '.':
         md_pathspecs = [':(top,glob)*.md', ':(top,glob)**/*.md']
@@ -9303,6 +9319,8 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf):
         creationflags=cf, timeout=5
     )
     has_head = (head_res.returncode == 0)
+    head_commit = (head_res.stdout or '').strip() if has_head else ''
+    head_short = head_commit[:7] if head_commit else ''
 
     ls_md = subprocess.run(
         ['git', 'ls-files', '--'] + md_pathspecs,
@@ -9333,6 +9351,14 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf):
     last_doc_ts = 0
     last_doc_subject = ''
     commits_behind = 0
+    raw_commits_behind = 0
+    baseline_commit = ''
+    baseline_short = ''
+    baseline_subject = ''
+    ignore_active = False
+    ignored_commit = ''
+    ignored_short = ''
+    ignored_subject = ''
 
     if has_head:
         last_md = subprocess.run(
@@ -9352,31 +9378,73 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf):
                     last_doc_ts = 0
                 last_doc_subject = parts[3].strip()
 
-        count_cmd = (
+        raw_count_cmd = (
             ['git', 'rev-list', '--count', f'{last_doc_commit}..HEAD', '--', pathspec]
             if last_doc_commit
             else ['git', 'rev-list', '--count', 'HEAD', '--', pathspec]
         )
         cnt_res = subprocess.run(
-            count_cmd,
+            raw_count_cmd,
             cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
             creationflags=cf, timeout=5
         )
         if cnt_res.returncode == 0:
             try:
-                commits_behind = int((cnt_res.stdout or '0').strip() or 0)
+                raw_commits_behind = int((cnt_res.stdout or '0').strip() or 0)
             except ValueError:
-                commits_behind = 0
+                raw_commits_behind = 0
+
+        baseline_commit = last_doc_commit
+        baseline_short = last_doc_short
+        baseline_subject = last_doc_subject
+        commits_behind = raw_commits_behind
+
+        if project_name:
+            ignored_map = get_runtime_state_val('git_docs_ignored_commits', dict)
+            entry = ignored_map.get(str(project_name).casefold()) if isinstance(ignored_map, dict) else None
+            cand_sha = str((entry or {}).get('commit') or '').strip() if isinstance(entry, dict) else ''
+            if cand_sha and _git_is_ancestor(git_root, cand_sha, head_commit, cf):
+                if not last_doc_commit or not _git_is_ancestor(git_root, cand_sha, last_doc_commit, cf):
+                    ignore_active = True
+                    ignored_commit = cand_sha
+                    ignored_short = str(entry.get('short') or cand_sha[:7])
+                    ignored_subject = str(entry.get('subject') or '')
+                    baseline_commit = ignored_commit
+                    baseline_short = ignored_short
+                    baseline_subject = ignored_subject
+                    if ignored_commit == head_commit:
+                        commits_behind = 0
+                    else:
+                        ign_cnt = subprocess.run(
+                            ['git', 'rev-list', '--count', f'{ignored_commit}..HEAD', '--', pathspec],
+                            cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                            creationflags=cf, timeout=5
+                        )
+                        if ign_cnt.returncode == 0:
+                            try:
+                                commits_behind = int((ign_cnt.stdout or '0').strip() or 0)
+                            except ValueError:
+                                commits_behind = raw_commits_behind
 
     return {
         'is_repo': True,
         'has_head': has_head,
+        'head_commit': head_commit,
+        'head_short': head_short,
         'has_md_files': has_md_files,
         'commits_behind': commits_behind,
+        'raw_commits_behind': raw_commits_behind,
         'last_doc_commit': last_doc_commit,
         'last_doc_short': last_doc_short,
         'last_doc_ts': last_doc_ts,
         'last_doc_subject': last_doc_subject,
+        'baseline_commit': baseline_commit,
+        'baseline_short': baseline_short,
+        'baseline_subject': baseline_subject,
+        'ignore_active': ignore_active,
+        'ignored_commit': ignored_commit,
+        'ignored_short': ignored_short,
+        'ignored_subject': ignored_subject,
         'uncommitted_md_count': uncommitted_md_count,
         'uncommitted_code_count': uncommitted_code_count,
     }
@@ -9403,11 +9471,79 @@ def api_project_git_docs_status(project):
         git_root = os.path.normpath((res_root.stdout or '').strip())
         rel_ws = os.path.relpath(workspace, git_root)
         pathspec = '.' if rel_ws == '.' else rel_ws
-        return jsonify(_get_git_docs_status(workspace, git_root, pathspec, cf))
+        return jsonify(_get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name']))
     except subprocess.TimeoutExpired:
         return jsonify({'is_repo': False, 'commits_behind': 0, 'error': 'timeout'})
     except Exception as exc:
         return jsonify({'is_repo': False, 'commits_behind': 0, 'error': str(exc)})
+
+
+@app.route('/api/project/<project>/git/docs-ignore', methods=['POST'])
+def api_project_git_docs_ignore(project):
+    """Ignore docs drift up to HEAD (or clear a previous ignore) for a workspace."""
+    proj = runtime_project_details(project)
+    if not proj:
+        return jsonify({'error': 'Project not found'}), 404
+    workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
+    if not os.path.isdir(workspace):
+        return jsonify({'error': 'Workspace folder does not exist.'}), 404
+
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or 'ignore').strip().lower()
+    key = str(proj['name']).casefold()
+    ignored_map = get_runtime_state_val('git_docs_ignored_commits', dict)
+    if not isinstance(ignored_map, dict):
+        ignored_map = {}
+
+    cf = 0x08000000 if sys.platform == 'win32' else 0
+    try:
+        res_root = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'],
+            cwd=workspace, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if res_root.returncode != 0:
+            return jsonify({'error': 'Not a git repository'}), 400
+        git_root = os.path.normpath((res_root.stdout or '').strip())
+        rel_ws = os.path.relpath(workspace, git_root)
+        pathspec = '.' if rel_ws == '.' else rel_ws
+
+        if action == 'clear':
+            ignored_map.pop(key, None)
+            set_runtime_state_val('git_docs_ignored_commits', ignored_map)
+            return jsonify({'ok': True, 'status': _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])})
+
+        target_commit = str(data.get('commit') or 'HEAD').strip()
+        if not re.fullmatch(r'HEAD|[0-9a-fA-F]{7,40}', target_commit):
+            return jsonify({'error': 'Invalid commit reference'}), 400
+        rev_res = subprocess.run(
+            ['git', 'rev-parse', '--verify', f'{target_commit}^{{commit}}'],
+            cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if rev_res.returncode != 0:
+            return jsonify({'error': 'Could not resolve commit'}), 400
+        full_sha = (rev_res.stdout or '').strip()
+        if not full_sha:
+            return jsonify({'error': 'Empty commit hash'}), 400
+        subj_res = subprocess.run(
+            ['git', 'log', '-n', '1', '--format=%s', full_sha],
+            cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        subject = (subj_res.stdout or '').strip()[:160]
+        ignored_map[key] = {
+            'commit': full_sha,
+            'short': full_sha[:7],
+            'subject': subject,
+            'ignored_at': int(time.time()),
+        }
+        set_runtime_state_val('git_docs_ignored_commits', ignored_map)
+        return jsonify({'ok': True, 'status': _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])})
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Git command timed out.'}), 504
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
 
 
 def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files=None):
@@ -9500,12 +9636,12 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             if not change_context:
                 return None, ('No commits found in this workspace.', 400)
         elif mode == 'since_last_doc':
-            doc_status = _get_git_docs_status(workspace, git_root, pathspec, cf)
+            doc_status = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])
             if not doc_status.get('has_head'):
                 return None, ('No commits found in this workspace yet.', 400)
             commits_behind = int(doc_status.get('commits_behind') or 0)
-            last_doc_short = str(doc_status.get('last_doc_short') or '')
-            last_doc_sha = doc_status.get('last_doc_commit') or ''
+            last_doc_short = str(doc_status.get('baseline_short') or doc_status.get('last_doc_short') or '')
+            last_doc_sha = doc_status.get('baseline_commit') or doc_status.get('last_doc_commit') or ''
             if last_doc_sha:
                 range_spec = f'{last_doc_sha}..HEAD'
                 log_res = subprocess.run(
@@ -9528,8 +9664,9 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
                 patch_text = (patch_res.stdout or '').strip()
                 if not log_text and not stat_text:
                     return None, ('Documentation is already up to date with HEAD.', 400)
+                base_label = 'last skipped commit' if doc_status.get('ignore_active') else 'last .md update'
                 change_context = (
-                    f"Commits since last .md update ({doc_status['last_doc_short']} — {doc_status['last_doc_subject']}):\n"
+                    f"Commits since {base_label} ({doc_status['baseline_short']} — {doc_status['baseline_subject']}):\n"
                     f"{log_text}\n\n"
                     f"Combined diff stat:\n{stat_text or '(none)'}"
                 )

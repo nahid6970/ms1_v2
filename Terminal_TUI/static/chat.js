@@ -11182,6 +11182,110 @@
         }
     }
 
+    function closeDocsCtxMenu() {
+        const menu = $('tui-docs-ctx-menu');
+        if (menu) menu.classList.remove('show');
+    }
+
+    async function setDocsDriftIgnore(action = 'ignore', projName = _docsStatusProject || activeProjectName(), opts = {}) {
+        const target = String(projName || '').trim();
+        if (!target) return null;
+        try {
+            const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-ignore`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action,
+                    commit: opts.commit || 'HEAD',
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            if (data.status && typeof data.status === 'object') {
+                _docsStatus = data.status;
+                _docsStatusProject = target;
+                renderDocsDriftBadges();
+            } else {
+                await refreshDocsStatus(target);
+            }
+            if (!opts.silent) {
+                if (action === 'clear') {
+                    showChatToast('Cleared docs drift ignore');
+                } else {
+                    const shortSha = data.status?.ignored_short || data.status?.head_short || 'HEAD';
+                    showChatToast(`Ignored docs drift through ${shortSha}`, {
+                        actionLabel: 'Undo',
+                        onAction: () => setDocsDriftIgnore('clear', target, { silent: false }),
+                        duration: 5000,
+                    });
+                }
+            }
+            return data.status || null;
+        } catch (err) {
+            showChatToast(err.message || 'Could not update docs drift ignore');
+            return null;
+        }
+    }
+
+    function openDocsDriftCtxMenu(ev, badgeEl) {
+        if (!ev || !_docsStatus || !_docsStatus.is_repo || !_docsStatus.has_head) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeDropdown();
+        closeThreadContextMenu();
+        let menu = $('tui-docs-ctx-menu');
+        if (!menu) {
+            menu = document.createElement('div');
+            menu.id = 'tui-docs-ctx-menu';
+            menu.className = 'tchat-ctx-menu';
+            menu.setAttribute('role', 'menu');
+            document.body.appendChild(menu);
+        }
+        const status = _docsStatus;
+        const proj = _docsStatusProject || activeProjectName();
+        const headShort = status.head_short || 'HEAD';
+        const behind = Number(status.commits_behind) || 0;
+        const canIgnore = (!status.has_md_files && !status.ignore_active) || behind > 0;
+        const ignShort = status.ignored_short || '';
+
+        menu.innerHTML = `
+            <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
+            ${canIgnore ? `
+            <button type="button" class="tchat-ctx-item accent" data-docs-ctx="ignore" style="color:#fde68a;">
+                ${CHECK_ICON_SVG}<span>Ignore for current commit (${escHtml(headShort)})</span>
+            </button>` : ''}
+            ${status.ignore_active ? `
+            <button type="button" class="tchat-ctx-item" data-docs-ctx="clear">
+                ${RESTORE_ICON_SVG}<span>Reset ignored commits (${escHtml(ignShort)})</span>
+            </button>` : ''}
+            <button type="button" class="tchat-ctx-item" data-docs-ctx="update">
+                ${RETRY_ICON_SVG}<span>Update .md docs now</span>
+            </button>`;
+
+        menu.querySelectorAll('[data-docs-ctx]').forEach(btn => {
+            btn.onclick = async (clickEv) => {
+                clickEv.stopPropagation();
+                const act = btn.dataset.docsCtx;
+                closeDocsCtxMenu();
+                if (act === 'ignore') {
+                    await setDocsDriftIgnore('ignore', proj, { commit: status.head_commit || 'HEAD' });
+                } else if (act === 'clear') {
+                    await setDocsDriftIgnore('clear', proj);
+                } else if (act === 'update') {
+                    runCatchUpDocs(badgeEl?.dataset.docsMode || 'since_last_doc', proj);
+                }
+            };
+        });
+
+        menu.classList.add('show');
+        const mw = menu.offsetWidth || 250;
+        const mh = menu.offsetHeight || 120;
+        const left = Math.min(window.innerWidth - mw - 10, Math.max(8, ev.clientX));
+        const top = Math.min(window.innerHeight - mh - 10, Math.max(8, ev.clientY));
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+    }
+
     function applyDocsBadgeAppearance(el, status, { modal = false } = {}) {
         if (!el) return;
         if (_docsBusy) {
@@ -11200,28 +11304,37 @@
         const behind = Number(status.commits_behind) || 0;
         const uncommCode = Number(status.uncommitted_code_count) || 0;
         const uncommMd = Number(status.uncommitted_md_count) || 0;
-        if (!status.has_md_files) {
+        if (!status.has_md_files && !status.ignore_active) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
             el.textContent = modal ? 'MD · Init docs' : 'MD init';
             el.dataset.docsMode = 'init';
-            el.title = 'No .md docs found yet. Click to open a new thread and initialize the Terminal_TUI docs layout (md/core, md/changelog, md/incidents).';
+            el.title = 'No .md docs found yet. Click to initialize Terminal_TUI docs layout. Right-click to ignore for current commit.';
         } else if (behind > 0) {
             const cls = behind >= 6 ? 'stale' : (behind >= 3 ? 'warn' : '');
             el.hidden = false;
             el.className = `tui-docs-badge${cls ? ' ' + cls : ''}`;
             el.textContent = modal ? `MD · ${behind} behind` : `MD · ${behind}`;
             el.dataset.docsMode = 'since_last_doc';
-            const lastInfo = status.last_doc_short
-                ? ` (last: ${status.last_doc_short}${status.last_doc_subject ? ` — ${status.last_doc_subject}` : ''})`
+            const baseShort = status.baseline_short || status.last_doc_short || '';
+            const baseSubj = status.baseline_subject || status.last_doc_subject || '';
+            const baseLabel = status.ignore_active ? 'last skipped' : 'last';
+            const lastInfo = baseShort
+                ? ` (${baseLabel}: ${baseShort}${baseSubj ? ` — ${baseSubj}` : ''})`
                 : ' (no .md commit yet)';
-            el.title = `${behind} commit${behind === 1 ? '' : 's'} since last .md update${lastInfo}. Click to open a new thread and catch up .md docs with AI.`;
+            el.title = `${behind} commit${behind === 1 ? '' : 's'} since ${status.ignore_active ? 'skipped commit' : 'last .md update'}${lastInfo}. Click to update .md docs · Right-click to ignore for current commit.`;
         } else if (modal && uncommCode > 0 && uncommMd === 0) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
             el.textContent = 'MD?';
             el.dataset.docsMode = 'uncommitted';
-            el.title = 'Uncommitted code changes have no .md updates. Click to open a new thread and update docs from uncommitted changes.';
+            el.title = 'Uncommitted code changes have no .md updates. Click to update docs from uncommitted changes · Right-click for options.';
+        } else if (modal && status.ignore_active) {
+            el.hidden = false;
+            el.className = 'tui-docs-badge ignored';
+            el.textContent = 'MD · skipped';
+            el.dataset.docsMode = 'since_last_doc';
+            el.title = `Docs drift ignored through ${status.ignored_short || 'HEAD'}. Right-click to reset ignored commits.`;
         } else {
             el.hidden = true;
         }
@@ -11239,6 +11352,7 @@
                 e.stopPropagation();
                 runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
             });
+            badge.addEventListener('contextmenu', (e) => openDocsDriftCtxMenu(e, badge));
             monitorBtn.insertAdjacentElement('afterend', badge);
         }
         const comboBtn = $('git-modal-ai-suggest-commit-btn') || $('git-modal-ai-suggest-btn');
@@ -11252,6 +11366,7 @@
                 e.stopPropagation();
                 runCatchUpDocs(badge.dataset.docsMode || 'since_last_doc');
             });
+            badge.addEventListener('contextmenu', (e) => openDocsDriftCtxMenu(e, badge));
             comboBtn.insertAdjacentElement('afterend', badge);
         }
     }
@@ -13735,6 +13850,10 @@
             if (ctxMenu?.classList.contains('show') && !ctxMenu.contains(e.target)) {
                 closeThreadContextMenu();
             }
+            const docsCtxMenu = $('tui-docs-ctx-menu');
+            if (docsCtxMenu?.classList.contains('show') && !docsCtxMenu.contains(e.target)) {
+                closeDocsCtxMenu();
+            }
             const runPop = $('tchat-running-popover');
             if (state.runningPopoverOpen && runPop && !runPop.contains(e.target) && !e.target.closest('#tchat-running-btn, #tchat-running-float-btn')) {
                 closeRunningAgentsPopover();
@@ -13776,11 +13895,15 @@
         });
         window.addEventListener('resize', () => {
             closeThreadContextMenu();
+            closeDocsCtxMenu();
             if (state.runningPopoverOpen && _runningPopoverAnchor) {
                 positionRunningAgentsPopover(_runningPopoverAnchor);
             }
         });
-        window.addEventListener('blur', closeThreadContextMenu);
+        window.addEventListener('blur', () => {
+            closeThreadContextMenu();
+            closeDocsCtxMenu();
+        });
         document.addEventListener('keydown', (e) => {
             if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
@@ -13833,6 +13956,10 @@
             }
             if (e.key === 'Escape' && $('tchat-thread-ctx-menu')?.classList.contains('show')) {
                 closeThreadContextMenu();
+                return;
+            }
+            if (e.key === 'Escape' && $('tui-docs-ctx-menu')?.classList.contains('show')) {
+                closeDocsCtxMenu();
                 return;
             }
             if (e.key === 'Escape' && $('tchat-lightbox')?.classList.contains('show')) {

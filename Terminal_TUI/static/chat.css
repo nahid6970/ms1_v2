@@ -146,6 +146,17 @@
     background: rgba(139, 92, 246, 0.12);
     color: #ddd6fe;
 }
+.tui-docs-badge.ignored {
+    border-color: rgba(148, 163, 184, 0.25);
+    background: rgba(148, 163, 184, 0.08);
+    color: var(--text-muted);
+    font-weight: 600;
+}
+.tui-docs-badge.ignored:hover:not(:disabled) {
+    border-color: rgba(148, 163, 184, 0.48);
+    background: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+}
 .tui-docs-badge.busy {
     border-color: rgba(56, 189, 248, 0.5);
     background: rgba(14, 165, 233, 0.16);
