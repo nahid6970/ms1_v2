@@ -9578,7 +9578,7 @@
         return [
             btn.id,
             btn.className,
-            btn.dataset?.tuiOrigTitle || btn.getAttribute('title'),
+            btn.dataset?.tuiOrigTitle || btn.getAttribute('title') || btn.dataset?.tuiTip,
             btn.getAttribute('aria-label'),
             btn.getAttribute('onclick'),
             btn.dataset?.action,
@@ -9702,7 +9702,7 @@
 
         buttons.forEach((btn) => {
             if (btn.dataset.tuiOrigTitle === undefined) {
-                btn.dataset.tuiOrigTitle = btn.getAttribute('title') || '';
+                btn.dataset.tuiOrigTitle = btn.getAttribute('title') || btn.dataset?.tuiTip || '';
             }
             const isMatch = btn === matchedBtn;
             btn.classList.toggle(activeCls, isMatch);
@@ -9966,6 +9966,8 @@
         applyingFilter: false,
     };
 
+    let catSvgUid = 0;
+
     function sanitizeCategorySvg(rawSvg) {
         const raw = String(rawSvg || '').trim();
         if (!raw || !raw.toLowerCase().includes('<svg')) return '';
@@ -9974,7 +9976,7 @@
             if (doc.querySelector('parsererror')) return '';
             const svg = doc.documentElement;
             if (!svg || svg.tagName.toLowerCase() !== 'svg') return '';
-            svg.querySelectorAll('script, foreignObject, iframe, object, embed').forEach((n) => n.remove());
+            svg.querySelectorAll('script, foreignObject, iframe, object, embed, title').forEach((n) => n.remove());
             const nodes = [svg, ...svg.querySelectorAll('*')];
             for (const el of nodes) {
                 for (const attr of [...el.attributes]) {
@@ -9984,6 +9986,41 @@
                         el.removeAttribute(attr.name);
                     }
                 }
+            }
+            // Scope internal SVG IDs so shared names like id="a" / id="b" never collide
+            // with gradients/filters in other inline SVGs on the page.
+            const idMap = new Map();
+            const uidPrefix = `tuicatsvg_${++catSvgUid}_`;
+            svg.querySelectorAll('[id]').forEach((node) => {
+                const oldId = node.getAttribute('id');
+                if (!oldId) return;
+                const newId = uidPrefix + oldId;
+                idMap.set(oldId, newId);
+                node.setAttribute('id', newId);
+            });
+            if (idMap.size > 0) {
+                const rewriteUrlRefs = (val) => String(val || '').replace(
+                    /url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g,
+                    (m, q, refId) => (idMap.has(refId) ? `url(${q}#${idMap.get(refId)}${q})` : m)
+                );
+                for (const el of [svg, ...svg.querySelectorAll('*')]) {
+                    for (const attr of [...el.attributes]) {
+                        const name = attr.name.toLowerCase();
+                        const val = attr.value;
+                        if ((name === 'href' || name === 'xlink:href') && val.startsWith('#')) {
+                            const refId = val.slice(1);
+                            if (idMap.has(refId)) el.setAttribute(attr.name, '#' + idMap.get(refId));
+                        } else if (val.includes('url(')) {
+                            const next = rewriteUrlRefs(val);
+                            if (next !== val) el.setAttribute(attr.name, next);
+                        }
+                    }
+                }
+                svg.querySelectorAll('style').forEach((styleNode) => {
+                    if (styleNode.textContent && styleNode.textContent.includes('url(')) {
+                        styleNode.textContent = rewriteUrlRefs(styleNode.textContent);
+                    }
+                });
             }
             if (!svg.getAttribute('viewBox')) {
                 const w = parseFloat(svg.getAttribute('width'));
@@ -10247,7 +10284,7 @@
 
         const rowHtml = iconCats.map(({ cat, safeSvg }) => {
             const isActive = activeKey === cat.key;
-            const title = `${cat.name}${cat.count ? ` (${cat.count})` : ''} — click to filter · right-click to edit icon`;
+            const title = `${cat.name} (${cat.count})`;
             return `<button type="button" class="tui-cat-avatar has-svg${isActive ? ' active' : ''}" data-cat-key="${escHtml(cat.key)}" data-cat-name="${escHtml(cat.name)}" title="${escHtml(title)}" aria-label="${escHtml(cat.name)}" aria-pressed="${isActive ? 'true' : 'false'}">${safeSvg}</button>`;
         }).join('');
 
@@ -10782,7 +10819,120 @@
         });
     }
 
+    function initCustomTooltips() {
+        if (document.body.dataset.tuiTooltipBound) return;
+        document.body.dataset.tuiTooltipBound = '1';
+
+        const tipEl = document.createElement('div');
+        tipEl.id = 'tui-custom-tooltip';
+        tipEl.className = 'tui-tooltip';
+        tipEl.setAttribute('role', 'tooltip');
+        tipEl.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(tipEl);
+
+        let activeEl = null;
+        let showTimer = null;
+        let lastClosedAt = 0;
+
+        const hideTooltip = () => {
+            clearTimeout(showTimer);
+            showTimer = null;
+            if (tipEl.classList.contains('show')) {
+                lastClosedAt = Date.now();
+                tipEl.classList.remove('show');
+                tipEl.setAttribute('aria-hidden', 'true');
+            }
+            activeEl = null;
+        };
+
+        const positionAndShow = (el, text) => {
+            if (!el || !el.isConnected || !text) {
+                hideTooltip();
+                return;
+            }
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 && r.height <= 0) {
+                hideTooltip();
+                return;
+            }
+            tipEl.textContent = text;
+            tipEl.classList.add('show');
+            tipEl.setAttribute('aria-hidden', 'false');
+
+            const tw = tipEl.offsetWidth || 120;
+            const th = tipEl.offsetHeight || 28;
+            let left = r.left + (r.width - tw) / 2;
+            left = Math.max(8, Math.min(window.innerWidth - tw - 8, left));
+            let top = r.top - th - 8;
+            let placement = 'top';
+            if (top < 8) {
+                top = Math.min(window.innerHeight - th - 8, r.bottom + 8);
+                placement = 'bottom';
+            }
+            tipEl.dataset.pos = placement;
+            tipEl.style.left = `${Math.round(left)}px`;
+            tipEl.style.top = `${Math.round(top)}px`;
+        };
+
+        const consumeTitle = (el) => {
+            if (!el || el.tagName?.toLowerCase() === 'title') return '';
+            const raw = el.getAttribute('title');
+            if (raw !== null) {
+                if (raw.trim()) el.dataset.tuiTip = raw;
+                else delete el.dataset.tuiTip;
+                el.removeAttribute('title');
+            }
+            return String(el.dataset.tuiTip || '').trim();
+        };
+
+        document.addEventListener('mouseover', (e) => {
+            const rawTarget = e.target;
+            if (!rawTarget || typeof rawTarget.closest !== 'function') return;
+            if (rawTarget.closest('#tui-custom-tooltip')) return;
+            let el = rawTarget.closest('[title], [data-tui-tip]');
+            if (el && el.tagName?.toLowerCase() === 'title') {
+                el = el.parentElement?.closest?.('[title], [data-tui-tip]') || null;
+            }
+            if (!el) {
+                if (activeEl) hideTooltip();
+                return;
+            }
+            const text = consumeTitle(el);
+            if (!text) {
+                if (activeEl) hideTooltip();
+                return;
+            }
+            if (el === activeEl && (showTimer || tipEl.classList.contains('show'))) {
+                if (tipEl.classList.contains('show') && tipEl.textContent !== text) {
+                    positionAndShow(el, text);
+                }
+                return;
+            }
+            clearTimeout(showTimer);
+            activeEl = el;
+            const fastScrub = (Date.now() - lastClosedAt) < 280;
+            showTimer = setTimeout(() => {
+                showTimer = null;
+                if (activeEl === el) positionAndShow(el, consumeTitle(el) || text);
+            }, fastScrub ? 70 : 220);
+        });
+
+        document.addEventListener('mouseout', (e) => {
+            if (!activeEl) return;
+            const rel = e.relatedTarget;
+            if (!rel || !activeEl.contains(rel)) {
+                hideTooltip();
+            }
+        });
+
+        document.addEventListener('pointerdown', hideTooltip, true);
+        document.addEventListener('keydown', hideTooltip, true);
+        document.addEventListener('scroll', hideTooltip, true);
+        window.addEventListener('blur', hideTooltip);
+    }
+
     function bindEvents() {
+        initCustomTooltips();
         initGitSuggestAndCommitBtn();
         initCategoryIconStrips();
         initDocsDriftHelper();

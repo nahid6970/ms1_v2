@@ -8629,6 +8629,7 @@ button.tchat-thread-running-icon.error:hover {
     width: 100%;
     height: 100%;
     display: block;
+    pointer-events: none;
 }
 
 .tui-cat-avatar:hover,
@@ -9094,4 +9095,39 @@ button.tchat-thread-running-icon.error:hover {
     .tui-cat-modal-row {
         grid-template-columns: 1fr;
     }
+}
+
+/* Sleek global custom tooltip (replaces native browser title box) */
+.tui-tooltip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(14, 20, 32, 0.96);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: #f1f5f9;
+    font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.38;
+    white-space: pre-line;
+    word-break: break-word;
+    pointer-events: none;
+    z-index: 99999;
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+    transition: opacity 0.13s ease, transform 0.13s ease;
+}
+
+.tui-tooltip[data-pos="bottom"] {
+    transform: translateY(-4px) scale(0.97);
+}
+
+.tui-tooltip.show {
+    opacity: 1;
+    transform: translateY(0) scale(1);
 }
