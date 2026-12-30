@@ -3433,7 +3433,35 @@ def api_ai_usage_reset_warmup_manual():
     return jsonify({'started': True, 'key': key}), 202
 
 
-def _codex_app_server_request(method, request_id, params=None, timeout=15, codex_home=None):
+def _terminate_process_tree(proc):
+    """Terminate a subprocess and any child processes it spawned (safe for Windows .cmd shims)."""
+    if proc is None or proc.poll() is not None:
+        return
+    if os.name == 'nt':
+        try:
+            subprocess.run(
+                ['taskkill', '/T', '/F', '/PID', str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                timeout=5,
+                check=False,
+            )
+        except Exception:
+            pass
+        if proc.poll() is not None:
+            return
+    try:
+        proc.terminate()
+        proc.wait(timeout=1.5)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def _codex_app_server_request(method, request_id, params=None, timeout=10, codex_home=None):
     """Send one JSON-RPC request to a short-lived local Codex app-server process."""
     codex_executable = shutil.which('codex')
     if not codex_executable:
@@ -3499,14 +3527,7 @@ def _codex_app_server_request(method, request_id, params=None, timeout=15, codex
         send({'method': method, 'id': request_id, 'params': params or {}})
         return receive_response(request_id)
     finally:
-        try:
-            process.terminate()
-            process.wait(timeout=2)
-        except (OSError, subprocess.TimeoutExpired):
-            try:
-                process.kill()
-            except OSError:
-                pass
+        _terminate_process_tree(process)
 
 
 def _read_codex_auth_json(codex_home=None):
@@ -3540,7 +3561,7 @@ def _codex_oauth_refresh(refresh_token):
             'refresh_token': refresh_token,
         },
         headers={'Content-Type': 'application/x-www-form-urlencoded'},
-        timeout=12,
+        timeout=8,
     )
     if not response.ok:
         raise RuntimeError(f'Could not refresh Codex OAuth token (HTTP {response.status_code}). Run `codex login` again.')
@@ -3635,7 +3656,7 @@ def _read_codex_rate_limits_direct(codex_home=None):
     response = requests.get(
         'https://chatgpt.com/backend-api/wham/usage',
         headers=headers,
-        timeout=12,
+        timeout=8,
     )
     if not response.ok:
         raise RuntimeError(f'Codex wham/usage request failed (HTTP {response.status_code}).')
@@ -3671,7 +3692,7 @@ def _read_codex_rate_limits(codex_home=None):
         pass  # fall through to app-server path
 
     # --- app-server fallback ---
-    response = _codex_app_server_request('account/rateLimits/read', 2, codex_home=codex_home)
+    response = _codex_app_server_request('account/rateLimits/read', 2, timeout=10, codex_home=codex_home)
     limits = response.get('rateLimits') or {}
     if not limits:
         by_limit_id = response.get('rateLimitsByLimitId') or {}
@@ -4605,16 +4626,9 @@ def api_codex_login():
         except Exception:
             email = ''
     with _CODEX_LOGIN_LOCK:
-        if _CODEX_LOGIN_PROC is not None and _CODEX_LOGIN_PROC.poll() is None:
-            try:
-                _CODEX_LOGIN_PROC.terminate()
-                _CODEX_LOGIN_PROC.wait(timeout=3)
-            except Exception:
-                try:
-                    _CODEX_LOGIN_PROC.kill()
-                except Exception:
-                    pass
+        old_login_proc = _CODEX_LOGIN_PROC
         _CODEX_LOGIN_PROC = None
+    _terminate_process_tree(old_login_proc)
 
     try:
         process = subprocess.Popen(
@@ -4649,6 +4663,30 @@ def api_codex_login():
 
     try:
         _send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'terminal-tui', 'version': '1.0'}}})
+        init_deadline = time.monotonic() + 12
+        init_ok = False
+        while time.monotonic() < init_deadline:
+            remaining = max(0.1, init_deadline - time.monotonic())
+            try:
+                raw_line = lines.get(timeout=remaining)
+            except queue.Empty:
+                break
+            if raw_line is None:
+                break
+            raw_line = raw_line.strip()
+            if not raw_line:
+                continue
+            try:
+                msg = json.loads(raw_line)
+            except json.JSONDecodeError:
+                continue
+            if msg.get('id') == 1:
+                if 'error' in msg:
+                    raise RuntimeError(str(msg['error'].get('message') or 'Codex initialize failed.'))
+                init_ok = True
+                break
+        if not init_ok:
+            raise RuntimeError('Timed out waiting for Codex app-server initialize response.')
         _send({'method': 'initialized'})
         _send({'id': 2, 'method': 'account/login/start', 'params': {'type': 'chatgpt'}})
 
@@ -4681,10 +4719,7 @@ def api_codex_login():
         if not auth_url:
             raise RuntimeError('Codex app-server did not return an authorization URL.')
     except Exception as exc:
-        try:
-            process.terminate()
-        except Exception:
-            pass
+        _terminate_process_tree(process)
         return jsonify({'status': 'error', 'error': str(exc)}), 500
 
     with _CODEX_LOGIN_LOCK:
@@ -4713,15 +4748,7 @@ def api_codex_login():
                             _CODEX_LIMITS_CACHE.pop(cache_key, None)
                         break
         finally:
-            try:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=3)
-            except Exception:
-                try:
-                    process.kill()
-                except Exception:
-                    pass
+            _terminate_process_tree(process)
             with _CODEX_LOGIN_LOCK:
                 global _CODEX_LOGIN_PROC
                 if _CODEX_LOGIN_PROC is process:
@@ -4738,10 +4765,7 @@ def api_codex_login():
     try:
         subprocess.Popen([chrome_executable, '--incognito', auth_url])
     except Exception as exc:
-        try:
-            process.terminate()
-        except Exception:
-            pass
+        _terminate_process_tree(process)
         return jsonify({'status': 'error', 'error': f'Could not open Chrome incognito: {exc}'}), 500
 
     return jsonify({'status': 'ok', 'accountId': account_id, 'codexHome': codex_home, 'incognito': True, 'loginHint': email or None})

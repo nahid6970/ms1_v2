@@ -417,6 +417,7 @@ Right-click the same folder button to open the active project folder in Windows 
 - Additional named Kiro CLI profiles, each mapped to a separate `KIRO_HOME`; the selected profile is used for Kiro usage checks and newly started terminal sessions
 - Right-click the Codex quota badge to rotate the displayed quota between the default login and saved profiles
 - Open the Codex usage comparison modal to compare usage across profiles and switch the active account. Each profile row has a Google AI Studio logo button that opens AI Studio in Chrome incognito, pre-filling the profile email in Google's account chooser when available, and a Codex login button that starts ChatGPT OAuth for that profile and opens the authorization URL in Chrome incognito. On successful login, the profile's cached usage identity is cleared.
+- Codex login waits for the app-server initialization response before opening OAuth and cleans up the app-server process tree on exit. Quota requests use bounded timeouts; integrated Codex chat reports an idle timeout after five minutes, and model comparison runs have a shared ten-minute worker deadline with cancellation requested on expiry.
 - Independent settings for visible auto-refresh cadence, browser snapshot reuse, and backend CLI-result caching, with an info popup explaining each interval
 - Kiro included credits remaining and monthly reset date from `kiro-cli /usage`
 - Google Antigravity CLI start/continue actions in Settings and the AGENT picker

@@ -3466,15 +3466,7 @@ def _list_codex_app_server_models(force: bool = False, account_id: str = "") -> 
     except Exception:
         return list(_CODEX_MODELS_CACHE["models"])
     finally:
-        if proc is not None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=2)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
+        _terminate_process_tree(proc)
 
 
 def _codex_access_params(access_mode: str, cwd: str) -> Tuple[str, str, Dict[str, Any]]:
@@ -3894,6 +3886,8 @@ def _run_codex_app_server_turn(
             return rec
 
         turn_error_msg = ""
+        last_activity = time.monotonic()
+        codex_idle_timeout = 300.0
         while True:
             if cancel_event.is_set() and not interrupt_sent:
                 interrupt_sent = True
@@ -3911,8 +3905,11 @@ def _run_codex_app_server_turn(
             try:
                 msg = msg_queue.get(timeout=0.35)
             except queue.Empty:
+                if time.monotonic() - last_activity >= codex_idle_timeout:
+                    raise TimeoutError("Codex app-server stopped responding (no activity for 5 minutes).")
                 continue
 
+            last_activity = time.monotonic()
             if msg is None:
                 if not cancel_event.is_set():
                     detail = "\n".join(stderr_buf[-6:])
@@ -4012,6 +4009,7 @@ def _run_codex_app_server_turn(
                         tc_record["result"] = "Denied by user."
                     yield _sse("tool_start" if allowed else "tool_result", tc_record)
                     checkpoint(force=True)
+                    last_activity = time.monotonic()
                 else:
                     # Unhandled server request (e.g. elicitation / user input): decline gracefully
                     send({"id": req_id, "error": {"code": -32601, "message": f"Unsupported client request: {method}"}})
@@ -12558,8 +12556,16 @@ def api_chat_compare_stream():
         t_b = threading.Thread(target=_run_slot, args=("b", model_b), daemon=True, name=f"arena-b-{run_id}")
         t_a.start()
         t_b.start()
-        t_a.join()
-        t_b.join()
+        join_deadline = time.monotonic() + 600.0
+        for th in (t_a, t_b):
+            while th.is_alive():
+                remaining = join_deadline - time.monotonic()
+                if remaining <= 0:
+                    cancel_ev = compare_run_state.get("cancel_event")
+                    if cancel_ev is not None and hasattr(cancel_ev, "set"):
+                        cancel_ev.set()
+                    break
+                th.join(timeout=min(0.5, remaining))
         _emit_compare("compare_done", {"run_id": run_id, "compare_id": compare_id})
         with cond:
             compare_run_state["done"] = True

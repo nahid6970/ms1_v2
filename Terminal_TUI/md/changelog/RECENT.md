@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-31] - Harden Codex App-Server Login and Process Cleanup
+- Added process-tree termination for short-lived Codex app-server requests and login flows so Windows `.cmd` shims do not leave child processes behind.
+- Codex login now waits up to 12 seconds for the app-server `initialize` response before starting OAuth, and cleans up the process tree on startup errors and completion.
+- Reduced direct Codex OAuth refresh and usage request timeouts to 8 seconds, and the app-server fallback timeout to 10 seconds.
+- Integrated Codex chat turns now fail with a clear error after five minutes without activity; tool approval requests count as activity. Model comparison threads share a ten-minute join deadline and request cancellation if it expires.
+
 ## [2026-12-31] - Add Optional Auto-Commit After Documentation Catch-Up
 - Added an **Auto-commit after MD update** toggle to the Git documentation badge menu, persisted in browser local storage (`tui-docs-auto-commit`). When enabled, a documentation catch-up that finishes cleanly triggers the existing AI Suggest & Commit action if the active workspace has uncommitted changes.
 - The automatic action is skipped after failed or stopped catch-ups, when there are no uncommitted changes, or when the user has switched to another workspace.

@@ -2,6 +2,11 @@
 
 ---
 
+## [2026-12-31] - Codex App-Server Requests and Login Could Hang or Leave Child Processes
+**Problem:** Short-lived Codex app-server requests and login flows could wait without a clear initialization bound, and terminating a Windows command shim could leave its child process running. Integrated Codex chat and model comparison workers also lacked bounded idle/join waits.
+**Solution:** Added process-tree termination for Codex subprocess cleanup, bounded login initialization to 12 seconds, and set 8-second direct OAuth/usage and 10-second app-server quota timeouts. Integrated Codex turns now fail after five minutes without activity; comparison runs use a shared ten-minute worker deadline and request cancellation when it expires.
+**Files Modified:** `app.py`, `chat_backend.py`, `md/changelog/RECENT.md`, `md/core/ARCHITECTURE.md`, `md/core/FEATURES.md`
+
 ## [2026-12-26] - UI Freeze During Terminal Session and Agent Startup
 **Problem:** The UI would freeze when switching workspaces, opening chat, or starting agents (Codex, Pi, Kiro). Sometimes the entire window became unresponsive, unable to switch chats or workspaces. The restart overlay would get stuck at 8% during session cleanup.
 **Root Cause:** The `/api/session/<project>` endpoint held the global `sessions_lock` while creating new `TerminalSession` objects. On Windows, WinPTY initialization can take several seconds, blocking all workspace operations and other terminal requests. Additionally, there was no diagnostic logging when agent processes failed to spawn or their stdout readers encountered exceptions, making it impossible to diagnose hangs.
