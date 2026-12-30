@@ -1411,7 +1411,7 @@
     {
       "name": "Image Checker",
       "path": "C:\\Users\\nahid\\delta\\extension\\image_checker",
-      "category": "extension",
+      "category": "chrome extension",
       "pinned": false,
       "theme": {
         "background": "#000000",
@@ -1455,7 +1455,7 @@
     {
       "name": "Script Loader",
       "path": "C:\\Users\\nahid\\delta\\extension\\script_loader",
-      "category": "extension",
+      "category": "chrome extension",
       "pinned": false,
       "theme": {
         "background": "#000000",
@@ -1697,7 +1697,7 @@
       "name": "Google Meet",
       "path": "C:\\Users\\nahid\\delta\\extension\\GoogleMeet",
       "androidPath": "",
-      "category": "extension",
+      "category": "chrome extension",
       "pinned": false,
       "theme": {
         "background": "#000000",

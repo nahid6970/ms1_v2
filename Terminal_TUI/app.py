@@ -12881,6 +12881,125 @@ def api_post_category_icons():
     save_category_icons(sanitized)
     return jsonify({"status": "success", "icons": sanitized})
 
+@app.route('/api/categories/rename', methods=['POST'])
+def api_categories_rename():
+    data = request.get_json(silent=True) or {}
+    old_name = str(data.get("from") or "").strip()
+    new_name = str(data.get("to") or "").strip()
+    if not old_name or not new_name:
+        return jsonify({"error": "Both current and new category names are required."}), 400
+    if len(new_name) > 80:
+        return jsonify({"error": "Category name must be 80 characters or fewer."}), 400
+
+    projects = load_projects_config()
+    old_cf = old_name.casefold()
+    new_cf = new_name.casefold()
+
+    if old_cf != new_cf:
+        conflict = next(
+            (str(p.get("category") or "").strip() for p in projects
+             if str(p.get("category") or "").strip().casefold() == new_cf),
+            None,
+        )
+        if conflict:
+            return jsonify({"error": f"Category '{conflict}' already exists. Use Merge to combine them."}), 409
+
+    updated_projects = 0
+    for p in projects:
+        cur = str(p.get("category") or "").strip()
+        if cur.casefold() == old_cf:
+            if cur != new_name:
+                p["category"] = new_name
+                updated_projects += 1
+    if updated_projects:
+        save_projects_config(projects)
+
+    icons = load_category_icons()
+    moved_svg = ""
+    kept_icons = {}
+    for k, v in icons.items():
+        k_clean = str(k or "").strip()
+        if k_clean.casefold() == old_cf:
+            if not moved_svg and str(v or "").strip():
+                moved_svg = str(v).strip()
+        else:
+            kept_icons[k] = v
+    if moved_svg:
+        kept_icons[new_name] = moved_svg
+    if kept_icons != icons:
+        save_category_icons(kept_icons)
+
+    return jsonify({
+        "status": "success",
+        "from": old_name,
+        "to": new_name,
+        "updated_projects": updated_projects,
+        "icons": kept_icons,
+    })
+
+@app.route('/api/categories/merge', methods=['POST'])
+def api_categories_merge():
+    data = request.get_json(silent=True) or {}
+    raw_sources = data.get("sources")
+    target = str(data.get("target") or "").strip()
+    if not isinstance(raw_sources, list) or not raw_sources:
+        return jsonify({"error": "Select at least one category to merge."}), 400
+    if not target:
+        return jsonify({"error": "Target category name is required."}), 400
+    if len(target) > 80:
+        return jsonify({"error": "Target category name must be 80 characters or fewer."}), 400
+
+    sources = [str(s or "").strip() for s in raw_sources if str(s or "").strip()]
+    if not sources:
+        return jsonify({"error": "Select at least one valid category."}), 400
+    source_cfs = {s.casefold() for s in sources}
+    target_cf = target.casefold()
+    all_cfs = source_cfs | {target_cf}
+
+    projects = load_projects_config()
+    updated_projects = 0
+    for p in projects:
+        cur = str(p.get("category") or "").strip()
+        if cur.casefold() in all_cfs and cur != target:
+            p["category"] = target
+            updated_projects += 1
+    if updated_projects:
+        save_projects_config(projects)
+
+    icons = load_category_icons()
+    icons_by_cf = {}
+    for k, v in icons.items():
+        k_cf = str(k or "").strip().casefold()
+        svg = str(v or "").strip()
+        if k_cf and svg and k_cf not in icons_by_cf:
+            icons_by_cf[k_cf] = svg
+
+    chosen_svg = icons_by_cf.get(target_cf, "")
+    if not chosen_svg:
+        for src in sources:
+            cand = icons_by_cf.get(src.casefold(), "")
+            if cand:
+                chosen_svg = cand
+                break
+
+    new_icons = {}
+    for k, v in icons.items():
+        k_cf = str(k or "").strip().casefold()
+        if k_cf in all_cfs:
+            continue
+        new_icons[k] = v
+    if chosen_svg:
+        new_icons[target] = chosen_svg
+    if new_icons != icons:
+        save_category_icons(new_icons)
+
+    return jsonify({
+        "status": "success",
+        "target": target,
+        "updated_projects": updated_projects,
+        "icons": new_icons,
+    })
+
 @app.route('/api/subcommands', methods=['GET'])
 def api_get_subcommands():
     return jsonify(load_subcommands())

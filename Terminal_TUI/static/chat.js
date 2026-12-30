@@ -10342,6 +10342,13 @@
         }
     }
 
+    function notifyHostProjectsChanged() {
+        try {
+            if (typeof window.fetchProjects === 'function') window.fetchProjects();
+            else if (typeof window.loadProjects === 'function') window.loadProjects();
+        } catch (_) {}
+    }
+
     async function openCategoryIconsModal(focusKey = '') {
         await loadCategoryData(true);
         let modal = $('tui-cat-icons-modal');
@@ -10356,48 +10363,36 @@
         }
 
         const draft = {};
-        for (const cat of catState.categories) {
-            draft[cat.name] = catState.iconsLower[cat.key] || '';
-        }
+        const syncDraftFromState = () => {
+            const validNames = new Set(catState.categories.map((c) => c.name));
+            for (const k of Object.keys(draft)) {
+                if (!validNames.has(k)) delete draft[k];
+            }
+            for (const cat of catState.categories) {
+                if (!(cat.name in draft)) {
+                    draft[cat.name] = catState.iconsLower[cat.key] || '';
+                }
+            }
+        };
+        syncDraftFromState();
 
-        const rowsHtml = catState.categories.length
-            ? catState.categories.map((cat) => {
-                const rawSvg = draft[cat.name] || '';
-                const safeSvg = sanitizeCategorySvg(rawSvg);
-                const bgStyle = safeSvg ? '' : ` style="background:${categoryColor(cat.name)};"`;
-                return `
-                    <div class="tui-cat-modal-row" data-cat-row="${escHtml(cat.key)}">
-                        <div class="tui-cat-modal-preview">
-                            <span class="tui-cat-avatar${safeSvg ? ' has-svg' : ''}"${bgStyle}>${safeSvg || escHtml(categoryMonogram(cat.name))}</span>
-                            <div class="tui-cat-modal-name">
-                                <strong title="${escHtml(cat.name)}">${escHtml(cat.name)}</strong>
-                                <span>${cat.count} project${cat.count === 1 ? '' : 's'}</span>
-                            </div>
-                        </div>
-                        <textarea class="tui-cat-modal-input" data-cat-svg-for="${escHtml(cat.name)}" placeholder="Paste <svg>...</svg> markup…">${escHtml(rawSvg)}</textarea>
-                        <button type="button" class="tui-cat-modal-clear" data-cat-clear-for="${escHtml(cat.name)}" title="Remove icon">Clear</button>
-                    </div>`;
-            }).join('')
-            : `<div class="tui-cat-modal-empty">No project categories found yet. Assign a category to any workspace first.</div>`;
+        let searchFilter = '';
+        let editMode = false;
+        let editingCatKey = '';
+        const selectedMergeKeys = new Set();
+        let mergeTargetName = '';
+        let mergeTargetCustom = false;
+        let busyAction = false;
 
-        modal.innerHTML = `
-            <div class="tui-cat-modal-dialog" role="dialog" aria-label="Category SVG Icons">
-                <div class="tui-cat-modal-head">
-                    <h4>Category SVG Icons</h4>
-                    <button type="button" class="tbr-icon-btn" id="tui-cat-modal-close" aria-label="Close">×</button>
-                </div>
-                <div class="tui-cat-modal-body">${rowsHtml}</div>
-                <div class="tui-cat-modal-foot">
-                    <span class="tui-cat-modal-hint">Right-click any circle to jump straight to it.</span>
-                    <div class="tui-cat-modal-actions">
-                        <button type="button" class="tchat-edit-btn" id="tui-cat-modal-cancel">Cancel</button>
-                        <button type="button" class="tchat-edit-btn primary" id="tui-cat-modal-save">Save Icons</button>
-                    </div>
-                </div>
-            </div>`;
+        const pickDefaultMergeTarget = () => {
+            const picked = catState.categories.filter((c) => selectedMergeKeys.has(c.key));
+            if (!picked.length) return '';
+            const withIcon = picked.find((c) => Boolean(sanitizeCategorySvg(draft[c.name] ?? catState.iconsLower[c.key] ?? '')));
+            return (withIcon || picked[0]).name;
+        };
 
         const updateRowPreview = (row, name, rawSvg) => {
-            const avatar = row.querySelector('.tui-cat-avatar');
+            const avatar = row?.querySelector('.tui-cat-avatar');
             if (!avatar) return;
             const safeSvg = sanitizeCategorySvg(rawSvg);
             avatar.classList.toggle('has-svg', Boolean(safeSvg));
@@ -10410,60 +10405,340 @@
             }
         };
 
-        modal.querySelector('#tui-cat-modal-close')?.addEventListener('click', () => modal.classList.remove('show'));
-        modal.querySelector('#tui-cat-modal-cancel')?.addEventListener('click', () => modal.classList.remove('show'));
-        modal.querySelectorAll('.tui-cat-modal-input').forEach((ta) => {
-            ta.addEventListener('input', () => {
-                const name = ta.dataset.catSvgFor || '';
-                draft[name] = ta.value;
-                updateRowPreview(ta.closest('.tui-cat-modal-row'), name, ta.value);
-            });
-        });
-        modal.querySelectorAll('.tui-cat-modal-clear').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const name = btn.dataset.catClearFor || '';
-                const row = btn.closest('.tui-cat-modal-row');
-                const ta = row?.querySelector('.tui-cat-modal-input');
-                draft[name] = '';
-                if (ta) ta.value = '';
-                updateRowPreview(row, name, '');
-            });
-        });
-        modal.querySelector('#tui-cat-modal-save')?.addEventListener('click', async () => {
-            const saveBtn = modal.querySelector('#tui-cat-modal-save');
-            if (saveBtn) saveBtn.disabled = true;
-            try {
-                const payload = {};
-                for (const [k, v] of Object.entries(draft)) {
-                    const clean = String(v || '').trim();
-                    if (clean) payload[k] = clean;
-                }
-                const res = await fetch('/api/category-icons', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) throw new Error(data.error || 'Could not save category icons');
-                catState.icons = data.icons || payload;
-                rebuildCategoryIconsLower();
-                for (const inputId of CATEGORY_FILTER_IDS) {
-                    const activeKey = catState.activeByInput[inputId];
-                    if (activeKey && !sanitizeCategorySvg(catState.iconsLower[activeKey] || '')) {
-                        catState.activeByInput[inputId] = '';
-                    }
-                }
-                refreshAllCategoryStrips();
-                for (const inputId of CATEGORY_FILTER_IDS) applyCategoryDomFilter(inputId);
-                modal.classList.remove('show');
-                showChatToast('Saved category SVG icons');
-            } catch (err) {
-                showChatToast(err.message || 'Could not save category icons');
-            } finally {
-                if (saveBtn) saveBtn.disabled = false;
-            }
-        });
+        const renderModal = () => {
+            syncDraftFromState();
+            const q = searchFilter.trim().toLowerCase();
+            const visibleCats = q
+                ? catState.categories.filter((c) => c.name.toLowerCase().includes(q))
+                : catState.categories;
 
+            const pickedCats = catState.categories.filter((c) => selectedMergeKeys.has(c.key));
+            if (!mergeTargetCustom) mergeTargetName = pickDefaultMergeTarget();
+
+            const mergeBarHtml = (editMode && pickedCats.length >= 2) ? `
+                <div class="tui-cat-merge-bar">
+                    <span class="tui-cat-merge-lbl">Merge <strong>${pickedCats.length}</strong> selected into:</span>
+                    <div class="tui-cat-merge-picks">
+                        ${pickedCats.map((c) => `<button type="button" class="tui-cat-merge-pick${mergeTargetName === c.name ? ' active' : ''}" data-merge-pick="${escHtml(c.name)}">${escHtml(c.name)}</button>`).join('')}
+                    </div>
+                    <input type="text" class="tui-cat-merge-target" id="tui-cat-merge-target" value="${escHtml(mergeTargetName)}" placeholder="Target category name…" />
+                    <button type="button" class="tchat-edit-btn primary" id="tui-cat-merge-go" ${busyAction ? 'disabled' : ''}>Merge</button>
+                    <button type="button" class="tui-cat-modal-clear" id="tui-cat-merge-clear">Clear</button>
+                </div>` : '';
+
+            const rowsHtml = visibleCats.length
+                ? visibleCats.map((cat) => {
+                    const rawSvg = draft[cat.name] || '';
+                    const safeSvg = sanitizeCategorySvg(rawSvg);
+                    const bgStyle = safeSvg ? '' : ` style="background:${categoryColor(cat.name)};"`;
+                    const isChecked = editMode && selectedMergeKeys.has(cat.key);
+                    const isRenaming = editMode && editingCatKey === cat.key;
+                    const nameBlock = isRenaming
+                        ? `<div class="tui-cat-rename-wrap">
+                               <input type="text" class="tui-cat-rename-input" data-rename-input="${escHtml(cat.name)}" value="${escHtml(cat.name)}" />
+                               <button type="button" class="tui-cat-rename-ok" data-rename-save="${escHtml(cat.name)}" title="Save rename" ${busyAction ? 'disabled' : ''}>✓</button>
+                               <button type="button" class="tui-cat-rename-cancel" data-rename-cancel title="Cancel">✕</button>
+                           </div>`
+                        : `<div class="tui-cat-name-line">
+                               <strong title="${escHtml(cat.name)}">${escHtml(cat.name)}</strong>
+                               ${editMode ? `<button type="button" class="tui-cat-rename-btn" data-rename-start="${escHtml(cat.key)}" title="Rename category across all workspaces" aria-label="Rename ${escHtml(cat.name)}">✎</button>` : ''}
+                           </div>`;
+                    const checkboxHtml = editMode
+                        ? `<input type="checkbox" class="tui-cat-merge-chk" data-merge-chk="${escHtml(cat.key)}" ${isChecked ? 'checked' : ''} title="Select to merge similar categories" />`
+                        : '';
+                    return `
+                        <div class="tui-cat-modal-row${editMode ? ' is-edit' : ''}${isChecked ? ' merge-selected' : ''}" data-cat-row="${escHtml(cat.key)}">
+                            ${checkboxHtml}
+                            <div class="tui-cat-modal-preview">
+                                <span class="tui-cat-avatar${safeSvg ? ' has-svg' : ''}"${bgStyle}>${safeSvg || escHtml(categoryMonogram(cat.name))}</span>
+                                <div class="tui-cat-modal-name">
+                                    ${nameBlock}
+                                    <span>${cat.count} project${cat.count === 1 ? '' : 's'}</span>
+                                </div>
+                            </div>
+                            <textarea class="tui-cat-modal-input" data-cat-svg-for="${escHtml(cat.name)}" placeholder="Paste <svg>...</svg> markup…">${escHtml(rawSvg)}</textarea>
+                            <button type="button" class="tui-cat-modal-clear" data-cat-clear-for="${escHtml(cat.name)}" title="Remove icon">Clear</button>
+                        </div>`;
+                }).join('')
+                : `<div class="tui-cat-modal-empty">${catState.categories.length ? 'No matching categories.' : 'No project categories found yet. Assign a category to any workspace first.'}</div>`;
+
+            const footerHint = editMode
+                ? 'Tick 2+ boxes to merge · click ✎ to rename across all workspaces'
+                : 'Right-click any circle to jump straight to it · click edit icon to rename or merge';
+
+            modal.innerHTML = `
+                <div class="tui-cat-modal-dialog" role="dialog" aria-label="Categories & SVG Icons">
+                    <div class="tui-cat-modal-head">
+                        <h4>Categories &amp; SVG Icons</h4>
+                        <button type="button" class="tbr-icon-btn" id="tui-cat-modal-close" aria-label="Close">×</button>
+                    </div>
+                    <div class="tui-cat-modal-tools">
+                        <div class="tui-cat-modal-search-row">
+                            <input type="text" class="tui-cat-modal-search" id="tui-cat-modal-search" value="${escHtml(searchFilter)}" placeholder="Filter categories…" autocomplete="off" />
+                            <button type="button" class="tui-cat-edit-mode-btn${editMode ? ' active' : ''}" id="tui-cat-edit-mode-btn" title="${editMode ? 'Exit edit mode' : 'Edit categories (rename & merge)'}" aria-label="${editMode ? 'Exit edit mode' : 'Edit categories (rename & merge)'}" aria-pressed="${editMode ? 'true' : 'false'}">
+                                ${EDIT_ICON_SVG}
+                            </button>
+                        </div>
+                        ${mergeBarHtml}
+                    </div>
+                    <div class="tui-cat-modal-body">${rowsHtml}</div>
+                    <div class="tui-cat-modal-foot">
+                        <span class="tui-cat-modal-hint">${footerHint}</span>
+                        <div class="tui-cat-modal-actions">
+                            <button type="button" class="tchat-edit-btn" id="tui-cat-modal-cancel">Cancel</button>
+                            <button type="button" class="tchat-edit-btn primary" id="tui-cat-modal-save" ${busyAction ? 'disabled' : ''}>Save Icons</button>
+                        </div>
+                    </div>
+                </div>`;
+
+            modal.querySelector('#tui-cat-modal-close')?.addEventListener('click', () => modal.classList.remove('show'));
+            modal.querySelector('#tui-cat-modal-cancel')?.addEventListener('click', () => modal.classList.remove('show'));
+            modal.querySelector('#tui-cat-edit-mode-btn')?.addEventListener('click', () => {
+                editMode = !editMode;
+                if (!editMode) {
+                    editingCatKey = '';
+                    selectedMergeKeys.clear();
+                    mergeTargetCustom = false;
+                    mergeTargetName = '';
+                }
+                renderModal();
+            });
+
+            const searchEl = modal.querySelector('#tui-cat-modal-search');
+            searchEl?.addEventListener('input', () => {
+                searchFilter = searchEl.value;
+                const pos = searchEl.selectionStart || 0;
+                renderModal();
+                const nextSearch = modal.querySelector('#tui-cat-modal-search');
+                if (nextSearch) {
+                    nextSearch.focus();
+                    try { nextSearch.setSelectionRange(pos, pos); } catch (_) {}
+                }
+            });
+
+            modal.querySelectorAll('[data-merge-chk]').forEach((cb) => {
+                cb.addEventListener('change', () => {
+                    const k = cb.dataset.mergeChk || '';
+                    if (cb.checked) selectedMergeKeys.add(k);
+                    else selectedMergeKeys.delete(k);
+                    if (selectedMergeKeys.size < 2) mergeTargetCustom = false;
+                    renderModal();
+                });
+            });
+
+            modal.querySelectorAll('[data-merge-pick]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    mergeTargetName = btn.dataset.mergePick || '';
+                    mergeTargetCustom = true;
+                    const inp = modal.querySelector('#tui-cat-merge-target');
+                    if (inp) inp.value = mergeTargetName;
+                    modal.querySelectorAll('[data-merge-pick]').forEach((b) => b.classList.toggle('active', b === btn));
+                });
+            });
+
+            modal.querySelector('#tui-cat-merge-target')?.addEventListener('input', (e) => {
+                mergeTargetName = e.target.value;
+                mergeTargetCustom = true;
+            });
+
+            modal.querySelector('#tui-cat-merge-clear')?.addEventListener('click', () => {
+                selectedMergeKeys.clear();
+                mergeTargetCustom = false;
+                mergeTargetName = '';
+                renderModal();
+            });
+
+            modal.querySelector('#tui-cat-merge-go')?.addEventListener('click', async () => {
+                const sources = catState.categories
+                    .filter((c) => selectedMergeKeys.has(c.key))
+                    .map((c) => c.name);
+                const target = String(modal.querySelector('#tui-cat-merge-target')?.value || mergeTargetName || '').trim();
+                if (sources.length < 2 || !target) return;
+                busyAction = true;
+                renderModal();
+                try {
+                    const res = await fetch('/api/categories/merge', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ sources, target }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || 'Could not merge categories');
+                    const srcKeys = new Set(sources.map((s) => s.toLowerCase()));
+                    const targetKey = target.toLowerCase();
+                    for (const inputId of CATEGORY_FILTER_IDS) {
+                        if (srcKeys.has(catState.activeByInput[inputId])) {
+                            catState.activeByInput[inputId] = targetKey;
+                        }
+                    }
+                    let carriedSvg = draft[target] || '';
+                    if (!carriedSvg) {
+                        for (const s of sources) {
+                            if (draft[s]) { carriedSvg = draft[s]; break; }
+                        }
+                    }
+                    for (const s of sources) delete draft[s];
+                    if (carriedSvg) draft[target] = carriedSvg;
+                    selectedMergeKeys.clear();
+                    mergeTargetCustom = false;
+                    mergeTargetName = '';
+                    await loadCategoryData(true);
+                    refreshAllCategoryStrips();
+                    for (const inputId of CATEGORY_FILTER_IDS) applyCategoryDomFilter(inputId);
+                    notifyHostProjectsChanged();
+                    showChatToast(`Merged ${sources.length} categories into "${target}" (${data.updated_projects || 0} updated)`);
+                } catch (err) {
+                    showChatToast(err.message || 'Could not merge categories');
+                } finally {
+                    busyAction = false;
+                    renderModal();
+                }
+            });
+
+            const submitRename = async (oldName, newNameRaw) => {
+                const newName = String(newNameRaw || '').trim();
+                if (!newName || newName === oldName) {
+                    editingCatKey = '';
+                    renderModal();
+                    return;
+                }
+                busyAction = true;
+                renderModal();
+                try {
+                    const res = await fetch('/api/categories/rename', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ from: oldName, to: newName }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || 'Could not rename category');
+                    const oldKey = oldName.toLowerCase();
+                    const newKey = newName.toLowerCase();
+                    if (oldName in draft) {
+                        const prevSvg = draft[oldName];
+                        delete draft[oldName];
+                        draft[newName] = prevSvg;
+                    }
+                    if (selectedMergeKeys.has(oldKey)) {
+                        selectedMergeKeys.delete(oldKey);
+                        selectedMergeKeys.add(newKey);
+                    }
+                    for (const inputId of CATEGORY_FILTER_IDS) {
+                        if (catState.activeByInput[inputId] === oldKey) {
+                            catState.activeByInput[inputId] = newKey;
+                        }
+                    }
+                    editingCatKey = '';
+                    await loadCategoryData(true);
+                    refreshAllCategoryStrips();
+                    for (const inputId of CATEGORY_FILTER_IDS) applyCategoryDomFilter(inputId);
+                    notifyHostProjectsChanged();
+                    showChatToast(`Renamed "${oldName}" → "${newName}" (${data.updated_projects || 0} workspace${data.updated_projects === 1 ? '' : 's'})`);
+                } catch (err) {
+                    showChatToast(err.message || 'Could not rename category');
+                } finally {
+                    busyAction = false;
+                    renderModal();
+                }
+            };
+
+            modal.querySelectorAll('[data-rename-start]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    editingCatKey = btn.dataset.renameStart || '';
+                    renderModal();
+                    const inp = modal.querySelector('.tui-cat-rename-input');
+                    if (inp) {
+                        inp.focus();
+                        inp.select();
+                    }
+                });
+            });
+
+            modal.querySelectorAll('[data-rename-cancel]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    editingCatKey = '';
+                    renderModal();
+                });
+            });
+
+            modal.querySelectorAll('[data-rename-save]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const oldName = btn.dataset.renameSave || '';
+                    const inp = btn.closest('.tui-cat-rename-wrap')?.querySelector('.tui-cat-rename-input');
+                    submitRename(oldName, inp?.value || '');
+                });
+            });
+
+            modal.querySelectorAll('.tui-cat-rename-input').forEach((inp) => {
+                inp.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        submitRename(inp.dataset.renameInput || '', inp.value);
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        editingCatKey = '';
+                        renderModal();
+                    }
+                });
+            });
+
+            modal.querySelectorAll('.tui-cat-modal-input').forEach((ta) => {
+                ta.addEventListener('input', () => {
+                    const name = ta.dataset.catSvgFor || '';
+                    draft[name] = ta.value;
+                    updateRowPreview(ta.closest('.tui-cat-modal-row'), name, ta.value);
+                });
+            });
+
+            modal.querySelectorAll('.tui-cat-modal-clear').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const name = btn.dataset.catClearFor || '';
+                    const row = btn.closest('.tui-cat-modal-row');
+                    const ta = row?.querySelector('.tui-cat-modal-input');
+                    draft[name] = '';
+                    if (ta) ta.value = '';
+                    updateRowPreview(row, name, '');
+                });
+            });
+
+            modal.querySelector('#tui-cat-modal-save')?.addEventListener('click', async () => {
+                const saveBtn = modal.querySelector('#tui-cat-modal-save');
+                if (saveBtn) saveBtn.disabled = true;
+                try {
+                    const payload = {};
+                    for (const [k, v] of Object.entries(draft)) {
+                        const clean = String(v || '').trim();
+                        if (clean) payload[k] = clean;
+                    }
+                    const res = await fetch('/api/category-icons', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || 'Could not save category icons');
+                    catState.icons = data.icons || payload;
+                    rebuildCategoryIconsLower();
+                    for (const inputId of CATEGORY_FILTER_IDS) {
+                        const activeKey = catState.activeByInput[inputId];
+                        if (activeKey && !sanitizeCategorySvg(catState.iconsLower[activeKey] || '')) {
+                            catState.activeByInput[inputId] = '';
+                        }
+                    }
+                    refreshAllCategoryStrips();
+                    for (const inputId of CATEGORY_FILTER_IDS) applyCategoryDomFilter(inputId);
+                    modal.classList.remove('show');
+                    showChatToast('Saved category SVG icons');
+                } catch (err) {
+                    showChatToast(err.message || 'Could not save category icons');
+                } finally {
+                    if (saveBtn) saveBtn.disabled = false;
+                }
+            });
+        };
+
+        renderModal();
         modal.classList.add('show');
         if (focusKey) {
             const targetRow = modal.querySelector(`.tui-cat-modal-row[data-cat-row="${CSS.escape(focusKey)}"]`);
