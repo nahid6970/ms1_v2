@@ -12,6 +12,8 @@
   const CM_AFTER = CM_TAG + 'AFTER:';
   const CM_INSERT = CM_TAG + 'INSERT:';
   const CM_END = CM_TAG + 'END';
+  const CM_RUN = CM_TAG + 'RUN:';
+  const CM_RUN_END = CM_TAG + 'RUN_END';
 
   const DEFAULT_EXCLUDES = [
     '.git/', 'node_modules/', '__pycache__/', '.venv/', 'venv/', 'dist/', 'build/',
@@ -950,6 +952,7 @@
       `5. Use \`${CM_MODE} delete_block\` to delete a block of code.`,
       `6. Every change ends with \`${CM_END}\`.`,
       '7. If NO changes are needed for a file, omit it entirely.',
+      `8. If you need the user to run a command or script (diagnostic, test, check, etc.), wrap it with \`${CM_RUN} <shell>\` and \`${CM_RUN_END}\` inside its own markdown code block (never inside a \`${CM_FILE}\` block). Supported \`<shell>\` values: \`powershell\`, \`pwsh\`, \`cmd\`, \`python\`, \`bash\`, \`sh\`.`,
       '',
       '### Replace a block:',
       '```',
@@ -991,8 +994,16 @@
       CM_END,
       '```',
       '',
+      '### Run a command (for one-click grab, run & auto-copy output):',
+      '```',
+      `${CM_RUN} python`,
+      'print("command output here")',
+      CM_RUN_END,
+      '```',
+      '',
       `Put ALL \`${CM_FILE}\` / \`${CM_MODE}\` / \`${CM_END}\` patch blocks together inside a single markdown code block.`,
-      `Outside the code block (after it), include a brief, helpful summary of what changed and anything the user should know (important caveats, edge cases, restart/refresh steps, or follow-up actions). Never start a prose line outside the code block with \`${CM_FILE}\`.`,
+      `Put any \`${CM_RUN}\` / \`${CM_RUN_END}\` command block in its own separate markdown code block so the extension's Run button can detect the shell format and execute it cleanly.`,
+      `Outside the code block (after it), include a brief, helpful summary of what changed and anything the user should know (important caveats, edge cases, restart/refresh steps, or follow-up actions). Never start a prose line outside a code block with \`${CM_FILE}\` or \`${CM_RUN}\`.`,
     ].join('\n');
   }
 
@@ -1163,6 +1174,151 @@
     } catch (err) {
       cm.runResult = { ok: false, exit_code: -1, duration_ms: 0, stdout: '', stderr: err.message || 'Command failed', formatted_output: err.message || 'Command failed' };
       setStatus(err.message || 'Command failed', 'err');
+    } finally {
+      cm.runRunning = false;
+      render();
+    }
+  }
+
+  function cmNormalizeShell(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (['powershell', 'ps1', 'ps', 'posh'].includes(s)) return 'powershell';
+    if (['pwsh', 'powershell-core', 'pwsh.exe'].includes(s)) return 'pwsh';
+    if (['cmd', 'bat', 'batch', 'cmd.exe'].includes(s)) return 'cmd';
+    if (['python', 'python3', 'py', 'py3'].includes(s)) return 'python';
+    if (['bash', 'git-bash'].includes(s)) return 'bash';
+    if (['sh', 'shell', 'zsh'].includes(s)) return 'sh';
+    return '';
+  }
+
+  function cmParseRunBlocks(raw) {
+    const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+    const startRe = new RegExp(`^${CM_RUN}\\s*(\\S+)[ \\t]*$`, 'i');
+    const endRe = new RegExp(`^(?:${CM_RUN_END}|${CM_END})[ \\t]*$`, 'i');
+    const fileRe = new RegExp(`^${CM_FILE}`, 'i');
+    const blocks = [];
+    let current = null;
+
+    for (const line of lines) {
+      if (!current) {
+        const m = line.match(startRe);
+        if (m) {
+          const rawShell = m[1].trim();
+          current = { rawShell, shell: cmNormalizeShell(rawShell), lines: [] };
+        }
+        continue;
+      }
+      if (endRe.test(line)) {
+        const command = current.lines.join('\n').replace(/^\n+|\n+$/g, '');
+        if (command.trim()) {
+          blocks.push({ rawShell: current.rawShell, shell: current.shell, command });
+        }
+        current = null;
+        continue;
+      }
+      if (fileRe.test(line) || startRe.test(line)) {
+        const m = line.match(startRe);
+        current = m ? { rawShell: m[1].trim(), shell: cmNormalizeShell(m[1].trim()), lines: [] } : null;
+        continue;
+      }
+      current.lines.push(line);
+    }
+    return blocks;
+  }
+
+  async function cmGrabAndRun() {
+    if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
+    if (cm.runRunning) return;
+    const turn = getLatestModelTurn({ preserveCodeRaw: true });
+    if (!turn.text) {
+      setStatus('No AI Studio reply found yet', 'err');
+      return;
+    }
+    const blocks = cmParseRunBlocks(turn.text);
+    if (!blocks.length) {
+      setStatus(`No ${CM_RUN} block found in latest reply`, 'err');
+      return;
+    }
+    const invalid = blocks.find((b) => !b.shell);
+    if (invalid) {
+      setStatus(`Unsupported shell "${invalid.rawShell}" (use powershell, pwsh, cmd, python, bash, sh)`, 'err');
+      return;
+    }
+
+    cm.runRunning = true;
+    cm.runResult = null;
+    cm.runShell = blocks[0].shell;
+    cm.runCommand = blocks.length === 1
+      ? blocks[0].command
+      : blocks.map((b, i) => `# [${i + 1}] ${b.shell}\n${b.command}`).join('\n\n');
+    render();
+
+    try {
+      const outputs = [];
+      const stdoutParts = [];
+      const stderrParts = [];
+      let allOk = true;
+      let anyTimedOut = false;
+      let totalMs = 0;
+      let lastExit = 0;
+
+      for (let i = 0; i < blocks.length; i++) {
+        const blk = blocks[i];
+        setStatus(
+          blocks.length > 1
+            ? `Running ${i + 1}/${blocks.length} (${blk.shell})…`
+            : `Running ${blk.shell}…`
+        );
+        const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
+          command: blk.command,
+          shell: blk.shell,
+          timeout: 60,
+        });
+        totalMs += Number(data.duration_ms) || 0;
+        lastExit = data.exit_code;
+        if (!data.ok) allOk = false;
+        if (data.timed_out) anyTimedOut = true;
+        outputs.push(
+          blocks.length > 1
+            ? `### Command ${i + 1} (${blk.shell})\n${data.formatted_output || ''}`
+            : (data.formatted_output || '')
+        );
+        if (data.stdout) stdoutParts.push(blocks.length > 1 ? `[${i + 1}: ${blk.shell}]\n${data.stdout}` : data.stdout);
+        if (data.stderr) stderrParts.push(blocks.length > 1 ? `[${i + 1}: ${blk.shell}]\n${data.stderr}` : data.stderr);
+      }
+
+      const combined = outputs.join('\n\n---\n\n').trim();
+      cm.runResult = {
+        ok: allOk,
+        shell: blocks.length === 1 ? blocks[0].shell : `${blocks.length} cmds`,
+        exit_code: allOk ? 0 : lastExit,
+        duration_ms: totalMs,
+        timed_out: anyTimedOut,
+        stdout: stdoutParts.join('\n\n'),
+        stderr: stderrParts.join('\n\n'),
+        formatted_output: combined,
+      };
+
+      const copied = combined ? await copyTextSafe(combined) : false;
+      const exitTxt = anyTimedOut ? 'TIMEOUT' : `exit=${cm.runResult.exit_code}`;
+      const labelShell = blocks.length === 1 ? blocks[0].shell : `${blocks.length} cmds`;
+      setStatus(
+        `${labelShell} · ${exitTxt} · ${totalMs}ms${copied ? ' · Output copied' : ' · Copy failed'}`,
+        allOk && copied ? 'ok' : (allOk ? '' : 'err')
+      );
+    } catch (err) {
+      const errMsg = err.message || 'Command failed';
+      cm.runResult = {
+        ok: false,
+        shell: blocks[0].shell,
+        exit_code: -1,
+        duration_ms: 0,
+        stdout: '',
+        stderr: errMsg,
+        formatted_output: errMsg,
+      };
+      const copied = await copyTextSafe(errMsg);
+      setStatus(`${errMsg}${copied ? ' (copied)' : ''}`, 'err');
     } finally {
       cm.runRunning = false;
       render();
@@ -1534,6 +1690,15 @@
     .pill-act.apply.err:hover:not(:disabled) {
       border-color: var(--red-text); background: var(--red-text); color: #fff;
     }
+    .pill-act.run.ok {
+      border-color: var(--green-border); background: var(--green-soft); color: var(--green-text);
+    }
+    .pill-act.run.err {
+      border-color: var(--red-border); background: var(--red-soft); color: var(--red-text);
+    }
+    .pill-act.run:hover:not(:disabled) {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+    }
     .pill-act:disabled { opacity: .55; cursor: wait; }
     .mini-status {
       position: absolute; top: calc(100% + 5px); right: 0; max-width: 290px;
@@ -1565,6 +1730,7 @@
     }
     .pill-act.icon svg,
     .pill-act.expand svg { width: 11px; height: 11px; display: block; pointer-events: none; }
+    .pill-act.grab svg { width: 14px; height: 14px; }
     .proj-dd.mini-proj-dd {
       top: calc(100% + 5px); left: auto; right: 0;
       width: 270px; max-width: calc(100vw - 24px);
@@ -2146,7 +2312,8 @@
             <option value="python" ${cm.runShell === 'python' ? 'selected' : ''}>python</option>
             <option value="bash" ${cm.runShell === 'bash' ? 'selected' : ''}>bash</option>
           </select>
-          <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''} style="margin-left:auto;">${cm.runRunning ? 'Running…' : '▶ Run'}</button>
+          <button type="button" class="btn accent" id="cm-run-grab-btn" ${cm.runRunning ? 'disabled' : ''} style="margin-left:auto;" title="Grab ${escHtml(CM_RUN)} command from latest AI Studio reply, run it &amp; auto-copy output">Grab &amp; Run</button>
+          <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''}>${cm.runRunning ? 'Running…' : '▶ Run'}</button>
           ${rr ? `<button type="button" class="btn" id="cm-run-clear-btn">Clear</button>` : ''}
         </div>
         <textarea id="cm-run-cmd" rows="4" placeholder="Paste single-line or multiline diagnostic command… (Ctrl+Enter to run)">${escHtml(cm.runCommand)}</textarea>
@@ -2309,8 +2476,9 @@
     const rootCls = `root${st.theme === 'dark' ? ' dark' : ''}`;
     const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
     const syncIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
-    const grabIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    const grabIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>`;
     const expandIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+    const runIconSvg = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
 
     if (!st.expanded) {
       const pendingTxt = st.pendingApproval ? ' · Approval!' : (st.autoWatch ? ' · Auto' : '');
@@ -2340,6 +2508,21 @@
         miniApplyTitle = miniBlkCount ? `Apply ${miniBlkCount} grabbed file block${miniBlkCount === 1 ? '' : 's'}` : 'Apply grabbed response to workspace';
       }
 
+      let miniRunCls = '';
+      let miniRunTitle = `Grab ${CM_RUN} command from latest reply, run it & copy output`;
+      if (cm.runRunning) {
+        miniRunTitle = 'Running grabbed command…';
+      } else if (cm.runResult) {
+        if (cm.runResult.ok) {
+          miniRunCls = 'ok';
+          miniRunTitle = `Last run OK (${cm.runResult.shell || 'cmd'} · ${cm.runResult.duration_ms || 0}ms) — click to grab & run again`;
+        } else {
+          miniRunCls = 'err';
+          const lastStatus = cm.runResult.timed_out ? 'TIMEOUT' : `exit=${cm.runResult.exit_code}`;
+          miniRunTitle = `Last run failed (${cm.runResult.shell || 'cmd'} · ${lastStatus}) — click to grab & run again`;
+        }
+      }
+
       const alignLeft = Boolean(st.pos && st.pos.left < 180);
       const miniProjDropdownHtml = st.projPickerOpen ? `
         <div class="proj-dd mini-proj-dd ${alignLeft ? 'align-left' : ''}" id="proj-dd">
@@ -2363,6 +2546,7 @@
               <span class="pill-sep" aria-hidden="true"></span>
               <button type="button" class="pill-act icon grab" id="mini-grab-btn" aria-label="Grab latest AI Studio reply" title="Grab latest AI Studio reply">${grabIconSvg}</button>
               <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
+              <button type="button" class="pill-act icon run ${miniRunCls}" id="mini-run-btn" ${cm.runRunning ? 'disabled' : ''} aria-label="Grab and run command from latest reply" title="${escHtml(miniRunTitle)}">${cm.runRunning ? '…' : runIconSvg}</button>
               <button type="button" class="pill-act expand" id="mini-expand-btn" title="Expand panel" aria-label="Expand panel">${expandIconSvg}</button>
             </div>
             ${miniProjDropdownHtml}
@@ -2419,6 +2603,11 @@
         e.stopPropagation();
         st.projPickerOpen = false;
         cmApplyMerge();
+      });
+      container.querySelector('#mini-run-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.projPickerOpen = false;
+        cmGrabAndRun();
       });
       container.querySelector('#mini-expand-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2701,6 +2890,7 @@
           };
         }
         container.querySelector('#cm-run-btn').onclick = () => cmRunCommand();
+        container.querySelector('#cm-run-grab-btn')?.addEventListener('click', () => cmGrabAndRun());
         container.querySelector('#cm-run-clear-btn')?.addEventListener('click', () => {
           cm.runResult = null;
           render();
