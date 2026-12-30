@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-31] - Improve Git Documentation Catch-Up Actions
+- Documentation previews now include uncommitted code changes alongside pending commits, and show WIP counts in the summary whenever present. The WIP section opens automatically when there are no pending commits.
+- The badge context menu refreshes its actions after loading detailed status, offering committed or uncommitted-only catch-up as appropriate, plus initialization and ignore/reset actions when available. Badge help text now includes the number of uncommitted code files and points to the right-click options.
+
 ## [2026-12-30] - Add AI Studio Grab and Run and Compact Workspace Controls
 - Added `[[TUI_RUN:]] <shell>` / `[[TUI_RUN_END]]` reply blocks and a Run-tab **Grab & Run** action that executes supported command blocks sequentially in the selected workspace and copies their combined formatted output. Manual command entry remains available.
 - Expanded the compact AI Studio pill with a searchable workspace picker, Sync toggle, Grab, Apply, and expand controls. Picker search supports keyboard navigation, and dragging no longer triggers clicks.

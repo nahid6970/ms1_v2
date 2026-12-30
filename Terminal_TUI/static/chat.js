@@ -11293,9 +11293,10 @@
         const uniqFiles = Number(details?.unique_file_count) || 0;
         const blocks = [];
 
-        if (mode === 'uncommitted' && uncomm.length) {
+        if (uncomm.length) {
+            const openAttr = (mode === 'uncommitted' || !commits.length) ? 'open' : '';
             blocks.push(`
-                <details class="tui-docs-commit" open>
+                <details class="tui-docs-commit" ${openAttr}>
                     <summary>
                         <span class="tui-docs-sha uncomm">WIP</span>
                         <span class="tui-docs-subj">Uncommitted code changes</span>
@@ -11336,7 +11337,7 @@
         const pillParts = [];
         if (commits.length) pillParts.push(`${commits.length} commit${commits.length === 1 ? '' : 's'}`);
         if (uniqFiles) pillParts.push(`${uniqFiles} file${uniqFiles === 1 ? '' : 's'}`);
-        if (mode === 'uncommitted' && uncomm.length) pillParts.push(`${uncomm.length} WIP`);
+        if (uncomm.length) pillParts.push(`${uncomm.length} WIP`);
         return `
             <div class="tui-docs-preview-head">
                 <span>Included in chat</span>
@@ -11366,16 +11367,76 @@
             menu.setAttribute('role', 'menu');
             document.body.appendChild(menu);
         }
-        const status = _docsStatus;
+        let status = _docsStatus;
         const proj = _docsStatusProject || activeProjectName();
         const mode = badgeEl?.dataset.docsMode || 'since_last_doc';
         const headShort = status.head_short || 'HEAD';
-        const behind = Number(status.commits_behind) || 0;
-        const canIgnore = (!status.has_md_files && !status.ignore_active) || behind > 0;
-        const ignShort = status.ignored_short || '';
         const anchorX = ev.clientX;
         const anchorY = ev.clientY;
         const seq = ++_docsCtxSeq;
+
+        const renderDocsCtxActionsHtml = (curStatus, curMode) => {
+            const curHeadShort = curStatus.head_short || 'HEAD';
+            const curBehind = Number(curStatus.commits_behind) || 0;
+            const curUncommCode = Number(curStatus.uncommitted_code_count) || 0;
+            const curIgnShort = curStatus.ignored_short || '';
+            const curCanIgnore = (!curStatus.has_md_files && !curStatus.ignore_active) || curBehind > 0;
+            const items = [];
+            if (curCanIgnore) {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item accent" data-docs-ctx="ignore" style="color:#fde68a;">
+                        ${CHECK_ICON_SVG}<span>Ignore for current commit (${escHtml(curHeadShort)})</span>
+                    </button>`);
+            }
+            if (curStatus.ignore_active) {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item" data-docs-ctx="clear">
+                        ${RESTORE_ICON_SVG}<span>Reset ignored commits (${escHtml(curIgnShort)})</span>
+                    </button>`);
+            }
+            if (curMode === 'init') {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item" data-docs-ctx="init">
+                        ${RETRY_ICON_SVG}<span>Initialize .md docs</span>
+                    </button>`);
+            } else if (curBehind > 0) {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item" data-docs-ctx="since_last_doc">
+                        ${RETRY_ICON_SVG}<span>Update .md docs (${curBehind} commit${curBehind === 1 ? '' : 's'})</span>
+                    </button>`);
+            }
+            if (curUncommCode > 0) {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item" data-docs-ctx="uncommitted" style="color:#7dd3fc;">
+                        ${RETRY_ICON_SVG}<span>Update .md docs (uncommitted only · ${curUncommCode}f)</span>
+                    </button>`);
+            } else if (curMode !== 'init' && curBehind <= 0) {
+                items.push(`
+                    <button type="button" class="tchat-ctx-item" data-docs-ctx="update">
+                        ${RETRY_ICON_SVG}<span>Update .md docs now</span>
+                    </button>`);
+            }
+            return items.join('');
+        };
+
+        const wireCtxActionBtns = () => {
+            menu.querySelectorAll('[data-docs-ctx]').forEach(btn => {
+                btn.onclick = async (clickEv) => {
+                    clickEv.stopPropagation();
+                    const act = btn.dataset.docsCtx;
+                    closeDocsCtxMenu();
+                    if (act === 'ignore') {
+                        await setDocsDriftIgnore('ignore', proj, { commit: status.head_commit || 'HEAD' });
+                    } else if (act === 'clear') {
+                        await setDocsDriftIgnore('clear', proj);
+                    } else if (act === 'init' || act === 'since_last_doc' || act === 'uncommitted') {
+                        runCatchUpDocs(act, proj);
+                    } else if (act === 'update') {
+                        runCatchUpDocs(mode, proj);
+                    }
+                };
+            });
+        };
 
         const wireExtChips = () => {
             menu.querySelectorAll('[data-docs-rm-ext]').forEach(btn => {
@@ -11388,9 +11449,15 @@
 
         const applyUpdatedDetails = (details) => {
             if (!details || typeof details !== 'object') return;
+            status = details;
             _docsStatus = details;
             _docsStatusProject = proj;
             renderDocsDriftBadges();
+            const actionsEl = menu.querySelector('#tui-docs-ctx-actions');
+            if (actionsEl) {
+                actionsEl.innerHTML = renderDocsCtxActionsHtml(details, mode);
+                wireCtxActionBtns();
+            }
             const chipsEl = menu.querySelector('#tui-docs-ext-chips');
             if (chipsEl) {
                 chipsEl.innerHTML = renderDocsExtChipsHtml(details.ignored_extensions);
@@ -11439,17 +11506,7 @@
 
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
-            ${canIgnore ? `
-            <button type="button" class="tchat-ctx-item accent" data-docs-ctx="ignore" style="color:#fde68a;">
-                ${CHECK_ICON_SVG}<span>Ignore for current commit (${escHtml(headShort)})</span>
-            </button>` : ''}
-            ${status.ignore_active ? `
-            <button type="button" class="tchat-ctx-item" data-docs-ctx="clear">
-                ${RESTORE_ICON_SVG}<span>Reset ignored commits (${escHtml(ignShort)})</span>
-            </button>` : ''}
-            <button type="button" class="tchat-ctx-item" data-docs-ctx="update">
-                ${RETRY_ICON_SVG}<span>Update .md docs now</span>
-            </button>
+            <div id="tui-docs-ctx-actions">${renderDocsCtxActionsHtml(status, mode)}</div>
             <div class="tui-docs-exts">
                 <div class="tui-docs-exts-head">Ignored extensions (global)</div>
                 <div class="tui-docs-ext-chips" id="tui-docs-ext-chips">${renderDocsExtChipsHtml(status.ignored_extensions)}</div>
@@ -11462,20 +11519,7 @@
                 <div class="tui-docs-preview-empty">Loading commits &amp; files…</div>
             </div>`;
 
-        menu.querySelectorAll('[data-docs-ctx]').forEach(btn => {
-            btn.onclick = async (clickEv) => {
-                clickEv.stopPropagation();
-                const act = btn.dataset.docsCtx;
-                closeDocsCtxMenu();
-                if (act === 'ignore') {
-                    await setDocsDriftIgnore('ignore', proj, { commit: status.head_commit || 'HEAD' });
-                } else if (act === 'clear') {
-                    await setDocsDriftIgnore('clear', proj);
-                } else if (act === 'update') {
-                    runCatchUpDocs(mode, proj);
-                }
-            };
-        });
+        wireCtxActionBtns();
 
         wireExtChips();
         const extForm = menu.querySelector('#tui-docs-ext-form');
@@ -11544,13 +11588,14 @@
             const lastInfo = baseShort
                 ? ` (${baseLabel}: ${baseShort}${baseSubj ? ` — ${baseSubj}` : ''})`
                 : ' (no .md commit yet)';
-            el.title = `${behind} commit${behind === 1 ? '' : 's'} since ${status.ignore_active ? 'skipped commit' : 'last .md update'}${lastInfo}. Click to update .md docs · Right-click to ignore for current commit.`;
-        } else if (modal && uncommCode > 0 && uncommMd === 0) {
+            const uncommHint = uncommCode > 0 ? ` · ${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'}` : '';
+            el.title = `${behind} commit${behind === 1 ? '' : 's'} since ${status.ignore_active ? 'skipped commit' : 'last .md update'}${lastInfo}${uncommHint}. Click to update .md docs · Right-click for options (including uncommitted only).`;
+        } else if (uncommCode > 0 && uncommMd === 0) {
             el.hidden = false;
             el.className = 'tui-docs-badge hint';
             el.textContent = 'MD?';
             el.dataset.docsMode = 'uncommitted';
-            el.title = 'Uncommitted code changes have no .md updates. Click to update docs from uncommitted changes · Right-click for options.';
+            el.title = `${uncommCode} uncommitted code file${uncommCode === 1 ? '' : 's'} without .md updates. Click to update docs from uncommitted changes · Right-click for options.`;
         } else if (modal && status.ignore_active) {
             el.hidden = false;
             el.className = 'tui-docs-badge ignored';
