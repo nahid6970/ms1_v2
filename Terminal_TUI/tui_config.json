@@ -1182,14 +1182,15 @@
       "bookmarks": []
     },
     {
-      "name": "Screenshot Region",
-      "path": "C:\\@delta\\ms1\\testing\\screenshot",
+      "name": "REGION CAPTURE",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\Region_Capture",
       "category": "Region",
       "pinned": false,
       "theme": {
         "background": "#000000",
         "foreground": "#d1d5db",
         "cursor": "#3b82f6",
+        "borderColor": "#232c3d",
         "scrollbarColor": "#475569",
         "scrollbarIdleColor": "#2d3748"
       },
@@ -1199,7 +1200,10 @@
         "pathColor": "#94a3b8",
         "accentColor": "#2563eb"
       },
-      "bookmarks": []
+      "bookmarks": [],
+      "androidPath": "",
+      "gitRemote": "",
+      "hideGitInit": false
     },
     {
       "name": "AGENT.md",

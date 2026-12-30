@@ -835,7 +835,14 @@
     async function loadProjectThreads(projName) {
         try {
             const res = await fetch(threadListUrl(projName, state.threadSearch, state.chatsPageSize, 0), { cache: 'no-store' });
-            if (!res.ok) return;
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                const listEl = $('tchat-thread-list');
+                if (listEl && !state.chats.length) {
+                    listEl.innerHTML = `<div class="tchat-thread-empty">${escHtml(errData.error || 'Could not load chats')}</div>`;
+                }
+                return;
+            }
             const data = await res.json();
             state.chats = data.chats || [];
             state.chatsTotal = Number(data.total ?? state.chats.length) || 0;

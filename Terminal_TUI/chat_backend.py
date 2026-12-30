@@ -682,23 +682,33 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
 
 def _projects_list() -> List[Dict[str, Any]]:
     loader = _DEPS.get("load_projects_config")
+    temp_loader = _DEPS.get("load_temporary_workspaces")
     path_fn = _DEPS.get("project_path_for_runtime")
-    if not loader:
-        return []
     out: List[Dict[str, Any]] = []
-    for p in loader():
-        if not isinstance(p, dict):
-            continue
-        name = str(p.get("name") or "").strip()
-        if not name:
-            continue
-        raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
-        out.append({
-            "name": name,
-            "path": os.path.expanduser(str(raw_path or "")),
-            "pinned": bool(p.get("pinned")),
-            "category": str(p.get("category") or ""),
-        })
+    seen = set()
+    sources = []
+    if loader:
+        sources.append((loader() or [], False))
+    if temp_loader:
+        sources.append((temp_loader() or [], True))
+    for items, is_temp in sources:
+        for p in items:
+            if not isinstance(p, dict):
+                continue
+            name = str(p.get("name") or "").strip()
+            if not name or name.casefold() in seen:
+                continue
+            seen.add(name.casefold())
+            raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
+            entry: Dict[str, Any] = {
+                "name": name,
+                "path": os.path.expanduser(str(raw_path or "")),
+                "pinned": bool(p.get("pinned")),
+                "category": str(p.get("category") or ""),
+            }
+            if is_temp or p.get("temporary"):
+                entry["temporary"] = True
+            out.append(entry)
     return out
 
 
@@ -735,6 +745,10 @@ def _provider_for_model(model_id: str) -> str:
 
 
 def _project_chat_dir(project_name: str) -> Path:
+    if os.name == "nt" and re.search(r'[<>:"/\\|?*]', project_name):
+        alt = PROJECT_DATA_DIR / _project_slug(project_name) / "chats"
+        alt.mkdir(parents=True, exist_ok=True)
+        return alt
     d = PROJECT_DATA_DIR / project_name / "chats"
     if not d.exists():
         # Fall back to safe slug if project name has characters invalid on Windows

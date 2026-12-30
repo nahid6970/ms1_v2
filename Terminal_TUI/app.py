@@ -711,9 +711,26 @@ def runtime_project_details(project_name):
     project = get_project_by_name(project_name)
     if project:
         return project
+    target = str(project_name or "").casefold()
+    if not target:
+        return None
     with sessions_lock:
         temporary = temporary_workspaces.get(project_name)
+        if not temporary:
+            temporary = next(
+                (item for key, item in temporary_workspaces.items() if str(key).casefold() == target),
+                None,
+            )
         return dict(temporary) if temporary else None
+
+
+def load_temporary_workspaces():
+    with sessions_lock:
+        return [
+            dict(item)
+            for item in temporary_workspaces.values()
+            if isinstance(item, dict) and item.get("name")
+        ]
 _git_status_cache = {}
 _git_status_cache_locks = {}
 _git_status_cache_lock = threading.Lock()
@@ -7445,7 +7462,7 @@ def api_session_stats(project):
             if session_belongs_to_project(key, project):
                 project_sessions.append(session)
                 
-    proj_details = get_project_by_name(project)
+    proj_details = runtime_project_details(project)
     git_info = None
     if proj_details:
         git_info = get_git_status(proj_details["path"])
@@ -7642,8 +7659,7 @@ def api_session_run_in_pane(project):
 
 @app.route('/api/project/<project>/git/files', methods=['GET'])
 def api_git_changed_files(project):
-    projects_list = scan_projects()
-    proj = next((p for p in projects_list if p["name"].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({"error": "Project not found"}), 404
     path = os.path.normpath(proj["path"])
@@ -9369,7 +9385,7 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf):
 @app.route('/api/project/<project>/git/docs-status', methods=['GET'])
 def api_project_git_docs_status(project):
     """Return how many commits in this workspace have happened since the last .md update."""
-    proj = get_project_by_name(project)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({'error': 'Project not found'}), 404
     workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
@@ -10428,8 +10444,7 @@ def api_paste_image(project):
 
 @app.route('/api/project/<project>/files', methods=['GET'])
 def api_project_files(project):
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
         
@@ -10464,8 +10479,7 @@ def api_project_files(project):
 
 @app.route('/api/project/<project>/file-content', methods=['GET'])
 def api_project_file_content(project):
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -10489,8 +10503,7 @@ def api_project_file_content(project):
 
 @app.route('/api/project/<project>/file-delete', methods=['POST'])
 def api_project_file_delete(project):
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -10515,8 +10528,7 @@ def api_project_file_delete(project):
 
 @app.route('/api/project/<project>/file-write', methods=['POST'])
 def api_project_file_write(project):
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -10540,8 +10552,7 @@ def api_project_file_write(project):
 @app.route('/api/project/<project>/file-overwrite', methods=['POST'])
 def api_project_file_overwrite(project):
     """Write (create or overwrite) a file in the project directory."""
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -10570,8 +10581,7 @@ def api_project_merge_apply(project):
     Returns per-file results.
     """
     import re as _re
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -10819,7 +10829,7 @@ def api_project_code_merger_suggest_files(project):
 
     explicit_selector = str(data.get('selector', '')).strip()
     raw_terms = data.get('search_terms')
-    proj_details = get_project_by_name(project)
+    proj_details = runtime_project_details(project)
     base_path = os.path.abspath(proj_details["path"]) if proj_details and proj_details.get("path") else ""
 
     md_section = ""
@@ -11130,7 +11140,7 @@ def api_project_code_merger_run_command(project):
     """Execute a single-line or multiline diagnostic command in the active project directory."""
     import tempfile
 
-    proj_details = get_project_by_name(project)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({'error': 'Project not found'}), 404
     base_path = os.path.abspath(proj_details['path'])
@@ -11283,7 +11293,7 @@ def api_project_code_merger_files(project):
     """Fast single-pass file list for Code Merger that prunes excluded folders before recursing."""
     import fnmatch
 
-    proj_details = get_project_by_name(project)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({'error': 'Project not found'}), 404
     base_path = os.path.abspath(proj_details['path'])
@@ -11409,8 +11419,7 @@ def api_project_code_merger_files(project):
 def api_project_paste_clipboard(project):
 
     import shutil
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -11462,8 +11471,7 @@ def api_project_paste_clipboard(project):
 
 @app.route('/api/project/<project>/init-framework', methods=['POST'])
 def api_project_init_framework(project):
-    projects = scan_projects()
-    proj_details = next((p for p in projects if p["name"].lower() == project.lower()), None)
+    proj_details = runtime_project_details(project)
     if not proj_details:
         return jsonify({"error": "Project not found"}), 404
     base_path = os.path.abspath(proj_details["path"])
@@ -13498,8 +13506,7 @@ def api_tools_grep(project):
     if not query:
         return jsonify({"error": "Query required"}), 400
 
-    projects_list = scan_projects()
-    proj = next((p for p in projects_list if p["name"].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({"error": "Project not found"}), 404
 
@@ -13545,8 +13552,7 @@ def api_tools_stats(project):
     data = request.get_json(silent=True) or {}
     rel = (data.get("path") or "").strip()
 
-    projects_list = scan_projects()
-    proj = next((p for p in projects_list if p["name"].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({"error": "Project not found"}), 404
 
@@ -15357,6 +15363,7 @@ try:
     from chat_backend import chat_bp as _tui_chat_bp, init_chat_module as _init_tui_chat_module
     _init_tui_chat_module(
         load_projects_config=load_projects_config,
+        load_temporary_workspaces=load_temporary_workspaces,
         project_path_for_runtime=project_path_for_runtime,
         load_models_from_usage_counts=_load_models_from_usage_counts,
         get_gemini_proxy_config=_get_gemini_proxy_config,
@@ -15386,6 +15393,7 @@ try:
     from browser_backend import browser_bp as _tui_browser_bp, init_browser_module as _init_tui_browser_module
     _init_tui_browser_module(
         load_projects_config=load_projects_config,
+        load_temporary_workspaces=load_temporary_workspaces,
         project_path_for_runtime=project_path_for_runtime,
         load_gemini_cli_tools=_load_gemini_cli_tools,
         resolve_gemini_proxy_password=_resolve_gemini_proxy_password,

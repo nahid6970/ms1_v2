@@ -1491,10 +1491,16 @@ _AISTUDIO_TOOL_NAMES = [
 def _aistudio_resolve_project(project_name: str) -> Tuple[str, str]:
     target = str(project_name or "").strip()
     loader = _BROWSER_DEPS.get("load_projects_config")
+    temp_loader = _BROWSER_DEPS.get("load_temporary_workspaces")
     path_fn = _BROWSER_DEPS.get("project_path_for_runtime")
-    if loader and target:
+    candidates = []
+    if loader:
+        candidates.extend(loader() or [])
+    if temp_loader:
+        candidates.extend(temp_loader() or [])
+    if candidates and target:
         low = target.casefold()
-        for p in loader():
+        for p in candidates:
             if not isinstance(p, dict):
                 continue
             name = str(p.get("name") or "").strip()
