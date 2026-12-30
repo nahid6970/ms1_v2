@@ -14,7 +14,7 @@
 1. Open Google AI Studio (from your `#codex-usage-comparison-modal` button or any Chrome tab) and sign in with **Bitwarden / passkey** like normal.
 2. Click the floating **`TUI`** pill in the top-right corner of AI Studio *(drag its header to move it anywhere)*.
    - A **green dot** means it's connected to Terminal TUI (`127.0.0.1:5577`).
-3. Pick your **workspace** from the dropdown (pinned workspaces appear first with `★`).
+3. Pick your **workspace** from the dropdown (pinned workspaces appear first with `★`; temporary workspaces follow with a `⚡` badge). Configured and temporary workspaces are both listed. If the active workspace is not in the extension's cached list, it refreshes the list from Terminal TUI before resolving the selection.
 4. Pick your safety mode:
    - **Ask** *(default)*: read/search runs automatically; edits & shell commands pause with **Allow / Allow all / Deny**.
    - **Full**: runs reads, edits, and shell commands automatically.

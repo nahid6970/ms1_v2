@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-30] - Include Temporary Workspaces in AI Studio Picker
+- The AI Studio workspace API now combines configured and temporary workspace entries, deduplicates names without case sensitivity, and sorts pinned workspaces first followed by temporary workspaces.
+- The AI Studio extension labels temporary workspaces with a lightning badge and refreshes its project list from the API when the active workspace is missing from its cached list.
+
+> **Git documentation coverage:** Updated through commit `2f82066` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Agent Dialogue and Game Arena
 - Added an Integrated Chat **Agent Chat** mode where two selected providers take turns discussing a topic. Configure names and personas, who speaks first, turn limits or continuous mode, a target goal, reasoning effort, delay, and optional read-only repository tools; pause/resume, inject moderator notes, continue a discussion, and save it as a chat thread.
 - Added **Game Arena** for model-versus-model matches in Tic-Tac-Toe, Connect 4, Gomoku 9×9, Rock-Paper-Scissors, custom referee-judged rules, and custom CLI games. The arena displays the board, move log, scoreboard, pause and stop controls, rematches, and configurable player models/personas.
