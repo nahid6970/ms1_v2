@@ -493,7 +493,7 @@ class RegionSelector(QDialog):
                 font-family: '{UI_FONT}';
                 font-size: 9pt;
                 font-weight: bold;
-                padding: 6px 10px;
+                padding: 0;
             }}
             QToolButton:hover {{
                 background: #252525;
@@ -541,7 +541,7 @@ class RegionSelector(QDialog):
             self.mode_buttons[mode]=btn
             bar.addWidget(btn)
 
-        sep0=QFrame(self.toolbar); sep0.setFixedSize(1,20); sep0.setStyleSheet(f"background:{CP_DIM};border:none;margin:0 2px;")
+        sep0=QFrame(self.toolbar); sep0.setFixedSize(1,20); sep0.setStyleSheet(f"background:{CP_DIM};border:none;")
         bar.addWidget(sep0)
 
         self.multi_btn=QToolButton(self.toolbar)
@@ -556,7 +556,14 @@ class RegionSelector(QDialog):
         self.multi_btn.clicked.connect(self.toggle_multi)
         bar.addWidget(self.multi_btn)
 
-        sep=QFrame(self.toolbar); sep.setFixedSize(1,20); sep.setStyleSheet(f"background:{CP_DIM};border:none;margin:0 2px;")
+        self.multi_count_badge=QLabel("0",self.toolbar)
+        self.multi_count_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.multi_count_badge.setMinimumWidth(24)
+        self.multi_count_badge.setFixedHeight(22)
+        self.multi_count_badge.setVisible(False)
+        bar.addWidget(self.multi_count_badge)
+
+        sep=QFrame(self.toolbar); sep.setFixedSize(1,20); sep.setStyleSheet(f"background:{CP_DIM};border:none;")
         bar.addWidget(sep)
 
         cancel=QToolButton(self.toolbar)
@@ -583,15 +590,18 @@ class RegionSelector(QDialog):
             self.multi_btn.setIcon(svg_icon(CAPTURE_MODE_SVGS["multi"].format(c=mc)))
             count=len(self.captured_images)
             if count>0:
-                self.multi_btn.setText(f" {count}")
-                self.multi_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-                self.multi_btn.setFixedSize(56,34)
                 self.multi_btn.setToolTip(f"Finish & open {count} screenshot{'s' if count!=1 else ''} (M / Enter)")
             else:
-                self.multi_btn.setText("")
-                self.multi_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-                self.multi_btn.setFixedSize(40,34)
                 self.multi_btn.setToolTip("Multi-capture toggle (M) — ON to grab multiple shots, click again to open")
+            if hasattr(self,"multi_count_badge"):
+                show_badge=self.multi_mode or count>0
+                self.multi_count_badge.setVisible(show_badge)
+                self.multi_count_badge.setText(str(count))
+                self.multi_count_badge.setToolTip(f"{count} screenshot{'s' if count!=1 else ''} captured")
+                if count>0:
+                    self.multi_count_badge.setStyleSheet(f"color:#05070a;background:{CP_YELLOW};border:none;border-radius:11px;font-family:'{UI_FONT}';font-size:8.5pt;font-weight:bold;padding:0 6px;")
+                else:
+                    self.multi_count_badge.setStyleSheet(f"color:{CP_YELLOW};background:rgba(252,238,10,0.12);border:1px solid rgba(252,238,10,0.35);border-radius:11px;font-family:'{UI_FONT}';font-size:8.5pt;font-weight:bold;padding:0 6px;")
             self.toolbar.adjustSize()
             self._position_toolbar()
 
