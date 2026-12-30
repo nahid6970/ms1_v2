@@ -9490,6 +9490,51 @@
         return input;
     }
 
+    function ensureDocsToastNotifyCheckbox() {
+        if ($('chat-notify-docs-toast')) return $('chat-notify-docs-toast');
+        const anchorInput = $('chat-notify-browser') || $('chat-notify-inapp') || $('chat-notify-approval') || $('chat-notify-enabled');
+        if (!anchorInput) return null;
+        const labelRow = anchorInput.closest('label');
+        const row = labelRow || (anchorInput.parentElement && anchorInput.parentElement.querySelectorAll('input[type="checkbox"]').length === 1 ? anchorInput.parentElement : null);
+        if (!row || !row.parentNode) return null;
+        const clone = row.cloneNode(true);
+        const input = clone.matches?.('input[type="checkbox"]')
+            ? clone
+            : clone.querySelector('input[type="checkbox"]');
+        if (!input) return null;
+        input.id = 'chat-notify-docs-toast';
+        input.checked = state.chatNotify?.docsToast !== false;
+        const anchorId = anchorInput.id;
+        if (anchorId && clone.querySelectorAll) {
+            clone.querySelectorAll(`label[for="${anchorId}"]`).forEach(lbl => {
+                lbl.setAttribute('for', 'chat-notify-docs-toast');
+            });
+        }
+        clone.querySelectorAll?.('button').forEach(b => b.remove());
+        clone.removeAttribute?.('data-tui-tip');
+        clone.title = 'Show the docs drift toast reminder after git commits when .md docs are behind';
+        input.removeAttribute?.('data-tui-tip');
+        input.removeAttribute?.('title');
+        const textNodes = [];
+        const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+            if (node.nodeValue && node.nodeValue.trim()) textNodes.push(node);
+        }
+        if (textNodes.length === 1) {
+            textNodes[0].nodeValue = ' Docs drift toast (after git commit)';
+        } else if (textNodes.length > 1) {
+            textNodes[0].nodeValue = 'Docs drift toast';
+            for (let i = 1; i < textNodes.length; i++) {
+                textNodes[i].nodeValue = i === 1 ? 'Show reminder toast when commits lack .md updates' : '';
+            }
+        } else {
+            clone.appendChild(document.createTextNode(' Docs drift toast (after git commit)'));
+        }
+        row.parentNode.insertBefore(clone, row.nextSibling);
+        return input;
+    }
+
     function findGitCommitInput(modal, commitBtn) {
         if (!modal) return null;
         let scope = commitBtn?.parentElement;
@@ -9673,6 +9718,10 @@
     }
 
     function showDocsToast(message, actionLabel, onAction, kind = 'info', durationMs = 12000) {
+        if (state.chatNotify?.docsToast === false) {
+            if (kind === 'err') showChatToast(message);
+            return;
+        }
         let toast = $('tui-docs-toast');
         if (!toast) {
             toast = document.createElement('div');
@@ -9869,6 +9918,7 @@
     async function onAfterGitCommit(projName, touchedMdInCommit) {
         const status = await refreshDocsStatus(projName);
         if (!status || !status.is_repo || !status.has_head) return;
+        if (state.chatNotify?.docsToast === false) return;
         if (touchedMdInCommit === true) return;
         const behind = Number(status.commits_behind) || 0;
         if (behind <= 0) return;
@@ -11310,6 +11360,7 @@
         syncFavModelsToBackend(state.favModels);
         ensureOllamaProviderCheckbox();
         ensureLiveProviderCheckbox();
+        ensureDocsToastNotifyCheckbox();
         loadProviderSettings();
         ['gemini', 'codex', 'pi', 'kiro', 'ollama', 'live'].forEach(provider => {
             $(`chat-provider-${provider}`)?.addEventListener('change', () => saveProviderSettings(provider));
@@ -11327,7 +11378,7 @@
         ['truncated', 'overload'].forEach(kind => {
             $(`chat-pi-auto-continue-${kind}`)?.addEventListener('change', () => savePiRecoverySettings());
         });
-        ['enabled', 'approval', 'inapp', 'browser'].forEach(kind => {
+        ['enabled', 'approval', 'inapp', 'browser', 'docs-toast'].forEach(kind => {
             $(`chat-notify-${kind}`)?.addEventListener('change', () => saveChatNotifySettings(kind));
         });
         $('chat-notify-test-btn')?.addEventListener('click', () => testChatNotification());
@@ -12388,6 +12439,7 @@
         try {
             ensureOllamaProviderCheckbox();
             ensureLiveProviderCheckbox();
+            ensureDocsToastNotifyCheckbox();
             const res = await fetch('/api/chat/config', { cache: 'no-store' });
             const data = await res.json();
             const enabled = data.config?.enabled_providers || {};
@@ -12407,11 +12459,13 @@
                 approval: data.config?.chat_notify_approval !== false,
                 inapp: data.config?.chat_notify_inapp !== false,
                 browser: data.config?.chat_notify_browser === true,
+                docsToast: data.config?.chat_notify_docs_toast !== false,
             };
             if ($('chat-notify-enabled')) $('chat-notify-enabled').checked = state.chatNotify.enabled;
             if ($('chat-notify-approval')) $('chat-notify-approval').checked = state.chatNotify.approval;
             if ($('chat-notify-inapp')) $('chat-notify-inapp').checked = state.chatNotify.inapp;
             if ($('chat-notify-browser')) $('chat-notify-browser').checked = state.chatNotify.browser;
+            if ($('chat-notify-docs-toast')) $('chat-notify-docs-toast').checked = state.chatNotify.docsToast;
             state.titleModel = String(data.config?.title_model || '');
             state.summaryModel = String(data.config?.summary_model || '');
             state.defaultProvider = String(data.config?.default_provider || 'gemini');
@@ -12690,6 +12744,9 @@
         const approval = Boolean($('chat-notify-approval')?.checked);
         const inapp = Boolean($('chat-notify-inapp')?.checked);
         let browser = Boolean($('chat-notify-browser')?.checked);
+        const docsToast = $('chat-notify-docs-toast')
+            ? Boolean($('chat-notify-docs-toast').checked)
+            : (state.chatNotify?.docsToast !== false);
         if (changedKind === 'browser' && browser && 'Notification' in window && Notification.permission === 'default') {
             try {
                 const perm = await Notification.requestPermission();
@@ -12702,7 +12759,8 @@
                 if ($('chat-notify-browser')) $('chat-notify-browser').checked = false;
             }
         }
-        state.chatNotify = { enabled, approval, inapp, browser };
+        state.chatNotify = { enabled, approval, inapp, browser, docsToast };
+        if (!docsToast) hideDocsToast();
         const status = $('chat-provider-settings-status');
         try {
             const res = await fetch('/api/chat/config', {
@@ -12712,6 +12770,7 @@
                     chat_notify_approval: approval,
                     chat_notify_inapp: inapp,
                     chat_notify_browser: browser,
+                    chat_notify_docs_toast: docsToast,
                 }),
             });
             if (!res.ok) throw new Error('Could not save notification settings.');
