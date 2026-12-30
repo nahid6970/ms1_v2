@@ -12851,6 +12851,36 @@ def api_post_extension_icons():
     save_extension_icons(data)
     return jsonify({"status": "success"})
 
+def load_category_icons():
+    raw = get_config_val("category_icons", dict)
+    return raw if isinstance(raw, dict) else {}
+
+def save_category_icons(icons):
+    set_config_val("category_icons", icons)
+
+@app.route('/api/category-icons', methods=['GET'])
+def api_get_category_icons():
+    return jsonify(load_category_icons())
+
+@app.route('/api/category-icons', methods=['POST'])
+def api_post_category_icons():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "Expected an object mapping category names to SVG strings"}), 400
+    sanitized = {}
+    for key, val in data.items():
+        cat = str(key or "").strip()
+        svg = str(val or "").strip()
+        if not cat or not svg:
+            continue
+        if len(cat) > 80:
+            return jsonify({"error": f"Category name too long: {cat[:30]}"}), 400
+        if len(svg) > 50000:
+            return jsonify({"error": f"SVG for '{cat}' exceeds 50,000 characters"}), 400
+        sanitized[cat] = svg
+    save_category_icons(sanitized)
+    return jsonify({"status": "success", "icons": sanitized})
+
 @app.route('/api/subcommands', methods=['GET'])
 def api_get_subcommands():
     return jsonify(load_subcommands())

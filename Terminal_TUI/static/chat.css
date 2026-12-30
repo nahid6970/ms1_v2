@@ -8464,3 +8464,306 @@ button.tchat-thread-running-icon.error:hover {
     vertical-align: middle;
     flex-shrink: 0;
 }
+
+/* Overlapping circular category SVG icon strip under project filters */
+.tui-cat-icon-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 2px 3px;
+    min-height: 36px;
+    overflow: visible;
+    position: relative;
+}
+
+.tui-cat-icon-row {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 6px 4px 3px;
+    overflow: visible;
+}
+
+.tui-cat-avatar {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    padding: 0;
+    margin: 0;
+    margin-left: var(--cat-overlap, -8px);
+    border-radius: 50%;
+    border: 2px solid #0f172a;
+    background: #1e293b;
+    color: #f1f5f9;
+    font-family: inherit;
+    font-size: 0.6rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    overflow: hidden;
+    flex-shrink: 0;
+    z-index: 1;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tui-cat-avatar:first-child {
+    margin-left: 0;
+}
+
+.tui-cat-avatar.has-svg {
+    padding: 3px;
+    background: #111827;
+}
+
+.tui-cat-avatar svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.tui-cat-avatar:hover,
+.tui-cat-avatar:focus-visible {
+    transform: scale(1.26);
+    z-index: 20;
+    border-color: #38bdf8;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.58);
+    outline: none;
+}
+
+.tui-cat-avatar.active {
+    transform: scale(1.24);
+    z-index: 15;
+    border-color: #ef4444;
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35), 0 4px 14px rgba(0, 0, 0, 0.62);
+}
+
+.tui-cat-manage-btn {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px dashed rgba(148, 163, 184, 0.42);
+    background: rgba(15, 23, 42, 0.72);
+    color: var(--text-secondary, #94a3b8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.13s ease, color 0.13s ease, background 0.13s ease;
+}
+
+.tui-cat-manage-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+}
+
+.tui-cat-manage-btn:hover {
+    border-style: solid;
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(14, 165, 233, 0.16);
+    color: #e0f2fe;
+}
+
+/* Category SVG Icons Manager Modal */
+.tui-cat-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.74);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    z-index: 2200;
+}
+
+.tui-cat-modal.show {
+    display: flex;
+}
+
+.tui-cat-modal-dialog {
+    width: min(620px, 95vw);
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 13px;
+    background: #101520;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+    overflow: hidden;
+    color: var(--text-primary, #f1f5f9);
+}
+
+.tui-cat-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 15px;
+    background: #141c2b;
+    border-bottom: 1px solid var(--border-color, #252f41);
+    flex-shrink: 0;
+}
+
+.tui-cat-modal-head h4 {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.tui-cat-modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tui-cat-modal-body::-webkit-scrollbar { width: 6px; }
+.tui-cat-modal-body::-webkit-scrollbar-track { background: transparent; }
+.tui-cat-modal-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+
+.tui-cat-modal-row {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(9, 13, 21, 0.72);
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.tui-cat-modal-row.highlight {
+    border-color: rgba(56, 189, 248, 0.72);
+    background: rgba(14, 165, 233, 0.12);
+}
+
+.tui-cat-modal-preview {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+
+.tui-cat-modal-preview .tui-cat-avatar {
+    margin-left: 0;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    cursor: default;
+}
+
+.tui-cat-modal-preview .tui-cat-avatar:hover {
+    transform: none;
+    border-color: #0f172a;
+    box-shadow: none;
+}
+
+.tui-cat-modal-name {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.tui-cat-modal-name strong {
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: #f1f5f9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tui-cat-modal-name span {
+    font-size: 0.66rem;
+    color: var(--text-muted, #64748b);
+}
+
+.tui-cat-modal-input {
+    width: 100%;
+    height: 44px;
+    min-height: 34px;
+    max-height: 110px;
+    resize: vertical;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid #2a3447;
+    background: #070b12;
+    color: #cbd5e1;
+    font-family: 'Fira Code', Consolas, monospace;
+    font-size: 0.66rem;
+    line-height: 1.35;
+    outline: none;
+}
+
+.tui-cat-modal-input:focus {
+    border-color: #38bdf8;
+}
+
+.tui-cat-modal-clear {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary, #94a3b8);
+    font-family: inherit;
+    font-size: 0.69rem;
+    cursor: pointer;
+}
+
+.tui-cat-modal-clear:hover {
+    border-color: rgba(248, 113, 113, 0.5);
+    background: rgba(239, 68, 68, 0.14);
+    color: #fecaca;
+}
+
+.tui-cat-modal-empty {
+    padding: 20px;
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--text-muted, #64748b);
+}
+
+.tui-cat-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 15px;
+    background: #141c2b;
+    border-top: 1px solid var(--border-color, #252f41);
+    flex-shrink: 0;
+}
+
+.tui-cat-modal-hint {
+    font-size: 0.68rem;
+    color: var(--text-muted, #64748b);
+}
+
+.tui-cat-modal-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+@media (max-width: 560px) {
+    .tui-cat-modal-row {
+        grid-template-columns: 1fr;
+    }
+}
