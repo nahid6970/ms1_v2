@@ -865,7 +865,7 @@
       stripEl.innerHTML = '';
       return;
     }
-    const prevScroll = stripEl.scrollLeft;
+    const prevScroll = stripEl.scrollTop;
     const stats = cmGetExtensionStats();
     stripEl.innerHTML = stats.map((g) => {
       const denom = g.eligible;
@@ -882,7 +882,7 @@
       const tip = `${g.ext} — ${g.selected}/${denom} selected${skipStr}${tokStr} · ${actionHint}`;
       return `<button type="button" class="cm-ext-pill ${cls}" data-cm-ext="${escHtml(g.ext)}" ${denom === 0 ? 'disabled' : ''} title="${escHtml(tip)}"><span>${escHtml(g.ext)}</span><span class="cm-ext-cnt">${escHtml(countTxt)}</span></button>`;
     }).join('');
-    stripEl.scrollLeft = prevScroll;
+    stripEl.scrollTop = prevScroll;
     stripEl.querySelectorAll('[data-cm-ext]').forEach((btn) => {
       btn.onclick = () => cmToggleExtension(btn.dataset.cmExt);
     });
@@ -2018,25 +2018,24 @@
 
     .cm-meta { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
     .cm-tok-pill {
+      display: inline-flex; align-items: center; height: 20px;
       font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
-      padding: 2px 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+      padding: 0 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
       color: var(--green-text); background: var(--green-soft); border: 1px solid var(--green-border);
     }
     .cm-tok-pill.empty { color: var(--text-muted); background: var(--bg-subtle); border-color: var(--border-soft); }
     .cm-tok-pill.mid { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
     .cm-tok-pill.high { color: var(--red-text); background: var(--red-soft); border-color: var(--red-border); }
 
-    .cm-ext-row { gap: 6px; min-width: 0; }
+    .cm-ext-row { gap: 6px; min-width: 0; align-items: flex-start; }
     .cm-ext-row[hidden] { display: none; }
     .cm-ext-strip {
-      flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px;
-      overflow-x: auto; overflow-y: hidden; padding: 1px 0 2px;
-      scrollbar-width: thin;
+      flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+      max-height: 70px; overflow-x: hidden; overflow-y: auto;
     }
-    .cm-ext-strip::-webkit-scrollbar { height: 3px; }
     .cm-ext-pill {
       display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
-      height: 21px; padding: 0 7px; border-radius: 999px;
+      height: 20px; padding: 0 6px; border-radius: 999px;
       border: 1px solid var(--border); background: var(--bg-surface);
       color: var(--text-sec); font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
       cursor: pointer; white-space: nowrap; user-select: none;
@@ -2853,15 +2852,6 @@
       });
       if (cm.subTab === 'prep') {
         cmUpdateFileListDom();
-        const extStripEl = container.querySelector('#cm-ext-strip');
-        if (extStripEl) {
-          extStripEl.addEventListener('wheel', (e) => {
-            if (extStripEl.scrollWidth > extStripEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-              e.preventDefault();
-              extStripEl.scrollLeft += e.deltaY;
-            }
-          }, { passive: false });
-        }
         container.querySelector('#cm-search').oninput = (e) => { cm.search = e.target.value; cmUpdateFileListDom(); };
         container.querySelector('#cm-search-clear')?.addEventListener('click', () => {
           cm.search = '';
