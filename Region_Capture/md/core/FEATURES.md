@@ -5,6 +5,7 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 ## Capture
 
 - Rectangle, window, full-screen, and freeform/lasso selection.
+- Freeform selections use a closed polygon path for the captured image mask, while the visible lasso outline follows the sampled points.
 - Window mode enumerates visible, non-minimized top-level windows and filters cloaked/system windows where Windows APIs permit.
 - Full-screen mode supports monitor selection and an all-monitors option; a single monitor can be captured immediately.
 - Keyboard mode shortcuts: `1`/`R` rectangle, `2`/`W` window, `3`/`F` full screen, `4`/`L` freeform; `Esc` cancels. Full-screen offers `A`/`Enter` for all monitors.

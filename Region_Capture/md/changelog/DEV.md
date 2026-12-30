@@ -1,5 +1,9 @@
 # Development Changelog
 
+## 2026-12-30 — Freeform polygon rendering
+
+- Changed freeform selection clipping to use a closed `QPainterPath` built from floating-point polygon points; the outline remains drawn from the original polygon points.
+
 ## 2026-12-30 — Documentation organized
 
 - Added the Terminal_TUI documentation layout.

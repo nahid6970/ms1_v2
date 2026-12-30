@@ -1,5 +1,9 @@
 # 1. Project DNA (Permanent)
 
+## 2026-12-30 — Freeform polygon rendering
+
+- Updated freeform selection rendering to build its clipping mask from a closed `QPainterPath` using floating-point polygon points. The visible lasso outline continues to draw from the sampled points.
+
 ## 2026-12-30 — Multi-capture and selector badge
 
 - Added an optional multi-capture selector mode with queued region/window/full-screen/freeform captures, numbered outlines, a live count badge, toast feedback, `M` toggle, and `Ctrl+Z` undo. Enter or toggling off finishes a nonempty queue.

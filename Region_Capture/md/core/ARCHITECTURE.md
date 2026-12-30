@@ -9,7 +9,7 @@
 
 ## Main components
 
-- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation, keyboard handling.
+- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points), keyboard handling.
 - `FolderChooser`: preview, quick actions, service actions, destination folder grid, folder management menus, action icon settings entry point.
 - `SettingsDialog`: per-action SVG editing, preview, reset, and invalid-SVG feedback.
 - `CapturePreview`, `HeaderBar`, `CaptureActionTile`, `FolderCardButton`: reusable widgets used by Capture Studio.
