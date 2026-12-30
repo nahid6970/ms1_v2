@@ -539,6 +539,8 @@ pm install before using dictation.
 
 - **Open project chat folder:** A chat toolbar action opens the active project's conversation storage folder in the system file manager and selects the current thread JSON when available.
 - **Open external chat links:** Clicking HTTP/HTTPS links in rendered chat opens them in the host's default browser for localhost sessions; LAN clients open them in their own browser. The backend rejects non-HTTP(S) schemes, and project `file://` links keep their existing project-scoped handling.
+- **Terminal → Chat and code execution bridge:** Attach selected text from any terminal pane, the last command and output, or a bounded recent output tail to the chat composer; **Fix last terminal error** adds a repair prompt. The terminal also has a quick send-to-chat control. Chat code blocks can be sent to the active pane to paste or execute, with confirmation for multiline or recognized risky commands.
+- **Binary chat attachments:** Common documents, archives, audio/video, database, application, font, and design files are retained as file attachments with name, MIME type, size, and URL metadata rather than decoded as text. The user can open an uploaded file or an active-workspace file using the operating system's default application. The backend limits resolved paths to the chat upload directory or selected workspace.
 
 - **Chat thread trash:** Deleting a thread moves it to a per-project Trash drawer, where it can be restored or permanently deleted. The drawer loads trashed threads only when opened, and offers an empty-trash action for permanent removal of all items.
 

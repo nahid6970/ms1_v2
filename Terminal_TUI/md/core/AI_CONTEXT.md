@@ -17,6 +17,7 @@ A **web-based multi-workspace terminal dashboard** for Windows. Each workspace m
 ## Entry Points
 - **`app.py`** — Flask server, all REST API routes, WebSocket handlers, terminal session management. Runs on port `5577`. Registers the integrated chat blueprint from `chat_backend.py`.
 - **`chat_backend.py`** — Flask blueprint (`/api/chat/*`) for the integrated Chat GUI: Gemini via the `Gemini_CLI` failover proxy + shared tools/skills/usage, and Codex directly via the local `codex --no-daemon app-server --listen stdio://` JSON-RPC harness (same protocol as T3 Code).
+- Terminal sessions also expose pane listing, sanitized output retrieval, and run-in-pane routes used by the Chat ↔ Terminal bridge; chat uploads preserve binary file attachments and can open permitted files in the host default application.
 - **`templates/index.html`** — Entire frontend SPA (~8700 lines). All JS/CSS is inline except the integrated chat assets (`static/chat.css`, `static/chat.js`). No build step.
 - **`projects.json`** — Located at `C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\projects.json`. Stores workspace configs, bookmarks, themes, layouts.
 - **`Project_data/<workspace>/`** — Per-workspace PowerShell profile (`profile.ps1`), command history (`history.txt`), and integrated chat threads (`chats/*.json`).

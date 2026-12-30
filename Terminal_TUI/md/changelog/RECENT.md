@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Bridge Integrated Chat and Terminal Workflows
+- Added a Terminal → Chat bridge that attaches selected terminal text, the last command and its output, or a bounded tail of pane output to the chat composer. A **Fix last terminal error** action adds a focused prompt. The terminal pane list, output reader, and run-in-pane API preserve workspace and pane context, strip ANSI/OSC control sequences, and cap returned output; chat code blocks can be pasted or run in the active terminal pane with confirmation for multiline or risky commands.
+- Added a binary attachment type for common document, archive, media, database, and design formats. Binary files remain attached and can be opened in the host OS default application; the open-file route restricts targets to chat uploads or the active workspace. Saved thread attachments now preserve file metadata.
+- Added changed-file details to the Git status tooltip and refined the chat/terminal bridge, attachment, and code action presentation.
+
+> **Git documentation coverage:** Updated through commit `4f0b372` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Saved Chat Library and Codex/Kiro Quota Switching
 - Added a project-scoped Saved library for AI replies and code blocks, with search, reply/code filters, preview, copy, composer insertion, source-chat navigation, title/tag editing, and deletion. Message and code-block save controls can add or remove an item, and the library shows its saved-item count.
 - Added integrated Chat quota popovers for Codex and Kiro. They load per-account quota summaries, allow selecting the active account, and can automatically switch to the account with the most remaining quota when the current account is low or rate-limited. The warning threshold is configurable; switching is off by default.

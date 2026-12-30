@@ -71,6 +71,8 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 - **Search in terminal**: Ctrl+F to search terminal output
 - **Copy/paste**: Ctrl+C copies selected terminal text; Ctrl+C with no selection remains the terminal interrupt; Ctrl+V and Shift+Insert paste clipboard text into the active pane
 - **Refresh recovery**: Terminal sessions retain up to 500,000 characters server-side and xterm panes restore up to 20,000 scrollback rows after browser reconnects.
+- **Terminal/Chat bridge APIs**: `GET /api/session/<project>/panes` lists live workspace panes; `GET /api/session/<project>/output` returns sanitized `tail` or `last_command` output (bounded by line and character limits); and `POST /api/session/<project>/run-in-pane` pastes or executes a command in a pane, starting a session when needed. Chat frontend actions use these APIs to attach terminal context or send code to the active pane. Output cleaning removes OSC/ANSI control sequences and resolves carriage-return progress updates.
+- **Binary chat attachments**: `/api/chat/upload` detects non-text files by known extension and content and returns a `file` attachment with MIME and size metadata. `/api/chat/open-file` opens upload or project files in the OS default application after resolving the target and checking it remains under the chat upload directory or active workspace. Thread serialization and chat streaming retain `file` attachment metadata.
 - **Paste de-duplication**: Ctrl+V is handled by one capture-phase paste listener before xterm.js; Shift+Insert uses the explicit clipboard API path.
 
 ### 2.1 Global Keyboard Shortcuts
