@@ -69,8 +69,8 @@ ensure_dependencies()
 _dbg_time("core deps checked")
 
 from PIL import Image, ImageDraw, ImageGrab, ImageOps
-from PyQt6.QtCore import QByteArray, QPoint, QRect, QSize, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygon
+from PyQt6.QtCore import QByteArray, QPoint, QPointF, QRect, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygon, QPolygonF
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect,
     QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QTextEdit,
@@ -1088,10 +1088,11 @@ class RegionSelector(QDialog):
             p.drawRoundedRect(badge,8,8)
             p.setPen(QPen(QColor(CP_YELLOW),1)); p.drawText(badge,Qt.AlignmentFlag.AlignCenter,text)
         elif self.mode=="freeform" and len(self.lasso_points)>=2:
-            path=QPainterPath(); path.addPolygon(QPolygon(self.lasso_points)); path.closeSubpath()
+            poly=QPolygon(self.lasso_points)
+            path=QPainterPath(); path.addPolygon(QPolygonF([QPointF(pt.x(),pt.y()) for pt in self.lasso_points])); path.closeSubpath()
             p.save(); p.setClipPath(path); p.drawPixmap(0,0,self.pixmap); p.restore()
             pen=QPen(QColor(CP_CYAN),2,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen); p.drawPolyline(QPolygon(self.lasso_points))
+            p.setPen(pen); p.drawPolyline(poly)
             dash=QPen(QColor(CP_YELLOW),1.5,Qt.PenStyle.DashLine)
             p.setPen(dash); p.drawLine(self.lasso_points[-1],self.lasso_points[0])
 
