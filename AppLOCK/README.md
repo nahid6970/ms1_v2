@@ -11,6 +11,10 @@ A Windows background application locker built with **Python + PyQt6**. Add any `
 - **Dashboard & Quit Protection**: Optional PIN/password protection before opening the dashboard, pausing protection, or exiting from the system tray.
 - **Windows Auto-Start**: Toggle automatic launch on Windows login directly inside Settings.
 - **Secure Hashing**: Master PIN/password is salted and hashed with PBKDF2-HMAC-SHA256 (`200,000` iterations) and stored in `%APPDATA%\PyAppLocker\config.json`.
+- **Responsive App List**: The dashboard app list expands to use the available window width, keeps names and paths readable with ellipsis when space is tight, and shows the full path as a tooltip. Its horizontal scrollbar is disabled so rows stay within the panel.
+- **Custom Lock Toggles**: Each app row uses a purpose-built toggle switch with clear enabled/disabled states, alongside consistently sized status and Remove controls.
+
+The main window opens at `860 × 580` pixels and can be resized down to `620 × 440` pixels. App rows adjust to the available width as the window is resized.
 
 ## Setup & Run
 
