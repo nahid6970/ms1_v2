@@ -9956,12 +9956,14 @@
         icons: {},
         iconsLower: {},
         categories: [],
+        projects: [],
+        projectByKey: new Map(),
         activeByInput: {},
         loaded: false,
         loading: null,
         resizeObserver: null,
         domRaf: null,
-        internalInput: false,
+        applyingFilter: false,
     };
 
     function sanitizeCategorySvg(rawSvg) {
@@ -10029,14 +10031,22 @@
             rebuildCategoryIconsLower();
 
             const byKey = new Map();
+            const projList = [];
+            const projByKey = new Map();
             if (Array.isArray(projects)) {
                 for (const p of projects) {
+                    const pName = String(p?.name || '').trim();
                     const rawCat = String(p?.category || '').trim();
+                    const catKey = rawCat.toLowerCase();
+                    if (pName) {
+                        const rec = { name: pName, nameKey: pName.toLowerCase(), category: rawCat, catKey };
+                        projList.push(rec);
+                        projByKey.set(rec.nameKey, rec);
+                    }
                     if (!rawCat) continue;
-                    const key = rawCat.toLowerCase();
-                    const cur = byKey.get(key);
+                    const cur = byKey.get(catKey);
                     if (cur) cur.count += 1;
-                    else byKey.set(key, { name: rawCat, key, count: 1 });
+                    else byKey.set(catKey, { name: rawCat, key: catKey, count: 1 });
                 }
             }
             for (const rawKey of Object.keys(catState.icons)) {
@@ -10045,6 +10055,8 @@
                 const key = name.toLowerCase();
                 if (!byKey.has(key)) byKey.set(key, { name, key, count: 0 });
             }
+            catState.projects = projList;
+            catState.projectByKey = projByKey;
             catState.categories = [...byKey.values()].sort((a, b) => {
                 if (b.count !== a.count) return b.count - a.count;
                 return a.name.localeCompare(b.name);
@@ -10093,18 +10105,150 @@
         rowEl.style.setProperty('--cat-overlap', `${clamped.toFixed(1)}px`);
     }
 
+    function leafTextLower(el) {
+        let text = '';
+        for (const node of el.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE) text += node.nodeValue || '';
+        }
+        return text.replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function matchElementByAttrOrOnclick(el) {
+        const ds = el.dataset || {};
+        for (const raw of [ds.project, ds.projectName, ds.name]) {
+            const key = String(raw || '').trim().toLowerCase();
+            if (key && catState.projectByKey.has(key)) return catState.projectByKey.get(key);
+        }
+        const onclick = el.getAttribute('onclick') || '';
+        if (onclick) {
+            const m = onclick.match(/selectProject\(\s*['"]([^'"]+)['"]/i);
+            if (m) {
+                const key = m[1].trim().toLowerCase();
+                if (catState.projectByKey.has(key)) return catState.projectByKey.get(key);
+            }
+        }
+        return null;
+    }
+
+    function findFilterScope(stripEl) {
+        if (!stripEl || !catState.projectByKey.size) return null;
+        let cur = stripEl.parentElement;
+        for (let depth = 0; depth < 6 && cur && cur !== document.body && cur.id !== 'tui-chat-panel'; depth++) {
+            const distinct = new Set();
+            cur.querySelectorAll('[data-project], [data-project-name], [data-name], [onclick], div, li, button, a, span').forEach((el) => {
+                if (el === cur || el.closest('.tui-cat-icon-strip, #tui-cat-icons-modal, #dropdown-project-filter, #sidebar-project-filter, svg')) return;
+                const byAttr = matchElementByAttrOrOnclick(el);
+                if (byAttr) { distinct.add(byAttr.nameKey); return; }
+                const txt = leafTextLower(el);
+                if (txt && catState.projectByKey.has(txt)) distinct.add(txt);
+            });
+            if (distinct.size >= 2 || (distinct.size === 1 && catState.projects.length === 1)) {
+                return cur;
+            }
+            cur = cur.parentElement;
+        }
+        return null;
+    }
+
+    function collectProjectRows(scope) {
+        const rows = new Map();
+        if (!scope) return rows;
+        const isExcluded = (el) => (
+            !el ||
+            el.closest('.tui-cat-icon-strip, #tui-cat-icons-modal, #dropdown-project-filter, #sidebar-project-filter, svg')
+        );
+
+        const attrMatches = [];
+        scope.querySelectorAll('[data-project], [data-project-name], [data-name], [onclick]').forEach((el) => {
+            if (el === scope || isExcluded(el)) return;
+            const proj = matchElementByAttrOrOnclick(el);
+            if (proj) attrMatches.push({ el, proj });
+        });
+        if (attrMatches.length > 0) {
+            const matchedSet = new Set(attrMatches.map((m) => m.el));
+            for (const { el, proj } of attrMatches) {
+                let p = el.parentElement;
+                let hasMatchedAncestor = false;
+                while (p && p !== scope) {
+                    if (matchedSet.has(p)) { hasMatchedAncestor = true; break; }
+                    p = p.parentElement;
+                }
+                if (!hasMatchedAncestor) rows.set(el, proj);
+            }
+            return rows;
+        }
+
+        const candidates = [];
+        const seenNodes = new Set();
+        scope.querySelectorAll('div, li, button, a, span, strong, p, h3, h4').forEach((el) => {
+            if (el === scope || isExcluded(el)) return;
+            const txt = leafTextLower(el);
+            if (!txt || !catState.projectByKey.has(txt)) return;
+            if (seenNodes.has(el.parentElement)) return;
+            seenNodes.add(el);
+            candidates.push({ el, proj: catState.projectByKey.get(txt) });
+        });
+        if (!candidates.length) return rows;
+
+        const countDescendants = (container) => {
+            let count = 0;
+            for (const cand of candidates) {
+                if (container.contains(cand.el)) count += 1;
+                if (count > 1) return count;
+            }
+            return count;
+        };
+
+        for (const { el, proj } of candidates) {
+            let cur = el;
+            while (cur.parentElement && cur.parentElement !== scope) {
+                const parent = cur.parentElement;
+                if (parent.querySelector('.tui-cat-icon-strip, #dropdown-project-filter, #sidebar-project-filter')) break;
+                if (countDescendants(parent) > 1) break;
+                cur = parent;
+            }
+            if (!rows.has(cur)) rows.set(cur, proj);
+        }
+        return rows;
+    }
+
+    function applyCategoryDomFilter(inputId) {
+        const strip = $(`tui-cat-strip-${inputId}`);
+        if (!strip) return;
+        const activeKey = catState.activeByInput[inputId] || '';
+        const scope = findFilterScope(strip);
+        if (!scope) return;
+
+        catState.applyingFilter = true;
+        try {
+            scope.querySelectorAll('.tui-cat-filtered-out').forEach((el) => {
+                el.classList.remove('tui-cat-filtered-out');
+            });
+            if (!activeKey) return;
+            const rows = collectProjectRows(scope);
+            for (const [el, proj] of rows.entries()) {
+                if (proj.catKey !== activeKey) {
+                    el.classList.add('tui-cat-filtered-out');
+                }
+            }
+        } finally {
+            catState.applyingFilter = false;
+        }
+    }
+
     function renderCategoryStrip(stripEl, inputId) {
         const inputEl = $(inputId);
         if (!stripEl || !inputEl) return;
         const activeKey = catState.activeByInput[inputId] || '';
 
-        const rowHtml = catState.categories.map((cat) => {
-            const safeSvg = sanitizeCategorySvg(catState.iconsLower[cat.key] || '');
+        const iconCats = catState.categories
+            .map((cat) => ({ cat, safeSvg: sanitizeCategorySvg(catState.iconsLower[cat.key] || '') }))
+            .filter((item) => Boolean(item.safeSvg));
+
+        const rowHtml = iconCats.map(({ cat, safeSvg }) => {
             const isActive = activeKey === cat.key;
-            const bgStyle = safeSvg ? '' : ` style="background:${categoryColor(cat.name)};"`;
-            const inner = safeSvg || escHtml(categoryMonogram(cat.name));
             const title = `${cat.name}${cat.count ? ` (${cat.count})` : ''} — click to filter · right-click to edit icon`;
-            return `<button type="button" class="tui-cat-avatar${safeSvg ? ' has-svg' : ''}${isActive ? ' active' : ''}" data-cat-key="${escHtml(cat.key)}" data-cat-name="${escHtml(cat.name)}" title="${escHtml(title)}" aria-label="${escHtml(cat.name)}" aria-pressed="${isActive ? 'true' : 'false'}"${bgStyle}>${inner}</button>`;
+            return `<button type="button" class="tui-cat-avatar has-svg${isActive ? ' active' : ''}" data-cat-key="${escHtml(cat.key)}" data-cat-name="${escHtml(cat.name)}" title="${escHtml(title)}" aria-label="${escHtml(cat.name)}" aria-pressed="${isActive ? 'true' : 'false'}">${safeSvg}</button>`;
         }).join('');
 
         stripEl.innerHTML = `
@@ -10130,21 +10274,20 @@
                 e.preventDefault();
                 e.stopPropagation();
                 const key = btn.dataset.catKey || '';
-                const name = btn.dataset.catName || '';
-                const nextKey = catState.activeByInput[inputId] === key ? '' : key;
+                const prevKey = catState.activeByInput[inputId] || '';
+                const nextKey = prevKey === key ? '' : key;
                 catState.activeByInput[inputId] = nextKey;
-                catState.internalInput = true;
-                try {
-                    const liveInput = $(inputId);
-                    if (liveInput) {
-                        liveInput.value = nextKey ? name : '';
+                const liveInput = $(inputId);
+                if (liveInput) {
+                    const curVal = String(liveInput.value || '').trim().toLowerCase();
+                    if (curVal && (curVal === prevKey || curVal === key)) {
+                        liveInput.value = '';
                         liveInput.dispatchEvent(new Event('input', { bubbles: true }));
-                        liveInput.dispatchEvent(new Event('change', { bubbles: true }));
                     }
-                } finally {
-                    catState.internalInput = false;
                 }
-                refreshAllCategoryStrips();
+                renderCategoryStrip(stripEl, inputId);
+                applyCategoryDomFilter(inputId);
+                requestAnimationFrame(() => applyCategoryDomFilter(inputId));
             });
             btn.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
@@ -10167,12 +10310,8 @@
             if (!inputEl.dataset.tuiCatBound) {
                 inputEl.dataset.tuiCatBound = '1';
                 inputEl.addEventListener('input', () => {
-                    if (catState.internalInput) return;
-                    const typed = String(inputEl.value || '').trim().toLowerCase();
-                    if (catState.activeByInput[inputId] && typed !== catState.activeByInput[inputId]) {
-                        catState.activeByInput[inputId] = '';
-                        const existing = document.querySelector(`.tui-cat-icon-strip[data-for="${inputId}"]`);
-                        if (existing) renderCategoryStrip(existing, inputId);
+                    if (catState.activeByInput[inputId]) {
+                        requestAnimationFrame(() => applyCategoryDomFilter(inputId));
                     }
                 });
             }
@@ -10190,6 +10329,9 @@
                 anchor.insertAdjacentElement('afterend', strip);
             }
             updateCategoryRowOverlap(strip.querySelector('.tui-cat-icon-row'));
+            if (catState.activeByInput[inputId]) {
+                applyCategoryDomFilter(inputId);
+            }
         }
     }
 
@@ -10305,7 +10447,14 @@
                 if (!res.ok) throw new Error(data.error || 'Could not save category icons');
                 catState.icons = data.icons || payload;
                 rebuildCategoryIconsLower();
+                for (const inputId of CATEGORY_FILTER_IDS) {
+                    const activeKey = catState.activeByInput[inputId];
+                    if (activeKey && !sanitizeCategorySvg(catState.iconsLower[activeKey] || '')) {
+                        catState.activeByInput[inputId] = '';
+                    }
+                }
                 refreshAllCategoryStrips();
+                for (const inputId of CATEGORY_FILTER_IDS) applyCategoryDomFilter(inputId);
                 modal.classList.remove('show');
                 showChatToast('Saved category SVG icons');
             } catch (err) {
@@ -10337,6 +10486,7 @@
         if (!document.body.dataset.tuiCatObs && typeof MutationObserver === 'function') {
             document.body.dataset.tuiCatObs = '1';
             const mo = new MutationObserver((mutations) => {
+                if (catState.applyingFilter) return;
                 const relevant = mutations.some((m) => {
                     const t = m.target;
                     if (t?.closest?.('.tui-cat-icon-strip, #tui-cat-icons-modal')) return false;

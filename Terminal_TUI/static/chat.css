@@ -8487,6 +8487,14 @@ button.tchat-thread-running-icon.error:hover {
     overflow: visible;
 }
 
+.tui-cat-icon-row:empty {
+    display: none;
+}
+
+.tui-cat-filtered-out {
+    display: none !important;
+}
+
 .tui-cat-avatar {
     position: relative;
     width: 26px;
