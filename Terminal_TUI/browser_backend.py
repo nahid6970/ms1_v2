@@ -1778,22 +1778,31 @@ def api_browser_aistudio_projects():
     if request.method == "OPTIONS":
         return ("", 204)
     loader = _BROWSER_DEPS.get("load_projects_config")
+    temp_loader = _BROWSER_DEPS.get("load_temporary_workspaces")
     path_fn = _BROWSER_DEPS.get("project_path_for_runtime")
     items: List[Dict[str, Any]] = []
+    seen = set()
+    sources = []
     if loader:
-        for p in loader():
+        sources.append((loader() or [], False))
+    if temp_loader:
+        sources.append((temp_loader() or [], True))
+    for group, is_temp in sources:
+        for p in group:
             if not isinstance(p, dict):
                 continue
             name = str(p.get("name") or "").strip()
-            if not name:
+            if not name or name.casefold() in seen:
                 continue
+            seen.add(name.casefold())
             raw_path = path_fn(p) if path_fn else str(p.get("path") or "")
             items.append({
                 "name": name,
                 "path": os.path.expanduser(str(raw_path or "")),
                 "pinned": bool(p.get("pinned", False)),
+                "temporary": bool(is_temp or p.get("temporary")),
             })
-    items.sort(key=lambda x: not x["pinned"])
+    items.sort(key=lambda x: (not x["pinned"], not x["temporary"]))
     return jsonify({"projects": items})
 
 

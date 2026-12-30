@@ -424,7 +424,14 @@
         if (manual) setStatus('No active project reported by Terminal TUI yet');
         return;
       }
-      const match = st.projects.find((p) => p.name.toLowerCase() === activeName.toLowerCase());
+      let match = st.projects.find((p) => p.name.toLowerCase() === activeName.toLowerCase());
+      if (!match) {
+        const projRes = await tuiApi('/api/browser/aistudio/projects').catch(() => null);
+        if (Array.isArray(projRes?.projects)) {
+          st.projects = projRes.projects;
+          match = st.projects.find((p) => p.name.toLowerCase() === activeName.toLowerCase());
+        }
+      }
       if (!match) return;
       if (match.name !== st.project) {
         selectProjectByName(match.name, { fromSync: true });
@@ -506,9 +513,10 @@
     listEl.innerHTML = filtered.map((p, idx) => {
       const isCur = p.name === st.project;
       const isKb = st.projKbIdx >= 0 && idx === st.projKbIdx;
+      const badge = p.pinned ? '<span class="star">★</span>' : (p.temporary ? '<span class="star" style="color:#38bdf8;">⚡</span>' : '');
       return `
         <button type="button" class="proj-dd-item ${isCur ? 'active' : ''} ${isKb ? 'kb' : ''}" data-pick-proj="${escHtml(p.name)}" title="${escHtml(p.path || p.name)}">
-          <span class="proj-dd-name">${p.pinned ? '<span class="star">★</span>' : ''}${escHtml(p.name)}</span>
+          <span class="proj-dd-name">${badge}${escHtml(p.name)}</span>
           ${isCur ? '<span class="proj-dd-chk">✓</span>' : ''}
         </button>`;
     }).join('');
