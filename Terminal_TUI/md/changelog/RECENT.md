@@ -6,7 +6,12 @@
 - Chat cleanup clears referenced agents and edit-draft state; context notices rerender only the matching active thread. Reopen actions can bring the chat panel into view when the main view switcher is unavailable.
 - Removed duplicated AI tool progress emissions and a duplicate exception handler.
 
-> **Git documentation coverage:** Updated through commit `09316b5` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+> **Git documentation coverage:** Updated through commit `615dabb` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
+## [2026-12-30] - Ignore Git Documentation Drift Until a Commit
+- Added controls to the Git documentation-drift badges to ignore commits through the current HEAD, with a visible skipped state and an option to reset the ignored baseline.
+- The backend stores the ignored commit per workspace and only honors it while it remains an ancestor of HEAD; the badge reports pending commits relative to the later of the last Markdown update or ignored commit.
+- Added right-click options on documentation badges and updated their labels and help text for committed and uncommitted drift.
 
 ## [2026-12-30] - Add Context Usage Details and Documentation Setup Modes
 - The Chat Usage dialog now includes a **Context** tab, and the composer usage pill combines context size with usage statistics. Context usage is also displayed in the pill when context data is available.
