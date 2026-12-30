@@ -331,28 +331,6 @@
       "iconPath": ""
     },
     {
-      "name": "ms1_v2",
-      "path": "C:\\Users\\nahid\\delta\\ms1",
-      "androidPath": "",
-      "category": "",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": [],
-      "gitRemote": "https://github.com/nahid6970/ms1_v2.git"
-    },
-    {
       "name": "Runner",
       "path": "C:\\Users\\nahid\\delta\\ms1\\Runner",
       "androidPath": "",
@@ -395,6 +373,30 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": []
+    },
+    {
+      "name": "ms1_v2",
+      "path": "C:\\Users\\nahid\\delta\\ms1",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#0b140f",
+        "foreground": "#c8d5ce",
+        "cursor": "#ea3a1f",
+        "borderColor": "#ffffff",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#ffffff",
+        "textColor": "#ffffff",
+        "pathColor": "#163055",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "gitRemote": "https://github.com/nahid6970/ms1_v2.git",
+      "hideGitInit": false
     },
     {
       "name": "User",
