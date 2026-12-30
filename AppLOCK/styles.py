@@ -220,21 +220,12 @@ QCheckBox {
     color: #E2E8F0;
 }
 
-QCheckBox#toggleSwitch::indicator {
-    width: 40px;
-    height: 22px;
-    border-radius: 11px;
-    background-color: #334155;
-    border: 1px solid #475569;
-}
-
-QCheckBox#toggleSwitch::indicator:checked {
-    background-color: #6366F1;
-    border: 1px solid #818CF8;
-}
-
-QScrollArea {
+QScrollArea, QWidget#listContainer {
     border: none;
+    background-color: transparent;
+}
+
+QScrollArea > QWidget > QWidget {
     background-color: transparent;
 }
 

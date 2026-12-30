@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QAction
+from PyQt6.QtCore import QPoint, QRectF, Qt, QTimer
+from PyQt6.QtGui import QAction, QColor, QPainter, QPen
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (
     QApplication,
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -42,6 +43,66 @@ from win_utils import is_admin, launch_process, resolve_shortcut
 SINGLE_INSTANCE_KEY = "PyAppLockerSingleInstanceV1"
 
 
+class ElidedLabel(QLabel):
+    def __init__(
+        self,
+        text: str = "",
+        elide_mode: Qt.TextElideMode = Qt.TextElideMode.ElideMiddle,
+        parent=None,
+    ) -> None:
+        super().__init__(text, parent)
+        self._full_text = text
+        self._elide_mode = elide_mode
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(0)
+
+    def setText(self, text: str) -> None:
+        self._full_text = text
+        self._update_elided()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_elided()
+
+    def _update_elided(self) -> None:
+        avail = max(20, self.width())
+        elided = self.fontMetrics().elidedText(self._full_text, self._elide_mode, avail)
+        super().setText(elided)
+
+
+class ToggleSwitch(QCheckBox):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(44, 24)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def hitButton(self, pos: QPoint) -> bool:
+        return self.contentsRect().contains(pos)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
+        checked = self.isChecked()
+
+        track_color = QColor("#6366F1") if checked else QColor("#334155")
+        border_color = QColor("#818CF8") if checked else QColor("#475569")
+
+        painter.setBrush(track_color)
+        painter.setPen(QPen(border_color, 1.2))
+        painter.drawRoundedRect(rect, rect.height() / 2.0, rect.height() / 2.0)
+
+        thumb_d = self.height() - 8.0
+        thumb_x = (self.width() - thumb_d - 4.0) if checked else 4.0
+        thumb_y = 4.0
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawEllipse(QRectF(thumb_x, thumb_y, thumb_d, thumb_d))
+        painter.end()
+
+
 class AppRowWidget(QFrame):
     def __init__(
         self,
@@ -53,6 +114,7 @@ class AppRowWidget(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("appRow")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.app_entry = app_entry
         norm_path = app_entry["norm_path"]
 
@@ -68,9 +130,9 @@ class AppRowWidget(QFrame):
 
         info_col = QVBoxLayout()
         info_col.setSpacing(2)
-        name_lbl = QLabel(app_entry["name"])
+        name_lbl = ElidedLabel(app_entry["name"], Qt.TextElideMode.ElideRight)
         name_lbl.setObjectName("sectionLabel")
-        path_lbl = QLabel(app_entry["path"])
+        path_lbl = ElidedLabel(app_entry["path"], Qt.TextElideMode.ElideMiddle)
         path_lbl.setObjectName("pathLabel")
         path_lbl.setToolTip(app_entry["path"])
         info_col.addWidget(name_lbl)
@@ -79,6 +141,8 @@ class AppRowWidget(QFrame):
 
         enabled = bool(app_entry.get("enabled", True))
         status_badge = QLabel()
+        status_badge.setFixedWidth(74)
+        status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if not enabled:
             status_badge.setText("Disabled")
             status_badge.setObjectName("badgeDisabled")
@@ -90,8 +154,7 @@ class AppRowWidget(QFrame):
             status_badge.setObjectName("badgeLocked")
         layout.addWidget(status_badge)
 
-        toggle = QCheckBox()
-        toggle.setObjectName("toggleSwitch")
+        toggle = ToggleSwitch()
         toggle.setChecked(enabled)
         toggle.setToolTip("Enable or disable lock for this app")
         toggle.toggled.connect(lambda checked: on_toggle(norm_path, checked))
@@ -99,6 +162,7 @@ class AppRowWidget(QFrame):
 
         remove_btn = QPushButton("Remove")
         remove_btn.setObjectName("dangerBtn")
+        remove_btn.setFixedWidth(78)
         remove_btn.clicked.connect(lambda: on_remove(norm_path, app_entry["name"]))
         layout.addWidget(remove_btn)
 
@@ -119,8 +183,8 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("PyAppLocker")
         self.setWindowIcon(create_shield_icon(64, True))
-        self.resize(780, 560)
-        self.setMinimumSize(660, 460)
+        self.resize(860, 580)
+        self.setMinimumSize(620, 440)
 
         self._build_ui()
         self._build_tray()
@@ -216,8 +280,12 @@ class MainWindow(QMainWindow):
         # App list scroll area
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
 
         self.list_container = QWidget()
+        self.list_container.setObjectName("listContainer")
         self.list_layout = QVBoxLayout(self.list_container)
         self.list_layout.setContentsMargins(0, 0, 4, 0)
         self.list_layout.setSpacing(10)
