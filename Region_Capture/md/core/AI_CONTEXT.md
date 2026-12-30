@@ -15,7 +15,11 @@ Region Capture is a Windows screenshot utility. Its main workflow captures the f
 
 ## Preferences and valid values
 
-`last_capture_mode` accepts `rect`, `window`, `fullscreen`, or `freeform`; the current `setting.json` value is `window` and the code fallback is `rect`. `last_ocr_mode` accepts `en`, `bn`, or `mixed`, defaulting to `en`. Invalid or absent values fall back to those defaults. Settings read/write errors are handled by the helpers in source. Multi-capture is a per-session selector option and is not persisted.
+`last_capture_mode` accepts `rect`, `window`, `element`, `fullscreen`, `freeform`, or `color`; the current `setting.json` value is `window` and the code fallback is `rect`. `last_ocr_mode` accepts `en`, `bn`, or `mixed`, defaulting to `en`. Invalid or absent values fall back to those defaults. Settings read/write errors are handled by the helpers in source. Multi-capture and color-range options are per-session selector state and are not persisted.
+
+## Color-range capture update
+
+The selector adds a color mode (`6`/`C`) that samples one or more screen colors and selects pixels when each RGB channel is within that sample's tolerance (0–255). Sample masks are combined; optional connected flood fill keeps only matches connected to sampled seed points, and inversion flips the mask. Capture returns the bounding box as either an RGBA transparent cutout or an ordinary crop. The HUD provides swatches, per-range or synchronized tolerance, flood, cutout, invert, clear, and capture controls. These settings are session-only. See [Features](FEATURES.md) and [UI and UX](UI_UX.md).
 
 ## Multi-capture update
 

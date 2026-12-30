@@ -5,10 +5,12 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 ## Capture
 
 - Rectangle, window, full-screen, and freeform/lasso selection.
+- Color-range selection: click to sample one or more RGB colors, adjust each sample's per-channel tolerance (0–255), and capture pixels matching any sample. A pixel matches a sample only when each of its RGB channel differences is within tolerance. The live overlay previews the mask and its bounding box; the final mask is computed at full image resolution.
+- Color-range options include contiguous flood fill from sampled points, mask inversion, and either a transparent RGBA cutout or a solid bounding-box crop. Tolerance can be adjusted per sample or synchronized across all samples.
 - Freeform selections use a closed polygon path for the captured image mask, while the visible lasso outline follows the sampled points.
 - Window mode enumerates visible, non-minimized top-level windows and filters cloaked/system windows where Windows APIs permit.
 - Full-screen mode supports monitor selection and an all-monitors option; a single monitor can be captured immediately.
-- Keyboard mode shortcuts: `1`/`R` rectangle, `2`/`W` window, `3`/`F` full screen, `4`/`L` freeform; `Esc` cancels. Full-screen offers `A`/`Enter` for all monitors.
+- Keyboard mode shortcuts: `1`/`R` rectangle, `2`/`W` window, `3`/`F` full screen, `4`/`L` freeform, `5`/`E` element, and `6`/`C` color; `Esc` cancels. Full-screen offers `A`/`Enter` for all monitors. In color mode, Enter/Space captures, `+`/Up and `-`/Down adjust tolerance, `G` toggles flood, `T` toggles cutout, `I` inverts, and Delete/Backspace or Ctrl+Z removes the active sample. Wheel adjusts tolerance; Ctrl+wheel uses single-unit steps and Shift+wheel synchronizes ranges.
 - Selected capture mode is persisted in `setting.json`.
 - Multi-capture toggle (`M` or toolbar button) keeps the selector open after each capture, draws numbered outlines for queued regions, and shows the queue count in a badge. `Ctrl+Z` removes the latest capture; `M` or Enter finishes once at least one shot is queued. `Esc` cancels the selector.
 

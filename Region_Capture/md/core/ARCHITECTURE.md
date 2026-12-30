@@ -9,7 +9,7 @@
 
 ## Main components
 
-- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points), keyboard handling.
+- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points; color mode computes tolerance masks, optional connected flood masks, and cutout crops), keyboard handling.
 - `FolderChooser`: preview, quick actions, service actions, destination folder grid, folder management menus, action icon settings entry point.
 - `SettingsDialog`: per-action SVG editing, preview, reset, and invalid-SVG feedback.
 - `CapturePreview`, `HeaderBar`, `CaptureActionTile`, `FolderCardButton`: reusable widgets used by Capture Studio.
@@ -23,6 +23,7 @@
 - Clipboard publication uses Windows `CF_DIB` and `CF_HDROP` when available; the Qt clipboard is a fallback. Multi-copy uses a `CF_HDROP` list of temporary PNGs, omitting `CF_DIB` so multi-file-aware apps can receive every image. Copy-paths also publishes newline-separated Unicode paths. Single-image copy retains bitmap and file-drop behavior.
 - Saved captures use timestamped PNG names. Bulk folder saves use a shared timestamp and numbered suffixes. Clipboard file-drop operations create durable temporary PNGs under `%TEMP%\screenshot_temp`.
 - Multi-capture state lives in the selector/chooser session. The chooser can copy one shot, copy all shots, vertically stitch all shots into one bitmap, copy their paths, save all remaining shots, or remove a shot. OCR and single-shot actions use the active preview image; Claude copies the full queue before opening its chat URL.
+- Color-range selection state also lives in the selector session. For each sampled RGB color, pixels match when all three channel differences are within that sample's tolerance; sample masks are combined. Optional scanline flood fill keeps matches connected to sampled seed points, and inversion flips the resulting mask. Capture returns the mask's bounding box as either an alpha-masked RGBA cutout or a solid crop. A downscaled preview mask is used for the live overlay while final capture masking uses the full-resolution image.
 - Browser integrations open Chrome/service URLs. Google Lens receives a copied image for manual paste. Claude paste is an attempted keystroke; the helper does not verify service acceptance.
 
 ## Error handling

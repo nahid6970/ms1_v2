@@ -1,5 +1,15 @@
 # 1. Project DNA (Permanent)
 
+## 2026-12-31 — Color-range selection and capture controls
+
+- Added a selector mode (`6`/`C`) that samples multiple screen colors and unions pixels whose RGB channels each fall within that sample's 0–255 tolerance. The live overlay previews the mask and its bounds; capture uses the full-resolution mask.
+- Added individually adjustable or synchronized tolerances, optional connected flood fill from sample points, mask inversion, and output as either an alpha-masked RGBA cutout or a solid bounding-box crop. The color HUD includes sample swatches and clear/capture controls; Enter/Space captures, `G`/`T`/`I` toggle mask options, `+`/Up and `-`/Down adjust tolerance, and Delete/Backspace or Ctrl+Z removes the active sample.
+
+## 2026-12-30 — Color-range capture
+
+- Added a color selection mode (`6`/`C`) that samples multiple RGB colors, previews tolerance-based matches, and captures the matching pixels as a transparent cutout or solid bounding-box crop.
+- Added per-sample tolerance controls, optional synchronized tolerance, connected flood fill from sample points, mask inversion, color swatches, and keyboard/wheel controls.
+
 ## 2026-12-30 — Freeform polygon rendering
 
 - Updated freeform selection rendering to build its clipping mask from a closed `QPainterPath` using floating-point polygon points. The visible lasso outline continues to draw from the sampled points.
