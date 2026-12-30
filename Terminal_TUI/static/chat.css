@@ -157,22 +157,38 @@
     background: rgba(148, 163, 184, 0.16);
     color: #e2e8f0;
 }
+#tui-docs-drift-badge {
+    margin-left: -10px;
+}
 .tui-docs-badge.ok {
-    width: 24px;
+    width: 20px;
+    height: 20px;
     padding: 0;
-    border-color: rgba(52, 211, 153, 0.38);
-    background: rgba(16, 185, 129, 0.12);
+    border: none;
+    background: transparent;
     color: #34d399;
+    opacity: 0.85;
+    transition: opacity 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .tui-docs-badge.ok:hover:not(:disabled) {
-    border-color: rgba(52, 211, 153, 0.72);
-    background: rgba(16, 185, 129, 0.22);
+    border: none;
+    background: transparent;
     color: #6ee7b7;
+    opacity: 1;
+    transform: scale(1.08);
 }
 .tui-docs-badge.ok svg {
-    width: 13px;
-    height: 13px;
+    width: 14px;
+    height: 14px;
     display: block;
+}
+#git-modal-docs-badge.ok {
+    width: 24px;
+    height: 24px;
+}
+#git-modal-docs-badge.ok svg {
+    width: 15px;
+    height: 15px;
 }
 .tui-docs-badge.uncommitted {
     border-color: rgba(56, 189, 248, 0.5);

@@ -1,5 +1,8 @@
 # Recent Development Log
 
+## [2026-12-31] - Refine the Clean Documentation Badge
+- Restyled the Git documentation coverage badge's clean state as a compact, borderless green check icon with a subtle hover emphasis; the Git modal uses a slightly larger version.
+
 ## [2026-12-31] - Improve Git Documentation Catch-Up Actions
 - Added a persistent **Committed / Uncommitted** preference to the documentation badge menu (`tui-docs-badge-mode`). Left-click follows the selected mode: committed drift by default, or current uncommitted code files only; the badge shows mode-specific counts and a green check icon when the selected scope has no pending work.
 - The badge menu includes a two-button mode switch and keeps one-off committed or uncommitted catch-up actions available. Switching modes refreshes the menu preview and actions immediately.
