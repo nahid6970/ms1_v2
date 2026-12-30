@@ -5796,16 +5796,26 @@
         renderAttachmentChips();
     }
 
-    function cleanupEditorIfEmpty() {
+    function cleanupEditorIfEmpty(forceWhitespace = false) {
         const input = $('tchat-input');
-        if (!input) return;
+        if (!input) return false;
         const hasChips = !!input.querySelector('.tchat-inline-img');
         if (!hasChips) {
             const raw = input.textContent || '';
-            if (!raw.length && input.innerHTML !== '') {
+            const cleaned = raw.replace(/\u200b/g, '');
+            const isArtifactOnly = forceWhitespace
+                ? !cleaned.trim().length
+                : (!cleaned.length || (
+                    !cleaned.replace(/[\r\n]/g, '').length
+                    && input.querySelectorAll('br').length <= 1
+                    && input.querySelectorAll('div, p').length <= 1
+                ));
+            if (isArtifactOnly && input.innerHTML !== '') {
                 input.innerHTML = '';
+                return true;
             }
         }
+        return false;
     }
 
     function clearComposerEditor() {
@@ -13197,27 +13207,6 @@
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         initChatFolderButton();
         initComposerFooterFit();
-    }
-
-    function initStatsMergedPill() {
-        const ctxPill = $('tchat-ctx-pill');
-        const usagePill = $('tchat-usage-pill');
-        if (!ctxPill || !usagePill || $('tchat-stats-pill')) return;
-        const parent = ctxPill.parentNode;
-        if (!parent) return;
-
-        const merged = document.createElement('div');
-        merged.id = 'tchat-stats-pill';
-        merged.className = 'tchat-stats-pill';
-
-        const sep = document.createElement('span');
-        sep.className = 'tchat-stats-sep';
-        sep.setAttribute('aria-hidden', 'true');
-
-        parent.insertBefore(merged, ctxPill);
-        merged.appendChild(ctxPill);
-        merged.appendChild(sep);
-        merged.appendChild(usagePill);
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
             e.target.value = '';
@@ -13858,6 +13847,7 @@
 
         const input = $('tchat-input');
         if (input) {
+            cleanupEditorIfEmpty(true);
             input.addEventListener('input', () => {
                 resetPromptHistory();
                 if (syncInlineAttMapWithDom()) renderAttachmentChips();
@@ -13865,6 +13855,11 @@
                 autoResizeInput();
                 persistComposerDraft();
                 updateAC();
+            });
+            input.addEventListener('blur', () => {
+                if (cleanupEditorIfEmpty(true)) {
+                    persistComposerDraft();
+                }
             });
             input.addEventListener('mousedown', () => {
                 state.historyFastBrowse = false;
