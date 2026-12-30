@@ -922,7 +922,8 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-main.compact .tchat-topbar-actions {
     gap: 4px;
 }
-.tchat-main.compact #tchat-compare-toggle-btn span {
+.tchat-main.compact #tchat-compare-toggle-btn span,
+.tchat-main.compact #tchat-saved-btn span.tchat-saved-label {
     display: none;
 }
 .tchat-main.compact .tchat-messages {
@@ -1249,6 +1250,31 @@ body.tui-chat-open #terminal-wrapper {
     transition: all 0.14s ease;
 }
 .tchat-code-copy:hover { color: #fff; border-color: var(--accent-color); }
+.tchat-code-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.tchat-code-pin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    color: var(--text-secondary);
+    padding: 0;
+    border-radius: 5px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-card);
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+.tchat-code-pin:hover {
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.5);
+    background: rgba(245, 158, 11, 0.12);
+}
+.tchat-code-pin svg { width: 12px; height: 12px; pointer-events: none; }
 .tchat-code-copy svg { width: 13px; height: 13px; pointer-events: none; }
 .tchat-md pre {
     background: #0b0e14;
@@ -1593,10 +1619,298 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-msg.assistant .tchat-msg-actions {
     opacity: 1;
 }
-.tchat-msg.assistant .tchat-msg-actions .tchat-msg-act:not([data-msg-copy]) {
+.tchat-msg.assistant .tchat-msg-actions .tchat-msg-act:not([data-msg-copy]):not(.pinned) {
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.tchat-msg-act.pin.pinned {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.35);
+    background: rgba(245, 158, 11, 0.12);
+}
+.tchat-msg-act.pin:hover {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.55);
+    background: rgba(245, 158, 11, 0.16);
+}
+.tchat-msg.is-pinned .tchat-msg-bubble {
+    border-color: rgba(251, 191, 36, 0.38) !important;
+    box-shadow: inset 2px 0 0 rgba(251, 191, 36, 0.72);
+}
+@keyframes tchat-jump-flash {
+    0% { box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 22px rgba(56, 189, 248, 0.35); }
+    100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+.tchat-msg.tchat-msg-highlight .tchat-msg-bubble {
+    animation: tchat-jump-flash 1.8s ease-out;
+}
+
+/* Saved Items Topbar Button & Two-Pane Knowledge Modal */
+#tchat-saved-btn svg {
+    width: 13px;
+    height: 13px;
+    color: #fbbf24;
+}
+.tchat-saved-count {
+    font-size: 0.62rem;
+    font-weight: 700;
+    padding: 0 5px;
+    height: 16px;
+    line-height: 16px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    color: #fde68a;
+    font-variant-numeric: tabular-nums;
+}
+.tchat-saved-count[hidden] { display: none !important; }
+
+.tchat-saved-dialog {
+    width: min(1060px, 95vw);
+    height: min(80vh, 740px);
+}
+.tchat-saved-head-ico {
+    width: 15px;
+    height: 15px;
+    color: #fbbf24;
+    display: inline-flex;
+}
+.tchat-saved-head-ico svg { width: 15px; height: 15px; display: block; }
+.tchat-saved-sidebar {
+    width: 310px;
+    min-width: 240px;
+    max-width: 360px;
+    padding: 8px;
+    gap: 8px;
+}
+.tchat-saved-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.tchat-saved-search {
+    width: 100%;
+    height: 30px;
+    box-sizing: border-box;
+    padding: 0 9px;
+    border-radius: 7px;
+    border: 1px solid #2a3447;
+    background: #070b12;
+    color: #f1f5f9;
+    font-family: inherit;
+    font-size: 0.75rem;
+    outline: none;
+}
+.tchat-saved-search:focus { border-color: #fbbf24; }
+.tchat-saved-kind-pills {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+}
+.tchat-saved-kpill {
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(255, 255, 255, 0.03);
+    color: #94a3b8;
+    font-family: inherit;
+    font-size: 0.69rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.tchat-saved-kpill:hover { color: #f8fafc; border-color: rgba(148, 163, 184, 0.4); }
+.tchat-saved-kpill.active {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(251, 191, 36, 0.48);
+    color: #fde68a;
+}
+.tchat-saved-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.tchat-saved-list::-webkit-scrollbar,
+.tchat-saved-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.tchat-saved-list::-webkit-scrollbar-track,
+.tchat-saved-body::-webkit-scrollbar-track { background: transparent; }
+.tchat-saved-list::-webkit-scrollbar-thumb,
+.tchat-saved-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+.tchat-saved-item {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.02);
+    color: #cbd5e1;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+}
+.tchat-saved-item:hover {
+    background: rgba(245, 158, 11, 0.08);
+    border-color: rgba(251, 191, 36, 0.26);
+}
+.tchat-saved-item.active {
+    background: rgba(245, 158, 11, 0.15);
+    border-color: rgba(251, 191, 36, 0.52);
+    color: #fffbeb;
+}
+.tchat-saved-item-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.tchat-saved-kind {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.59rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+.tchat-saved-kind.msg {
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.36);
+    color: #fde68a;
+}
+.tchat-saved-kind.code {
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    color: #7dd3fc;
+}
+.tchat-saved-item-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-saved-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.64rem;
+    color: var(--text-muted);
+    min-width: 0;
+}
+.tchat-saved-item-meta > span:nth-child(2) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-saved-ws {
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(167, 139, 250, 0.16);
+    color: #ddd6fe;
+    flex-shrink: 0;
+}
+.tchat-saved-time {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.tchat-saved-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.tchat-saved-tag {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+}
+.tchat-saved-phead {
+    font-family: inherit;
+    gap: 10px;
+}
+.tchat-saved-phead-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+.tchat-saved-phead-info strong {
+    font-size: 0.84rem;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-saved-phead-info span {
+    font-size: 0.67rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tchat-saved-phead .tchat-cp-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+}
+.tchat-saved-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 12px;
+    background: #0d1320;
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+.tchat-saved-edit-inp {
+    width: 100%;
+    height: 29px;
+    box-sizing: border-box;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid #2b364a;
+    background: #070b12;
+    color: #f1f5f9;
+    font-family: inherit;
+    font-size: 0.74rem;
+    outline: none;
+}
+.tchat-saved-edit-inp:focus { border-color: #fbbf24; }
+.tchat-saved-edit-btns {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+.tchat-saved-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px;
+    font-size: 0.83rem;
+    line-height: 1.55;
+    color: #e2e8f0;
+}
+.tchat-saved-body .tchat-code-pin { display: none; }
+.tchat-saved-empty {
+    padding: 20px 12px;
+    text-align: center;
+    font-size: 0.76rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+@media (max-width: 700px) {
+    .tchat-saved-sidebar { width: 100%; max-width: none; max-height: 210px; }
 }
 .tchat-msg:hover .tchat-msg-actions,
 .tchat-msg:focus-within .tchat-msg-actions,

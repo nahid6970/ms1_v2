@@ -152,6 +152,8 @@
             lastFetchedAt: 0,
             dismissedWarnKey: '',
         },
+        savedItemsCount: 0,
+        savedItemsCache: [],
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -196,6 +198,8 @@
     const EJECT_ICON_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5.2 5.4 14h13.2L12 5.2zM5 17.5h14v2H5v-2z"/></svg>`;
     const PLAY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>`;
     const POWER_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>`;
+    const PIN_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
+    const PIN_FILLED_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
     const THREAD_COPY_STORAGE_KEY = 'tui-chat-copied-thread';
     const THREAD_REF_PATTERN = /tui-thread:\/\/([^/\s\]]+)\/([A-Za-z0-9_-]{4,80})/g;
 
@@ -423,7 +427,7 @@
             wrap.className = 'tchat-code-wrap';
             const head = document.createElement('div');
             head.className = 'tchat-code-head';
-            head.innerHTML = `<span>${escHtml(lang)}</span><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button>`;
+            head.innerHTML = `<span>${escHtml(lang)}</span><span class="tchat-code-acts"><button class="tchat-code-pin" type="button" aria-label="Save code snippet" title="Save code snippet">${PIN_ICON_SVG}</button><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button></span>`;
             pre.parentNode.insertBefore(wrap, pre);
             wrap.appendChild(head);
             wrap.appendChild(pre);
@@ -789,6 +793,7 @@
         if (listEl && !state.chats.length) {
             listEl.innerHTML = `<div class="tchat-thread-empty">Loading chats…</div>`;
         }
+        refreshSavedItemsCount(projName);
         const p = loadProjectThreads(projName).finally(() => {
             if (seq === _syncChatSeq) {
                 _syncingProject = null;
@@ -4998,8 +5003,10 @@
             } else if (m.content) {
                 bubbleHtml = `<div class="tchat-msg-bubble">${escHtml(m.content)}</div>`;
             }
+            const isPinned = Boolean(m.pinned);
             const actionsHtml = !isActiveChatStreaming() && m.id ? `
                 <div class="tchat-msg-actions">
+                    <button type="button" class="tchat-msg-act pin ${isPinned ? 'pinned' : ''}" data-msg-pin="${escHtml(m.id)}" title="${isPinned ? 'Remove from Saved Items' : 'Save / Pin message'}" aria-label="${isPinned ? 'Unpin message' : 'Pin message'}">${isPinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit message" aria-label="Edit message">${EDIT_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here" aria-label="Regenerate from here">${RETRY_ICON_SVG}</button>
@@ -5011,7 +5018,7 @@
                 ? `<button type="button" class="tchat-msg-hist-btn" data-msg-history="${escHtml(m.id)}" title="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'} &amp; removed replies" aria-label="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'}">${HISTORY_ICON_SVG}<span>${userHistCount}</span></button>`
                 : '';
             return `
-                <div class="tchat-msg user" data-msg-id="${escHtml(m.id || '')}">
+                <div class="tchat-msg user${isPinned ? ' is-pinned' : ''}" data-msg-id="${escHtml(m.id || '')}">
                     ${imgParts.length ? `<div class="tchat-msg-imgs">${imgParts.join('')}</div>` : ''}
                     ${chipParts.length ? `<div class="tchat-chips">${chipParts.join('')}</div>` : ''}
                     ${bubbleHtml}
@@ -5047,9 +5054,11 @@
         const sec = elapsedMsToShow != null ? ` · ${formatLiveElapsed(elapsedMsToShow)}` : '';
         const finishedClock = (!m.in_progress && !isLiveMsg && m.finished_at) ? formatClockTime(m.finished_at) : '';
         const finishedHtml = finishedClock ? ` · ${escHtml(finishedClock)}` : '';
+        const isPinned = Boolean(m.pinned);
         const actionsHtml = !chatIsRunning && !m.in_progress && m.id ? `
             <div class="tchat-msg-actions">
                 <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act pin ${isPinned ? 'pinned' : ''}" data-msg-pin="${escHtml(m.id)}" title="${isPinned ? 'Remove from Saved Items' : 'Save / Pin response'}" aria-label="${isPinned ? 'Unpin response' : 'Pin response'}">${isPinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-edit="${escHtml(m.id)}" title="Edit response" aria-label="Edit response">${EDIT_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response" aria-label="Regenerate response">${RETRY_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
@@ -5064,7 +5073,7 @@
         const cpBarHtml = (!isMsgRunning && m.checkpoint?.file_count) ? renderCheckpointBar(m) : '';
         const orchStripHtml = renderOrchStripHtml(m, isMsgRunning);
         return `
-            <div class="tchat-msg assistant" data-msg-id="${escHtml(m.id || '')}">
+            <div class="tchat-msg assistant${isPinned ? ' is-pinned' : ''}" data-msg-id="${escHtml(m.id || '')}">
                 <div class="tchat-msg-bubble tchat-timeline">
                     ${innerHtml}
                     ${standaloneOptsHtml}
@@ -11838,6 +11847,7 @@
         initBrowserPanel();
         initRunningAgentsUI();
         initComparePanel();
+        initSavedItemsUI();
         $('tchat-new-btn')?.addEventListener('click', createNewChat);
         const threadSearchInput = $('tchat-thread-search');
         if (threadSearchInput) {
@@ -12164,6 +12174,17 @@
                 openLightbox(img.dataset.previewSrc, img.alt);
                 return;
             }
+            const pinCodeBtn = e.target.closest('.tchat-code-pin');
+            if (pinCodeBtn) {
+                const wrap = pinCodeBtn.closest('.tchat-code-wrap');
+                const pre = wrap?.querySelector('pre');
+                const code = pre?.querySelector('code');
+                const text = code ? code.textContent : (pre?.textContent || '');
+                const lang = wrap?.querySelector('.tchat-code-head > span')?.textContent?.trim() || 'code';
+                const msgId = pinCodeBtn.closest('.tchat-msg')?.dataset.msgId || '';
+                saveCodeSnippetItem(text, lang, msgId, pinCodeBtn);
+                return;
+            }
             const copyBtn = e.target.closest('.tchat-code-copy');
             if (copyBtn) {
                 const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
@@ -12181,6 +12202,12 @@
             if (copyMsgBtn && state.activeChat) {
                 const msg = (state.activeChat.messages || []).find(m => m.id === copyMsgBtn.dataset.msgCopy);
                 if (msg) copyMessageWithAttachments(msg, copyMsgBtn);
+                return;
+            }
+            const pinMsgBtn = e.target.closest('[data-msg-pin]');
+            if (pinMsgBtn && state.activeChat) {
+                const msg = (state.activeChat.messages || []).find(m => m.id === pinMsgBtn.dataset.msgPin);
+                if (msg) await togglePinMessage(msg);
                 return;
             }
             const editRmAttBtn = e.target.closest('[data-edit-rm-att]');
@@ -12595,6 +12622,10 @@
             }
             if (e.key === 'Escape' && state.quota.popoverOpen) {
                 closeQuotaPopover();
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-saved-modal')?.classList.contains('show')) {
+                $('tchat-saved-modal').classList.remove('show');
                 return;
             }
             if (e.key === 'Escape' && $('tchat-history-modal')?.classList.contains('show')) {
@@ -15260,5 +15291,477 @@
         document.addEventListener('DOMContentLoaded', bindEvents);
     } else {
         bindEvents();
+    }
+
+    // ------------------------------------------------------------------
+    // Pinned / Saved Messages & Code Snippets ("Snippets from AI")
+    // ------------------------------------------------------------------
+
+    function syncSavedButtonBadge() {
+        const badge = $('tchat-saved-count');
+        const n = Number(state.savedItemsCount) || 0;
+        if (!badge) return;
+        badge.hidden = n <= 0;
+        badge.textContent = String(n);
+    }
+
+    async function refreshSavedItemsCount(projName = state.project) {
+        if (!projName) {
+            state.savedItemsCount = 0;
+            state.savedItemsCache = [];
+            syncSavedButtonBadge();
+            return;
+        }
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(projName)}/saved?scope=project`, { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (state.project !== projName) return;
+            state.savedItemsCache = Array.isArray(data.items) ? data.items : [];
+            state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
+            syncSavedButtonBadge();
+        } catch (_) {}
+    }
+
+    async function togglePinMessage(msg) {
+        if (!state.project || !state.activeChat || !msg || !msg.id) return;
+        const proj = state.project;
+        const chatId = state.activeChat.id;
+        if (msg.pinned) {
+            try {
+                if (!state.savedItemsCache.length) await refreshSavedItemsCount(proj);
+                const match = state.savedItemsCache.find(
+                    it => it.kind === 'message' && it.chat_id === chatId && it.message_id === msg.id
+                );
+                if (match) {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(proj)}/saved/${encodeURIComponent(match.id)}`,
+                        { method: 'DELETE' }
+                    );
+                    if (res.ok) {
+                        const data = await res.json().catch(() => ({}));
+                        state.savedItemsCount = Number(data.project_count ?? Math.max(0, state.savedItemsCount - 1));
+                        state.savedItemsCache = state.savedItemsCache.filter(it => it.id !== match.id);
+                    }
+                } else {
+                    await fetch(`/api/chat/projects/${encodeURIComponent(proj)}/threads/${encodeURIComponent(chatId)}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ edit_message: { id: msg.id, content: msg.content || '' } }),
+                    }).catch(() => {});
+                }
+                msg.pinned = false;
+                syncSavedButtonBadge();
+                renderActiveChat(false);
+                showChatToast('Removed from Saved Items');
+            } catch (err) {
+                showChatToast(err.message || 'Could not unpin message');
+            }
+            return;
+        }
+
+        const content = String(msg.content || '').trim();
+        if (!content) {
+            showChatToast('Message has no text to save');
+            return;
+        }
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(proj)}/saved`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    kind: 'message',
+                    chat_id: chatId,
+                    chat_title: state.activeChat.title || 'New chat',
+                    message_id: msg.id,
+                    role: msg.role || 'assistant',
+                    model: msg.model || state.activeChat.model || '',
+                    provider: msg.provider || providerForModelId(msg.model || state.activeChat.model || ''),
+                    content,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not save message');
+            msg.pinned = true;
+            if (data.item && !state.savedItemsCache.some(it => it.id === data.item.id)) {
+                state.savedItemsCache.unshift(data.item);
+            }
+            state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
+            syncSavedButtonBadge();
+            renderActiveChat(false);
+            showChatToast(data.already_saved ? 'Already in Saved Items' : 'Pinned message to Saved Items');
+        } catch (err) {
+            showChatToast(err.message || 'Could not save message');
+        }
+    }
+
+    async function saveCodeSnippetItem(codeText, lang, msgId, btn) {
+        if (!state.project || !String(codeText || '').trim()) return;
+        const msg = msgId && state.activeChat
+            ? (state.activeChat.messages || []).find(m => m.id === msgId)
+            : null;
+        try {
+            const res = await fetch(`/api/chat/projects/${encodeURIComponent(state.project)}/saved`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    kind: 'code',
+                    lang: lang === 'code' ? '' : lang,
+                    chat_id: state.activeChat?.id || '',
+                    chat_title: state.activeChat?.title || 'Code snippet',
+                    message_id: msgId || '',
+                    role: msg?.role || 'assistant',
+                    model: msg?.model || state.activeChat?.model || '',
+                    provider: msg?.provider || providerForModelId(msg?.model || state.activeChat?.model || ''),
+                    content: codeText,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Could not save code snippet');
+            if (data.item && !state.savedItemsCache.some(it => it.id === data.item.id)) {
+                state.savedItemsCache.unshift(data.item);
+            }
+            state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
+            syncSavedButtonBadge();
+            if (btn) {
+                btn.innerHTML = CHECK_ICON_SVG;
+                btn.style.color = '#fbbf24';
+                setTimeout(() => { btn.innerHTML = PIN_ICON_SVG; btn.style.color = ''; }, 1500);
+            }
+            showChatToast(data.already_saved ? 'Code snippet already saved' : 'Saved code snippet');
+        } catch (err) {
+            showChatToast(err.message || 'Could not save code snippet');
+        }
+    }
+
+    async function jumpToSavedSource(item) {
+        if (!item?.project || !item?.chat_id) return;
+        $('tchat-saved-modal')?.classList.remove('show');
+        await jumpToRunningChat(item.project, item.chat_id);
+        if (!item.message_id) return;
+        const deadline = Date.now() + 2600;
+        const tryScroll = () => {
+            if (state.activeChat?.id === item.chat_id) {
+                const target = document.querySelector(`.tchat-msg[data-msg-id="${CSS.escape(item.message_id)}"]`);
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    target.classList.remove('tchat-msg-highlight');
+                    void target.offsetWidth;
+                    target.classList.add('tchat-msg-highlight');
+                    setTimeout(() => target.classList.remove('tchat-msg-highlight'), 1900);
+                    return;
+                }
+            }
+            if (Date.now() < deadline) {
+                setTimeout(tryScroll, 80);
+            } else if (state.activeChat?.id !== item.chat_id) {
+                showChatToast('Original chat thread could not be opened');
+            }
+        };
+        setTimeout(tryScroll, 60);
+    }
+
+    async function openSavedItemsModal() {
+        if (!state.project) {
+            showChatToast('Select a workspace first');
+            return;
+        }
+        let modal = $('tchat-saved-modal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'tchat-saved-modal';
+            modal.className = 'tchat-cp-modal';
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.classList.remove('show');
+            });
+            document.body.appendChild(modal);
+        }
+
+        let scope = 'project'; // 'project' | 'all'
+        let kindFilter = 'all'; // 'all' | 'message' | 'code'
+        let search = '';
+        let items = [];
+        let selectedId = '';
+        let editingMeta = false;
+        let loading = true;
+
+        const fetchItems = async () => {
+            loading = true;
+            paint();
+            try {
+                const qs = new URLSearchParams({ scope, kind: kindFilter });
+                if (search.trim()) qs.set('q', search.trim());
+                const res = await fetch(
+                    `/api/chat/projects/${encodeURIComponent(state.project)}/saved?${qs.toString()}`,
+                    { cache: 'no-store' }
+                );
+                const data = await res.json();
+                items = Array.isArray(data.items) ? data.items : [];
+                if (typeof data.project_count === 'number') {
+                    state.savedItemsCount = data.project_count;
+                    syncSavedButtonBadge();
+                }
+                if (items.length && !items.some(it => it.id === selectedId)) {
+                    selectedId = items[0].id;
+                    editingMeta = false;
+                } else if (!items.length) {
+                    selectedId = '';
+                }
+            } catch (_) {
+                items = [];
+            } finally {
+                loading = false;
+                paint();
+            }
+        };
+
+        const paint = () => {
+            const active = items.find(it => it.id === selectedId) || null;
+            const listHtml = loading
+                ? `<div class="tchat-saved-empty">Loading saved items…</div>`
+                : (items.length
+                    ? items.map(it => {
+                        const isCode = it.kind === 'code';
+                        const badge = isCode ? (it.lang || 'code').toUpperCase() : 'REPLY';
+                        const tagsHtml = (it.tags || []).slice(0, 3).map(t => `<span class="tchat-saved-tag">#${escHtml(t)}</span>`).join('');
+                        return `
+                            <button type="button" class="tchat-saved-item ${it.id === selectedId ? 'active' : ''}" data-sav-id="${escHtml(it.id)}">
+                                <div class="tchat-saved-item-top">
+                                    <span class="tchat-saved-kind ${isCode ? 'code' : 'msg'}">${escHtml(badge)}</span>
+                                    <span class="tchat-saved-item-title">${escHtml(it.title || 'Saved item')}</span>
+                                </div>
+                                <div class="tchat-saved-item-meta">
+                                    ${scope === 'all' ? `<span class="tchat-saved-ws">${escHtml(it.project)}</span>` : ''}
+                                    <span>${escHtml(it.chat_title || 'Chat')}</span>
+                                    <span class="tchat-saved-time">${escHtml(formatTime(it.created_at))}</span>
+                                </div>
+                                ${tagsHtml ? `<div class="tchat-saved-tags">${tagsHtml}</div>` : ''}
+                            </button>`;
+                    }).join('')
+                    : `<div class="tchat-saved-empty">${search.trim() ? 'No matching saved items.' : 'No saved messages or code snippets yet.<br/>Click the bookmark icon on any AI reply or code block.'}</div>`);
+
+            const previewBodyHtml = active
+                ? (active.kind === 'code'
+                    ? renderMarkdown('```' + (active.lang || '') + '\n' + (active.content || '') + '\n```')
+                    : renderMarkdown(active.content || ''))
+                : '';
+
+            const editFormHtml = (active && editingMeta) ? `
+                <form class="tchat-saved-edit-form" id="tchat-saved-edit-form">
+                    <input type="text" class="tchat-saved-edit-inp" id="tchat-saved-edit-title" value="${escHtml(active.title || '')}" placeholder="Title…" maxlength="90" required />
+                    <input type="text" class="tchat-saved-edit-inp" id="tchat-saved-edit-tags" value="${escHtml((active.tags || []).join(', '))}" placeholder="Tags (comma separated, e.g. sql, auth, fix)" />
+                    <div class="tchat-saved-edit-btns">
+                        <button type="button" class="tchat-edit-btn" id="tchat-saved-edit-cancel">Cancel</button>
+                        <button type="submit" class="tchat-edit-btn primary">Save</button>
+                    </div>
+                </form>` : '';
+
+            modal.innerHTML = `
+                <div class="tchat-cp-dialog tchat-saved-dialog" role="dialog" aria-label="Saved Messages &amp; Code Snippets">
+                    <div class="tchat-cp-modal-head">
+                        <div class="tchat-cp-modal-title">
+                            <span class="tchat-saved-head-ico">${PIN_FILLED_SVG}</span>
+                            <span>Saved from AI</span>
+                            <div class="tcmp-seg" style="margin-left:8px;">
+                                <button type="button" class="tcmp-seg-btn ${scope === 'project' ? 'active' : ''}" data-sav-scope="project">This Workspace</button>
+                                <button type="button" class="tcmp-seg-btn ${scope === 'all' ? 'active' : ''}" data-sav-scope="all">All</button>
+                            </div>
+                        </div>
+                        <button type="button" class="tbr-icon-btn" id="tchat-saved-close" aria-label="Close">×</button>
+                    </div>
+                    <div class="tchat-cp-modal-body">
+                        <div class="tchat-cp-filelist tchat-saved-sidebar">
+                            <div class="tchat-saved-controls">
+                                <input type="text" class="tchat-saved-search" id="tchat-saved-search" value="${escHtml(search)}" placeholder="Search saved replies, code, #tags…" autocomplete="off" />
+                                <div class="tchat-saved-kind-pills">
+                                    <button type="button" class="tchat-saved-kpill ${kindFilter === 'all' ? 'active' : ''}" data-sav-kind="all">All</button>
+                                    <button type="button" class="tchat-saved-kpill ${kindFilter === 'message' ? 'active' : ''}" data-sav-kind="message">Replies</button>
+                                    <button type="button" class="tchat-saved-kpill ${kindFilter === 'code' ? 'active' : ''}" data-sav-kind="code">Code</button>
+                                </div>
+                            </div>
+                            <div class="tchat-saved-list">${listHtml}</div>
+                        </div>
+                        <div class="tchat-cp-diffview tchat-saved-preview">
+                            ${active ? `
+                                <div class="tchat-cp-diffhead tchat-saved-phead">
+                                    <div class="tchat-saved-phead-info">
+                                        <strong title="${escHtml(active.title || '')}">${escHtml(active.title || 'Saved item')}</strong>
+                                        <span>${escHtml(active.project)} · ${escHtml(active.chat_title || 'Chat')}${active.model ? ` · ${escHtml(shortModelName(active.model))}` : ''}</span>
+                                    </div>
+                                    <div class="tchat-cp-actions">
+                                        <button type="button" class="tchat-cp-btn" id="tchat-saved-edit-btn" title="Rename or add tags">${EDIT_ICON_SVG}</button>
+                                        ${active.chat_id ? `<button type="button" class="tchat-cp-btn" id="tchat-saved-jump-btn" title="Open source chat &amp; scroll to message">Jump</button>` : ''}
+                                        <button type="button" class="tchat-cp-btn redo" id="tchat-saved-insert-btn" title="Insert into chat composer">Insert</button>
+                                        <button type="button" class="tchat-cp-btn" id="tchat-saved-copy-btn" title="Copy to clipboard">Copy</button>
+                                        <button type="button" class="tchat-cp-btn undo" id="tchat-saved-del-btn" title="Remove from Saved Items">Delete</button>
+                                    </div>
+                                </div>
+                                ${editFormHtml}
+                                <div class="tchat-saved-body tchat-md">${previewBodyHtml}</div>
+                            ` : `<div class="tchat-saved-empty" style="margin:auto;">Select an item to preview, copy, or insert into chat.</div>`}
+                        </div>
+                    </div>
+                </div>`;
+
+            modal.querySelector('#tchat-saved-close')?.addEventListener('click', () => modal.classList.remove('show'));
+            modal.querySelectorAll('[data-sav-scope]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (scope === btn.dataset.savScope) return;
+                    scope = btn.dataset.savScope;
+                    fetchItems();
+                });
+            });
+            modal.querySelectorAll('[data-sav-kind]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (kindFilter === btn.dataset.savKind) return;
+                    kindFilter = btn.dataset.savKind;
+                    fetchItems();
+                });
+            });
+            const searchInp = modal.querySelector('#tchat-saved-search');
+            if (searchInp) {
+                let timer = null;
+                searchInp.addEventListener('input', () => {
+                    search = searchInp.value;
+                    clearTimeout(timer);
+                    timer = setTimeout(() => {
+                        const pos = searchInp.selectionStart || 0;
+                        fetchItems().then(() => {
+                            const nextInp = modal.querySelector('#tchat-saved-search');
+                            if (nextInp) {
+                                nextInp.focus();
+                                try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+                            }
+                        });
+                    }, 140);
+                });
+            }
+            modal.querySelectorAll('[data-sav-id]').forEach(row => {
+                row.addEventListener('click', () => {
+                    selectedId = row.dataset.savId || '';
+                    editingMeta = false;
+                    paint();
+                });
+            });
+            modal.querySelector('#tchat-saved-edit-btn')?.addEventListener('click', () => {
+                editingMeta = !editingMeta;
+                paint();
+                if (editingMeta) modal.querySelector('#tchat-saved-edit-title')?.focus();
+            });
+            modal.querySelector('#tchat-saved-edit-cancel')?.addEventListener('click', () => {
+                editingMeta = false;
+                paint();
+            });
+            modal.querySelector('#tchat-saved-edit-form')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                if (!active) return;
+                const nextTitle = modal.querySelector('#tchat-saved-edit-title')?.value?.trim() || active.title;
+                const rawTags = modal.querySelector('#tchat-saved-edit-tags')?.value || '';
+                const tags = rawTags.split(',').map(s => s.trim()).filter(Boolean);
+                try {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(active.project)}/saved/${encodeURIComponent(active.id)}`,
+                        {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ title: nextTitle, tags }),
+                        }
+                    );
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Could not update saved item');
+                    const idx = items.findIndex(x => x.id === active.id);
+                    if (idx >= 0 && data.item) items[idx] = data.item;
+                    editingMeta = false;
+                    paint();
+                    showChatToast('Updated saved item');
+                } catch (err) {
+                    showChatToast(err.message || 'Update failed');
+                }
+            });
+            modal.querySelector('#tchat-saved-jump-btn')?.addEventListener('click', () => {
+                if (active) jumpToSavedSource(active);
+            });
+            modal.querySelector('#tchat-saved-insert-btn')?.addEventListener('click', () => {
+                if (!active) return;
+                const text = active.kind === 'code'
+                    ? '```' + (active.lang || '') + '\n' + active.content + '\n```'
+                    : active.content;
+                const existing = getComposerText();
+                const sep = (existing && !/\s$/.test(existing)) ? '\n\n' : '';
+                insertNodesAtRange([document.createTextNode(sep + text)]);
+                modal.classList.remove('show');
+                $('tchat-input')?.focus();
+                showChatToast('Inserted into composer');
+            });
+            modal.querySelector('#tchat-saved-copy-btn')?.addEventListener('click', async () => {
+                if (!active) return;
+                if (await writeTextToClipboard(active.content || '')) {
+                    showChatToast('Copied to clipboard');
+                }
+            });
+            modal.querySelector('#tchat-saved-del-btn')?.addEventListener('click', async () => {
+                if (!active) return;
+                try {
+                    const res = await fetch(
+                        `/api/chat/projects/${encodeURIComponent(active.project)}/saved/${encodeURIComponent(active.id)}`,
+                        { method: 'DELETE' }
+                    );
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Could not delete');
+                    if (
+                        active.kind === 'message'
+                        && active.project === state.project
+                        && active.chat_id === state.activeChat?.id
+                    ) {
+                        const targetMsg = (state.activeChat.messages || []).find(m => m.id === active.message_id);
+                        if (targetMsg) {
+                            targetMsg.pinned = false;
+                            renderActiveChat(false);
+                        }
+                    }
+                    if (active.project === state.project && typeof data.project_count === 'number') {
+                        state.savedItemsCount = data.project_count;
+                        state.savedItemsCache = state.savedItemsCache.filter(it => it.id !== active.id);
+                        syncSavedButtonBadge();
+                    }
+                    items = items.filter(it => it.id !== active.id);
+                    selectedId = items[0]?.id || '';
+                    editingMeta = false;
+                    paint();
+                    showChatToast('Deleted saved item');
+                } catch (err) {
+                    showChatToast(err.message || 'Could not delete saved item');
+                }
+            });
+            modal.querySelectorAll('.tchat-code-copy').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const pre = btn.closest('.tchat-code-wrap')?.querySelector('pre');
+                    const code = pre?.querySelector('code');
+                    writeTextToClipboard(code ? code.textContent : (pre?.textContent || '')).then(ok => {
+                        if (ok) showChatToast('Copied code');
+                    });
+                });
+            });
+        };
+
+        modal.classList.add('show');
+        await fetchItems();
+        setTimeout(() => modal.querySelector('#tchat-saved-search')?.focus(), 20);
+    }
+
+    function initSavedItemsUI() {
+        const topActions = document.querySelector('.tchat-topbar-actions');
+        if (!topActions || $('tchat-saved-btn')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'tchat-saved-btn';
+        btn.className = 'tchat-icon-btn';
+        btn.title = 'Saved AI answers & code snippets';
+        btn.setAttribute('aria-label', 'Saved AI answers and code snippets');
+        btn.innerHTML = `${PIN_ICON_SVG}<span class="tchat-saved-label">Saved</span><span class="tchat-saved-count" id="tchat-saved-count" hidden>0</span>`;
+        btn.addEventListener('click', () => openSavedItemsModal());
+        const cmpBtn = $('tchat-compare-toggle-btn') || $('tchat-browser-toggle-btn');
+        topActions.insertBefore(btn, cmpBtn || topActions.lastElementChild || null);
+        if (state.project) refreshSavedItemsCount(state.project);
     }
 })();

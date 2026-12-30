@@ -5739,6 +5739,244 @@ def api_chat_snippets():
     return jsonify({"snippets": _normalize_chat_snippets(cfg.get("chat_snippets"))})
 
 
+_SAVED_ITEMS_LOCK = threading.RLock()
+
+
+def _saved_items_path(project_name: str) -> Path:
+    return _project_chat_dir(project_name) / "_saved_items.json"
+
+
+def _load_saved_items(project_name: str) -> List[Dict[str, Any]]:
+    with _SAVED_ITEMS_LOCK:
+        raw = _read_json(_saved_items_path(project_name), [])
+        items = raw.get("items") if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            return []
+        out: List[Dict[str, Any]] = []
+        for it in items:
+            if isinstance(it, dict) and it.get("id") and it.get("content") is not None:
+                out.append(it)
+        return out
+
+
+def _save_saved_items(project_name: str, items: List[Dict[str, Any]]) -> None:
+    with _SAVED_ITEMS_LOCK:
+        _atomic_write_json(_saved_items_path(project_name), {"version": 1, "items": items})
+
+
+def _auto_saved_title(kind: str, content: str, lang: str = "") -> str:
+    lines = [ln.strip() for ln in str(content or "").splitlines() if ln.strip()]
+    first = lines[0] if lines else ""
+    if kind == "code":
+        clean = re.sub(r"^(?://|#|--|/\*|\*)\s*", "", first).strip()
+        if clean and len(clean) >= 4:
+            return f"{lang}: {clean}"[:72] if lang else clean[:72]
+        return f"{lang} snippet" if lang else "Code snippet"
+    clean = re.sub(r"^#{1,6}\s+", "", first).replace("**", "").replace("`", "").strip()
+    return (clean[:72].rstrip() + ("…" if len(clean) > 72 else "")) or "Saved message"
+
+
+def _set_message_pinned_flag(project_name: str, chat_id: str, message_id: str, pinned: bool) -> None:
+    if not project_name or not chat_id or not message_id:
+        return
+    src_path, bucket = _locate_chat_any(project_name, chat_id)
+    if not src_path or bucket == "trash":
+        return
+    chat = _read_json(src_path)
+    if not isinstance(chat, dict):
+        return
+    changed = False
+    for m in chat.get("messages") or []:
+        if isinstance(m, dict) and str(m.get("id") or "") == message_id:
+            if pinned:
+                if not m.get("pinned"):
+                    m["pinned"] = True
+                    changed = True
+            else:
+                if m.pop("pinned", None) is not None:
+                    changed = True
+            break
+    if changed:
+        _save_chat(chat, merge_external_meta=True)
+
+
+@chat_bp.route("/api/chat/projects/<project>/saved", methods=["GET", "POST"])
+def api_chat_saved_items(project: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        kind = str(data.get("kind") or "message").strip().lower()
+        if kind not in ("message", "code"):
+            kind = "message"
+        content = str(data.get("content") or "")
+        if not content.strip():
+            return jsonify({"error": "Cannot save empty content"}), 400
+        if len(content) > 200_000:
+            content = content[:200_000] + "\n...[truncated]"
+        lang = str(data.get("lang") or "").strip()[:32]
+        chat_id = str(data.get("chat_id") or "").strip()
+        chat_title = str(data.get("chat_title") or "Untitled chat").strip()[:120]
+        message_id = str(data.get("message_id") or "").strip()
+        model = str(data.get("model") or "").strip()[:120]
+        provider = str(data.get("provider") or (_provider_for_model(model) if model else "")).strip()[:32]
+        role = str(data.get("role") or "assistant").strip().lower()
+        title = str(data.get("title") or "").strip()[:90] or _auto_saved_title(kind, content, lang)
+        raw_tags = data.get("tags") if isinstance(data.get("tags"), list) else []
+        tags = []
+        for t in raw_tags[:10]:
+            ts = re.sub(r"\s+", "-", str(t or "").strip().lstrip("#")).lower()[:28]
+            if ts and ts not in tags:
+                tags.append(ts)
+
+        content_hash = hashlib.sha1(f"{kind}:{lang}:{content}".encode("utf-8", errors="replace")).hexdigest()[:16]
+        with _SAVED_ITEMS_LOCK:
+            items = _load_saved_items(proj["name"])
+            existing = None
+            if kind == "message" and chat_id and message_id:
+                existing = next(
+                    (it for it in items if it.get("kind") == "message" and it.get("chat_id") == chat_id and it.get("message_id") == message_id),
+                    None,
+                )
+            elif kind == "code":
+                existing = next(
+                    (it for it in items if it.get("kind") == "code" and it.get("content_hash") == content_hash),
+                    None,
+                )
+            if existing:
+                return jsonify({
+                    "ok": True,
+                    "already_saved": True,
+                    "item": existing,
+                    "project_count": len(items),
+                })
+
+            item = {
+                "id": f"sav_{uuid.uuid4().hex[:10]}",
+                "kind": kind,
+                "project": proj["name"],
+                "chat_id": chat_id,
+                "chat_title": chat_title,
+                "message_id": message_id,
+                "role": role,
+                "model": model,
+                "provider": provider,
+                "lang": lang,
+                "title": title,
+                "content": content,
+                "content_hash": content_hash,
+                "tags": tags,
+                "created_at": _now_iso(),
+            }
+            items.insert(0, item)
+            _save_saved_items(proj["name"], items)
+
+        if kind == "message" and chat_id and message_id:
+            _set_message_pinned_flag(proj["name"], chat_id, message_id, True)
+
+        return jsonify({
+            "ok": True,
+            "already_saved": False,
+            "item": item,
+            "project_count": len(items),
+        }), 201
+
+    scope = str(request.args.get("scope") or "project").strip().lower()
+    kind_filter = str(request.args.get("kind") or "all").strip().lower()
+    query = str(request.args.get("q") or "").strip().lower()
+
+    project_items = _load_saved_items(proj["name"])
+    if scope == "all":
+        all_items: List[Dict[str, Any]] = []
+        seen_dirs = set()
+        for p in _projects_list():
+            pname = p["name"]
+            cdir = str(_project_chat_dir(pname).resolve()) if _project_chat_dir(pname).exists() else pname
+            if cdir in seen_dirs:
+                continue
+            seen_dirs.add(cdir)
+            all_items.extend(_load_saved_items(pname))
+        all_items.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+        pool = all_items
+    else:
+        pool = project_items
+
+    filtered: List[Dict[str, Any]] = []
+    for it in pool:
+        if kind_filter in ("message", "code") and it.get("kind") != kind_filter:
+            continue
+        if query:
+            hay = " ".join([
+                str(it.get("title") or ""),
+                str(it.get("content") or ""),
+                str(it.get("lang") or ""),
+                str(it.get("chat_title") or ""),
+                str(it.get("project") or ""),
+                " ".join(str(t) for t in (it.get("tags") or [])),
+            ]).lower()
+            if query not in hay:
+                continue
+        filtered.append(it)
+
+    return jsonify({
+        "items": filtered,
+        "project_count": len(project_items),
+        "total": len(filtered),
+    })
+
+
+@chat_bp.route("/api/chat/projects/<project>/saved/<item_id>", methods=["PATCH", "DELETE"])
+def api_chat_saved_item_detail(project: str, item_id: str):
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+
+    with _SAVED_ITEMS_LOCK:
+        items = _load_saved_items(proj["name"])
+        idx = next((i for i, it in enumerate(items) if str(it.get("id") or "") == item_id), -1)
+        if idx < 0:
+            return jsonify({"error": "Saved item not found"}), 404
+
+        if request.method == "DELETE":
+            removed = items.pop(idx)
+            _save_saved_items(proj["name"], items)
+            still_pinned = any(
+                it.get("kind") == "message"
+                and it.get("chat_id") == removed.get("chat_id")
+                and it.get("message_id") == removed.get("message_id")
+                for it in items
+            )
+            if removed.get("kind") == "message" and not still_pinned:
+                _set_message_pinned_flag(
+                    proj["name"],
+                    str(removed.get("chat_id") or ""),
+                    str(removed.get("message_id") or ""),
+                    False,
+                )
+            return jsonify({"ok": True, "removed": removed, "project_count": len(items)})
+
+        data = request.get_json(silent=True) or {}
+        item = items[idx]
+        if "title" in data:
+            new_title = str(data.get("title") or "").strip()[:90]
+            if new_title:
+                item["title"] = new_title
+        if "tags" in data and isinstance(data["tags"], list):
+            clean_tags = []
+            for t in data["tags"][:10]:
+                ts = re.sub(r"\s+", "-", str(t or "").strip().lstrip("#")).lower()[:28]
+                if ts and ts not in clean_tags:
+                    clean_tags.append(ts)
+            item["tags"] = clean_tags
+        if "content" in data and isinstance(data["content"], str) and data["content"].strip():
+            item["content"] = data["content"][:200_000]
+        item["updated_at"] = _now_iso()
+        _save_saved_items(proj["name"], items)
+        return jsonify({"ok": True, "item": item, "project_count": len(items)})
+
+
 def _refresh_cli_models_background(enabled: Dict[str, bool], account_id: str = "") -> None:
     global _MODELS_BG_REFRESHING
     try:
