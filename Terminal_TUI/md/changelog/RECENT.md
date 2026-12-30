@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-30] - Configure Ignored Extensions for Git Documentation Tracking
+- Added a global ignored-extension list for Git documentation drift tracking, stored in `tui_config.json` and managed from the documentation badge context menu. Extensions are normalized, deduplicated, validated, and `.md` cannot be excluded.
+- Excluded configured extensions from committed drift counts and pending commit/file previews; uncommitted files with those extensions no longer count as code drift. The context menu supports adding extensions and removing them from the list.
+
+> **Git documentation coverage:** Updated through commit `793b538` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Preview Pending Documentation Commits and Files
 - Expanded the Git documentation status endpoint with optional `details=1` data: up to 25 commits since the effective documentation baseline, changed-file summaries per commit, the unique changed-file count, and up to 40 uncommitted non-Markdown files when uncommitted code drift exists.
 - Added a right-click documentation badge preview showing pending commits and their changed paths, with expandable commit rows, file-status markers, truncation counts, and a separate WIP row for uncommitted code changes.
