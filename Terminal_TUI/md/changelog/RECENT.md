@@ -1,5 +1,13 @@
 # Recent Development Log
 
+## [2026-12-30] - Handle Chat Stream Closure and Clear Stale State
+- Chat streaming now parses provider SSE events directly and skips empty/unparseable chunks instead of serializing and reparsing each event. Summary threads use ISO timestamps for `created_at` and `updated_at`.
+- The Gemini Live bridge now detects client disconnects from the response socket and finishes only when the response did not end normally, avoiding treating an incoming request close as a failed stream.
+- Chat cleanup clears referenced agents and edit-draft state; context notices rerender only the matching active thread. Reopen actions can bring the chat panel into view when the main view switcher is unavailable.
+- Removed duplicated AI tool progress emissions and a duplicate exception handler.
+
+> **Git documentation coverage:** Updated through commit `09316b5` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Context Usage Details and Documentation Setup Modes
 - The Chat Usage dialog now includes a **Context** tab, and the composer usage pill combines context size with usage statistics. Context usage is also displayed in the pill when context data is available.
 - Added `init` and `organize` modes to Git documentation catch-up. They can work outside a Git repository, gather a bounded workspace overview (top-level folders/files, plus recent commits when available), and provide the standard Terminal TUI documentation structure and migration guidance to the chat model. Added an **Init / organize docs (TUI layout)** prompt snippet.
