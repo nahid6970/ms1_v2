@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Add Prompt Snippets and Chat Notification Controls
+- Added customizable chat prompt snippets with search, quick insertion or auto-send, and a composer popover for adding, editing, reordering, and deleting snippets. Snippets are normalized and persisted in chat configuration through `GET/POST /api/chat/snippets`; starter snippets cover root-cause analysis, uncommitted-change review, and browser error checks.
+- Added a Chat Providers setting to disable documentation-drift toasts while retaining the default enabled behavior; the preference is saved as `chat_notify_docs_toast`.
+- When AI Studio Merger Apply fails while the extension panel is collapsed, formatted per-file errors (or a top-level failure message) are copied to the clipboard when available, and the compact status reports that the error text was copied.
+
+> **Git documentation coverage:** Updated through commit `10270ed` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Add Custom Tooltips and Isolate Category SVGs
 - Replaced native browser title popups with a shared styled tooltip that follows hovered controls, adapts its placement near viewport edges, and hides during pointer, keyboard, scroll, and window-focus changes. Existing title text is retained as tooltip data when consumed.
 - Improved category SVG safety and rendering by removing embedded SVG `<title>` nodes and assigning each inline SVG unique IDs. Rewrites local fragment and `url(#...)` references so gradients, filters, and other definitions do not collide between category icons.
