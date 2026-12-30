@@ -5388,6 +5388,46 @@ body.tui-chat-open .tterm-chat-bridge {
 }
 .tchat-pill.usage { color: #d8b4fe; border-color: rgba(168,85,247,.35); background: rgba(168,85,247,.08); cursor: pointer; }
 
+.tchat-stats-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(15, 23, 42, 0.72);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.tchat-stats-pill .tchat-pill {
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    margin: 0;
+    padding: 0 7px;
+    line-height: 1;
+}
+
+.tchat-stats-pill .tchat-pill.ctx {
+    padding-left: 8px;
+}
+
+.tchat-stats-pill .tchat-pill.usage {
+    padding-right: 8px;
+}
+
+.tchat-stats-pill .tchat-pill.usage:hover {
+    background: rgba(168, 85, 247, 0.16);
+    color: #e9d5ff;
+}
+
+.tchat-stats-sep {
+    width: 1px;
+    height: 12px;
+    background: rgba(148, 163, 184, 0.24);
+    flex-shrink: 0;
+}
+
 .tchat-live-mic-btn { width: 30px; height: 30px; padding: 7px; }
 .tchat-live-mic-btn svg { width: 16px; height: 16px; }
 .tchat-live-mic-btn.recording { color: #fca5a5; background: rgba(220,38,38,.2); border-color: rgba(239,68,68,.65); animation: tchat-mic-pulse 1.2s ease-in-out infinite; }

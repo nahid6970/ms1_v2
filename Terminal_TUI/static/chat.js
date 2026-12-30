@@ -2330,6 +2330,7 @@
         // #tchat-send-btn > #tchat-live-mic-btn > #tchat-model-btn >
         // #tchat-mode-btn > #tchat-orchestrate-btn > #tchat-effort-btn > everything else
         const hideOrder = [
+            'tchat-stats-pill',
             'tchat-usage-pill',
             'tchat-ctx-pill',
             'tchat-tools-btn',
@@ -3908,7 +3909,7 @@
         }
         if (usagePill && state.usage) {
             usagePill.textContent = `${state.usage.today_total || 0}/${state.usage.daily_soft_cap || 200}`;
-            usagePill.title = `Today's Gemini CLI requests (${state.usage.date})`;
+            usagePill.title = `Today's Gemini CLI requests (${state.usage.date}) — click for Quota & Telemetry`;
         }
         const sendBtn = $('tchat-send-btn');
         const orchBtn = $('tchat-orchestrate-btn');
@@ -10797,6 +10798,27 @@
         renderSnippetsPopover(anchor);
     }
 
+    function initStatsMergedPill() {
+        const ctxPill = $('tchat-ctx-pill');
+        const usagePill = $('tchat-usage-pill');
+        if (!ctxPill || !usagePill || $('tchat-stats-pill')) return;
+        const parent = ctxPill.parentNode;
+        if (!parent) return;
+
+        const merged = document.createElement('div');
+        merged.id = 'tchat-stats-pill';
+        merged.className = 'tchat-stats-pill';
+
+        const sep = document.createElement('span');
+        sep.className = 'tchat-stats-sep';
+        sep.setAttribute('aria-hidden', 'true');
+
+        parent.insertBefore(merged, ctxPill);
+        merged.appendChild(ctxPill);
+        merged.appendChild(sep);
+        merged.appendChild(usagePill);
+    }
+
     function initChatSnippetsButton() {
         const footerLeft = document.querySelector('.tchat-footer-left');
         if (!footerLeft || $('tchat-snippets-btn')) return;
@@ -13191,7 +13213,30 @@
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
         initChatFolderButton();
+        initStatsMergedPill();
+        initStatsMergedPill();
         initComposerFooterFit();
+    }
+
+    function initStatsMergedPill() {
+        const ctxPill = $('tchat-ctx-pill');
+        const usagePill = $('tchat-usage-pill');
+        if (!ctxPill || !usagePill || $('tchat-stats-pill')) return;
+        const parent = ctxPill.parentNode;
+        if (!parent) return;
+
+        const merged = document.createElement('div');
+        merged.id = 'tchat-stats-pill';
+        merged.className = 'tchat-stats-pill';
+
+        const sep = document.createElement('span');
+        sep.className = 'tchat-stats-sep';
+        sep.setAttribute('aria-hidden', 'true');
+
+        parent.insertBefore(merged, ctxPill);
+        merged.appendChild(ctxPill);
+        merged.appendChild(sep);
+        merged.appendChild(usagePill);
         $('tchat-file-input')?.addEventListener('change', (e) => {
             for (const f of e.target.files || []) uploadFileObj(f);
             e.target.value = '';
