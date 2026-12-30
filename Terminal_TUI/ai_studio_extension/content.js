@@ -1558,10 +1558,12 @@
     .pill-act.sync.active {
       border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
     }
+    .pill-act.icon,
     .pill-act.expand {
       width: 22px; padding: 0;
       display: inline-flex; align-items: center; justify-content: center;
     }
+    .pill-act.icon svg,
     .pill-act.expand svg { width: 11px; height: 11px; display: block; pointer-events: none; }
     .proj-dd.mini-proj-dd {
       top: calc(100% + 5px); left: auto; right: 0;
@@ -2306,6 +2308,8 @@
     const dotCls = st.connected ? 'ok' : 'err';
     const rootCls = `root${st.theme === 'dark' ? ' dark' : ''}`;
     const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
+    const syncIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
+    const grabIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
     const expandIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
     if (!st.expanded) {
@@ -2355,9 +2359,9 @@
                 <span class="pill-label">${st.project ? escHtml(st.project.slice(0, 16)) : 'Workspace'}${pendingTxt}</span>
                 <span class="pill-chev">▾</span>
               </span>
-              <button type="button" class="pill-act sync ${st.syncActiveProject ? 'active' : ''}" id="mini-sync-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
+              <button type="button" class="pill-act icon sync ${st.syncActiveProject ? 'active' : ''}" id="mini-sync-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" aria-label="Sync active project from Terminal TUI" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">${syncIconSvg}</button>
               <span class="pill-sep" aria-hidden="true"></span>
-              <button type="button" class="pill-act" id="mini-grab-btn" title="Grab latest AI Studio reply">Grab</button>
+              <button type="button" class="pill-act icon grab" id="mini-grab-btn" aria-label="Grab latest AI Studio reply" title="Grab latest AI Studio reply">${grabIconSvg}</button>
               <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
               <button type="button" class="pill-act expand" id="mini-expand-btn" title="Expand panel" aria-label="Expand panel">${expandIconSvg}</button>
             </div>
