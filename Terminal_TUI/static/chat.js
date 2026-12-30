@@ -4816,6 +4816,58 @@
 
     let _attPreviewSeq = 0;
 
+    const NON_TEXT_FILE_EXTS = new Set([
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx',
+        'odt', 'ods', 'odp', 'rtf',
+        'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz',
+        'mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma',
+        'mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'flv',
+        'exe', 'msi', 'dll', 'so', 'dylib', 'bin', 'iso', 'dmg', 'apk',
+        'db', 'sqlite', 'sqlite3', 'parquet', 'pickle', 'pkl', 'whl',
+        'psd', 'ai', 'eps', 'sketch', 'fig',
+        'ttf', 'otf', 'woff', 'woff2', 'eot',
+    ]);
+
+    function isNonTextFilePath(nameOrPath) {
+        const raw = String(nameOrPath || '').split('?')[0].split('#')[0].replace(/^@/, '').trim();
+        const dot = raw.lastIndexOf('.');
+        const sep = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+        if (dot <= sep || dot < 0) return false;
+        const ext = raw.slice(dot + 1).toLowerCase();
+        return NON_TEXT_FILE_EXTS.has(ext);
+    }
+
+    function isExternalOpenAttachment(att) {
+        if (!att || att.source === 'terminal') return false;
+        if (att.type === 'image' || att.type === 'element' || att.type === 'thread') return false;
+        if (att.type === 'file') return true;
+        if (isNonTextFilePath(att.name || att.path || att.url)) return true;
+        if (typeof att.content === 'string' && att.content.includes('\u0000')) return true;
+        return false;
+    }
+
+    async function openFileInDefaultApp({ path = '', url = '', name = '', project = state.project } = {}) {
+        try {
+            const res = await fetch('/api/chat/open-file', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: String(path || ''),
+                    url: String(url || ''),
+                    project: String(project || ''),
+                    name: String(name || ''),
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not open file in default app');
+            showChatToast(`Opened ${name || data.name || 'file'} in default app`);
+            return true;
+        } catch (err) {
+            showChatToast(err.message || 'Could not open file in default app');
+            return false;
+        }
+    }
+
     function openAttachmentPreviewModal({
         title = 'Attachment',
         badge = 'FILE',
@@ -4948,16 +5000,41 @@
 
         const isTerminal = att.source === 'terminal';
         const name = String(att.name || 'Attachment');
+        const resolvedPath = att.path || (name.startsWith('@') ? name.slice(1) : '');
+        const canOpenExternal = !isTerminal && Boolean(att.url || resolvedPath);
+
+        if (isExternalOpenAttachment(att)) {
+            if (canOpenExternal) {
+                openFileInDefaultApp({
+                    path: resolvedPath,
+                    url: att.url || '',
+                    name,
+                    project: state.project,
+                });
+                return;
+            }
+        }
+
         const badge = isTerminal ? 'TERMINAL' : (String(att.type || '').toUpperCase() === 'TEXT' ? 'FILE' : String(att.type || 'FILE').toUpperCase());
         const badgeKind = isTerminal ? 'terminal' : 'file';
+        const openOpts = canOpenExternal ? {
+            actionLabel: 'Open',
+            onAction: () => openFileInDefaultApp({
+                path: resolvedPath,
+                url: att.url || '',
+                name,
+                project: state.project,
+            }),
+        } : {};
 
         if (typeof att.content === 'string') {
             openAttachmentPreviewModal({
                 title: name,
                 badge,
                 badgeKind,
-                meta: formatTextAttachmentMeta(att.content, att.size, att.path ? '' : ''),
+                meta: formatTextAttachmentMeta(att.content, att.size),
                 content: att.content,
+                ...openOpts,
             });
             return;
         }
@@ -4968,6 +5045,7 @@
                 badge,
                 badgeKind,
                 meta: formatBytesShort(att.size),
+                ...openOpts,
                 loadFn: async () => {
                     const res = await fetch(att.url, { cache: 'no-store' });
                     if (!res.ok) throw new Error(`Could not load attachment (HTTP ${res.status}).`);
@@ -4990,6 +5068,7 @@
             meta: att.path || formatBytesShort(att.size),
             content: '',
             emptyNote: 'No inline content stored for this attachment.',
+            ...openOpts,
         });
     }
 
@@ -4997,11 +5076,17 @@
         const clean = String(relPath || '').trim();
         if (!clean) return;
         const proj = state.project;
+        if (isNonTextFilePath(clean)) {
+            openFileInDefaultApp({ path: clean, name: clean, project: proj });
+            return;
+        }
         openAttachmentPreviewModal({
             title: `@${clean}`,
             badge: 'FILE',
             badgeKind: 'file',
             meta: proj || '',
+            actionLabel: 'Open',
+            onAction: () => openFileInDefaultApp({ path: clean, name: clean, project: proj }),
             loadFn: async () => {
                 if (!proj) throw new Error('Select a workspace first.');
                 const res = await fetch(`/api/project/${encodeURIComponent(proj)}/file-content?path=${encodeURIComponent(clean)}`, { cache: 'no-store' });
@@ -5149,8 +5234,9 @@
                     </span>`);
             } else {
                 const lbl = a.name || 'file';
+                const tip = isExternalOpenAttachment(a) ? `Click to open ${lbl} in default app` : `Click to preview ${lbl}`;
                 parts.push(`
-                    <span class="tchat-edit-chip file clickable" data-edit-preview-att="${i}" title="Click to preview ${escHtml(lbl)}">
+                    <span class="tchat-edit-chip file clickable" data-edit-preview-att="${i}" title="${escHtml(tip)}">
                         <span class="tchat-edit-chip-label">${escHtml(lbl)}</span>
                         <button type="button" class="tchat-edit-chip-rm" data-edit-rm-att="${i}" aria-label="Remove attachment" title="Remove attachment">×</button>
                     </span>`);
@@ -5301,7 +5387,10 @@
                 } else {
                     const isTerm = a.source === 'terminal';
                     const cls = isTerm ? 'terminal' : 'file';
-                    chipParts.push(`<button type="button" class="tchat-chip ${cls} clickable" data-msg-att-preview="${idx}" title="Click to preview ${escHtml(a.name || 'attachment')}">${escHtml(a.name || 'file')}</button>`);
+                    const tip = isExternalOpenAttachment(a)
+                        ? `Click to open ${a.name || 'file'} in default app`
+                        : `Click to preview ${a.name || 'attachment'}`;
+                    chipParts.push(`<button type="button" class="tchat-chip ${cls} clickable" data-msg-att-preview="${idx}" title="${escHtml(tip)}">${escHtml(a.name || 'file')}</button>`);
                 }
             });
             (m.skills || []).forEach(s => chipParts.push(`<button type="button" class="tchat-chip skill clickable" data-msg-skill-preview="${escHtml(s)}" title="Click to preview $${escHtml(s)}">$${escHtml(s)}</button>`));
@@ -6220,7 +6309,8 @@
         if (!el) return;
         const parts = [];
         state.referencedFiles.forEach((f, i) => {
-            parts.push(`<span class="tchat-chip file clickable" data-preview-file="${i}" title="Click to preview @${escHtml(f)}">@${escHtml(f)} <button type="button" data-rm-file="${i}" aria-label="Remove file">×</button></span>`);
+            const tip = isNonTextFilePath(f) ? `Click to open @${f} in default app` : `Click to preview @${f}`;
+            parts.push(`<span class="tchat-chip file clickable" data-preview-file="${i}" title="${escHtml(tip)}">@${escHtml(f)} <button type="button" data-rm-file="${i}" aria-label="Remove file">×</button></span>`);
         });
         state.referencedElements.forEach((el, i) => {
             const tag = String(el.tag || 'element');
@@ -6284,7 +6374,10 @@
                     </div>`);
             } else {
                 const cls = a.source === 'terminal' ? 'terminal' : 'file';
-                parts.push(`<span class="tchat-chip ${cls} clickable" data-preview-att="${i}" title="Click to preview ${escHtml(a.name || 'attachment')}">${escHtml(a.name)} <button type="button" data-rm-att="${i}" aria-label="Remove attachment">×</button></span>`);
+                const tip = isExternalOpenAttachment(a)
+                    ? `Click to open ${a.name || 'file'} in default app`
+                    : `Click to preview ${a.name || 'attachment'}`;
+                parts.push(`<span class="tchat-chip ${cls} clickable" data-preview-att="${i}" title="${escHtml(tip)}">${escHtml(a.name)} <button type="button" data-rm-att="${i}" aria-label="Remove attachment">×</button></span>`);
             }
         });
         el.innerHTML = parts.join('');

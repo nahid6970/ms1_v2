@@ -181,6 +181,42 @@ TEXT_EXTENSIONS = {
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
+BINARY_NON_TEXT_EXTENSIONS = {
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".xlsm", ".ppt", ".pptx",
+    ".odt", ".ods", ".odp", ".rtf",
+    ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz",
+    ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".wma",
+    ".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv",
+    ".exe", ".msi", ".dll", ".so", ".dylib", ".bin", ".iso", ".dmg", ".apk",
+    ".db", ".sqlite", ".sqlite3", ".parquet", ".pickle", ".pkl", ".whl",
+    ".psd", ".ai", ".eps", ".sketch", ".fig",
+    ".ttf", ".otf", ".woff", ".woff2", ".eot",
+}
+
+
+def _is_binary_file(path: Path) -> bool:
+    """Return True if path appears to be a non-text/binary file (e.g. PDF, Office doc, archive, media)."""
+    if path.suffix.lower() in BINARY_NON_TEXT_EXTENSIONS:
+        return True
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(4096)
+        if not head:
+            return False
+        if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return False
+        if head.startswith(b"%PDF-") or b"\x00" in head:
+            return True
+        for trim in range(4):
+            try:
+                (head[:-trim] if trim else head).decode("utf-8")
+                return False
+            except UnicodeDecodeError:
+                continue
+        return True
+    except OSError:
+        return False
+
 _CONFIG_LOCK = threading.Lock()
 
 
@@ -7511,7 +7547,7 @@ def api_chat_thread_detail(project: str, chat_id: str):
                                 saved_atts.append({k: v for k, v in att.items() if k != "data"} if att.get("url") else att)
                             elif atype == "element":
                                 saved_atts.append(_normalize_element_descriptor(att))
-                            elif atype in ("text", "thread"):
+                            elif atype in ("text", "thread", "file"):
                                 saved_atts.append(att)
                         new_atts = saved_atts
                     new_skills = [str(s) for s in em["skills"] if isinstance(s, str)] if ("skills" in em and isinstance(em["skills"], list)) else prev_skills
@@ -7969,6 +8005,18 @@ def api_chat_upload():
                 "data": b64,
             }
         })
+    if _is_binary_file(dest):
+        mime = mimetypes.guess_type(str(dest))[0] or "application/octet-stream"
+        return jsonify({
+            "attachment": {
+                "type": "file",
+                "name": f.filename,
+                "url": f"/api/chat/uploads/{stored_name}",
+                "path": str(dest),
+                "mime": mime,
+                "size": size,
+            }
+        })
     try:
         text = dest.read_text(encoding="utf-8", errors="replace")
         if len(text) > 120_000:
@@ -7992,6 +8040,72 @@ def api_chat_get_upload(filename: str):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", filename):
         return jsonify({"error": "Invalid filename"}), 400
     return send_from_directory(str(CHAT_UPLOADS_DIR), filename)
+
+
+@chat_bp.route("/api/chat/open-file", methods=["POST"])
+def api_chat_open_file():
+    """Open an uploaded attachment or active-project file using the OS default application."""
+    import sys
+
+    data = request.get_json(silent=True) or {}
+    raw_url = str(data.get("url") or "").strip()
+    raw_path = str(data.get("path") or "").strip()
+    proj_name = str(data.get("project") or "").strip()
+
+    uploads_root = CHAT_UPLOADS_DIR.resolve()
+    target: Optional[Path] = None
+
+    if raw_url.startswith("/api/chat/uploads/"):
+        fname = raw_url[len("/api/chat/uploads/"):].split("?", 1)[0].split("#", 1)[0]
+        if re.fullmatch(r"[A-Za-z0-9._-]+", fname):
+            cand = (uploads_root / fname).resolve()
+            try:
+                cand.relative_to(uploads_root)
+                if cand.is_file():
+                    target = cand
+            except ValueError:
+                target = None
+
+    if target is None and raw_path:
+        proj = _find_project(proj_name) if proj_name else None
+        proj_root = Path(proj["path"]).resolve() if (proj and proj.get("path") and os.path.isdir(proj["path"])) else None
+        if os.path.isabs(raw_path):
+            cand = Path(raw_path).resolve()
+            for allowed_root in (uploads_root, proj_root):
+                if allowed_root is None:
+                    continue
+                try:
+                    cand.relative_to(allowed_root)
+                    if cand.is_file():
+                        target = cand
+                        break
+                except ValueError:
+                    continue
+        elif proj_root is not None:
+            cand = (proj_root / raw_path.lstrip("/\\")).resolve()
+            try:
+                cand.relative_to(proj_root)
+                if cand.is_file():
+                    target = cand
+            except ValueError:
+                target = None
+
+    if target is None:
+        return jsonify({"error": "File was not found or is outside allowed folders."}), 404
+
+    try:
+        if os.name == "nt":
+            os.startfile(str(target))
+        elif sys.platform == "darwin" and shutil.which("open"):
+            subprocess.Popen(["open", str(target)], close_fds=True)
+        elif shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(target)], close_fds=True)
+        else:
+            return jsonify({"error": "Opening files with their default app is not supported on this OS."}), 501
+    except OSError as exc:
+        return jsonify({"error": f"Could not open file in default app: {exc}"}), 500
+
+    return jsonify({"ok": True, "openedWith": "default-app", "name": target.name})
 
 
 @chat_bp.route("/api/chat/runs", methods=["GET"])
@@ -9595,7 +9709,7 @@ def api_chat_stream():
 
     attachments: List[Dict[str, Any]] = []
     for att in attachments_in:
-        if isinstance(att, dict) and att.get("type") in ("text", "image"):
+        if isinstance(att, dict) and att.get("type") in ("text", "image", "file"):
             if att.get("type") == "image" and not att.get("data") and att.get("path") and os.path.isfile(str(att["path"])):
                 try:
                     raw_b = Path(str(att["path"])).read_bytes()
@@ -9662,6 +9776,8 @@ def api_chat_stream():
             thread_candidates.append(a)
         elif isinstance(a, dict) and a.get("type") == "element":
             element_candidates.append(a)
+        elif isinstance(a, dict) and a.get("type") == "file":
+            base_saved_attachments.append(a)
         else:
             prompt_attachments.append(a)
             base_saved_attachments.append(
