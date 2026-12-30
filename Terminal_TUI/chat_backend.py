@@ -12776,3 +12776,1313 @@ def api_chat_compare_cleanup(compare_id: str):
     return jsonify({"ok": True})
 
 
+# ---------------------------------------------------------------------------
+# Multi-Agent Dialogue (A <-> B) & Game Arena (A vs B)
+# ---------------------------------------------------------------------------
+
+_ACTIVE_DIALOGUE_RUNS: Dict[str, Dict[str, Any]] = {}
+_ACTIVE_GAME_RUNS: Dict[str, Dict[str, Any]] = {}
+
+
+def _extract_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
+    """Extract the first valid JSON object from raw LLM output (plain or fenced)."""
+    text = str(raw_text or "").strip()
+    if not text:
+        return None
+    # Direct parse first
+    if text.startswith("{") and text.endswith("}"):
+        try:
+            obj = json.loads(text)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    # Fenced ```json ... ``` blocks
+    for m in re.finditer(r"```(?:json)?\s*([\s\S]*?)```", text, re.IGNORECASE):
+        cand = m.group(1).strip()
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
+    # Balanced brace scan from the last or first '{'
+    starts = [i for i, ch in enumerate(text) if ch == "{"]
+    for start in reversed(starts):
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        try:
+                            obj = json.loads(text[start:i + 1])
+                            if isinstance(obj, dict):
+                                return obj
+                        except Exception:
+                            break
+    return None
+
+
+def _stream_persona_turn(
+    *,
+    proj: Dict[str, Any],
+    model: str,
+    effort: str,
+    sys_inst: str,
+    user_prompt: str,
+    allow_tools: bool,
+    codex_account_id: str,
+    kiro_account_id: str,
+    run_id: str,
+    cancel_event: threading.Event,
+    cfg: Dict[str, Any],
+) -> Generator[Tuple[str, str], None, str]:
+    """Stream one turn from ANY configured provider with custom system persona.
+
+    Yields `(kind, text)` where kind is `'token'` or `'status'`, and returns full text.
+    """
+    provider = _provider_for_model(model)
+    raw_id = model.split(":", 1)[1].strip() if ":" in model else model
+    target_cwd = proj["path"] if (proj.get("path") and os.path.isdir(proj["path"])) else str(BASE_DIR)
+    dummy_chat: Dict[str, Any] = {
+        "id": f"arena_{uuid.uuid4().hex[:10]}",
+        "project": proj["name"],
+        "model": model,
+        "effort": effort,
+        "access_mode": "read",
+        "enabled_tools": list(READ_ONLY_SAFE_TOOLS) if allow_tools else [],
+        "codex_thread_id": "",
+        "pi_session_id": "",
+        "kiro_session_id": "",
+        "summary": "",
+        "messages": [],
+    }
+    assistant_msg: Dict[str, Any] = {
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [],
+        "segments": [],
+    }
+    slot_run_state: Dict[str, Any] = {
+        "run_id": f"{run_id}_{uuid.uuid4().hex[:6]}",
+        "cancel": cancel_event,
+        "approvals": {},
+        "allow_all": False,
+        "status_text": "",
+    }
+    noop_cp = lambda force=False: None
+    noop_save = lambda _c: None
+
+    def status_event(text: str) -> str:
+        return _sse("status", {"text": text})
+
+    enabled_ro = [t for t in (cfg.get("default_enabled_tools") or list(READ_ONLY_SAFE_TOOLS)) if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS] if allow_tools else []
+    gen: Generator[str, None, Any]
+
+    if provider == "gemini":
+        gen = _run_gemini_turn(
+            proj=proj,
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model=model,
+            effort=effort if effort in ("low", "medium", "high", "xhigh", "max") else "medium",
+            access_mode="read",
+            sys_inst=sys_inst,
+            history_messages=[{"role": "user", "content": user_prompt}],
+            enabled_tools=enabled_ro,
+            max_loops=4 if allow_tools else 1,
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    elif provider == "ollama":
+        gen = _run_ollama_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_id,
+            access_mode="read",
+            cwd=target_cwd,
+            sys_inst=sys_inst,
+            history_messages=[{"role": "user", "content": user_prompt}],
+            enabled_tools=enabled_ro,
+            max_tool_loops=4 if allow_tools else 1,
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    elif provider == "live":
+        gen = _run_live_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_id,
+            effort="off" if allow_tools else (effort if effort in ("off", "low", "medium", "high") else "off"),
+            access_mode="read",
+            cwd=target_cwd,
+            sys_inst=sys_inst,
+            history_messages=[{"role": "user", "content": user_prompt}],
+            enabled_tools=enabled_ro,
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+            text_only=True,
+        )
+    elif provider == "codex":
+        combined = f"[SYSTEM / CHARACTER INSTRUCTIONS]\n{sys_inst}\n\n[CURRENT INPUT]\n{user_prompt}"
+        gen = _run_codex_app_server_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_id,
+            effort=effort if effort in ("low", "medium", "high", "xhigh") else "medium",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=combined,
+            attachments=[],
+            skill_blocks=[],
+            codex_account_id=codex_account_id,
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+            save_chat_fn=noop_save,
+        )
+    elif provider == "pi":
+        gen = _run_pi_rpc_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_ref=raw_id,
+            effort=effort if effort in ("off", "minimal", "low", "medium", "high", "xhigh", "max") else "medium",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=user_prompt,
+            attachments=[],
+            system_instruction=sys_inst,
+            auto_continue_truncated=False,
+            auto_continue_overload=False,
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+        )
+    elif provider == "kiro":
+        combined = f"[SYSTEM / CHARACTER INSTRUCTIONS]\n{sys_inst}\n\n[CURRENT INPUT]\n{user_prompt}"
+        gen = _run_kiro_acp_turn(
+            chat=dummy_chat,
+            assistant_msg=assistant_msg,
+            model_id=raw_id,
+            effort=effort if effort in ("off", "low", "medium", "high", "xhigh", "max") else "medium",
+            access_mode="read",
+            cwd=target_cwd,
+            user_text=combined,
+            attachments=[],
+            skill_blocks=[],
+            run_id=slot_run_state["run_id"],
+            run_state=slot_run_state,
+            cancel_event=cancel_event,
+            checkpoint=noop_cp,
+            status_event=status_event,
+            save_chat_fn=noop_save,
+            kiro_account_id=kiro_account_id,
+        )
+    else:
+        raise RuntimeError(f"Unsupported provider: {provider}")
+
+    for raw_chunk in gen:
+        if cancel_event.is_set():
+            break
+        parsed = _parse_sse_chunk(raw_chunk)
+        if not parsed:
+            continue
+        evt_name, evt_data = parsed
+        if evt_name == "token":
+            txt = str(evt_data.get("text") or "")
+            if txt:
+                yield ("token", txt)
+        elif evt_name == "status":
+            yield ("status", str(evt_data.get("text") or ""))
+        elif evt_name == "error":
+            raise RuntimeError(str(evt_data.get("message") or "Model error"))
+
+    return str(assistant_msg.get("content") or "").strip()
+
+
+def _wait_paused_or_cancelled(cancel_event: threading.Event, pause_event: threading.Event, on_pause_emit: Callable[[bool], None]) -> bool:
+    """Wait while paused; return True if cancelled."""
+    announced = False
+    while pause_event.is_set() and not cancel_event.is_set():
+        if not announced:
+            announced = True
+            on_pause_emit(True)
+        cancel_event.wait(0.2)
+    if announced and not cancel_event.is_set():
+        on_pause_emit(False)
+    return cancel_event.is_set()
+
+
+@chat_bp.route("/api/chat/dialogue/stream", methods=["POST"])
+def api_chat_dialogue_stream():
+    data = request.get_json(silent=True) or {}
+    proj = _find_project(str(data.get("project") or ""))
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+
+    topic = str(data.get("topic") or "").strip()
+    model_a = str(data.get("model_a") or "").strip()
+    model_b = str(data.get("model_b") or "").strip()
+    if not model_a or not model_b:
+        return jsonify({"error": "Select both Agent A and Agent B models."}), 400
+
+    history_in = data.get("history") if isinstance(data.get("history"), list) else []
+    if not topic and not history_in:
+        return jsonify({"error": "Enter a topic for the agents to discuss."}), 400
+
+    cfg = _load_chat_config()
+    for lbl, mdl in (("Agent A", model_a), ("Agent B", model_b)):
+        prov = _provider_for_model(mdl)
+        if not cfg["enabled_providers"].get(prov, True):
+            return jsonify({"error": f"{lbl} provider ({prov.title()}) is disabled in Chat Providers settings."}), 400
+
+    first_speaker = "b" if str(data.get("first_speaker") or "a").lower() == "b" else "a"
+    run_mode = "continuous" if str(data.get("mode") or "turns").lower() == "continuous" else "turns"
+    try:
+        max_turns = max(1, min(100, int(data.get("max_turns") or 6)))
+    except (TypeError, ValueError):
+        max_turns = 6
+    target_goal = str(data.get("target_goal") or "").strip()[:600]
+    persona_a = str(data.get("persona_a") or "").strip()[:2000]
+    persona_b = str(data.get("persona_b") or "").strip()[:2000]
+    name_a = str(data.get("name_a") or "Agent A").strip()[:40] or "Agent A"
+    name_b = str(data.get("name_b") or "Agent B").strip()[:40] or "Agent B"
+    effort = str(data.get("effort") or "medium").lower()
+    if effort not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
+        effort = "medium"
+    allow_tools = bool(data.get("allow_tools", False))
+    try:
+        delay_ms = max(0, min(8000, int(data.get("delay_ms", 600))))
+    except (TypeError, ValueError):
+        delay_ms = 600
+    codex_account_id = _resolve_active_codex_account_id(str(data.get("codexAccountId") or "").strip() or None)
+    kiro_account_id = _resolve_active_kiro_account_id(str(data.get("kiroAccountId") or "").strip() or None)
+
+    transcript: List[Dict[str, str]] = []
+    for entry in history_in[-60:]:
+        if not isinstance(entry, dict):
+            continue
+        spk = str(entry.get("speaker") or "").lower()
+        txt = str(entry.get("text") or "").strip()
+        if spk in ("a", "b", "mod") and txt:
+            transcript.append({
+                "speaker": spk,
+                "name": str(entry.get("name") or (name_a if spk == "a" else (name_b if spk == "b" else "Moderator"))),
+                "text": txt[:6000],
+            })
+
+    run_id = f"dlg_{uuid.uuid4().hex[:10]}"
+    cond = threading.Condition()
+    cancel_ev = threading.Event()
+    pause_ev = threading.Event()
+    mod_queue: "queue.Queue[str]" = queue.Queue()
+    dlg_state: Dict[str, Any] = {
+        "run_id": run_id,
+        "project": proj["name"],
+        "cancel": cancel_ev,
+        "pause": pause_ev,
+        "mod_queue": mod_queue,
+        "events": [],
+        "cond": cond,
+        "done": False,
+    }
+    with _ACTIVE_RUNS_LOCK:
+        _ACTIVE_DIALOGUE_RUNS[run_id] = dlg_state
+
+    def _emit(evt: str, payload: Dict[str, Any]) -> None:
+        chunk = _sse(evt, payload)
+        with cond:
+            dlg_state["events"].append(chunk)
+            cond.notify_all()
+
+    def _format_transcript(for_speaker: str) -> str:
+        if not transcript:
+            return f"Topic: {topic}\n\nYou are speaking first. Open the discussion thoughtfully."
+        lines = [f"Topic: {topic or '(open discussion)'}", "", "Conversation so far:"]
+        for item in transcript[-24:]:
+            if item["speaker"] == for_speaker:
+                who = f"YOU ({item['name']})"
+            elif item["speaker"] == "mod":
+                who = "MODERATOR (User)"
+            else:
+                who = f"PARTNER ({item['name']})"
+            lines.append(f"\n### {who}:\n{item['text']}")
+        lines.append("\n---\nReply directly as yourself to the latest message(s). Stay in character. Do NOT prefix your message with your own name.")
+        return "\n".join(lines)
+
+    def _worker() -> None:
+        _emit("dialogue_meta", {
+            "run_id": run_id,
+            "topic": topic,
+            "mode": run_mode,
+            "max_turns": max_turns,
+            "first_speaker": first_speaker,
+            "target_goal": target_goal,
+        })
+        turn_num = 0
+        # Continue naturally from the opposite of last agent message if resuming
+        last_agent = next((x["speaker"] for x in reversed(transcript) if x["speaker"] in ("a", "b")), "")
+        speaker = ("b" if last_agent == "a" else "a") if last_agent else first_speaker
+        target_met = False
+
+        try:
+            while not cancel_ev.is_set():
+                if run_mode == "turns" and turn_num >= max_turns:
+                    break
+                if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("dialogue_paused", {"paused": p})):
+                    break
+
+                # Drain any moderator interjections before the next agent speaks
+                while True:
+                    try:
+                        mod_text = mod_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    mod_text = str(mod_text or "").strip()
+                    if mod_text:
+                        transcript.append({"speaker": "mod", "name": "Moderator", "text": mod_text})
+                        _emit("moderator_message", {"text": mod_text})
+
+                turn_num += 1
+                is_a = speaker == "a"
+                cur_model = model_a if is_a else model_b
+                cur_name = name_a if is_a else name_b
+                other_name = name_b if is_a else name_a
+                cur_persona = persona_a if is_a else persona_b
+
+                sys_parts = [
+                    f"You are {cur_name} (using model `{cur_model}`) in a direct live conversation with {other_name}.",
+                    f"Stay genuinely engaged with {other_name}'s points — agree, challenge, build on ideas, or ask sharp follow-ups.",
+                    "Keep each turn focused and conversational (usually 1–3 concise paragraphs unless the topic demands code/details).",
+                ]
+                if cur_persona:
+                    sys_parts.append(f"YOUR CHARACTER & BEHAVIOR:\n{cur_persona}")
+                if target_goal:
+                    sys_parts.append(
+                        f"CONVERSATION TARGET / GOAL: {target_goal}\n"
+                        "Once this target has genuinely been reached (or you and your partner agree it is complete), "
+                        "put the exact marker `[[TARGET_MET]]` on its own line at the end of your message. "
+                        "Do NOT emit `[[TARGET_MET]]` prematurely."
+                    )
+                if allow_tools:
+                    sys_parts.append(f"You have read-only access to workspace `{proj['name']}` ({proj['path']}).")
+                sys_inst = "\n\n".join(sys_parts)
+                prompt = _format_transcript(speaker)
+
+                turn_id = f"dt_{turn_num}_{uuid.uuid4().hex[:6]}"
+                started_at = time.time()
+                _emit("turn_start", {
+                    "turn_id": turn_id,
+                    "turn": turn_num,
+                    "max_turns": max_turns if run_mode == "turns" else 0,
+                    "speaker": speaker,
+                    "name": cur_name,
+                    "model": cur_model,
+                    "provider": _provider_for_model(cur_model),
+                })
+
+                collected = ""
+                try:
+                    gen = _stream_persona_turn(
+                        proj=proj,
+                        model=cur_model,
+                        effort=effort,
+                        sys_inst=sys_inst,
+                        user_prompt=prompt,
+                        allow_tools=allow_tools,
+                        codex_account_id=codex_account_id,
+                        kiro_account_id=kiro_account_id,
+                        run_id=run_id,
+                        cancel_event=cancel_ev,
+                        cfg=cfg,
+                    )
+                    for kind, chunk_txt in gen:
+                        if cancel_ev.is_set():
+                            break
+                        if kind == "token":
+                            collected += chunk_txt
+                            _emit("turn_token", {"turn_id": turn_id, "speaker": speaker, "text": chunk_txt})
+                        elif kind == "status":
+                            _emit("turn_status", {"turn_id": turn_id, "speaker": speaker, "text": chunk_txt})
+                except Exception as exc:
+                    elapsed_ms = int((time.time() - started_at) * 1000)
+                    _emit("turn_error", {"turn_id": turn_id, "speaker": speaker, "message": str(exc), "elapsed_ms": elapsed_ms})
+                    break
+
+                elapsed_ms = int((time.time() - started_at) * 1000)
+                if cancel_ev.is_set() and not collected.strip():
+                    _emit("turn_done", {"turn_id": turn_id, "speaker": speaker, "text": "", "elapsed_ms": elapsed_ms, "stopped": True, "target_met": False})
+                    break
+
+                hit_target = bool(target_goal and "[[TARGET_MET]]" in collected)
+                clean_text = collected.replace("[[TARGET_MET]]", "").strip()
+                if clean_text:
+                    transcript.append({"speaker": speaker, "name": cur_name, "text": clean_text})
+                _emit("turn_done", {
+                    "turn_id": turn_id,
+                    "speaker": speaker,
+                    "text": clean_text,
+                    "elapsed_ms": elapsed_ms,
+                    "stopped": cancel_ev.is_set(),
+                    "target_met": hit_target,
+                })
+                if hit_target:
+                    target_met = True
+                    break
+
+                speaker = "b" if speaker == "a" else "a"
+                if delay_ms > 0 and not cancel_ev.is_set() and (run_mode == "continuous" or turn_num < max_turns):
+                    cancel_ev.wait(delay_ms / 1000.0)
+        finally:
+            reason = "target_met" if target_met else ("stopped" if cancel_ev.is_set() else "completed")
+            _emit("dialogue_done", {"run_id": run_id, "turns": turn_num, "reason": reason, "target_met": target_met})
+            with cond:
+                dlg_state["done"] = True
+                cond.notify_all()
+            with _ACTIVE_RUNS_LOCK:
+                _ACTIVE_DIALOGUE_RUNS.pop(run_id, None)
+
+    threading.Thread(target=_worker, daemon=True, name=f"dialogue-{run_id}").start()
+    return Response(
+        stream_with_context(_subscribe_run(dlg_state)),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
+
+
+@chat_bp.route("/api/chat/dialogue/stop", methods=["POST"])
+def api_chat_dialogue_stop():
+    run_id = str((request.get_json(silent=True) or {}).get("run_id") or "")
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_DIALOGUE_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Dialogue not active"}), 404
+        st["cancel"].set()
+        st["pause"].clear()
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/dialogue/pause", methods=["POST"])
+def api_chat_dialogue_pause():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    paused = bool(data.get("paused", True))
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_DIALOGUE_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Dialogue not active"}), 404
+        if paused:
+            st["pause"].set()
+        else:
+            st["pause"].clear()
+    return jsonify({"ok": True, "paused": paused})
+
+
+@chat_bp.route("/api/chat/dialogue/inject", methods=["POST"])
+def api_chat_dialogue_inject():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    text = str(data.get("text") or "").strip()[:4000]
+    if not text:
+        return jsonify({"error": "Message is empty"}), 400
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_DIALOGUE_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Dialogue not active"}), 404
+        st["mod_queue"].put(text)
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/dialogue/save", methods=["POST"])
+def api_chat_dialogue_save():
+    data = request.get_json(silent=True) or {}
+    proj = _find_project(str(data.get("project") or ""))
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    topic = str(data.get("topic") or "Agent Discussion").strip()[:90]
+    model_a = str(data.get("model_a") or "")
+    model_b = str(data.get("model_b") or "")
+    name_a = str(data.get("name_a") or "Agent A")
+    name_b = str(data.get("name_b") or "Agent B")
+    entries = data.get("messages") if isinstance(data.get("messages"), list) else []
+    if not entries:
+        return jsonify({"error": "No transcript to save."}), 400
+
+    chat = _create_chat(proj["name"], model=model_a or None, title=f"A↔B: {topic}"[:110])
+    header_parts = [f"**Topic:** {topic}", f"**Agent A:** {name_a} (`{model_a}`)", f"**Agent B:** {name_b} (`{model_b}`)"]
+    chat["messages"].append({
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "role": "user",
+        "content": "\n".join(header_parts),
+        "attachments": [],
+        "skills": [],
+        "created_at": _now_iso(),
+    })
+    for m in entries:
+        if not isinstance(m, dict) or not str(m.get("text") or "").strip():
+            continue
+        spk = str(m.get("speaker") or "a")
+        who = str(m.get("name") or (name_a if spk == "a" else (name_b if spk == "b" else "Moderator")))
+        mdl = model_a if spk == "a" else (model_b if spk == "b" else "")
+        if spk == "mod":
+            chat["messages"].append({
+                "id": f"m_{uuid.uuid4().hex[:8]}",
+                "role": "user",
+                "content": f"[Moderator]: {str(m['text']).strip()}",
+                "attachments": [],
+                "skills": [],
+                "created_at": _now_iso(),
+            })
+        else:
+            chat["messages"].append({
+                "id": f"m_{uuid.uuid4().hex[:8]}",
+                "role": "assistant",
+                "content": f"**{who}:**\n\n{str(m['text']).strip()}",
+                "tool_calls": [],
+                "segments": [],
+                "model": mdl,
+                "provider": _provider_for_model(mdl) if mdl else "gemini",
+                "created_at": _now_iso(),
+                "elapsed_ms": int(m.get("elapsed_ms") or 0),
+            })
+    _save_chat(chat, persist_index=True)
+    return jsonify({"ok": True, "chat": chat})
+
+
+# ---------------------------------------------------------------------------
+# Game Arena Engines (Tic-Tac-Toe, Connect 4, Gomoku 9x9, RPS, Custom)
+# ---------------------------------------------------------------------------
+
+def _ttt_new() -> Dict[str, Any]:
+    return {"game": "tictactoe", "board": [""] * 9, "winner": "", "win_line": [], "draw": False, "last_move": -1}
+
+
+def _ttt_legal(st: Dict[str, Any]) -> List[str]:
+    labels = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3"]
+    return [labels[i] for i, v in enumerate(st["board"]) if not v]
+
+
+def _ttt_parse_move(raw_move: str) -> Optional[int]:
+    s = str(raw_move or "").strip().upper().replace(" ", "")
+    labels = {"A1": 0, "A2": 1, "A3": 2, "B1": 3, "B2": 4, "B3": 5, "C1": 6, "C2": 7, "C3": 8}
+    if s in labels:
+        return labels[s]
+    if len(s) == 2 and s[0] in "123" and s[1] in "ABC":
+        return labels.get(s[1] + s[0])
+    if s.isdigit() and 1 <= int(s) <= 9:
+        return int(s) - 1
+    m = re.match(r"^\(?([0-2])[,:\s]([0-2])\)?$", s)
+    if m:
+        return int(m.group(1)) * 3 + int(m.group(2))
+    return None
+
+
+def _ttt_render_text(st: Dict[str, Any]) -> str:
+    b = [v or "." for v in st["board"]]
+    return (
+        "    1   2   3\n"
+        f"A   {b[0]} | {b[1]} | {b[2]}\n"
+        "   ---+---+---\n"
+        f"B   {b[3]} | {b[4]} | {b[5]}\n"
+        "   ---+---+---\n"
+        f"C   {b[6]} | {b[7]} | {b[8]}"
+    )
+
+
+def _ttt_apply(st: Dict[str, Any], player: str, raw_move: str) -> Tuple[bool, str, str]:
+    idx = _ttt_parse_move(raw_move)
+    labels = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3"]
+    if idx is None:
+        return False, f"Invalid move '{raw_move}'. Use one of: {', '.join(_ttt_legal(st))}", ""
+    if st["board"][idx]:
+        return False, f"Cell {labels[idx]} is already occupied. Legal: {', '.join(_ttt_legal(st))}", ""
+    mark = "X" if player == "a" else "O"
+    st["board"][idx] = mark
+    st["last_move"] = idx
+    wins = [(0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6)]
+    for i, j, k in wins:
+        if st["board"][i] == mark and st["board"][j] == mark and st["board"][k] == mark:
+            st["winner"] = player
+            st["win_line"] = [i, j, k]
+            break
+    if not st["winner"] and all(st["board"]):
+        st["draw"] = True
+    return True, "", labels[idx]
+
+
+def _c4_new() -> Dict[str, Any]:
+    return {"game": "connect4", "rows": 6, "cols": 7, "board": [[""] * 7 for _ in range(6)], "winner": "", "win_line": [], "draw": False, "last_move": None}
+
+
+def _c4_legal(st: Dict[str, Any]) -> List[str]:
+    return [str(c + 1) for c in range(7) if not st["board"][0][c]]
+
+
+def _c4_render_text(st: Dict[str, Any]) -> str:
+    lines = ["  1 2 3 4 5 6 7"]
+    for r in st["board"]:
+        lines.append("  " + " ".join(c or "." for c in r))
+    return "\n".join(lines)
+
+
+def _c4_apply(st: Dict[str, Any], player: str, raw_move: str) -> Tuple[bool, str, str]:
+    m = re.search(r"([1-7])", str(raw_move or ""))
+    if not m:
+        return False, f"Invalid column '{raw_move}'. Pick one of: {', '.join(_c4_legal(st))}", ""
+    col = int(m.group(1)) - 1
+    if st["board"][0][col]:
+        return False, f"Column {col + 1} is full. Legal: {', '.join(_c4_legal(st))}", ""
+    mark = "X" if player == "a" else "O"
+    row_placed = -1
+    for r in range(5, -1, -1):
+        if not st["board"][r][col]:
+            st["board"][r][col] = mark
+            row_placed = r
+            break
+    st["last_move"] = [row_placed, col]
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        line = [(row_placed, col)]
+        for sign in (1, -1):
+            rr, cc = row_placed + dr * sign, col + dc * sign
+            while 0 <= rr < 6 and 0 <= cc < 7 and st["board"][rr][cc] == mark:
+                line.append((rr, cc))
+                rr += dr * sign
+                cc += dc * sign
+        if len(line) >= 4:
+            st["winner"] = player
+            st["win_line"] = [[r, c] for r, c in line]
+            break
+    if not st["winner"] and all(st["board"][0][c] for c in range(7)):
+        st["draw"] = True
+    return True, "", f"Col {col + 1}"
+
+
+def _gomoku_new(size: int = 9) -> Dict[str, Any]:
+    return {"game": "gomoku", "size": size, "board": [[""] * size for _ in range(size)], "winner": "", "win_line": [], "draw": False, "last_move": None}
+
+
+def _gomoku_render_text(st: Dict[str, Any]) -> str:
+    n = st["size"]
+    cols = " ".join(str(i + 1) for i in range(n))
+    lines = ["    " + cols]
+    for r in range(n):
+        label = chr(ord("A") + r)
+        lines.append(f"  {label} " + " ".join(c or "." for c in st["board"][r]))
+    return "\n".join(lines)
+
+
+def _gomoku_apply(st: Dict[str, Any], player: str, raw_move: str) -> Tuple[bool, str, str]:
+    n = st["size"]
+    s = str(raw_move or "").strip().upper().replace(" ", "")
+    m = re.match(r"^([A-I])(\d)$", s)
+    if m:
+        r = ord(m.group(1)) - ord("A")
+        c = int(m.group(2)) - 1
+    else:
+        m2 = re.match(r"^(\d)[,:\s]([A-I])$", s)
+        if not m2:
+            return False, "Invalid move. Use format like E5 (row A-I, col 1-9).", ""
+        r = ord(m2.group(2)) - ord("A")
+        c = int(m2.group(1)) - 1
+    if not (0 <= r < n and 0 <= c < n):
+        return False, "Move out of bounds (A1–I9).", ""
+    if st["board"][r][c]:
+        return False, f"Cell {chr(ord('A') + r)}{c + 1} is occupied.", ""
+    mark = "X" if player == "a" else "O"
+    st["board"][r][c] = mark
+    st["last_move"] = [r, c]
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        line = [(r, c)]
+        for sign in (1, -1):
+            rr, cc = r + dr * sign, c + dc * sign
+            while 0 <= rr < n and 0 <= cc < n and st["board"][rr][cc] == mark:
+                line.append((rr, cc))
+                rr += dr * sign
+                cc += dc * sign
+        if len(line) >= 5:
+            st["winner"] = player
+            st["win_line"] = [[x, y] for x, y in line]
+            break
+    if not st["winner"] and all(st["board"][rr][cc] for rr in range(n) for cc in range(n)):
+        st["draw"] = True
+    return True, "", f"{chr(ord('A') + r)}{c + 1}"
+
+
+def _rps_normalize(raw_move: str) -> Optional[str]:
+    low = str(raw_move or "").strip().lower()
+    if "rock" in low or low == "r":
+        return "rock"
+    if "paper" in low or low == "p":
+        return "paper"
+    if "scissor" in low or low == "s":
+        return "scissors"
+    return None
+
+
+@chat_bp.route("/api/chat/game/stream", methods=["POST"])
+def api_chat_game_stream():
+    data = request.get_json(silent=True) or {}
+    proj = _find_project(str(data.get("project") or ""))
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+
+    game_id = str(data.get("game_id") or "tictactoe").strip().lower()
+    if game_id not in ("tictactoe", "connect4", "gomoku", "rps", "custom_rules", "custom_cli"):
+        return jsonify({"error": "Unsupported game mode."}), 400
+
+    model_a = str(data.get("model_a") or "").strip()
+    model_b = str(data.get("model_b") or "").strip()
+    if not model_a or not model_b:
+        return jsonify({"error": "Select both Player A and Player B models."}), 400
+
+    cfg = _load_chat_config()
+    for lbl, mdl in (("Player A", model_a), ("Player B", model_b)):
+        prov = _provider_for_model(mdl)
+        if not cfg["enabled_providers"].get(prov, True):
+            return jsonify({"error": f"{lbl} provider ({prov.title()}) is disabled in Chat Providers settings."}), 400
+
+    first_pref = str(data.get("first_player") or "a").lower()
+    if first_pref == "random":
+        import random
+        first_player = random.choice(("a", "b"))
+    else:
+        first_player = "b" if first_pref == "b" else "a"
+
+    name_a = str(data.get("name_a") or "Player A").strip()[:40] or "Player A"
+    name_b = str(data.get("name_b") or "Player B").strip()[:40] or "Player B"
+    persona_a = str(data.get("persona_a") or "").strip()[:1500]
+    persona_b = str(data.get("persona_b") or "").strip()[:1500]
+    effort = str(data.get("effort") or "low").lower()
+    if effort not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
+        effort = "low"
+    custom_rules = str(data.get("custom_rules") or "").strip()[:8000]
+    custom_init_state = str(data.get("custom_initial_state") or "").strip()[:4000]
+    custom_cli_cmd = str(data.get("custom_cli_cmd") or "").strip()[:1000]
+    referee_model = str(data.get("referee_model") or _pick_default_gemini_model() or model_a).strip()
+    try:
+        max_turns = max(2, min(100, int(data.get("max_turns") or 30)))
+    except (TypeError, ValueError):
+        max_turns = 30
+    try:
+        rps_target = max(1, min(11, int(data.get("rps_target") or 3)))
+    except (TypeError, ValueError):
+        rps_target = 3
+    try:
+        delay_ms = max(0, min(6000, int(data.get("delay_ms", 500))))
+    except (TypeError, ValueError):
+        delay_ms = 500
+    codex_account_id = _resolve_active_codex_account_id(str(data.get("codexAccountId") or "").strip() or None)
+    kiro_account_id = _resolve_active_kiro_account_id(str(data.get("kiroAccountId") or "").strip() or None)
+
+    if game_id == "custom_rules" and not custom_rules:
+        return jsonify({"error": "Describe the rules for your Custom Rules game first."}), 400
+    if game_id == "custom_cli" and not custom_cli_cmd:
+        return jsonify({"error": "Enter your workspace game adapter command first."}), 400
+
+    run_id = f"gm_{uuid.uuid4().hex[:10]}"
+    cond = threading.Condition()
+    cancel_ev = threading.Event()
+    pause_ev = threading.Event()
+    game_run_state: Dict[str, Any] = {
+        "run_id": run_id,
+        "project": proj["name"],
+        "cancel": cancel_ev,
+        "pause": pause_ev,
+        "events": [],
+        "cond": cond,
+        "done": False,
+    }
+    with _ACTIVE_RUNS_LOCK:
+        _ACTIVE_GAME_RUNS[run_id] = game_run_state
+
+    def _emit(evt: str, payload: Dict[str, Any]) -> None:
+        chunk = _sse(evt, payload)
+        with cond:
+            game_run_state["events"].append(chunk)
+            cond.notify_all()
+
+    def _ask_player_move(player: str, board_desc: str, legal_hint: str, move_history_text: str, extra_error: str = "") -> Tuple[str, str, str]:
+        is_a = player == "a"
+        cur_model = model_a if is_a else model_b
+        cur_name = name_a if is_a else name_b
+        cur_persona = persona_a if is_a else persona_b
+        mark = "X" if is_a else "O"
+        sys_parts = [
+            f"You are {cur_name} (playing as {mark} using `{cur_model}`) in a competitive head-to-head game match.",
+            "Play smartly to win. Respond ONLY with a single JSON object (no prose outside JSON):",
+            '{"move": "<your legal move>", "comment": "<optional short 1-sentence remark/trash talk>"}',
+        ]
+        if cur_persona:
+            sys_parts.append(f"YOUR CHARACTER / PLAYSTYLE:\n{cur_persona}")
+        prompt_parts = [board_desc]
+        if legal_hint:
+            prompt_parts.append(f"Legal moves: {legal_hint}")
+        if move_history_text:
+            prompt_parts.append(f"Recent moves:\n{move_history_text}")
+        if extra_error:
+            prompt_parts.append(f"PREVIOUS MOVE REJECTED: {extra_error}\nChoose a VALID legal move now.")
+        prompt_parts.append("Output ONLY valid JSON with `move` and optional `comment`.")
+
+        _emit("turn_start", {"player": player, "name": cur_name, "model": cur_model, "provider": _provider_for_model(cur_model)})
+        gen = _stream_persona_turn(
+            proj=proj,
+            model=cur_model,
+            effort=effort,
+            sys_inst="\n\n".join(sys_parts),
+            user_prompt="\n\n".join(prompt_parts),
+            allow_tools=False,
+            codex_account_id=codex_account_id,
+            kiro_account_id=kiro_account_id,
+            run_id=run_id,
+            cancel_event=cancel_ev,
+            cfg=cfg,
+        )
+        raw = ""
+        for kind, chunk_txt in gen:
+            if cancel_ev.is_set():
+                break
+            if kind == "token":
+                raw += chunk_txt
+                _emit("turn_token", {"player": player, "text": chunk_txt})
+        parsed = _extract_json_object(raw)
+        if parsed:
+            return str(parsed.get("move") if parsed.get("move") is not None else "").strip(), str(parsed.get("comment") or "").strip()[:240], raw
+        return raw.strip().splitlines()[0][:60] if raw.strip() else "", "", raw
+
+    def _run_cli_adapter(proc: subprocess.Popen, payload: Dict[str, Any]) -> Dict[str, Any]:
+        assert proc.stdin and proc.stdout
+        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+        q: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=1)
+        def _rd() -> None:
+            try:
+                q.put(proc.stdout.readline())
+            except Exception:
+                q.put(None)
+        threading.Thread(target=_rd, daemon=True).start()
+        try:
+            line = q.get(timeout=15.0)
+        except queue.Empty as exc:
+            raise TimeoutError("Custom game CLI timed out waiting for JSON response.") from exc
+        if not line:
+            raise RuntimeError("Custom game CLI closed stdout unexpectedly.")
+        obj = json.loads(line.strip())
+        if not isinstance(obj, dict):
+            raise RuntimeError("Custom game CLI must output one JSON object per line.")
+        return obj
+
+    def _worker() -> None:
+        _emit("game_meta", {
+            "run_id": run_id,
+            "game_id": game_id,
+            "first_player": first_player,
+            "model_a": model_a,
+            "model_b": model_b,
+            "name_a": name_a,
+            "name_b": name_b,
+        })
+        winner = ""
+        draw = False
+        reason = "completed"
+        cli_proc: Optional[subprocess.Popen] = None
+        move_log: List[str] = []
+
+        try:
+            if game_id in ("tictactoe", "connect4", "gomoku"):
+                if game_id == "tictactoe":
+                    board_state = _ttt_new()
+                elif game_id == "connect4":
+                    board_state = _c4_new()
+                else:
+                    board_state = _gomoku_new(9)
+
+                _emit("game_state", {"state": board_state})
+                cur_player = first_player
+                turn_no = 0
+                while not cancel_ev.is_set() and not board_state["winner"] and not board_state["draw"]:
+                    if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("game_paused", {"paused": p})):
+                        break
+                    turn_no += 1
+                    if game_id == "tictactoe":
+                        desc = f"Game: Tic-Tac-Toe (you are {'X' if cur_player == 'a' else 'O'})\n{_ttt_render_text(board_state)}"
+                        legal = ", ".join(_ttt_legal(board_state))
+                    elif game_id == "connect4":
+                        desc = f"Game: Connect 4 (drop a disc in columns 1-7; you are {'X' if cur_player == 'a' else 'O'})\n{_c4_render_text(board_state)}"
+                        legal = ", ".join(_c4_legal(board_state))
+                    else:
+                        desc = f"Game: Gomoku Five-in-a-Row (9x9, rows A-I, cols 1-9; you are {'X' if cur_player == 'a' else 'O'})\n{_gomoku_render_text(board_state)}"
+                        legal = "Any empty cell A1..I9"
+
+                    err_note = ""
+                    valid = False
+                    pretty_move = ""
+                    comment = ""
+                    for attempt in range(3):
+                        if cancel_ev.is_set():
+                            break
+                        mv, comment, _raw = _ask_player_move(cur_player, desc, legal, "\n".join(move_log[-8:]), err_note)
+                        if cancel_ev.is_set():
+                            break
+                        if game_id == "tictactoe":
+                            ok, err_note, pretty_move = _ttt_apply(board_state, cur_player, mv)
+                        elif game_id == "connect4":
+                            ok, err_note, pretty_move = _c4_apply(board_state, cur_player, mv)
+                        else:
+                            ok, err_note, pretty_move = _gomoku_apply(board_state, cur_player, mv)
+                        if ok:
+                            valid = True
+                            break
+                        _emit("move_invalid", {"player": cur_player, "move": mv, "error": err_note, "attempt": attempt + 1})
+
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    if not valid:
+                        winner = "b" if cur_player == "a" else "a"
+                        reason = "forfeit_invalid_move"
+                        board_state["winner"] = winner
+                        _emit("game_state", {"state": board_state})
+                        break
+
+                    who_lbl = name_a if cur_player == "a" else name_b
+                    move_log.append(f"{turn_no}. {who_lbl} ({'X' if cur_player == 'a' else 'O'}): {pretty_move}")
+                    _emit("move_made", {
+                        "turn": turn_no,
+                        "player": cur_player,
+                        "name": who_lbl,
+                        "model": model_a if cur_player == "a" else model_b,
+                        "move": pretty_move,
+                        "comment": comment,
+                        "state": board_state,
+                    })
+                    if board_state["winner"] or board_state["draw"]:
+                        winner = board_state["winner"]
+                        draw = board_state["draw"]
+                        break
+                    cur_player = "b" if cur_player == "a" else "a"
+                    if delay_ms > 0:
+                        cancel_ev.wait(delay_ms / 1000.0)
+
+            elif game_id == "rps":
+                rps_state: Dict[str, Any] = {
+                    "game": "rps",
+                    "target": rps_target,
+                    "score_a": 0,
+                    "score_b": 0,
+                    "draws": 0,
+                    "rounds": [],
+                    "winner": "",
+                    "draw": False,
+                }
+                _emit("game_state", {"state": rps_state})
+                rnd = 0
+                beats = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
+                while not cancel_ev.is_set() and rps_state["score_a"] < rps_target and rps_state["score_b"] < rps_target and rnd < rps_target * 5:
+                    if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("game_paused", {"paused": p})):
+                        reason = "stopped"
+                        break
+                    rnd += 1
+                    hist_txt = "\n".join(
+                        f"Round {x['round']}: A={x['move_a']} vs B={x['move_b']} -> {x['result']}"
+                        for x in rps_state["rounds"][-8:]
+                    )
+                    desc = f"Game: Rock-Paper-Scissors (First to {rps_target} wins)\nScore: {name_a} {rps_state['score_a']} – {rps_state['score_b']} {name_b} (Draws: {rps_state['draws']})\nRound {rnd}. Pick secretly!"
+                    # Ask both without revealing the other's choice
+                    mv_a, c_a, _ = _ask_player_move("a", desc, "rock, paper, scissors", hist_txt)
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    mv_b, c_b, _ = _ask_player_move("b", desc, "rock, paper, scissors", hist_txt)
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    pick_a = _rps_normalize(mv_a) or "rock"
+                    pick_b = _rps_normalize(mv_b) or "rock"
+                    if pick_a == pick_b:
+                        r_res = "draw"
+                        rps_state["draws"] += 1
+                    elif beats[pick_a] == pick_b:
+                        r_res = "a"
+                        rps_state["score_a"] += 1
+                    else:
+                        r_res = "b"
+                        rps_state["score_b"] += 1
+                    rec = {"round": rnd, "move_a": pick_a, "move_b": pick_b, "comment_a": c_a, "comment_b": c_b, "result": r_res}
+                    rps_state["rounds"].append(rec)
+                    if rps_state["score_a"] >= rps_target:
+                        rps_state["winner"] = "a"
+                        winner = "a"
+                    elif rps_state["score_b"] >= rps_target:
+                        rps_state["winner"] = "b"
+                        winner = "b"
+                    _emit("move_made", {"turn": rnd, "player": r_res, "name": "Round " + str(rnd), "move": f"{pick_a} vs {pick_b}", "comment": "", "round_detail": rec, "state": rps_state})
+                    if delay_ms > 0 and not winner:
+                        cancel_ev.wait(delay_ms / 1000.0)
+                if not winner and not cancel_ev.is_set():
+                    if rps_state["score_a"] > rps_state["score_b"]:
+                        winner = "a"
+                    elif rps_state["score_b"] > rps_state["score_a"]:
+                        winner = "b"
+                    else:
+                        draw = True
+                    rps_state["winner"] = winner
+                    rps_state["draw"] = draw
+
+            elif game_id == "custom_rules":
+                cstate: Dict[str, Any] = {
+                    "game": "custom_rules",
+                    "rules": custom_rules,
+                    "board_text": custom_init_state or "Game just started. Players decide moves according to the rules.",
+                    "winner": "",
+                    "draw": False,
+                    "turn": 0,
+                }
+                _emit("game_state", {"state": cstate})
+                cur_player = first_player
+                turn_no = 0
+                while not cancel_ev.is_set() and turn_no < max_turns:
+                    if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("game_paused", {"paused": p})):
+                        reason = "stopped"
+                        break
+                    turn_no += 1
+                    desc = f"GAME RULES:\n{custom_rules}\n\nCURRENT STATE:\n{cstate['board_text']}"
+                    mv, comment, _ = _ask_player_move(cur_player, desc, "Follow the game rules above", "\n".join(move_log[-8:]))
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    # AI Referee validates move and updates state
+                    ref_sys = (
+                        "You are an impartial game referee. Enforce the rules strictly.\n"
+                        "Respond ONLY with a single JSON object:\n"
+                        '{"valid": true|false, "reason": "short note", "state_text": "updated concise game state", "winner": "a"|"b"|"" , "draw": true|false}'
+                    )
+                    ref_prompt = (
+                        f"RULES:\n{custom_rules}\n\n"
+                        f"PREVIOUS STATE:\n{cstate['board_text']}\n\n"
+                        f"MOVE BY {name_a if cur_player == 'a' else name_b} (player '{cur_player}'): {mv}"
+                    )
+                    ref_raw = ""
+                    for kind, chunk_txt in _stream_persona_turn(
+                        proj=proj, model=referee_model, effort="low", sys_inst=ref_sys, user_prompt=ref_prompt,
+                        allow_tools=False, codex_account_id=codex_account_id, kiro_account_id=kiro_account_id,
+                        run_id=run_id, cancel_event=cancel_ev, cfg=cfg,
+                    ):
+                        if kind == "token":
+                            ref_raw += chunk_txt
+                    verdict = _extract_json_object(ref_raw) or {"valid": True, "state_text": cstate["board_text"] + f"\n{name_a if cur_player == 'a' else name_b}: {mv}", "winner": "", "draw": False}
+                    if verdict.get("valid") is False:
+                        _emit("move_invalid", {"player": cur_player, "move": mv, "error": str(verdict.get("reason") or "Illegal move"), "attempt": 1})
+                    else:
+                        cstate["board_text"] = str(verdict.get("state_text") or cstate["board_text"])
+                    cstate["turn"] = turn_no
+                    v_win = str(verdict.get("winner") or "").lower()
+                    if v_win in ("a", "b"):
+                        cstate["winner"] = v_win
+                        winner = v_win
+                    elif verdict.get("draw"):
+                        cstate["draw"] = True
+                        draw = True
+                    who_lbl = name_a if cur_player == "a" else name_b
+                    move_log.append(f"{turn_no}. {who_lbl}: {mv}")
+                    _emit("move_made", {
+                        "turn": turn_no,
+                        "player": cur_player,
+                        "name": who_lbl,
+                        "model": model_a if cur_player == "a" else model_b,
+                        "move": mv,
+                        "comment": comment,
+                        "ref_note": str(verdict.get("reason") or ""),
+                        "state": cstate,
+                    })
+                    if winner or draw:
+                        break
+                    cur_player = "b" if cur_player == "a" else "a"
+                    if delay_ms > 0:
+                        cancel_ev.wait(delay_ms / 1000.0)
+                if not winner and not draw and not cancel_ev.is_set():
+                    reason = "max_turns"
+
+            elif game_id == "custom_cli":
+                target_cwd = proj["path"] if (proj.get("path") and os.path.isdir(proj["path"])) else str(BASE_DIR)
+                cli_proc = subprocess.Popen(
+                    custom_cli_cmd,
+                    shell=True,
+                    cwd=target_cwd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+                gdata = _run_cli_adapter(cli_proc, {"action": "init", "first_player": first_player})
+                cstate = {
+                    "game": "custom_cli",
+                    "board_text": str(gdata.get("state") or ""),
+                    "legal_moves": gdata.get("legal_moves") or [],
+                    "winner": str(gdata.get("winner") or "").lower(),
+                    "draw": bool(gdata.get("draw", False)),
+                    "done": bool(gdata.get("done", False)),
+                }
+                _emit("game_state", {"state": cstate})
+                cur_player = str(gdata.get("turn") or first_player).lower()
+                if cur_player not in ("a", "b"):
+                    cur_player = first_player
+                turn_no = 0
+                while not cancel_ev.is_set() and not cstate["done"] and not cstate["winner"] and not cstate["draw"] and turn_no < max_turns:
+                    if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("game_paused", {"paused": p})):
+                        reason = "stopped"
+                        break
+                    turn_no += 1
+                    legal_list = cstate.get("legal_moves") or []
+                    legal_str = ", ".join(str(x) for x in legal_list[:40]) if isinstance(legal_list, list) else str(legal_list)
+                    err_note = ""
+                    accepted = False
+                    pretty_move = ""
+                    comment = ""
+                    for attempt in range(3):
+                        if cancel_ev.is_set():
+                            break
+                        mv, comment, _ = _ask_player_move(cur_player, cstate["board_text"], legal_str, "\n".join(move_log[-8:]), err_note)
+                        if cancel_ev.is_set():
+                            break
+                        resp = _run_cli_adapter(cli_proc, {"action": "move", "player": cur_player, "move": mv})
+                        if resp.get("valid", True) is False:
+                            err_note = str(resp.get("error") or "Illegal move")
+                            _emit("move_invalid", {"player": cur_player, "move": mv, "error": err_note, "attempt": attempt + 1})
+                            continue
+                        accepted = True
+                        pretty_move = mv
+                        cstate = {
+                            "game": "custom_cli",
+                            "board_text": str(resp.get("state") or cstate["board_text"]),
+                            "legal_moves": resp.get("legal_moves") or [],
+                            "winner": str(resp.get("winner") or "").lower(),
+                            "draw": bool(resp.get("draw", False)),
+                            "done": bool(resp.get("done", False)),
+                        }
+                        if resp.get("turn") in ("a", "b"):
+                            cur_player_next = str(resp["turn"])
+                        else:
+                            cur_player_next = "b" if cur_player == "a" else "a"
+                        break
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    if not accepted:
+                        winner = "b" if cur_player == "a" else "a"
+                        reason = "forfeit_invalid_move"
+                        cstate["winner"] = winner
+                        _emit("game_state", {"state": cstate})
+                        break
+                    who_lbl = name_a if cur_player == "a" else name_b
+                    move_log.append(f"{turn_no}. {who_lbl}: {pretty_move}")
+                    _emit("move_made", {
+                        "turn": turn_no,
+                        "player": cur_player,
+                        "name": who_lbl,
+                        "model": model_a if cur_player == "a" else model_b,
+                        "move": pretty_move,
+                        "comment": comment,
+                        "state": cstate,
+                    })
+                    if cstate["winner"] in ("a", "b"):
+                        winner = cstate["winner"]
+                        break
+                    if cstate["draw"] or cstate["done"]:
+                        draw = bool(cstate["draw"]) or not winner
+                        break
+                    cur_player = cur_player_next
+                    if delay_ms > 0:
+                        cancel_ev.wait(delay_ms / 1000.0)
+
+            if winner in ("a", "b"):
+                _record_arena_winner(
+                    round_key=f"game:{game_id}:{run_id}",
+                    project_name=proj["name"],
+                    model_a=model_a,
+                    model_b=model_b,
+                    winner_slot=winner,
+                )
+        except Exception as exc:
+            reason = "error"
+            _emit("game_error", {"message": str(exc)})
+        finally:
+            if cli_proc is not None:
+                _terminate_process_tree(cli_proc)
+            if cancel_ev.is_set() and reason == "completed":
+                reason = "stopped"
+            _emit("game_done", {"run_id": run_id, "winner": winner, "draw": draw, "reason": reason})
+            with cond:
+                game_run_state["done"] = True
+                cond.notify_all()
+            with _ACTIVE_RUNS_LOCK:
+                _ACTIVE_GAME_RUNS.pop(run_id, None)
+
+    threading.Thread(target=_worker, daemon=True, name=f"game-{run_id}").start()
+    return Response(
+        stream_with_context(_subscribe_run(game_run_state)),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
+
+
+@chat_bp.route("/api/chat/game/stop", methods=["POST"])
+def api_chat_game_stop():
+    run_id = str((request.get_json(silent=True) or {}).get("run_id") or "")
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_GAME_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Game not active"}), 404
+        st["cancel"].set()
+        st["pause"].clear()
+    return jsonify({"ok": True})
+
+
+@chat_bp.route("/api/chat/game/pause", methods=["POST"])
+def api_chat_game_pause():
+    data = request.get_json(silent=True) or {}
+    run_id = str(data.get("run_id") or "")
+    paused = bool(data.get("paused", True))
+    with _ACTIVE_RUNS_LOCK:
+        st = _ACTIVE_GAME_RUNS.get(run_id)
+        if not st:
+            return jsonify({"ok": False, "error": "Game not active"}), 404
+        if paused:
+            st["pause"].set()
+        else:
+            st["pause"].clear()
+    return jsonify({"ok": True, "paused": paused})
+
+

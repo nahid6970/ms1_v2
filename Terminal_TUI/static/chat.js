@@ -140,6 +140,14 @@
         planOptionSelections: new Map(),
         parsedPlanCache: new Map(),
         compareOpen: false,
+        dialogueOpen: false,
+        gameOpen: false,
+        arenaMode: (() => {
+            try {
+                const m = localStorage.getItem('tui-chat-arena-mode');
+                return ['compare', 'dialogue', 'game'].includes(m) ? m : 'compare';
+            } catch (_) { return 'compare'; }
+        })(),
         snippets: [],
         snippetsLoaded: false,
         snippetsOpen: false,
@@ -2273,6 +2281,30 @@
             renderCompareHeader();
             return;
         }
+        if (state.mpTarget === 'dialogueA') {
+            dlg.modelA = modelId;
+            try { localStorage.setItem('tui-chat-dlg-a', modelId); } catch (_) {}
+            renderDialogueToolbar();
+            return;
+        }
+        if (state.mpTarget === 'dialogueB') {
+            dlg.modelB = modelId;
+            try { localStorage.setItem('tui-chat-dlg-b', modelId); } catch (_) {}
+            renderDialogueToolbar();
+            return;
+        }
+        if (state.mpTarget === 'gameA') {
+            game.modelA = modelId;
+            try { localStorage.setItem('tui-chat-game-a', modelId); } catch (_) {}
+            renderGameToolbar();
+            return;
+        }
+        if (state.mpTarget === 'gameB') {
+            game.modelB = modelId;
+            try { localStorage.setItem('tui-chat-game-b', modelId); } catch (_) {}
+            renderGameToolbar();
+            return;
+        }
         state.selectedModel = modelId;
         try { localStorage.setItem('tui-chat-last-model', modelId); } catch (_) {}
         if (state.activeChat) {
@@ -2746,7 +2778,12 @@
             }
             const current = state.mpTarget === 'compareA'
                 ? cmp.modelA
-                : (state.mpTarget === 'compareB' ? cmp.modelB : (state.activeChat?.model || state.selectedModel));
+                : (state.mpTarget === 'compareB' ? cmp.modelB
+                : (state.mpTarget === 'dialogueA' ? dlg.modelA
+                : (state.mpTarget === 'dialogueB' ? dlg.modelB
+                : (state.mpTarget === 'gameA' ? game.modelA
+                : (state.mpTarget === 'gameB' ? game.modelB
+                : (state.activeChat?.model || state.selectedModel))))));
             filtered.forEach((m, idx) => {
                 const isCurrent = m.val === current;
                 const isFav = state.favModels.includes(m.val);
@@ -8917,7 +8954,8 @@
                 <button type="button" class="tusage-main-tab" data-usage-tab="quota" role="tab">Gemini Quota</button>
                 <button type="button" class="tusage-main-tab" data-usage-tab="context" role="tab" id="tusage-ctx-tab-btn">Context</button>
                 <button type="button" class="tusage-main-tab" data-usage-tab="telemetry" role="tab">Telemetry &amp; Speed</button>`;
-            dialog.insertBefore(tabs, body);
+            if (body.parentNode === dialog) dialog.insertBefore(tabs, body);
+            else dialog.appendChild(tabs);
             tabs.querySelectorAll('[data-usage-tab]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const nextTab = btn.dataset.usageTab;
@@ -10160,7 +10198,7 @@
 
         const composer = document.querySelector('.tchat-composer');
         const chipsEl = $('tchat-composer-chips');
-        if (composer && chipsEl && !$('tchat-quota-warn-bar')) {
+        if (composer && chipsEl && chipsEl.parentNode === composer && !$('tchat-quota-warn-bar')) {
             const bar = document.createElement('div');
             bar.id = 'tchat-quota-warn-bar';
             bar.className = 'tchat-quota-warn-bar';
@@ -14058,6 +14096,11 @@
             if (tbMenu?.classList.contains('show') && !tbMenu.contains(e.target) && !e.target.closest('#tterm-bridge-menu-btn')) {
                 tbMenu.classList.remove('show');
             }
+            const arenaMenu = $('tchat-arena-menu');
+            if (arenaMenu?.classList.contains('show') && !e.target.closest('#tchat-arena-split')) {
+                arenaMenu.classList.remove('show');
+                $('tchat-arena-menu-btn')?.setAttribute('aria-expanded', 'false');
+            }
             if (state.settledOpen || state.trashOpen) {
                 const dock = $('tchat-settled-dock');
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -14071,7 +14114,7 @@
             const dm = $('tchat-dropdown-menu');
             const mp = $('tchat-model-picker-menu');
             if (dm?.contains(e.target) || mp?.contains(e.target)) return;
-            if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn, #tcmp-model-a-btn, #tcmp-model-b-btn')) return;
+            if (e.target.closest('#tchat-model-btn, #tchat-effort-btn, #tchat-mode-btn, #tcmp-model-a-btn, #tcmp-model-b-btn, #tdlg-model-a-btn, #tdlg-model-b-btn, #tgame-model-a-btn, #tgame-model-b-btn')) return;
             closeDropdown();
         });
         document.addEventListener('visibilitychange', () => {
@@ -14116,6 +14159,11 @@
             }
             if (e.key === 'Escape' && $('tterm-bridge-menu')?.classList.contains('show')) {
                 $('tterm-bridge-menu').classList.remove('show');
+                return;
+            }
+            if (e.key === 'Escape' && $('tchat-arena-menu')?.classList.contains('show')) {
+                $('tchat-arena-menu').classList.remove('show');
+                $('tchat-arena-menu-btn')?.setAttribute('aria-expanded', 'false');
                 return;
             }
             if (e.key === 'Escape' && $('tchat-saved-modal')?.classList.contains('show')) {
@@ -15949,6 +15997,1147 @@
     const COMPARE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7.5" height="16" rx="1.8"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.8"/></svg>`;
     const SWAP_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 4l4 4-4 4"/><path d="M3 8h18"/><path d="M7 20l-4-4 4-4"/><path d="M21 16H3"/></svg>`;
     const STAR_WIN_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.9 6.03 6.64.91-4.84 4.65 1.18 6.6L12 17.42l-5.88 3.17 1.18-6.6-4.84-4.65 6.64-.91L12 2.4z"/></svg>`;
+    const DIALOGUE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+    const GAME_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="18" cy="13.5" r="1" fill="currentColor"/></svg>`;
+
+    const DIALOGUE_PRESETS = {
+        Architect: 'Think like a pragmatic senior software architect. Focus on clean abstractions, trade-offs, scalability, and concrete design choices.',
+        Skeptic: 'Be sharply skeptical and stress-test every assumption. Look for edge cases, hidden costs, failure modes, and weak reasoning.',
+        Debater: 'Take a clear, persuasive stance and defend it with strong logic and examples. Push back directly on weak counterarguments.',
+        Optimist: 'Be constructive, creative, and solution-oriented. Spot opportunities and build ambitiously on ideas while keeping them practical.',
+        Comedian: 'Be witty, playful, and sharp while still actually engaging with the topic. Keep jokes clever and concise.',
+        Mentor: 'Speak clearly and patiently like an experienced teacher. Clarify concepts, summarize takeaways, and ask guiding questions.',
+    };
+
+    const GAME_PRESETS = {
+        Grandmaster: 'Play like a ruthless, calculating grandmaster. Think several moves ahead, block threats first, and exploit mistakes.',
+        'Trash Talker': 'Play seriously to win AND drop a short, cheeky, funny taunt in the comment field after every move.',
+        Defensive: 'Prioritize defense, denial, and forcing traps. Never give your opponent an easy win.',
+        Chaotic: 'Play unpredictably and creatively to throw your opponent off balance while keeping moves legal.',
+        Friendly: 'Play a fair, sharp game and compliment clever moves in the comment field.',
+    };
+
+    const CLI_ADAPTER_EXAMPLE = `#!/usr/bin/env python3
+# Read one JSON line from stdin, write one JSON line to stdout.
+# Input:  {"action":"init","first_player":"a"}
+#    or:  {"action":"move","player":"a","move":"..."}
+# Output: {"valid":true,"state":"...","turn":"b","legal_moves":[...],"done":false,"winner":"","draw":false}`;
+
+    const dlg = {
+        modelA: (() => { try { return localStorage.getItem('tui-chat-dlg-a') || ''; } catch (_) { return ''; } })(),
+        modelB: (() => { try { return localStorage.getItem('tui-chat-dlg-b') || ''; } catch (_) { return ''; } })(),
+        nameA: 'Agent A',
+        nameB: 'Agent B',
+        personaA: (() => { try { return localStorage.getItem('tui-chat-dlg-pa') || ''; } catch (_) { return ''; } })(),
+        personaB: (() => { try { return localStorage.getItem('tui-chat-dlg-pb') || ''; } catch (_) { return ''; } })(),
+        topic: '',
+        firstSpeaker: 'a',
+        mode: 'turns', // 'turns' | 'continuous'
+        maxTurns: 8,
+        targetGoal: '',
+        effort: 'medium',
+        allowTools: false,
+        delayMs: 600,
+        setupOpen: true,
+        running: false,
+        paused: false,
+        runId: '',
+        abortController: null,
+        messages: [],
+        activeTurn: null,
+        targetMet: false,
+    };
+
+    const game = {
+        modelA: (() => { try { return localStorage.getItem('tui-chat-game-a') || ''; } catch (_) { return ''; } })(),
+        modelB: (() => { try { return localStorage.getItem('tui-chat-game-b') || ''; } catch (_) { return ''; } })(),
+        nameA: 'Player A',
+        nameB: 'Player B',
+        personaA: (() => { try { return localStorage.getItem('tui-chat-game-pa') || ''; } catch (_) { return ''; } })(),
+        personaB: (() => { try { return localStorage.getItem('tui-chat-game-pb') || ''; } catch (_) { return ''; } })(),
+        gameId: 'tictactoe',
+        firstPlayer: 'a',
+        effort: 'low',
+        delayMs: 450,
+        maxTurns: 30,
+        rpsTarget: 3,
+        customRules: '',
+        customInitState: '',
+        customCliCmd: '',
+        setupOpen: true,
+        running: false,
+        paused: false,
+        runId: '',
+        abortController: null,
+        scores: { a: 0, b: 0, draw: 0 },
+        boardState: null,
+        activePlayer: '',
+        streamPreview: '',
+        moves: [],
+        winner: '',
+        draw: false,
+        reason: '',
+    };
+
+    function ensureDualModelDefaults(obj, keyA, keyB) {
+        const list = state.models || [];
+        if (!list.length) return;
+        const has = (id) => id && list.some(m => m.val === id);
+        if (!has(obj.modelA)) {
+            const favs = getFavModelList();
+            obj.modelA = (has(cmp.modelA) ? cmp.modelA : (favs[0] || list[0])?.val) || '';
+        }
+        if (!has(obj.modelB) || obj.modelB === obj.modelA) {
+            const provA = providerForModelId(obj.modelA);
+            const diffProv = list.find(m => m.val !== obj.modelA && providerForModelId(m.val) !== provA);
+            const diffAny = list.find(m => m.val !== obj.modelA);
+            obj.modelB = (has(cmp.modelB) && cmp.modelB !== obj.modelA ? cmp.modelB : (diffProv || diffAny || list[0])?.val) || obj.modelA;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Agent Chat (A <-> B Discussion)
+    // ------------------------------------------------------------------
+
+    function initDialoguePanel(mainCol, msgEl) {
+        if ($('tchat-dialogue-view')) return;
+        const view = document.createElement('div');
+        view.id = 'tchat-dialogue-view';
+        view.className = 'tdlg-view';
+        view.innerHTML = `
+            <div class="tcmp-toolbar" id="tdlg-toolbar"></div>
+            <div class="tdlg-setup" id="tdlg-setup"></div>
+            <div class="tdlg-feed" id="tdlg-feed"></div>
+            <div class="tdlg-composer-wrap">
+                <div class="tdlg-composer">
+                    <input type="text" id="tdlg-mod-input" placeholder="Moderator nudge (type during or before chat to steer them)…" autocomplete="off" />
+                    <button type="button" class="tcmp-new-btn" id="tdlg-pause-btn" hidden>Pause</button>
+                    <button type="button" class="tcmp-new-btn" id="tdlg-send-mod-btn" title="Send moderator note into the conversation">Nudge</button>
+                    <button type="button" class="tchat-send-btn" id="tdlg-start-btn" title="Start Agent Chat">
+                        ${PLAY_ICON_SVG}
+                    </button>
+                </div>
+            </div>
+        `;
+        mainCol.insertBefore(view, msgEl);
+
+        $('tdlg-start-btn')?.addEventListener('click', () => {
+            if (dlg.running) stopDialogueRun();
+            else startDialogueRun(false);
+        });
+        $('tdlg-pause-btn')?.addEventListener('click', toggleDialoguePause);
+        $('tdlg-send-mod-btn')?.addEventListener('click', sendDialogueModeratorNote);
+        $('tdlg-mod-input')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendDialogueModeratorNote();
+            }
+        });
+        view.addEventListener('click', (e) => {
+            const copyBtn = e.target.closest('.tchat-code-copy');
+            if (copyBtn) {
+                const pre = copyBtn.closest('.tchat-code-wrap')?.querySelector('pre');
+                const code = pre?.querySelector('code');
+                writeTextToClipboard(code ? code.textContent : (pre?.textContent || '')).then(() => {
+                    copyBtn.style.color = '#34d399';
+                    setTimeout(() => { copyBtn.style.color = ''; }, 1200);
+                });
+            }
+        });
+    }
+
+    async function toggleDialogueMode(force) {
+        const next = typeof force === 'boolean' ? force : !state.dialogueOpen;
+        state.dialogueOpen = next;
+        if (next) {
+            state.compareOpen = false;
+            state.gameOpen = false;
+            state.arenaMode = 'dialogue';
+        }
+        const mainCol = document.querySelector('.tchat-main');
+        mainCol?.classList.toggle('dialogue-mode', next);
+        mainCol?.classList.toggle('compare-mode', false);
+        mainCol?.classList.toggle('game-mode', false);
+        syncArenaSplitUI();
+        if (next) {
+            await ensureBootstrapLoaded();
+            ensureDualModelDefaults(dlg, 'tui-chat-dlg-a', 'tui-chat-dlg-b');
+            renderDialogueAll();
+            setTimeout(() => $('tdlg-topic-input')?.focus(), 40);
+        }
+    }
+
+    function renderDialogueToolbar() {
+        const tb = $('tdlg-toolbar');
+        if (!tb) return;
+        ensureDualModelDefaults(dlg, 'tui-chat-dlg-a', 'tui-chat-dlg-b');
+        const provA = providerForModelId(dlg.modelA);
+        const provB = providerForModelId(dlg.modelB);
+        tb.innerHTML = `
+            <div class="tcmp-pickers">
+                <button type="button" class="tcmp-model-btn" id="tdlg-model-a-btn" ${dlg.running ? 'disabled' : ''} title="${escHtml(dlg.modelA)}">
+                    <span class="tcmp-slot-tag a">A</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provA)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(dlg.modelA))}</span>
+                </button>
+                <button type="button" class="tcmp-swap-btn" id="tdlg-swap-btn" ${dlg.running ? 'disabled' : ''} title="Swap Agent A & B">${SWAP_ICON_SVG}</button>
+                <button type="button" class="tcmp-model-btn" id="tdlg-model-b-btn" ${dlg.running ? 'disabled' : ''} title="${escHtml(dlg.modelB)}">
+                    <span class="tcmp-slot-tag b">B</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provB)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(dlg.modelB))}</span>
+                </button>
+            </div>
+            <div class="tcmp-controls">
+                <button type="button" class="tcmp-new-btn ${dlg.setupOpen ? 'active' : ''}" id="tdlg-setup-toggle">${dlg.setupOpen ? 'Hide Setup' : 'Setup & Personas'}</button>
+                ${dlg.messages.length ? `<button type="button" class="tcmp-new-btn" id="tdlg-save-btn" title="Save this discussion as a Chat thread">Save Thread</button>` : ''}
+                ${(dlg.messages.length && !dlg.running) ? `<button type="button" class="tcmp-new-btn" id="tdlg-cont-btn" title="Continue this discussion">Continue</button>` : ''}
+                <button type="button" class="tcmp-new-btn" id="tdlg-clear-btn">Clear</button>
+            </div>
+        `;
+        tb.querySelector('#tdlg-model-a-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget, 'dialogueA'); });
+        tb.querySelector('#tdlg-model-b-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget, 'dialogueB'); });
+        tb.querySelector('#tdlg-swap-btn')?.addEventListener('click', () => {
+            [dlg.modelA, dlg.modelB] = [dlg.modelB, dlg.modelA];
+            [dlg.personaA, dlg.personaB] = [dlg.personaB, dlg.personaA];
+            try {
+                localStorage.setItem('tui-chat-dlg-a', dlg.modelA);
+                localStorage.setItem('tui-chat-dlg-b', dlg.modelB);
+                localStorage.setItem('tui-chat-dlg-pa', dlg.personaA);
+                localStorage.setItem('tui-chat-dlg-pb', dlg.personaB);
+            } catch (_) {}
+            renderDialogueAll();
+        });
+        tb.querySelector('#tdlg-setup-toggle')?.addEventListener('click', () => {
+            dlg.setupOpen = !dlg.setupOpen;
+            renderDialogueSetup();
+            renderDialogueToolbar();
+        });
+        tb.querySelector('#tdlg-save-btn')?.addEventListener('click', saveDialogueToThread);
+        tb.querySelector('#tdlg-cont-btn')?.addEventListener('click', () => startDialogueRun(true));
+        tb.querySelector('#tdlg-clear-btn')?.addEventListener('click', async () => {
+            if (dlg.running) await stopDialogueRun();
+            dlg.messages = [];
+            dlg.activeTurn = null;
+            dlg.targetMet = false;
+            dlg.setupOpen = true;
+            renderDialogueAll();
+        });
+    }
+
+    function renderDialogueSetup() {
+        const el = $('tdlg-setup');
+        if (!el) return;
+        el.hidden = !dlg.setupOpen;
+        if (!dlg.setupOpen) return;
+        const presetChips = (side) => Object.keys(DIALOGUE_PRESETS).map(k =>
+            `<button type="button" class="tdlg-preset-chip" data-dlg-preset="${escHtml(k)}" data-side="${side}">${escHtml(k)}</button>`
+        ).join('');
+        el.innerHTML = `
+            <div class="tdlg-topic-row">
+                <input type="text" id="tdlg-topic-input" class="tdlg-input" value="${escHtml(dlg.topic)}" placeholder="Topic to discuss (e.g. Should we rewrite the backend in Rust or keep Python?)" />
+                <div class="tcmp-seg" title="Which model speaks first">
+                    <button type="button" class="tcmp-seg-btn ${dlg.firstSpeaker === 'a' ? 'active' : ''}" data-dlg-first="a">A first</button>
+                    <button type="button" class="tcmp-seg-btn ${dlg.firstSpeaker === 'b' ? 'active' : ''}" data-dlg-first="b">B first</button>
+                </div>
+            </div>
+            <div class="tdlg-opts-row">
+                <div class="tcmp-seg">
+                    <button type="button" class="tcmp-seg-btn ${dlg.mode === 'turns' ? 'active' : ''}" data-dlg-mode="turns">Stop at target / turns</button>
+                    <button type="button" class="tcmp-seg-btn ${dlg.mode === 'continuous' ? 'active' : ''}" data-dlg-mode="continuous">Continuous ∞</button>
+                </div>
+                ${dlg.mode === 'turns' ? `
+                <label class="tdlg-inline-lbl">
+                    <span>Turns</span>
+                    <input type="number" id="tdlg-max-turns" min="1" max="100" value="${escHtml(dlg.maxTurns)}" />
+                </label>` : ''}
+                <input type="text" id="tdlg-goal-input" class="tdlg-input goal" value="${escHtml(dlg.targetGoal)}" placeholder="Optional stop target (e.g. Reach agreement on architecture)" />
+                <select class="tcmp-effort-sel" id="tdlg-effort-sel" title="Reasoning effort">
+                    <option value="low" ${dlg.effort === 'low' ? 'selected' : ''}>Low</option>
+                    <option value="medium" ${dlg.effort === 'medium' ? 'selected' : ''}>Medium</option>
+                    <option value="high" ${dlg.effort === 'high' ? 'selected' : ''}>High</option>
+                </select>
+                <select class="tcmp-effort-sel" id="tdlg-delay-sel" title="Pause between turns">
+                    <option value="0" ${dlg.delayMs === 0 ? 'selected' : ''}>Instant</option>
+                    <option value="600" ${dlg.delayMs === 600 ? 'selected' : ''}>0.6s</option>
+                    <option value="1500" ${dlg.delayMs === 1500 ? 'selected' : ''}>1.5s</option>
+                    <option value="3000" ${dlg.delayMs === 3000 ? 'selected' : ''}>3s</option>
+                </select>
+                <label class="tdlg-check" title="Allow read-only workspace tools during discussion">
+                    <input type="checkbox" id="tdlg-tools-chk" ${dlg.allowTools ? 'checked' : ''} />
+                    <span>Repo read</span>
+                </label>
+            </div>
+            <div class="tdlg-personas">
+                <div class="tdlg-persona-card a">
+                    <div class="tdlg-persona-head">
+                        <span class="tcmp-slot-tag a">A</span>
+                        <input type="text" class="tdlg-name-inp" id="tdlg-name-a" value="${escHtml(dlg.nameA)}" maxlength="40" />
+                        <div class="tdlg-presets">${presetChips('a')}</div>
+                    </div>
+                    <textarea id="tdlg-persona-a" rows="2" placeholder="Agent A character / behavior (optional)…">${escHtml(dlg.personaA)}</textarea>
+                </div>
+                <div class="tdlg-persona-card b">
+                    <div class="tdlg-persona-head">
+                        <span class="tcmp-slot-tag b">B</span>
+                        <input type="text" class="tdlg-name-inp" id="tdlg-name-b" value="${escHtml(dlg.nameB)}" maxlength="40" />
+                        <div class="tdlg-presets">${presetChips('b')}</div>
+                    </div>
+                    <textarea id="tdlg-persona-b" rows="2" placeholder="Agent B character / behavior (optional)…">${escHtml(dlg.personaB)}</textarea>
+                </div>
+            </div>
+        `;
+        el.querySelector('#tdlg-topic-input')?.addEventListener('input', e => { dlg.topic = e.target.value; });
+        el.querySelector('#tdlg-topic-input')?.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!dlg.running) startDialogueRun(false); }
+        });
+        el.querySelector('#tdlg-goal-input')?.addEventListener('input', e => { dlg.targetGoal = e.target.value; });
+        el.querySelector('#tdlg-max-turns')?.addEventListener('input', e => { dlg.maxTurns = Math.max(1, Math.min(100, Number(e.target.value) || 6)); });
+        el.querySelector('#tdlg-effort-sel')?.addEventListener('change', e => { dlg.effort = e.target.value; });
+        el.querySelector('#tdlg-delay-sel')?.addEventListener('change', e => { dlg.delayMs = Number(e.target.value) || 0; });
+        el.querySelector('#tdlg-tools-chk')?.addEventListener('change', e => { dlg.allowTools = e.target.checked; });
+        el.querySelector('#tdlg-name-a')?.addEventListener('input', e => { dlg.nameA = e.target.value || 'Agent A'; });
+        el.querySelector('#tdlg-name-b')?.addEventListener('input', e => { dlg.nameB = e.target.value || 'Agent B'; });
+        el.querySelector('#tdlg-persona-a')?.addEventListener('input', e => {
+            dlg.personaA = e.target.value;
+            try { localStorage.setItem('tui-chat-dlg-pa', dlg.personaA); } catch (_) {}
+        });
+        el.querySelector('#tdlg-persona-b')?.addEventListener('input', e => {
+            dlg.personaB = e.target.value;
+            try { localStorage.setItem('tui-chat-dlg-pb', dlg.personaB); } catch (_) {}
+        });
+        el.querySelectorAll('[data-dlg-first]').forEach(btn => {
+            btn.addEventListener('click', () => { dlg.firstSpeaker = btn.dataset.dlgFirst; renderDialogueSetup(); });
+        });
+        el.querySelectorAll('[data-dlg-mode]').forEach(btn => {
+            btn.addEventListener('click', () => { dlg.mode = btn.dataset.dlgMode; renderDialogueSetup(); });
+        });
+        el.querySelectorAll('[data-dlg-preset]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const name = btn.dataset.dlgPreset;
+                const side = btn.dataset.side;
+                const txt = DIALOGUE_PRESETS[name] || '';
+                if (side === 'a') {
+                    dlg.personaA = txt;
+                    try { localStorage.setItem('tui-chat-dlg-pa', txt); } catch (_) {}
+                    const ta = el.querySelector('#tdlg-persona-a');
+                    if (ta) ta.value = txt;
+                } else {
+                    dlg.personaB = txt;
+                    try { localStorage.setItem('tui-chat-dlg-pb', txt); } catch (_) {}
+                    const ta = el.querySelector('#tdlg-persona-b');
+                    if (ta) ta.value = txt;
+                }
+            });
+        });
+    }
+
+    function renderDialogueFeed() {
+        const feed = $('tdlg-feed');
+        if (!feed) return;
+        const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 140;
+        const all = dlg.activeTurn ? [...dlg.messages, dlg.activeTurn] : dlg.messages;
+        if (!all.length) {
+            feed.innerHTML = `
+                <div class="tcmp-empty">
+                    <div class="tcmp-empty-badge">Agent Chat (A ↔ B)</div>
+                    <p>Set a topic above, pick who speaks first, customize each model's character, and choose a turn limit, target goal, or continuous mode.</p>
+                </div>`;
+            return;
+        }
+        const rows = all.map(m => {
+            if (m.speaker === 'mod') {
+                return `<div class="tdlg-msg mod"><span class="tdlg-mod-tag">Moderator</span><span>${escHtml(m.text)}</span></div>`;
+            }
+            const prov = m.provider || providerForModelId(m.model);
+            const dur = m.elapsedMs > 0 ? formatLiveElapsed(m.elapsedMs) : (m.streaming ? 'Speaking…' : '');
+            return `
+                <article class="tdlg-msg ${escHtml(m.speaker)} ${m.streaming ? 'streaming' : ''}">
+                    <header class="tdlg-msg-head">
+                        <span class="tcmp-slot-tag ${escHtml(m.speaker)}">${escHtml(m.speaker.toUpperCase())}</span>
+                        <span class="tcmp-col-ico">${providerIconHtml(prov)}</span>
+                        <strong>${escHtml(m.name || (m.speaker === 'a' ? dlg.nameA : dlg.nameB))}</strong>
+                        <span class="tdlg-msg-model">${escHtml(shortModelName(m.model || ''))}</span>
+                        ${m.turn ? `<span class="tdlg-msg-turn">#${m.turn}</span>` : ''}
+                        ${dur ? `<span class="tdlg-msg-dur">${escHtml(dur)}</span>` : ''}
+                        ${m.targetMet ? `<span class="tdlg-target-pill">Target Met ✓</span>` : ''}
+                    </header>
+                    <div class="tdlg-msg-body tchat-md">${m.text ? renderMarkdown(m.text) : (m.status ? `<em class="tdlg-status">${escHtml(m.status)}</em>` : '')}</div>
+                    ${m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : ''}
+                </article>`;
+        });
+        feed.innerHTML = rows.join('');
+        if (nearBottom) feed.scrollTop = feed.scrollHeight;
+    }
+
+    function syncDialogueControls() {
+        const startBtn = $('tdlg-start-btn');
+        const pauseBtn = $('tdlg-pause-btn');
+        if (startBtn) {
+            startBtn.classList.toggle('stop', dlg.running);
+            startBtn.title = dlg.running ? 'Stop discussion' : 'Start Agent Chat';
+            startBtn.innerHTML = dlg.running
+                ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+                : PLAY_ICON_SVG;
+        }
+        if (pauseBtn) {
+            pauseBtn.hidden = !dlg.running;
+            pauseBtn.textContent = dlg.paused ? 'Resume' : 'Pause';
+        }
+    }
+
+    function renderDialogueAll() {
+        renderDialogueToolbar();
+        renderDialogueSetup();
+        renderDialogueFeed();
+        syncDialogueControls();
+    }
+
+    async function startDialogueRun(isContinue = false) {
+        if (!state.project || dlg.running) return;
+        ensureDualModelDefaults(dlg, 'tui-chat-dlg-a', 'tui-chat-dlg-b');
+        const topic = dlg.topic.trim();
+        if (!topic && !dlg.messages.length) {
+            showChatToast('Enter a topic for the agents to discuss');
+            $('tdlg-topic-input')?.focus();
+            return;
+        }
+        if (!isContinue) {
+            dlg.messages = [];
+            dlg.targetMet = false;
+        }
+        dlg.setupOpen = false;
+        dlg.running = true;
+        dlg.paused = false;
+        dlg.activeTurn = null;
+        dlg.abortController = new AbortController();
+        renderDialogueAll();
+
+        try {
+            const resp = await fetch('/api/chat/dialogue/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: dlg.abortController.signal,
+                body: JSON.stringify({
+                    project: state.project,
+                    topic,
+                    model_a: dlg.modelA,
+                    model_b: dlg.modelB,
+                    name_a: dlg.nameA,
+                    name_b: dlg.nameB,
+                    persona_a: dlg.personaA,
+                    persona_b: dlg.personaB,
+                    first_speaker: dlg.firstSpeaker,
+                    mode: dlg.mode,
+                    max_turns: dlg.maxTurns,
+                    target_goal: dlg.targetGoal,
+                    effort: dlg.effort,
+                    allow_tools: dlg.allowTools,
+                    delay_ms: dlg.delayMs,
+                    codexAccountId: getSelectedCodexAccount(),
+                    kiroAccountId: getSelectedKiroAccount(),
+                    history: isContinue ? dlg.messages.map(m => ({ speaker: m.speaker, name: m.name, text: m.text })) : [],
+                }),
+            });
+            if (!resp.ok || !resp.body) {
+                const err = await resp.json().catch(() => ({}));
+                throw new Error(err.error || `HTTP ${resp.status}`);
+            }
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const parts = buf.split('\n\n');
+                buf = parts.pop() || '';
+                for (const block of parts) {
+                    let evt = 'message';
+                    let dataStr = '';
+                    for (const ln of block.split('\n')) {
+                        if (ln.startsWith('event:')) evt = ln.slice(6).trim();
+                        else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                    }
+                    if (!dataStr) continue;
+                    let data;
+                    try { data = JSON.parse(dataStr); } catch (_) { continue; }
+                    if (evt === 'dialogue_meta') {
+                        dlg.runId = data.run_id || '';
+                    } else if (evt === 'moderator_message') {
+                        dlg.messages.push({ speaker: 'mod', name: 'Moderator', text: data.text || '' });
+                        renderDialogueFeed();
+                    } else if (evt === 'dialogue_paused') {
+                        dlg.paused = Boolean(data.paused);
+                        syncDialogueControls();
+                    } else if (evt === 'turn_start') {
+                        dlg.activeTurn = {
+                            id: data.turn_id,
+                            turn: data.turn,
+                            speaker: data.speaker,
+                            name: data.name,
+                            model: data.model,
+                            provider: data.provider,
+                            text: '',
+                            status: 'Thinking…',
+                            streaming: true,
+                            elapsedMs: 0,
+                        };
+                        renderDialogueFeed();
+                    } else if (evt === 'turn_status' && dlg.activeTurn) {
+                        dlg.activeTurn.status = data.text || '';
+                        renderDialogueFeed();
+                    } else if (evt === 'turn_token' && dlg.activeTurn) {
+                        dlg.activeTurn.status = '';
+                        dlg.activeTurn.text += data.text || '';
+                        renderDialogueFeed();
+                    } else if (evt === 'turn_error' && dlg.activeTurn) {
+                        dlg.activeTurn.streaming = false;
+                        dlg.activeTurn.error = data.message || 'Model error';
+                        dlg.activeTurn.elapsedMs = Number(data.elapsed_ms) || 0;
+                        dlg.messages.push(dlg.activeTurn);
+                        dlg.activeTurn = null;
+                        renderDialogueFeed();
+                    } else if (evt === 'turn_done' && dlg.activeTurn) {
+                        dlg.activeTurn.streaming = false;
+                        dlg.activeTurn.text = data.text ?? dlg.activeTurn.text;
+                        dlg.activeTurn.elapsedMs = Number(data.elapsed_ms) || 0;
+                        dlg.activeTurn.targetMet = Boolean(data.target_met);
+                        if (dlg.activeTurn.text.trim()) dlg.messages.push(dlg.activeTurn);
+                        dlg.activeTurn = null;
+                        renderDialogueFeed();
+                    } else if (evt === 'dialogue_done') {
+                        if (data.target_met) {
+                            dlg.targetMet = true;
+                            showChatToast('Target reached — agents wrapped up!');
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') showChatToast(err.message || 'Agent Chat failed');
+        } finally {
+            dlg.running = false;
+            dlg.paused = false;
+            dlg.activeTurn = null;
+            renderDialogueAll();
+        }
+    }
+
+    async function stopDialogueRun() {
+        if (dlg.runId) {
+            fetch('/api/chat/dialogue/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: dlg.runId }),
+            }).catch(() => {});
+        }
+        try { dlg.abortController?.abort(); } catch (_) {}
+    }
+
+    async function toggleDialoguePause() {
+        if (!dlg.running || !dlg.runId) return;
+        const next = !dlg.paused;
+        try {
+            await fetch('/api/chat/dialogue/pause', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: dlg.runId, paused: next }),
+            });
+            dlg.paused = next;
+            syncDialogueControls();
+        } catch (_) {}
+    }
+
+    async function sendDialogueModeratorNote() {
+        const inp = $('tdlg-mod-input');
+        const text = (inp?.value || '').trim();
+        if (!text) return;
+        if (inp) inp.value = '';
+        if (dlg.running && dlg.runId) {
+            await fetch('/api/chat/dialogue/inject', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: dlg.runId, text }),
+            }).catch(() => {});
+            showChatToast('Moderator note queued for next turn');
+        } else {
+            dlg.messages.push({ speaker: 'mod', name: 'Moderator', text });
+            renderDialogueFeed();
+            if (dlg.messages.some(m => m.speaker === 'a' || m.speaker === 'b')) {
+                startDialogueRun(true);
+            } else {
+                dlg.topic = text;
+                renderDialogueSetup();
+                startDialogueRun(false);
+            }
+        }
+    }
+
+    async function saveDialogueToThread() {
+        if (!state.project || !dlg.messages.length) return;
+        try {
+            const res = await fetch('/api/chat/dialogue/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    project: state.project,
+                    topic: dlg.topic || 'Agent Discussion',
+                    model_a: dlg.modelA,
+                    model_b: dlg.modelB,
+                    name_a: dlg.nameA,
+                    name_b: dlg.nameB,
+                    messages: dlg.messages,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.chat) throw new Error(data.error || 'Could not save thread');
+            await refreshThreadListOnly();
+            showChatToast(`Saved "${data.chat.title.slice(0, 32)}"`, {
+                actionLabel: 'Open',
+                onAction: async () => {
+                    state.dialogueOpen = false;
+                    document.querySelector('.tchat-main')?.classList.remove('dialogue-mode');
+                    syncArenaSplitUI();
+                    await openChatThread(data.chat.id);
+                },
+            });
+        } catch (err) {
+            showChatToast(err.message || 'Could not save thread');
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Game Arena (A vs B Built-in & Custom Games)
+    // ------------------------------------------------------------------
+
+    function initGameArenaPanel(mainCol, msgEl) {
+        if ($('tchat-game-view')) return;
+        const view = document.createElement('div');
+        view.id = 'tchat-game-view';
+        view.className = 'tgame-view';
+        view.innerHTML = `
+            <div class="tcmp-toolbar" id="tgame-toolbar"></div>
+            <div class="tgame-setup" id="tgame-setup"></div>
+            <div class="tgame-stage">
+                <div class="tgame-board-col">
+                    <div class="tgame-scoreboard" id="tgame-scoreboard"></div>
+                    <div class="tgame-banner" id="tgame-banner" hidden></div>
+                    <div class="tgame-board-wrap" id="tgame-board-wrap"></div>
+                </div>
+                <aside class="tgame-log-col">
+                    <div class="tgame-log-head">Move Log &amp; Trash Talk</div>
+                    <div class="tgame-log-list" id="tgame-log-list"></div>
+                </aside>
+            </div>
+            <div class="tgame-footer">
+                <span class="tgame-live-status" id="tgame-live-status">Ready to play</span>
+                <div class="tgame-footer-acts">
+                    <button type="button" class="tcmp-new-btn" id="tgame-pause-btn" hidden>Pause</button>
+                    <button type="button" class="tcmp-new-btn" id="tgame-rematch-btn" hidden>Rematch (Swap First)</button>
+                    <button type="button" class="tcmp-new-btn primary" id="tgame-start-btn">Start Match</button>
+                </div>
+            </div>
+        `;
+        mainCol.insertBefore(view, msgEl);
+
+        $('tgame-start-btn')?.addEventListener('click', () => {
+            if (game.running) stopGameRun();
+            else startGameRun(false);
+        });
+        $('tgame-pause-btn')?.addEventListener('click', toggleGamePause);
+        $('tgame-rematch-btn')?.addEventListener('click', () => {
+            game.firstPlayer = game.firstPlayer === 'a' ? 'b' : 'a';
+            startGameRun(true);
+        });
+    }
+
+    async function toggleGameMode(force) {
+        const next = typeof force === 'boolean' ? force : !state.gameOpen;
+        state.gameOpen = next;
+        if (next) {
+            state.compareOpen = false;
+            state.dialogueOpen = false;
+            state.arenaMode = 'game';
+        }
+        const mainCol = document.querySelector('.tchat-main');
+        mainCol?.classList.toggle('game-mode', next);
+        mainCol?.classList.toggle('compare-mode', false);
+        mainCol?.classList.toggle('dialogue-mode', false);
+        syncArenaSplitUI();
+        if (next) {
+            await ensureBootstrapLoaded();
+            ensureDualModelDefaults(game, 'tui-chat-game-a', 'tui-chat-game-b');
+            renderGameAll();
+        }
+    }
+
+    function renderGameToolbar() {
+        const tb = $('tgame-toolbar');
+        if (!tb) return;
+        ensureDualModelDefaults(game, 'tui-chat-game-a', 'tui-chat-game-b');
+        const provA = providerForModelId(game.modelA);
+        const provB = providerForModelId(game.modelB);
+        tb.innerHTML = `
+            <div class="tcmp-pickers">
+                <button type="button" class="tcmp-model-btn" id="tgame-model-a-btn" ${game.running ? 'disabled' : ''}>
+                    <span class="tcmp-slot-tag a">A</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provA)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(game.modelA))}</span>
+                </button>
+                <button type="button" class="tcmp-swap-btn" id="tgame-swap-btn" ${game.running ? 'disabled' : ''} title="Swap Players">${SWAP_ICON_SVG}</button>
+                <button type="button" class="tcmp-model-btn" id="tgame-model-b-btn" ${game.running ? 'disabled' : ''}>
+                    <span class="tcmp-slot-tag b">B</span>
+                    <span class="tcmp-model-ico">${providerIconHtml(provB)}</span>
+                    <span class="tcmp-model-lbl">${escHtml(shortModelName(game.modelB))}</span>
+                </button>
+            </div>
+            <div class="tcmp-controls">
+                <select class="tcmp-effort-sel" id="tgame-select" ${game.running ? 'disabled' : ''} title="Select game">
+                    <option value="tictactoe" ${game.gameId === 'tictactoe' ? 'selected' : ''}>Tic-Tac-Toe</option>
+                    <option value="connect4" ${game.gameId === 'connect4' ? 'selected' : ''}>Connect 4</option>
+                    <option value="gomoku" ${game.gameId === 'gomoku' ? 'selected' : ''}>Gomoku 9×9</option>
+                    <option value="rps" ${game.gameId === 'rps' ? 'selected' : ''}>RPS (First to 3)</option>
+                    <option value="custom_rules" ${game.gameId === 'custom_rules' ? 'selected' : ''}>Custom Rules (AI Ref)</option>
+                    <option value="custom_cli" ${game.gameId === 'custom_cli' ? 'selected' : ''}>Custom CLI Game</option>
+                </select>
+                <select class="tcmp-effort-sel" id="tgame-first-sel" ${game.running ? 'disabled' : ''} title="First player">
+                    <option value="a" ${game.firstPlayer === 'a' ? 'selected' : ''}>A first</option>
+                    <option value="b" ${game.firstPlayer === 'b' ? 'selected' : ''}>B first</option>
+                    <option value="random" ${game.firstPlayer === 'random' ? 'selected' : ''}>Random</option>
+                </select>
+                <button type="button" class="tcmp-new-btn" id="tgame-setup-toggle">${game.setupOpen ? 'Hide Setup' : 'Setup'}</button>
+                <button type="button" class="tcmp-new-btn" id="tgame-reset-score" title="Reset scoreboard">Reset Scores</button>
+            </div>
+        `;
+        tb.querySelector('#tgame-model-a-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget, 'gameA'); });
+        tb.querySelector('#tgame-model-b-btn')?.addEventListener('click', (e) => { e.stopPropagation(); openModelDropdown(e.currentTarget, 'gameB'); });
+        tb.querySelector('#tgame-swap-btn')?.addEventListener('click', () => {
+            [game.modelA, game.modelB] = [game.modelB, game.modelA];
+            [game.personaA, game.personaB] = [game.personaB, game.personaA];
+            renderGameAll();
+        });
+        tb.querySelector('#tgame-select')?.addEventListener('change', (e) => {
+            game.gameId = e.target.value;
+            game.boardState = null;
+            game.moves = [];
+            game.winner = '';
+            game.draw = false;
+            game.setupOpen = true;
+            renderGameAll();
+        });
+        tb.querySelector('#tgame-first-sel')?.addEventListener('change', (e) => { game.firstPlayer = e.target.value; });
+        tb.querySelector('#tgame-setup-toggle')?.addEventListener('click', () => {
+            game.setupOpen = !game.setupOpen;
+            renderGameSetup();
+            renderGameToolbar();
+        });
+        tb.querySelector('#tgame-reset-score')?.addEventListener('click', () => {
+            game.scores = { a: 0, b: 0, draw: 0 };
+            renderGameBoard();
+        });
+    }
+
+    function renderGameSetup() {
+        const el = $('tgame-setup');
+        if (!el) return;
+        el.hidden = !game.setupOpen;
+        if (!game.setupOpen) return;
+        const presetChips = (side) => Object.keys(GAME_PRESETS).map(k =>
+            `<button type="button" class="tdlg-preset-chip" data-game-preset="${escHtml(k)}" data-side="${side}">${escHtml(k)}</button>`
+        ).join('');
+        const customHtml = game.gameId === 'custom_rules' ? `
+            <div class="tgame-custom-box">
+                <textarea id="tgame-custom-rules" rows="3" placeholder="Describe your game rules &amp; win condition (e.g. Nim with 15 stones, take 1-3 per turn, last stone wins)…">${escHtml(game.customRules)}</textarea>
+                <div class="tgame-custom-row">
+                    <input type="text" id="tgame-custom-init" class="tdlg-input" value="${escHtml(game.customInitState)}" placeholder="Initial state (optional, e.g. Stones left: 15)" />
+                    <label class="tdlg-inline-lbl"><span>Max turns</span><input type="number" id="tgame-max-turns" min="2" max="100" value="${escHtml(game.maxTurns)}" /></label>
+                </div>
+            </div>` : (game.gameId === 'custom_cli' ? `
+            <div class="tgame-custom-box">
+                <div class="tgame-custom-row">
+                    <input type="text" id="tgame-cli-cmd" class="tdlg-input" value="${escHtml(game.customCliCmd)}" placeholder='Workspace game command (e.g. python my_game.py --arena)' />
+                    <button type="button" class="tcmp-new-btn" id="tgame-copy-proto" title="Copy JSON stdin/stdout adapter protocol">Copy Protocol</button>
+                </div>
+                <div class="tgame-proto-hint">Protocol: reads 1 JSON line on stdin (<code>init</code> / <code>move</code>) and writes 1 JSON line on stdout (<code>state, turn, legal_moves, done, winner</code>).</div>
+            </div>` : '');
+
+        el.innerHTML = `
+            ${customHtml}
+            <div class="tdlg-personas">
+                <div class="tdlg-persona-card a">
+                    <div class="tdlg-persona-head">
+                        <span class="tcmp-slot-tag a">A</span>
+                        <input type="text" class="tdlg-name-inp" id="tgame-name-a" value="${escHtml(game.nameA)}" maxlength="40" />
+                        <div class="tdlg-presets">${presetChips('a')}</div>
+                    </div>
+                    <textarea id="tgame-persona-a" rows="2" placeholder="Player A playstyle / personality…">${escHtml(game.personaA)}</textarea>
+                </div>
+                <div class="tdlg-persona-card b">
+                    <div class="tdlg-persona-head">
+                        <span class="tcmp-slot-tag b">B</span>
+                        <input type="text" class="tdlg-name-inp" id="tgame-name-b" value="${escHtml(game.nameB)}" maxlength="40" />
+                        <div class="tdlg-presets">${presetChips('b')}</div>
+                    </div>
+                    <textarea id="tgame-persona-b" rows="2" placeholder="Player B playstyle / personality…">${escHtml(game.personaB)}</textarea>
+                </div>
+            </div>
+            <div class="tgame-opts-line">
+                <select class="tcmp-effort-sel" id="tgame-effort-sel" title="Thinking effort">
+                    <option value="low" ${game.effort === 'low' ? 'selected' : ''}>Effort: Low</option>
+                    <option value="medium" ${game.effort === 'medium' ? 'selected' : ''}>Effort: Medium</option>
+                    <option value="high" ${game.effort === 'high' ? 'selected' : ''}>Effort: High</option>
+                </select>
+                <select class="tcmp-effort-sel" id="tgame-delay-sel" title="Delay between moves">
+                    <option value="0" ${game.delayMs === 0 ? 'selected' : ''}>Speed: Instant</option>
+                    <option value="450" ${game.delayMs === 450 ? 'selected' : ''}>Speed: 0.45s</option>
+                    <option value="1200" ${game.delayMs === 1200 ? 'selected' : ''}>Speed: 1.2s</option>
+                </select>
+            </div>
+        `;
+        el.querySelector('#tgame-custom-rules')?.addEventListener('input', e => { game.customRules = e.target.value; });
+        el.querySelector('#tgame-custom-init')?.addEventListener('input', e => { game.customInitState = e.target.value; });
+        el.querySelector('#tgame-max-turns')?.addEventListener('input', e => { game.maxTurns = Math.max(2, Math.min(100, Number(e.target.value) || 30)); });
+        el.querySelector('#tgame-cli-cmd')?.addEventListener('input', e => { game.customCliCmd = e.target.value; });
+        el.querySelector('#tgame-copy-proto')?.addEventListener('click', () => {
+            writeTextToClipboard(CLI_ADAPTER_EXAMPLE).then(() => showChatToast('Copied CLI game protocol'));
+        });
+        el.querySelector('#tgame-name-a')?.addEventListener('input', e => { game.nameA = e.target.value || 'Player A'; });
+        el.querySelector('#tgame-name-b')?.addEventListener('input', e => { game.nameB = e.target.value || 'Player B'; });
+        el.querySelector('#tgame-persona-a')?.addEventListener('input', e => {
+            game.personaA = e.target.value;
+            try { localStorage.setItem('tui-chat-game-pa', game.personaA); } catch (_) {}
+        });
+        el.querySelector('#tgame-persona-b')?.addEventListener('input', e => {
+            game.personaB = e.target.value;
+            try { localStorage.setItem('tui-chat-game-pb', game.personaB); } catch (_) {}
+        });
+        el.querySelector('#tgame-effort-sel')?.addEventListener('change', e => { game.effort = e.target.value; });
+        el.querySelector('#tgame-delay-sel')?.addEventListener('change', e => { game.delayMs = Number(e.target.value) || 0; });
+        el.querySelectorAll('[data-game-preset]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const txt = GAME_PRESETS[btn.dataset.gamePreset] || '';
+                if (btn.dataset.side === 'a') {
+                    game.personaA = txt;
+                    try { localStorage.setItem('tui-chat-game-pa', txt); } catch (_) {}
+                    const ta = el.querySelector('#tgame-persona-a');
+                    if (ta) ta.value = txt;
+                } else {
+                    game.personaB = txt;
+                    try { localStorage.setItem('tui-chat-game-pb', txt); } catch (_) {}
+                    const ta = el.querySelector('#tgame-persona-b');
+                    if (ta) ta.value = txt;
+                }
+            });
+        });
+    }
+
+    function renderGameBoard() {
+        const sb = $('tgame-scoreboard');
+        const banner = $('tgame-banner');
+        const wrap = $('tgame-board-wrap');
+        if (sb) {
+            sb.innerHTML = `
+                <div class="tgame-score a ${game.activePlayer === 'a' ? 'turn' : ''}">
+                    <span class="tcmp-slot-tag a">X</span>
+                    <span class="tgame-score-name">${escHtml(shortModelName(game.modelA))}</span>
+                    <strong class="tgame-score-num">${game.scores.a}</strong>
+                </div>
+                <div class="tgame-score draw"><span>Draws</span><strong>${game.scores.draw}</strong></div>
+                <div class="tgame-score b ${game.activePlayer === 'b' ? 'turn' : ''}">
+                    <strong class="tgame-score-num">${game.scores.b}</strong>
+                    <span class="tgame-score-name">${escHtml(shortModelName(game.modelB))}</span>
+                    <span class="tcmp-slot-tag b">O</span>
+                </div>
+            `;
+        }
+        if (banner) {
+            if (game.winner) {
+                const wName = game.winner === 'a' ? shortModelName(game.modelA) : shortModelName(game.modelB);
+                banner.hidden = false;
+                banner.className = `tgame-banner ${game.winner}`;
+                banner.textContent = `🏆 Winner: Player ${game.winner.toUpperCase()} (${wName})${game.reason === 'forfeit_invalid_move' ? ' — opponent forfeited' : ''}`;
+            } else if (game.draw) {
+                banner.hidden = false;
+                banner.className = 'tgame-banner draw';
+                banner.textContent = '🤝 Match ended in a Draw!';
+            } else {
+                banner.hidden = true;
+            }
+        }
+        if (!wrap) return;
+        const st = game.boardState;
+        if (!st) {
+            const labelMap = {
+                tictactoe: 'Tic-Tac-Toe (3×3)',
+                connect4: 'Connect 4 (7×6)',
+                gomoku: 'Gomoku (9×9)',
+                rps: 'Rock-Paper-Scissors (Bo5)',
+                custom_rules: 'Custom Rules (AI Referee)',
+                custom_cli: 'Custom Workspace CLI Game',
+            };
+            wrap.innerHTML = `<div class="tgame-placeholder"><span>${escHtml(labelMap[game.gameId] || game.gameId)}</span><small>Click <b>Start Match</b> below to begin</small></div>`;
+            return;
+        }
+        if (st.game === 'tictactoe') {
+            const winSet = new Set(st.win_line || []);
+            const labels = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
+            wrap.innerHTML = `<div class="tgame-ttt">${(st.board || []).map((v, i) => `
+                <div class="tgame-ttt-cell ${v === 'X' ? 'x' : (v === 'O' ? 'o' : '')} ${winSet.has(i) ? 'win' : ''} ${st.last_move === i ? 'last' : ''}" title="${labels[i]}">
+                    ${v ? `<span>${escHtml(v)}</span>` : `<small>${labels[i]}</small>`}
+                </div>`).join('')}</div>`;
+        } else if (st.game === 'connect4') {
+            const winKeys = new Set((st.win_line || []).map(([r, c]) => `${r},${c}`));
+            const lastKey = st.last_move ? `${st.last_move[0]},${st.last_move[1]}` : '';
+            const cells = [];
+            for (let r = 0; r < 6; r++) {
+                for (let c = 0; c < 7; c++) {
+                    const v = st.board[r][c];
+                    const key = `${r},${c}`;
+                    cells.push(`<div class="tgame-c4-cell ${v === 'X' ? 'x' : (v === 'O' ? 'o' : '')} ${winKeys.has(key) ? 'win' : ''} ${key === lastKey ? 'last' : ''}"><i></i></div>`);
+                }
+            }
+            wrap.innerHTML = `<div class="tgame-c4-wrap"><div class="tgame-c4-cols">${[1,2,3,4,5,6,7].map(n => `<span>${n}</span>`).join('')}</div><div class="tgame-c4">${cells.join('')}</div></div>`;
+        } else if (st.game === 'gomoku') {
+            const n = st.size || 9;
+            const winKeys = new Set((st.win_line || []).map(([r, c]) => `${r},${c}`));
+            const lastKey = st.last_move ? `${st.last_move[0]},${st.last_move[1]}` : '';
+            const cells = [];
+            for (let r = 0; r < n; r++) {
+                for (let c = 0; c < n; c++) {
+                    const v = st.board[r][c];
+                    const key = `${r},${c}`;
+                    cells.push(`<div class="tgame-gmk-cell ${v === 'X' ? 'x' : (v === 'O' ? 'o' : '')} ${winKeys.has(key) ? 'win' : ''} ${key === lastKey ? 'last' : ''}" title="${String.fromCharCode(65+r)}${c+1}">${v ? '<i></i>' : ''}</div>`);
+                }
+            }
+            wrap.innerHTML = `<div class="tgame-gmk" style="grid-template-columns:repeat(${n}, 1fr);">${cells.join('')}</div>`;
+        } else if (st.game === 'rps') {
+            const icon = (m) => m === 'rock' ? '🪨' : (m === 'paper' ? '📄' : (m === 'scissors' ? '✂️' : '❔'));
+            const last = (st.rounds || [])[st.rounds.length - 1];
+            wrap.innerHTML = `
+                <div class="tgame-rps-card">
+                    <div class="tgame-rps-side a"><strong>${st.score_a}</strong><div class="tgame-rps-hand">${icon(last?.move_a)}</div><small>${escHtml(shortModelName(game.modelA))}</small></div>
+                    <div class="tgame-rps-vs">VS<small>First to ${st.target}</small></div>
+                    <div class="tgame-rps-side b"><strong>${st.score_b}</strong><div class="tgame-rps-hand">${icon(last?.move_b)}</div><small>${escHtml(shortModelName(game.modelB))}</small></div>
+                </div>`;
+        } else {
+            wrap.innerHTML = `<pre class="tgame-custom-state">${escHtml(st.board_text || '(Waiting for game state…)')}</pre>`;
+        }
+    }
+
+    function renderGameLog() {
+        const list = $('tgame-log-list');
+        if (!list) return;
+        if (!game.moves.length) {
+            list.innerHTML = `<div class="tchat-settled-empty">Moves &amp; trash talk appear here</div>`;
+            return;
+        }
+        list.innerHTML = game.moves.map(m => {
+            if (m.invalid) {
+                return `<div class="tgame-log-item invalid"><strong>${escHtml(m.player.toUpperCase())}</strong> invalid: <code>${escHtml(m.move)}</code> — ${escHtml(m.error)}</div>`;
+            }
+            if (m.roundDetail) {
+                const r = m.roundDetail;
+                return `<div class="tgame-log-item rps"><div class="tgame-log-top"><strong>Round ${r.round}</strong><span>${escHtml(r.move_a)} vs ${escHtml(r.move_b)}</span><span class="tgame-rres ${escHtml(r.result)}">${r.result === 'draw' ? 'Draw' : `${r.result.toUpperCase()} wins`}</span></div>${r.comment_a ? `<div class="tgame-taunt a">A: "${escHtml(r.comment_a)}"</div>` : ''}${r.comment_b ? `<div class="tgame-taunt b">B: "${escHtml(r.comment_b)}"</div>` : ''}</div>`;
+            }
+            return `
+                <div class="tgame-log-item ${escHtml(m.player)}">
+                    <div class="tgame-log-top">
+                        <span class="tcmp-slot-tag ${escHtml(m.player)}">${escHtml(m.player.toUpperCase())}</span>
+                        <strong>${escHtml(m.move)}</strong>
+                        <span class="tgame-log-turn">#${m.turn}</span>
+                    </div>
+                    ${m.comment ? `<div class="tgame-taunt">"${escHtml(m.comment)}"</div>` : ''}
+                    ${m.refNote ? `<div class="tgame-ref-note">Ref: ${escHtml(m.refNote)}</div>` : ''}
+                </div>`;
+        }).join('');
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function syncGameControls() {
+        const startBtn = $('tgame-start-btn');
+        const pauseBtn = $('tgame-pause-btn');
+        const rematchBtn = $('tgame-rematch-btn');
+        const statusEl = $('tgame-live-status');
+        if (startBtn) {
+            startBtn.textContent = game.running ? 'Stop Match' : 'Start Match';
+            startBtn.classList.toggle('danger', game.running);
+        }
+        if (pauseBtn) {
+            pauseBtn.hidden = !game.running;
+            pauseBtn.textContent = game.paused ? 'Resume' : 'Pause';
+        }
+        if (rematchBtn) {
+            rematchBtn.hidden = game.running || (!game.winner && !game.draw && !game.moves.length);
+        }
+        if (statusEl) {
+            if (game.running) {
+                statusEl.textContent = game.paused
+                    ? 'Paused'
+                    : `Thinking: Player ${game.activePlayer.toUpperCase() || '…'} (${shortModelName(game.activePlayer === 'b' ? game.modelB : game.modelA)})`;
+            } else if (game.winner) {
+                statusEl.textContent = `Finished · Player ${game.winner.toUpperCase()} won`;
+            } else if (game.draw) {
+                statusEl.textContent = 'Finished · Draw';
+            } else {
+                statusEl.textContent = 'Ready to play';
+            }
+        }
+    }
+
+    function renderGameAll() {
+        renderGameToolbar();
+        renderGameSetup();
+        renderGameBoard();
+        renderGameLog();
+        syncGameControls();
+    }
+
+    async function startGameRun(isRematch = false) {
+        if (!state.project || game.running) return;
+        ensureDualModelDefaults(game, 'tui-chat-game-a', 'tui-chat-game-b');
+        if (game.gameId === 'custom_rules' && !game.customRules.trim()) {
+            showChatToast('Enter rules for your Custom Rules game first');
+            return;
+        }
+        if (game.gameId === 'custom_cli' && !game.customCliCmd.trim()) {
+            showChatToast('Enter the workspace game CLI command first');
+            return;
+        }
+        game.setupOpen = false;
+        game.running = true;
+        game.paused = false;
+        game.moves = [];
+        game.winner = '';
+        game.draw = false;
+        game.reason = '';
+        game.boardState = null;
+        game.activePlayer = '';
+        game.abortController = new AbortController();
+        renderGameAll();
+
+        try {
+            const resp = await fetch('/api/chat/game/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: game.abortController.signal,
+                body: JSON.stringify({
+                    project: state.project,
+                    game_id: game.gameId,
+                    model_a: game.modelA,
+                    model_b: game.modelB,
+                    name_a: game.nameA,
+                    name_b: game.nameB,
+                    persona_a: game.personaA,
+                    persona_b: game.personaB,
+                    first_player: game.firstPlayer,
+                    effort: game.effort,
+                    delay_ms: game.delayMs,
+                    max_turns: game.maxTurns,
+                    rps_target: game.rpsTarget,
+                    custom_rules: game.customRules,
+                    custom_initial_state: game.customInitState,
+                    custom_cli_cmd: game.customCliCmd,
+                    codexAccountId: getSelectedCodexAccount(),
+                    kiroAccountId: getSelectedKiroAccount(),
+                }),
+            });
+            if (!resp.ok || !resp.body) {
+                const err = await resp.json().catch(() => ({}));
+                throw new Error(err.error || `HTTP ${resp.status}`);
+            }
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const parts = buf.split('\n\n');
+                buf = parts.pop() || '';
+                for (const block of parts) {
+                    let evt = 'message';
+                    let dataStr = '';
+                    for (const ln of block.split('\n')) {
+                        if (ln.startsWith('event:')) evt = ln.slice(6).trim();
+                        else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                    }
+                    if (!dataStr) continue;
+                    let data;
+                    try { data = JSON.parse(dataStr); } catch (_) { continue; }
+                    if (evt === 'game_meta') {
+                        game.runId = data.run_id || '';
+                    } else if (evt === 'game_state') {
+                        game.boardState = data.state;
+                        renderGameBoard();
+                    } else if (evt === 'game_paused') {
+                        game.paused = Boolean(data.paused);
+                        syncGameControls();
+                    } else if (evt === 'turn_start') {
+                        game.activePlayer = data.player || '';
+                        renderGameBoard();
+                        syncGameControls();
+                    } else if (evt === 'move_invalid') {
+                        game.moves.push({ invalid: true, player: data.player, move: data.move, error: data.error });
+                        renderGameLog();
+                    } else if (evt === 'move_made') {
+                        if (data.state) game.boardState = data.state;
+                        game.moves.push({
+                            turn: data.turn,
+                            player: data.player,
+                            move: data.move,
+                            comment: data.comment,
+                            refNote: data.ref_note,
+                            roundDetail: data.round_detail,
+                        });
+                        renderGameBoard();
+                        renderGameLog();
+                    } else if (evt === 'game_error') {
+                        showChatToast(data.message || 'Game error');
+                    } else if (evt === 'game_done') {
+                        game.winner = data.winner || '';
+                        game.draw = Boolean(data.draw);
+                        game.reason = data.reason || '';
+                        if (game.winner === 'a') game.scores.a += 1;
+                        else if (game.winner === 'b') game.scores.b += 1;
+                        else if (game.draw) game.scores.draw += 1;
+                        renderGameBoard();
+                    }
+                }
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') showChatToast(err.message || 'Game match failed');
+        } finally {
+            game.running = false;
+            game.paused = false;
+            game.activePlayer = '';
+            renderGameAll();
+        }
+    }
+
+    async function stopGameRun() {
+        if (game.runId) {
+            fetch('/api/chat/game/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: game.runId }),
+            }).catch(() => {});
+        }
+        try { game.abortController?.abort(); } catch (_) {}
+    }
+
+    async function toggleGamePause() {
+        if (!game.running || !game.runId) return;
+        const next = !game.paused;
+        try {
+            await fetch('/api/chat/game/pause', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ run_id: game.runId, paused: next }),
+            });
+            game.paused = next;
+            syncGameControls();
+        } catch (_) {}
+    }
 
     function ensureCompareDefaultModels() {
         const list = state.models || [];
@@ -15972,16 +17161,62 @@
         const msgEl = $('tchat-messages');
         if (!topActions || !mainCol || !msgEl || $('tchat-compare-view')) return;
 
-        const toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.id = 'tchat-compare-toggle-btn';
-        toggleBtn.className = 'tchat-icon-btn';
-        toggleBtn.title = 'Compare 2 models side-by-side';
-        toggleBtn.setAttribute('aria-label', 'Compare 2 models side-by-side');
-        toggleBtn.innerHTML = `${COMPARE_ICON_SVG}<span>Compare</span>`;
-        toggleBtn.addEventListener('click', () => toggleCompareMode());
+        const split = document.createElement('div');
+        split.id = 'tchat-arena-split';
+        split.className = 'tchat-arena-split';
+        split.innerHTML = `
+            <button type="button" id="tchat-compare-toggle-btn" class="tchat-icon-btn tchat-arena-main-btn" title="Compare 2 models side-by-side">
+                ${COMPARE_ICON_SVG}<span>Compare</span>
+            </button>
+            <button type="button" id="tchat-arena-menu-btn" class="tchat-icon-btn tchat-arena-chev-btn" title="Choose multi-agent mode" aria-label="Choose multi-agent mode" aria-expanded="false">▾</button>
+            <div id="tchat-arena-menu" class="tchat-arena-menu" role="menu">
+                <button type="button" class="tchat-arena-opt" data-arena-opt="compare" role="menuitem">
+                    <span class="tchat-arena-opt-ico">${COMPARE_ICON_SVG}</span>
+                    <span class="tchat-arena-opt-text"><strong>Compare</strong><small>Side-by-side answers &amp; sandbox diff</small></span>
+                    <span class="tchat-arena-opt-chk">✓</span>
+                </button>
+                <button type="button" class="tchat-arena-opt" data-arena-opt="dialogue" role="menuitem">
+                    <span class="tchat-arena-opt-ico">${DIALOGUE_ICON_SVG}</span>
+                    <span class="tchat-arena-opt-text"><strong>Agent Chat</strong><small>A ↔ B discuss a topic w/ personas</small></span>
+                    <span class="tchat-arena-opt-chk">✓</span>
+                </button>
+                <button type="button" class="tchat-arena-opt" data-arena-opt="game" role="menuitem">
+                    <span class="tchat-arena-opt-ico">${GAME_ICON_SVG}</span>
+                    <span class="tchat-arena-opt-text"><strong>Game Arena</strong><small>Built-in &amp; custom games A vs B</small></span>
+                    <span class="tchat-arena-opt-chk">✓</span>
+                </button>
+            </div>
+        `;
         const browserBtn = $('tchat-browser-toggle-btn');
-        topActions.insertBefore(toggleBtn, browserBtn || topActions.lastElementChild || null);
+        const refNode = (browserBtn && browserBtn.parentNode === topActions) ? browserBtn : (topActions.lastElementChild || null);
+        topActions.insertBefore(split, refNode);
+
+        $('tchat-compare-toggle-btn')?.addEventListener('click', () => {
+            const m = state.arenaMode || 'compare';
+            if (m === 'dialogue') toggleDialogueMode();
+            else if (m === 'game') toggleGameMode();
+            else toggleCompareMode();
+        });
+        $('tchat-arena-menu-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeDropdown();
+            const menu = $('tchat-arena-menu');
+            if (!menu) return;
+            const willOpen = !menu.classList.contains('show');
+            menu.classList.toggle('show', willOpen);
+            e.currentTarget.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            syncArenaSplitUI();
+        });
+        split.querySelectorAll('[data-arena-opt]').forEach(opt => {
+            opt.addEventListener('click', (e) => {
+                e.stopPropagation();
+                $('tchat-arena-menu')?.classList.remove('show');
+                $('tchat-arena-menu-btn')?.setAttribute('aria-expanded', 'false');
+                const mode = opt.dataset.arenaOpt;
+                setArenaMode(mode, true);
+            });
+        });
+        syncArenaSplitUI();
 
         const view = document.createElement('div');
         view.id = 'tchat-compare-view';
@@ -16022,6 +17257,8 @@
             </div>
         `;
         mainCol.insertBefore(view, msgEl);
+        initDialoguePanel(mainCol, msgEl);
+        initGameArenaPanel(mainCol, msgEl);
 
         $('tcmp-send-btn')?.addEventListener('click', () => {
             if (cmp.running) stopCompareRun();
@@ -16091,12 +17328,58 @@
         });
     }
 
+    function syncArenaSplitUI() {
+        const mode = state.arenaMode || 'compare';
+        const isAnyOpen = Boolean(state.compareOpen || state.dialogueOpen || state.gameOpen);
+        const btn = $('tchat-compare-toggle-btn');
+        const split = $('tchat-arena-split');
+        if (btn) {
+            const labelMap = { compare: 'Compare', dialogue: 'Agent Chat', game: 'Game Arena' };
+            const iconMap = { compare: COMPARE_ICON_SVG, dialogue: DIALOGUE_ICON_SVG, game: GAME_ICON_SVG };
+            const titleMap = {
+                compare: 'Compare 2 models side-by-side',
+                dialogue: 'Agent Chat: two models discuss a topic',
+                game: 'Game Arena: models play against each other',
+            };
+            btn.innerHTML = `${iconMap[mode] || COMPARE_ICON_SVG}<span>${labelMap[mode] || 'Compare'}</span>`;
+            btn.title = titleMap[mode] || 'Compare';
+            btn.classList.toggle('active', isAnyOpen);
+        }
+        if (split) {
+            split.classList.toggle('active', isAnyOpen);
+            split.dataset.mode = mode;
+            split.querySelectorAll('[data-arena-opt]').forEach(opt => {
+                opt.classList.toggle('selected', opt.dataset.arenaOpt === mode);
+            });
+        }
+    }
+
+    async function setArenaMode(mode, forceOpen = true) {
+        if (!['compare', 'dialogue', 'game'].includes(mode)) return;
+        state.arenaMode = mode;
+        try { localStorage.setItem('tui-chat-arena-mode', mode); } catch (_) {}
+        if (mode === 'compare') {
+            await toggleCompareMode(forceOpen ? true : undefined);
+        } else if (mode === 'dialogue') {
+            await toggleDialogueMode(forceOpen ? true : undefined);
+        } else {
+            await toggleGameMode(forceOpen ? true : undefined);
+        }
+    }
+
     async function toggleCompareMode(force) {
         const next = typeof force === 'boolean' ? force : !state.compareOpen;
         state.compareOpen = next;
+        if (next) {
+            state.dialogueOpen = false;
+            state.gameOpen = false;
+            state.arenaMode = 'compare';
+        }
         const mainCol = document.querySelector('.tchat-main');
         mainCol?.classList.toggle('compare-mode', next);
-        $('tchat-compare-toggle-btn')?.classList.toggle('active', next);
+        mainCol?.classList.toggle('dialogue-mode', false);
+        mainCol?.classList.toggle('game-mode', false);
+        syncArenaSplitUI();
         if (next) {
             await ensureBootstrapLoaded();
             ensureCompareDefaultModels();
@@ -16107,6 +17390,8 @@
 
     function onCompareProjectChanged(newProj) {
         if (cmp.running) stopCompareRun();
+        if (dlg.running) stopDialogueRun();
+        if (game.running) stopGameRun();
         cleanupCompareBackendSession();
         cmp.compareId = '';
         cmp.winner = '';
@@ -17351,8 +18636,9 @@
         btn.setAttribute('aria-label', 'Saved AI answers and code snippets');
         btn.innerHTML = `${PIN_ICON_SVG}<span class="tchat-saved-label">Saved</span><span class="tchat-saved-count" id="tchat-saved-count" hidden>0</span>`;
         btn.addEventListener('click', () => openSavedItemsModal());
-        const cmpBtn = $('tchat-compare-toggle-btn') || $('tchat-browser-toggle-btn');
-        topActions.insertBefore(btn, cmpBtn || topActions.lastElementChild || null);
+        const anchor = $('tchat-arena-split') || $('tchat-compare-toggle-btn') || $('tchat-browser-toggle-btn');
+        const refNode = (anchor && anchor.parentNode === topActions) ? anchor : (topActions.lastElementChild || null);
+        topActions.insertBefore(btn, refNode);
         if (state.project) refreshSavedItemsCount(state.project);
     }
 

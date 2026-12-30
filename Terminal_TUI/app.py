@@ -7996,8 +7996,7 @@ def api_git_commit(project):
     if not message:
         return jsonify({"error": "Commit message is required"}), 400
 
-    projects_list = scan_projects()
-    proj = next((p for p in projects_list if p["name"].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({"error": "Project not found"}), 404
 
@@ -8973,8 +8972,7 @@ def api_git_suggest_commit(project):
     if not _is_valid_ai_model_name(model):
         return jsonify({"error": "Invalid model name."}), 400
 
-    projects_list = scan_projects()
-    proj = next((p for p in projects_list if p["name"].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return jsonify({"error": "Project not found"}), 404
 
@@ -9794,8 +9792,7 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
     if mode == 'custom' and not custom_prompt:
         return None, ('Custom prompt text is required.', 400)
 
-    projects_list = scan_projects()
-    proj = next((item for item in projects_list if item['name'].lower() == project.lower()), None)
+    proj = runtime_project_details(project)
     if not proj:
         return None, ('Project not found', 404)
     workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
