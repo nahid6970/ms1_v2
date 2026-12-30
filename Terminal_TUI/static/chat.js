@@ -140,6 +140,10 @@
         planOptionSelections: new Map(),
         parsedPlanCache: new Map(),
         compareOpen: false,
+        snippets: [],
+        snippetsLoaded: false,
+        snippetsOpen: false,
+        snippetsSavedRange: null,
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -2228,6 +2232,7 @@
         if (dm) { dm.classList.remove('show'); dm.innerHTML = ''; }
         const mp = $('tchat-model-picker-menu');
         if (mp) { mp.classList.remove('show'); mp.innerHTML = ''; }
+        if (typeof closeSnippetsPopover === 'function') closeSnippetsPopover();
     }
 
     function positionMenu(menu, anchor) {
@@ -2272,6 +2277,7 @@
             'tchat-usage-pill',
             'tchat-ctx-pill',
             'tchat-tools-btn',
+            'tchat-snippets-btn',
             'tchat-open-chats-folder-btn',
             'tchat-attach-btn',
             'tchat-ollama-eject-btn',
@@ -8940,6 +8946,7 @@
         } else {
             footerLeft.appendChild(btn);
         }
+        initChatSnippetsButton();
 
         const modelBtn = $('tchat-model-btn');
         if (modelBtn && modelBtn.parentNode && !$('tchat-ollama-eject-btn')) {
@@ -9051,6 +9058,368 @@
         }
         _livePlayNodes.clear();
         _liveNextPlayTime = 0;
+    }
+
+    const SNIPPET_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+
+    async function loadChatSnippets(force = false) {
+        if (state.snippetsLoaded && !force) return state.snippets;
+        try {
+            const res = await fetch('/api/chat/snippets', { cache: 'no-store' });
+            if (!res.ok) return state.snippets;
+            const data = await res.json();
+            state.snippets = Array.isArray(data.snippets) ? data.snippets : [];
+            state.snippetsLoaded = true;
+        } catch (_) {}
+        return state.snippets;
+    }
+
+    async function saveChatSnippets(nextList) {
+        const res = await fetch('/api/chat/snippets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snippets: nextList }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not save snippets');
+        state.snippets = Array.isArray(data.snippets) ? data.snippets : nextList;
+        state.snippetsLoaded = true;
+        return state.snippets;
+    }
+
+    function closeSnippetsPopover() {
+        state.snippetsOpen = false;
+        const pop = $('tchat-snippets-popover');
+        if (pop) {
+            pop.classList.remove('show');
+            pop.innerHTML = '';
+        }
+        const btn = $('tchat-snippets-btn');
+        if (btn) {
+            btn.classList.remove('active');
+            btn.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    function applySnippetToComposer(snippet, forceSend = false) {
+        if (!snippet || !snippet.prompt) return;
+        const input = $('tchat-input');
+        const shouldSend = Boolean(forceSend || snippet.auto_send);
+        if (input) {
+            const existing = getComposerText();
+            const needsSep = Boolean(existing && !/\s$/.test(existing));
+            const textToInsert = (needsSep ? '\n' : '') + snippet.prompt;
+            insertNodesAtRange([document.createTextNode(textToInsert)], state.snippetsSavedRange);
+            state.snippetsSavedRange = null;
+            updateAC();
+            input.focus();
+        }
+        closeSnippetsPopover();
+        if (!shouldSend) return;
+
+        if (isActiveChatStreaming()) {
+            const composed = getComposerPayload();
+            if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
+            state.queuedSend.push({
+                project: state.project,
+                chatId: state.activeChat?.id || null,
+                text: composed.text,
+                segments: composed.segments,
+                attachments: [...composed.attachments],
+                referencedFiles: [...state.referencedFiles],
+                skills: [...state.referencedSkills],
+                referencedThreads: [...state.referencedThreads],
+                referencedElements: [...state.referencedElements],
+            });
+            clearComposerEditor();
+            state.referencedThreads = [];
+            state.referencedElements = [];
+            renderAttachmentChips();
+            autoResizeInput();
+            persistComposerDraft();
+            syncQueuedSendIndicator();
+            showChatToast('Snippet queued');
+            return;
+        }
+        sendMessage();
+    }
+
+    function positionSnippetsPopover(pop, anchor) {
+        if (!pop || !anchor) return;
+        const r = anchor.getBoundingClientRect();
+        pop.classList.add('show');
+        const pw = pop.offsetWidth || 340;
+        const ph = pop.offsetHeight || 260;
+        const left = Math.min(window.innerWidth - pw - 10, Math.max(10, r.left));
+        let top = r.top - ph - 8;
+        if (top < 10) top = Math.min(window.innerHeight - ph - 10, r.bottom + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+    }
+
+    function renderSnippetsPopover(anchor) {
+        let pop = $('tchat-snippets-popover');
+        if (!pop) {
+            pop = document.createElement('div');
+            pop.id = 'tchat-snippets-popover';
+            pop.className = 'tchat-snippets-popover';
+            pop.setAttribute('role', 'dialog');
+            pop.setAttribute('aria-label', 'Prompt Snippets');
+            document.body.appendChild(pop);
+        }
+
+        let search = '';
+        let kbIdx = 0;
+        let formMode = null; // null | { id, label, prompt, auto_send }
+        let saving = false;
+
+        const filteredSnippets = () => {
+            const q = search.trim().toLowerCase();
+            const list = state.snippets || [];
+            if (!q) return list;
+            return list.filter((s) =>
+                String(s.label || '').toLowerCase().includes(q) ||
+                String(s.prompt || '').toLowerCase().includes(q)
+            );
+        };
+
+        const paint = () => {
+            const draftText = getComposerText().trim();
+            const items = filteredSnippets();
+            if (kbIdx >= items.length) kbIdx = Math.max(0, items.length - 1);
+
+            const formHtml = formMode ? `
+                <form class="tchat-snp-form" id="tchat-snp-form">
+                    <input type="text" class="tchat-snp-input" id="tchat-snp-label" value="${escHtml(formMode.label)}" placeholder="Snippet title (e.g. Find root cause)" maxlength="60" required />
+                    <textarea class="tchat-snp-ta" id="tchat-snp-prompt" rows="3" placeholder="Prompt text to insert or send…" required>${escHtml(formMode.prompt)}</textarea>
+                    <div class="tchat-snp-form-foot">
+                        <label class="tchat-snp-check">
+                            <input type="checkbox" id="tchat-snp-autosend" ${formMode.auto_send ? 'checked' : ''} />
+                            <span>Auto-send on click</span>
+                        </label>
+                        <div class="tchat-snp-form-btns">
+                            <button type="button" class="tchat-edit-btn" id="tchat-snp-cancel">Cancel</button>
+                            <button type="submit" class="tchat-edit-btn primary" id="tchat-snp-save" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save'}</button>
+                        </div>
+                    </div>
+                </form>` : '';
+
+            const listHtml = !formMode ? (
+                items.length
+                    ? items.map((s, i) => `
+                        <div class="tchat-snp-item${i === kbIdx ? ' kb' : ''}" data-snp-idx="${i}">
+                            <div class="tchat-snp-item-main">
+                                <div class="tchat-snp-item-top">
+                                    <span class="tchat-snp-item-lbl">${escHtml(s.label)}</span>
+                                    ${s.auto_send ? '<span class="tchat-snp-auto-tag" title="Sends immediately on click">auto</span>' : ''}
+                                </div>
+                                <div class="tchat-snp-item-prev">${escHtml(String(s.prompt || '').replace(/\s+/g, ' ').trim())}</div>
+                            </div>
+                            <div class="tchat-snp-item-acts">
+                                <button type="button" class="tchat-snp-act send" data-snp-send="${escHtml(s.id)}" title="Send immediately">${PLAY_ICON_SVG}</button>
+                                <button type="button" class="tchat-snp-act" data-snp-edit="${escHtml(s.id)}" title="Edit snippet">${EDIT_ICON_SVG}</button>
+                                <button type="button" class="tchat-snp-act del" data-snp-del="${escHtml(s.id)}" title="Delete snippet">${TRASH_ICON_SVG}</button>
+                            </div>
+                        </div>`).join('')
+                    : `<div class="tchat-snp-empty">${(state.snippets || []).length ? 'No matching snippets.' : 'No snippets yet. Click + New to add one.'}</div>`
+            ) : '';
+
+            pop.innerHTML = `
+                <div class="tchat-snp-head">
+                    <span class="tchat-snp-title">${SNIPPET_ICON_SVG}<span>Prompt Snippets</span></span>
+                    <div class="tchat-snp-head-acts">
+                        ${(!formMode && draftText) ? `<button type="button" class="tchat-snp-head-btn draft" id="tchat-snp-save-draft" title="Save current composer text as a snippet">+ Save draft</button>` : ''}
+                        ${!formMode ? `<button type="button" class="tchat-snp-head-btn" id="tchat-snp-new-btn">+ New</button>` : ''}
+                    </div>
+                </div>
+                ${(!formMode && (state.snippets || []).length > 0) ? `<input type="text" class="tchat-snp-search" id="tchat-snp-search" value="${escHtml(search)}" placeholder="Search snippets… (Enter to use)" autocomplete="off" />` : ''}
+                ${formHtml}
+                ${!formMode ? `<div class="tchat-snp-list" id="tchat-snp-list">${listHtml}</div>` : ''}`;
+
+            positionSnippetsPopover(pop, anchor);
+
+            pop.querySelector('#tchat-snp-new-btn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                formMode = { id: '', label: '', prompt: '', auto_send: false };
+                paint();
+                pop.querySelector('#tchat-snp-label')?.focus();
+            });
+
+            pop.querySelector('#tchat-snp-save-draft')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const firstLine = draftText.split(/\r?\n/)[0].trim().slice(0, 42);
+                formMode = { id: '', label: firstLine || 'Quick prompt', prompt: draftText, auto_send: false };
+                paint();
+                const lbl = pop.querySelector('#tchat-snp-label');
+                if (lbl) { lbl.focus(); lbl.select(); }
+            });
+
+            const searchInp = pop.querySelector('#tchat-snp-search');
+            if (searchInp) {
+                searchInp.addEventListener('input', () => {
+                    search = searchInp.value;
+                    kbIdx = 0;
+                    const pos = searchInp.selectionStart || 0;
+                    paint();
+                    const nextInp = pop.querySelector('#tchat-snp-search');
+                    if (nextInp) {
+                        nextInp.focus();
+                        try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+                    }
+                });
+                searchInp.addEventListener('keydown', (e) => {
+                    const list = filteredSnippets();
+                    if (e.key === 'ArrowDown' && list.length) {
+                        e.preventDefault();
+                        kbIdx = (kbIdx + 1) % list.length;
+                        pop.querySelectorAll('.tchat-snp-item').forEach((n, idx) => n.classList.toggle('kb', idx === kbIdx));
+                        pop.querySelectorAll('.tchat-snp-item')[kbIdx]?.scrollIntoView({ block: 'nearest' });
+                    } else if (e.key === 'ArrowUp' && list.length) {
+                        e.preventDefault();
+                        kbIdx = (kbIdx - 1 + list.length) % list.length;
+                        pop.querySelectorAll('.tchat-snp-item').forEach((n, idx) => n.classList.toggle('kb', idx === kbIdx));
+                        pop.querySelectorAll('.tchat-snp-item')[kbIdx]?.scrollIntoView({ block: 'nearest' });
+                    } else if (e.key === 'Enter' && list[kbIdx]) {
+                        e.preventDefault();
+                        applySnippetToComposer(list[kbIdx], Boolean(e.ctrlKey || e.metaKey || e.shiftKey));
+                    }
+                });
+            }
+
+            pop.querySelector('#tchat-snp-cancel')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                formMode = null;
+                paint();
+            });
+
+            pop.querySelector('#tchat-snp-form')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const label = String(pop.querySelector('#tchat-snp-label')?.value || '').trim();
+                const prompt = String(pop.querySelector('#tchat-snp-prompt')?.value || '').trim();
+                const autoSend = Boolean(pop.querySelector('#tchat-snp-autosend')?.checked);
+                if (!label || !prompt || saving) return;
+                saving = true;
+                paint();
+                try {
+                    const cur = [...(state.snippets || [])];
+                    if (formMode.id) {
+                        const idx = cur.findIndex((x) => x.id === formMode.id);
+                        if (idx >= 0) cur[idx] = { ...cur[idx], label, prompt, auto_send: autoSend };
+                    } else {
+                        cur.push({ id: `snp_${Date.now().toString(36)}`, label, prompt, auto_send: autoSend });
+                    }
+                    await saveChatSnippets(cur);
+                    formMode = null;
+                    showChatToast('Snippet saved');
+                } catch (err) {
+                    showChatToast(err.message || 'Could not save snippet');
+                } finally {
+                    saving = false;
+                    paint();
+                }
+            });
+
+            pop.querySelectorAll('.tchat-snp-item').forEach((row) => {
+                row.addEventListener('click', (e) => {
+                    if (e.target.closest('.tchat-snp-item-acts')) return;
+                    const item = filteredSnippets()[Number(row.dataset.snpIdx)];
+                    if (item) applySnippetToComposer(item, Boolean(e.shiftKey));
+                });
+                row.addEventListener('mouseenter', () => {
+                    kbIdx = Number(row.dataset.snpIdx);
+                    pop.querySelectorAll('.tchat-snp-item').forEach((n, idx) => n.classList.toggle('kb', idx === kbIdx));
+                });
+            });
+
+            pop.querySelectorAll('[data-snp-send]').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const item = (state.snippets || []).find((s) => s.id === btn.dataset.snpSend);
+                    if (item) applySnippetToComposer(item, true);
+                });
+            });
+
+            pop.querySelectorAll('[data-snp-edit]').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const item = (state.snippets || []).find((s) => s.id === btn.dataset.snpEdit);
+                    if (!item) return;
+                    formMode = { ...item };
+                    paint();
+                    pop.querySelector('#tchat-snp-label')?.focus();
+                });
+            });
+
+            pop.querySelectorAll('[data-snp-del]').forEach((btn) => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const id = btn.dataset.snpDel;
+                    const next = (state.snippets || []).filter((s) => s.id !== id);
+                    try {
+                        await saveChatSnippets(next);
+                        paint();
+                    } catch (err) {
+                        showChatToast(err.message || 'Could not delete snippet');
+                    }
+                });
+            });
+        };
+
+        paint();
+        if (!state.snippetsLoaded) {
+            loadChatSnippets(true).then(() => {
+                if (state.snippetsOpen && !formMode) paint();
+            });
+        }
+        setTimeout(() => pop.querySelector('#tchat-snp-search')?.focus(), 10);
+    }
+
+    async function toggleSnippetsPopover(anchor) {
+        if (state.snippetsOpen) {
+            closeSnippetsPopover();
+            return;
+        }
+        closeDropdown();
+        closeThreadContextMenu();
+        closeRunningAgentsPopover();
+        state.snippetsOpen = true;
+        anchor.classList.add('active');
+        anchor.setAttribute('aria-expanded', 'true');
+        await loadChatSnippets(false);
+        if (!state.snippetsOpen) return;
+        renderSnippetsPopover(anchor);
+    }
+
+    function initChatSnippetsButton() {
+        const footerLeft = document.querySelector('.tchat-footer-left');
+        if (!footerLeft || $('tchat-snippets-btn')) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'tchat-snippets-btn';
+        btn.className = 'tchat-icon-ctrl';
+        btn.title = 'Prompt snippets (insert or auto-send)';
+        btn.setAttribute('aria-label', 'Prompt snippets');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.innerHTML = SNIPPET_ICON_SVG;
+        btn.addEventListener('pointerdown', () => {
+            const input = $('tchat-input');
+            const sel = window.getSelection();
+            state.snippetsSavedRange = (input && sel && sel.rangeCount && input.contains(sel.getRangeAt(0).startContainer))
+                ? sel.getRangeAt(0).cloneRange()
+                : null;
+        });
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleSnippetsPopover(btn);
+        });
+        const folderBtn = $('tchat-open-chats-folder-btn');
+        if (folderBtn && folderBtn.parentNode === footerLeft) {
+            footerLeft.insertBefore(btn, folderBtn.nextSibling);
+        } else {
+            footerLeft.appendChild(btn);
+        }
+        fitComposerFooterSingleLine(true);
     }
 
     function ensureOllamaProviderCheckbox() {
@@ -11668,6 +12037,10 @@
             if (state.runningPopoverOpen && runPop && !runPop.contains(e.target) && !e.target.closest('#tchat-running-btn, #tchat-running-float-btn')) {
                 closeRunningAgentsPopover();
             }
+            const snpPop = $('tchat-snippets-popover');
+            if (state.snippetsOpen && snpPop && !snpPop.contains(e.target) && !e.target.closest('#tchat-snippets-btn')) {
+                closeSnippetsPopover();
+            }
             if (state.settledOpen || state.trashOpen) {
                 const dock = $('tchat-settled-dock');
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -11706,6 +12079,10 @@
             }
             if (e.key === 'Escape' && state.runningPopoverOpen) {
                 closeRunningAgentsPopover();
+                return;
+            }
+            if (e.key === 'Escape' && state.snippetsOpen) {
+                closeSnippetsPopover();
                 return;
             }
             if (e.key === 'Escape' && $('tchat-history-modal')?.classList.contains('show')) {

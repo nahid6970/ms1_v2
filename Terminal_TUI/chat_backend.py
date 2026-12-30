@@ -91,6 +91,26 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_starred_only": False,
     "orchestrate_attach_browser_errors": False,
     "orchestrate_presets": [],
+    "chat_snippets": [
+        {
+            "id": "snp_root_cause",
+            "label": "Find root cause",
+            "prompt": "Inspect the relevant files and find the root cause first. Explain what is happening and why before making any edits.",
+            "auto_send": False,
+        },
+        {
+            "id": "snp_review_diff",
+            "label": "Review uncommitted changes",
+            "prompt": "Review my current uncommitted git changes for bugs, edge cases, and regressions. List only real issues.",
+            "auto_send": True,
+        },
+        {
+            "id": "snp_check_ui",
+            "label": "Check browser & fix errors",
+            "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
+            "auto_send": False,
+        },
+    ],
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -157,6 +177,33 @@ TEXT_EXTENSIONS = {
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 _CONFIG_LOCK = threading.Lock()
+
+
+def _normalize_chat_snippets(raw_list: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_list, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for item in raw_list[:100]:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or "").strip()[:60]
+        prompt = str(item.get("prompt") or "").strip()[:20000]
+        if not label or not prompt:
+            continue
+        sid = re.sub(r"[^A-Za-z0-9_-]", "", str(item.get("id") or ""))[:48] or f"snp_{uuid.uuid4().hex[:8]}"
+        while sid in seen_ids:
+            sid = f"snp_{uuid.uuid4().hex[:8]}"
+        seen_ids.add(sid)
+        out.append({
+            "id": sid,
+            "label": label,
+            "prompt": prompt,
+            "auto_send": bool(item.get("auto_send", False)),
+        })
+    return out
+
+
 _CHAT_LOCK = threading.Lock()
 _ACTIVE_RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
@@ -558,6 +605,8 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 raw[k] = str(v).strip()[:240]
             elif k == "summary_model":
                 raw[k] = str(v).strip()[:240]
+            elif k == "chat_snippets" and isinstance(v, list):
+                raw[k] = _normalize_chat_snippets(v)
         _atomic_write_json(CHAT_CONFIG_FILE, raw)
     return _load_chat_config()
 
@@ -5176,6 +5225,19 @@ def api_chat_config():
             return jsonify({"error": "Invalid JSON body"}), 400
         return jsonify({"config": _save_chat_config(data)})
     return jsonify({"config": _load_chat_config()})
+
+
+@chat_bp.route("/api/chat/snippets", methods=["GET", "POST"])
+def api_chat_snippets():
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        raw_snippets = data.get("snippets") if isinstance(data, dict) else None
+        if not isinstance(raw_snippets, list):
+            return jsonify({"error": "Expected a list of snippets"}), 400
+        cfg = _save_chat_config({"chat_snippets": raw_snippets})
+        return jsonify({"ok": True, "snippets": cfg.get("chat_snippets") or []})
+    cfg = _load_chat_config()
+    return jsonify({"snippets": _normalize_chat_snippets(cfg.get("chat_snippets"))})
 
 
 def _refresh_cli_models_background(enabled: Dict[str, bool], account_id: str = "") -> None:
