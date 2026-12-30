@@ -162,6 +162,71 @@ def copy_image_for_browser(image):
     """Put a durable Windows bitmap on the clipboard before opening Chrome."""
     return send_to_clipboard(image)
 
+def save_temp_images(images,prefix="shot"):
+    temp_dir=Path(tempfile.gettempdir())/"screenshot_temp"
+    temp_dir.mkdir(exist_ok=True)
+    stamp=datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    paths=[]
+    for i,img in enumerate(images,1):
+        p=temp_dir/f"{prefix}_{stamp}_{i:02d}.png"
+        img.save(p,"PNG")
+        paths.append(p)
+    return paths
+
+def send_multi_to_clipboard(images,include_paths_text=False):
+    """Copy multiple screenshots to the Windows clipboard as a multi-file CF_HDROP list.
+
+    Intentionally omits CF_DIB when len(images) > 1 so apps like Claude, Discord,
+    Slack, and Explorer attach ALL files instead of pasting only a single bitmap.
+    """
+    if not images: return []
+    if len(images)==1 and not include_paths_text:
+        p=save_temp_images(images)[0]
+        send_to_clipboard(images[0],p)
+        return [p]
+    paths=save_temp_images(images)
+    try:
+        import win32clipboard
+        files_block="\0".join(str(p) for p in paths)+"\0\0"
+        dropfiles=struct.pack("IiiII",20,0,0,0,1)+files_block.encode("utf-16le")
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32clipboard.CF_HDROP,dropfiles)
+            if include_paths_text:
+                win32clipboard.SetClipboardData(win32clipboard.CF_UNICODETEXT,"\n".join(str(p) for p in paths))
+        finally:
+            win32clipboard.CloseClipboard()
+        return paths
+    except Exception:
+        app=QApplication.instance()
+        if app and include_paths_text:
+            app.clipboard().setText("\n".join(str(p) for p in paths))
+        elif app:
+            app.clipboard().setImage(pil_to_qimage(images[0]))
+        return paths
+
+def stitch_images_vertical(images,gap=10,pad=8,bg=(16,18,24)):
+    """Combine multiple images vertically into a single image for 1-bitmap apps."""
+    if not images: return None
+    if len(images)==1: return images[0].copy()
+    use_rgba=any(has_transparency(im) for im in images)
+    max_w=max(im.width for im in images)+pad*2
+    total_h=sum(im.height for im in images)+gap*(len(images)-1)+pad*2
+    if use_rgba:
+        canvas=Image.new("RGBA",(max_w,total_h),(*bg,255))
+    else:
+        canvas=Image.new("RGB",(max_w,total_h),bg)
+    y=pad
+    for im in images:
+        if use_rgba:
+            rgba=im if im.mode=="RGBA" else im.convert("RGBA")
+            canvas.paste(rgba,(pad,y),rgba)
+        else:
+            canvas.paste(im.convert("RGB"),(pad,y))
+        y+=im.height+gap
+    return canvas
+
 def paste_image_into_browser():
     """Focus the Claude browser window and paste the clipboard screenshot.
 
@@ -321,6 +386,7 @@ CAPTURE_MODE_SVGS={
     "window":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="6.5" cy="6.5" r="0.8" fill="{c}" stroke="none"/><circle cx="9.5" cy="6.5" r="0.8" fill="{c}" stroke="none"/></svg>',
     "fullscreen":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
     "freeform":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4c4.5 0 7 2.8 7 6.5 0 2.5-1.4 3.5-3.2 3.5-1.2 0-2 .6-2 1.8 0 2.3-1.8 4.2-5 4.2C6 20 3.5 17 3.5 12.5 3.5 7.2 7.5 4 13 4z"/></svg>',
+    "multi":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>',
     "close":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 }
 
@@ -382,6 +448,13 @@ class RegionSelector(QDialog):
         self.lasso_points=[]
         self.hover_window=None
         self.hover_monitor=None
+        self.multi_mode=False
+        self.captured_images=[]
+        self.captured_boxes=[]
+        self.toast_text=""
+        self._toast_timer=QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.timeout.connect(self._clear_toast)
         self.result_image=None
         self._base_pixmap=pil_to_pixmap(self.image)
         self.pixmap=self._base_pixmap
@@ -432,6 +505,11 @@ class RegionSelector(QDialog):
                 border: 1px solid {CP_CYAN};
                 color: {CP_CYAN};
             }}
+            QToolButton#multiBtn:checked {{
+                background: rgba(252, 238, 10, 38);
+                border: 1px solid {CP_YELLOW};
+                color: {CP_YELLOW};
+            }}
             QToolButton#cancelBtn:hover {{
                 background: rgba(255, 0, 60, 40);
                 border-color: {CP_RED};
@@ -463,6 +541,21 @@ class RegionSelector(QDialog):
             self.mode_buttons[mode]=btn
             bar.addWidget(btn)
 
+        sep0=QFrame(self.toolbar); sep0.setFixedSize(1,20); sep0.setStyleSheet(f"background:{CP_DIM};border:none;margin:0 2px;")
+        bar.addWidget(sep0)
+
+        self.multi_btn=QToolButton(self.toolbar)
+        self.multi_btn.setObjectName("multiBtn")
+        self.multi_btn.setToolTip("Multi-capture toggle (M) — ON to grab multiple shots, click again to open")
+        self.multi_btn.setCheckable(True)
+        self.multi_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.multi_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.multi_btn.setIconSize(QSize(19,19))
+        self.multi_btn.setFixedSize(40,34)
+        self.multi_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.multi_btn.clicked.connect(self.toggle_multi)
+        bar.addWidget(self.multi_btn)
+
         sep=QFrame(self.toolbar); sep.setFixedSize(1,20); sep.setStyleSheet(f"background:{CP_DIM};border:none;margin:0 2px;")
         bar.addWidget(sep)
 
@@ -485,6 +578,64 @@ class RegionSelector(QDialog):
         for mode,btn in self.mode_buttons.items():
             color=CP_CYAN if mode==self.mode else CP_TEXT
             btn.setIcon(svg_icon(CAPTURE_MODE_SVGS[mode].format(c=color)))
+        if hasattr(self,"multi_btn"):
+            mc=CP_YELLOW if self.multi_mode else CP_TEXT
+            self.multi_btn.setIcon(svg_icon(CAPTURE_MODE_SVGS["multi"].format(c=mc)))
+            count=len(self.captured_images)
+            if count>0:
+                self.multi_btn.setText(f" {count}")
+                self.multi_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                self.multi_btn.setFixedSize(56,34)
+                self.multi_btn.setToolTip(f"Finish & open {count} screenshot{'s' if count!=1 else ''} (M / Enter)")
+            else:
+                self.multi_btn.setText("")
+                self.multi_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+                self.multi_btn.setFixedSize(40,34)
+                self.multi_btn.setToolTip("Multi-capture toggle (M) — ON to grab multiple shots, click again to open")
+            self.toolbar.adjustSize()
+            self._position_toolbar()
+
+    def _show_toast(self,text,ms=1700):
+        self.toast_text=text
+        self._toast_timer.start(ms)
+        self.update()
+
+    def _clear_toast(self):
+        self.toast_text=""
+        self.update()
+
+    def toggle_multi(self):
+        if self.multi_mode:
+            # Toggling OFF after taking shots immediately opens the main GUI with all of them.
+            if self.captured_images:
+                self.result_image=self.captured_images[0]
+                self.accept()
+                return
+            self.multi_mode=False
+            self.multi_btn.setChecked(False)
+            self._refresh_mode_icons()
+            self._show_toast("Multi-capture OFF",1200)
+        else:
+            self.multi_mode=True
+            self.multi_btn.setChecked(True)
+            self._refresh_mode_icons()
+            self._show_toast("Multi-capture ON  •  capture shots, then click toggle again to finish",2200)
+        self.setFocus()
+        self.update()
+
+    def _record_capture(self,box,img):
+        if self.multi_mode:
+            self.captured_images.append(img)
+            self.captured_boxes.append(box)
+            self._refresh_mode_icons()
+            n=len(self.captured_images)
+            self._show_toast(f"✓ Shot #{n} captured  •  click toggle (M) when done  •  Ctrl+Z undo",2000)
+            self.update()
+        else:
+            self.selection=box
+            self.captured_images=[img]
+            self.result_image=img
+            self.accept()
 
     def _position_toolbar(self):
         self.toolbar.adjustSize()
@@ -555,9 +706,8 @@ class RegionSelector(QDialog):
         if mode not in VALID_CAPTURE_MODES: mode="rect"
         if save: save_last_capture_mode(mode)
         if allow_instant and mode=="fullscreen" and len(self.monitors)<=1:
-            self.selection=(0,0,self.image.width,self.image.height)
-            self.result_image=self.image.copy()
-            self.accept()
+            box=(0,0,self.image.width,self.image.height)
+            self._record_capture(box,self.image.copy())
             return
         self.mode=mode
         self.start=self.end=None
@@ -581,27 +731,25 @@ class RegionSelector(QDialog):
         x1,y1,x2,y2=box
         x1=max(0,min(self.image.width-1,x1)); y1=max(0,min(self.image.height-1,y1))
         x2=max(x1+1,min(self.image.width,x2)); y2=max(y1+1,min(self.image.height,y2))
-        self.selection=(x1,y1,x2,y2)
-        self.result_image=self.image.crop(self.selection)
-        self.accept()
+        clamped=(x1,y1,x2,y2)
+        self._record_capture(clamped,self.image.crop(clamped))
 
     def _finish_freeform(self):
         if len(self.lasso_points)<3:
             self.lasso_points=[]; self.update(); return
         img_pts=[self._widget_to_image(pt) for pt in self.lasso_points]
+        self.lasso_points=[]
         xs=[pt[0] for pt in img_pts]; ys=[pt[1] for pt in img_pts]
         x1,y1,x2,y2=min(xs),min(ys),max(xs)+1,max(ys)+1
         x1=max(0,x1); y1=max(0,y1); x2=min(self.image.width,x2); y2=min(self.image.height,y2)
         if x2-x1<=2 or y2-y1<=2:
-            self.lasso_points=[]; self.update(); return
+            self.update(); return
         crop=self.image.crop((x1,y1,x2,y2)).convert("RGBA")
         mask=Image.new("L",crop.size,0)
         shifted=[(px-x1,py-y1) for px,py in img_pts]
         ImageDraw.Draw(mask).polygon(shifted,fill=255)
         crop.putalpha(mask)
-        self.selection=(x1,y1,x2,y2)
-        self.result_image=crop
-        self.accept()
+        self._record_capture((x1,y1,x2,y2),crop)
 
     def showEvent(self,event):
         self.setGeometry(self.virtual_rect)
@@ -621,6 +769,21 @@ class RegionSelector(QDialog):
         p.setRenderHint(QPainter.RenderHint.Antialiasing,True)
         p.drawPixmap(0,0,self.pixmap)
         p.fillRect(self.rect(),QColor(0,0,0,105))
+
+        # Show subtle numbered outlines for screenshots already queued in multi-capture mode.
+        if self.captured_boxes:
+            for idx,box in enumerate(self.captured_boxes,1):
+                cr=self._image_box_to_widget_rect(box)
+                p.setPen(QPen(QColor(252,238,10,165),1.5,Qt.PenStyle.DashLine))
+                p.setBrush(QColor(252,238,10,18))
+                p.drawRect(cr)
+                tag=f"#{idx}"
+                fm=p.fontMetrics(); tw=fm.horizontalAdvance(tag)+12; th=fm.height()+4
+                pill=QRect(cr.left()+4,cr.top()+4,tw,th)
+                p.setPen(QPen(QColor(CP_YELLOW),1)); p.setBrush(QColor(17,17,17,220))
+                p.drawRoundedRect(pill,4,4)
+                p.drawText(pill,Qt.AlignmentFlag.AlignCenter,tag)
+            p.setBrush(Qt.BrushStyle.NoBrush)
 
         if self.mode=="rect" and self.start and self.end:
             r=QRect(self.start,self.end).normalized()
@@ -654,6 +817,18 @@ class RegionSelector(QDialog):
             p.setPen(pen); p.drawPolyline(QPolygon(self.lasso_points))
             dash=QPen(QColor(CP_YELLOW),1.5,Qt.PenStyle.DashLine)
             p.setPen(dash); p.drawLine(self.lasso_points[-1],self.lasso_points[0])
+
+        if self.toast_text:
+            fm=p.fontMetrics()
+            tw=fm.horizontalAdvance(self.toast_text)+24; th=fm.height()+12
+            tx=self.primary_local.center().x()-tw//2
+            ty=self.toolbar.geometry().bottom()+10
+            toast=QRect(tx,ty,tw,th)
+            p.setPen(QPen(QColor(CP_YELLOW),1))
+            p.setBrush(QColor(17,17,17,235))
+            p.drawRoundedRect(toast,7,7)
+            p.setPen(QColor(CP_YELLOW))
+            p.drawText(toast,Qt.AlignmentFlag.AlignCenter,self.toast_text)
 
     def mousePressEvent(self,e):
         pos=e.position().toPoint()
@@ -707,8 +882,16 @@ class RegionSelector(QDialog):
             self._finish_freeform()
 
     def keyPressEvent(self,e):
-        k=e.key()
+        k=e.key(); mods=e.modifiers()
         if k==Qt.Key.Key_Escape: self.reject()
+        elif k==Qt.Key.Key_M: self.toggle_multi()
+        elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_Z and self.multi_mode and self.captured_images:
+            self.captured_images.pop(); self.captured_boxes.pop()
+            self._refresh_mode_icons()
+            self._show_toast("Undid last shot",1200)
+        elif self.multi_mode and self.captured_images and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
+            self.result_image=self.captured_images[0]
+            self.accept()
         elif k in (Qt.Key.Key_1,Qt.Key.Key_R): self.set_mode("rect")
         elif k in (Qt.Key.Key_2,Qt.Key.W): self.set_mode("window")
         elif k in (Qt.Key.Key_3,Qt.Key.Key_F): self.set_mode("fullscreen")
@@ -725,7 +908,7 @@ class RegionSelector(QDialog):
         d=cls(image,windows,mode=mode); _dbg_time("selector init")
         d.show(); d.raise_(); d.activateWindow(); _dbg_time("selector shown")
         if d.exec()==QDialog.DialogCode.Accepted:
-            return d.result_image
+            return d.captured_images if d.captured_images else ([d.result_image] if d.result_image is not None else None)
         return None
 
 ACTION_FALLBACK_ICONS={"BROWSER":"chrome","CLAUDE":"claude","GOOGLE_IMG":"lens","OCR":"ocr"}
@@ -832,10 +1015,14 @@ class SettingsDialog(QDialog):
 class CapturePreview(QWidget):
     def __init__(self,image,parent=None):
         super().__init__(parent)
+        self.setMinimumHeight(188)
+        self.set_image(image)
+
+    def set_image(self,image):
         self.image=image
         self.transparent=has_transparency(image)
         self._pixmap=pil_to_pixmap(image)
-        self.setMinimumHeight(188)
+        self.update()
 
     def paintEvent(self,event):
         p=QPainter(self)
@@ -937,13 +1124,19 @@ class FolderCardButton(QToolButton):
         self._set_hover(False); super().leaveEvent(event)
 
 class FolderChooser(QDialog):
-    def __init__(self,folders,image,parent=None):
+    def __init__(self,folders,images,parent=None):
         super().__init__(parent)
-        self.folders=folders; self.image=image; self.choice=None
+        self.folders=folders
+        self.images=list(images) if isinstance(images,(list,tuple)) else [images]
+        self.active_index=0
+        self.image=self.images[0]
+        self.copied_indices=set()
+        self.is_multi=len(self.images)>1
+        self.choice=None
         self.setWindowTitle("CAPTURE STUDIO")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint|Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground,True)
-        self.resize(860,560)
+        self.resize(860,645 if self.is_multi else 560)
 
         outer=QVBoxLayout(self); outer.setContentsMargins(14,14,14,14)
         self.shell=QFrame(self); self.shell.setObjectName("appShell")
@@ -967,9 +1160,10 @@ class FolderChooser(QDialog):
         title.setStyleSheet(f"color:{CP_TEXT};font-weight:bold;font-size:10.5pt;letter-spacing:1.2px;background:transparent;border:none;")
         hl.addWidget(title)
 
-        dim_pill=QLabel(f"{image.width}×{image.height}")
-        dim_pill.setStyleSheet(f"color:{CP_CYAN};background:{color_rgba(CP_CYAN,0.10)};border:1px solid {color_rgba(CP_CYAN,0.28)};border-radius:5px;padding:1px 7px;font-size:7.5pt;font-weight:bold;")
-        hl.addWidget(dim_pill)
+        self.dim_pill=QLabel()
+        self.dim_pill.setStyleSheet(f"color:{CP_CYAN};background:{color_rgba(CP_CYAN,0.10)};border:1px solid {color_rgba(CP_CYAN,0.28)};border-radius:5px;padding:1px 7px;font-size:7.5pt;font-weight:bold;")
+        hl.addWidget(self.dim_pill)
+        self._update_dim_pill()
         hl.addStretch()
 
         ghost_qss=f"QToolButton{{background:transparent;border:1px solid transparent;border-radius:7px;padding:4px;}} QToolButton:hover{{background:{UI_CARD_HOVER};border-color:{UI_BORDER};}}"
@@ -991,19 +1185,32 @@ class FolderChooser(QDialog):
         # ── Hero section: Preview + Quick Actions ───────────────────────
         hero=QHBoxLayout(); hero.setSpacing(14)
 
-        self.preview=CapturePreview(image,self.shell)
-        hero.addWidget(self.preview,5)
+        left_col=QVBoxLayout(); left_col.setSpacing(8)
+        self.preview=CapturePreview(self.image,self.shell)
+        left_col.addWidget(self.preview,1)
+
+        self.thumb_scroll=QScrollArea()
+        self.thumb_scroll.setFixedHeight(74)
+        self.thumb_scroll.setWidgetResizable(True)
+        self.thumb_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.thumb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.thumb_scroll.setStyleSheet(f"QScrollArea{{background:transparent;border:none;}} QScrollBar:horizontal{{background:transparent;height:5px;}} QScrollBar::handle:horizontal{{background:#2e3444;border-radius:2px;}} QScrollBar::handle:horizontal:hover{{background:{CP_CYAN};}} QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal{{width:0;}}")
+        self.thumb_host=QWidget(); self.thumb_host.setStyleSheet("background:transparent;")
+        self.thumb_row=QHBoxLayout(self.thumb_host); self.thumb_row.setContentsMargins(0,0,0,2); self.thumb_row.setSpacing(8)
+        self.thumb_scroll.setWidget(self.thumb_host)
+        self.thumb_scroll.setVisible(self.is_multi)
+        left_col.addWidget(self.thumb_scroll)
+        hero.addLayout(left_col,5)
 
         right=QVBoxLayout(); right.setSpacing(8)
-        qa_lbl=QLabel("QUICK ACTIONS")
-        qa_lbl.setStyleSheet(f"color:{UI_MUTED};font-size:7.5pt;font-weight:bold;letter-spacing:1.1px;")
-        right.addWidget(qa_lbl)
+        self.qa_lbl=QLabel("QUICK ACTIONS")
+        self.qa_lbl.setStyleSheet(f"color:{UI_MUTED};font-size:7.5pt;font-weight:bold;letter-spacing:1.1px;")
+        right.addWidget(self.qa_lbl)
 
-        copy_btn=QPushButton("  COPY TO CLIPBOARD")
-        copy_btn.setFixedHeight(42); copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        copy_btn.setIcon(ui_icon("copy",CP_CYAN)); copy_btn.setIconSize(QSize(16,16))
-        copy_btn.setToolTip("Copy image to clipboard (Enter / Ctrl+C)")
-        copy_btn.setStyleSheet(f"""
+        self.copy_primary_btn=QPushButton()
+        self.copy_primary_btn.setFixedHeight(42); self.copy_primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_primary_btn.setIcon(ui_icon("copy",CP_CYAN)); self.copy_primary_btn.setIconSize(QSize(16,16))
+        self.copy_primary_btn.setStyleSheet(f"""
             QPushButton {{
                 background: {color_rgba(CP_CYAN,0.14)};
                 border: 1px solid {CP_CYAN};
@@ -1022,24 +1229,42 @@ class FolderChooser(QDialog):
                 color: #05070a;
             }}
         """)
-        copy_btn.clicked.connect(lambda:self.choose("CLIPBOARD"))
-        right.addWidget(copy_btn)
+        self.copy_primary_btn.clicked.connect(self.on_primary_copy)
+        right.addWidget(self.copy_primary_btn)
+
+        if self.is_multi:
+            multi_row=QHBoxLayout(); multi_row.setSpacing(8)
+            self.copy_one_btn=QPushButton()
+            self.copy_one_btn.setFixedHeight(34); self.copy_one_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.copy_one_btn.setIcon(ui_icon("copy",CP_TEXT)); self.copy_one_btn.setIconSize(QSize(14,14))
+            self.copy_one_btn.setToolTip("Copy only the selected screenshot (stays open so you can copy others)")
+            self.copy_one_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_TEXT};font-size:8pt;}} QPushButton:hover{{border-color:{CP_CYAN};color:{CP_CYAN};background:{color_rgba(CP_CYAN,0.10)};}}")
+            self.copy_one_btn.clicked.connect(self.copy_active_image)
+
+            self.stitch_btn=QPushButton(" STITCH & COPY")
+            self.stitch_btn.setFixedHeight(34); self.stitch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.stitch_btn.setIcon(svg_icon(CAPTURE_MODE_SVGS["multi"].format(c=CP_YELLOW))); self.stitch_btn.setIconSize(QSize(14,14))
+            self.stitch_btn.setToolTip("Merge all shots vertically into one image and copy to clipboard")
+            self.stitch_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_YELLOW};font-size:8pt;}} QPushButton:hover{{background:{color_rgba(CP_YELLOW,0.12)};border-color:{CP_YELLOW};}}")
+            self.stitch_btn.clicked.connect(self.copy_stitched)
+            multi_row.addWidget(self.copy_one_btn); multi_row.addWidget(self.stitch_btn)
+            right.addLayout(multi_row)
 
         sec_row=QHBoxLayout(); sec_row.setSpacing(8)
-        path_btn=QPushButton(" COPY + PATH")
-        path_btn.setFixedHeight(36); path_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        path_btn.setIcon(ui_icon("copy_path",CP_GREEN)); path_btn.setIconSize(QSize(15,15))
-        path_btn.setToolTip("Save temp PNG and copy image + file path (Ctrl+Shift+C)")
-        path_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_GREEN};font-size:8pt;}} QPushButton:hover{{background:{color_rgba(CP_GREEN,0.12)};border-color:{CP_GREEN};}}")
-        path_btn.clicked.connect(lambda:self.choose("CLIPBOARD_PATH"))
+        self.path_btn=QPushButton(" COPY PATHS" if self.is_multi else " COPY + PATH")
+        self.path_btn.setFixedHeight(34 if self.is_multi else 36); self.path_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.path_btn.setIcon(ui_icon("copy_path",CP_GREEN)); self.path_btn.setIconSize(QSize(15,15))
+        self.path_btn.setToolTip("Save temp PNGs and copy file paths (Ctrl+Shift+C)" if self.is_multi else "Save temp PNG and copy image + file path (Ctrl+Shift+C)")
+        self.path_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_GREEN};font-size:8pt;}} QPushButton:hover{{background:{color_rgba(CP_GREEN,0.12)};border-color:{CP_GREEN};}}")
+        self.path_btn.clicked.connect(self.copy_paths_action)
 
-        save_btn=QPushButton(" SAVE AS…")
-        save_btn.setFixedHeight(36); save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        save_btn.setIcon(ui_icon("save",CP_YELLOW)); save_btn.setIconSize(QSize(15,15))
-        save_btn.setToolTip("Choose any folder to save (Ctrl+S)")
-        save_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_YELLOW};font-size:8pt;}} QPushButton:hover{{background:{color_rgba(CP_YELLOW,0.12)};border-color:{CP_YELLOW};}}")
-        save_btn.clicked.connect(self.move_to_folder)
-        sec_row.addWidget(path_btn); sec_row.addWidget(save_btn)
+        self.save_btn=QPushButton(" SAVE ALL AS…" if self.is_multi else " SAVE AS…")
+        self.save_btn.setFixedHeight(34 if self.is_multi else 36); self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_btn.setIcon(ui_icon("save",CP_YELLOW)); self.save_btn.setIconSize(QSize(15,15))
+        self.save_btn.setToolTip("Choose any folder to save (Ctrl+S)")
+        self.save_btn.setStyleSheet(f"QPushButton{{background:{UI_CARD};border:1px solid {UI_BORDER};border-radius:8px;color:{CP_YELLOW};font-size:8pt;}} QPushButton:hover{{background:{color_rgba(CP_YELLOW,0.12)};border-color:{CP_YELLOW};}}")
+        self.save_btn.clicked.connect(self.move_to_folder)
+        sec_row.addWidget(self.path_btn); sec_row.addWidget(self.save_btn)
         right.addLayout(sec_row)
 
         send_lbl=QLabel("SEND TO")
@@ -1096,7 +1321,8 @@ class FolderChooser(QDialog):
 
         # ── Footer shortcut hints ───────────────────────────────────────
         foot=QHBoxLayout(); foot.setSpacing(14)
-        for key_txt,desc in (("Enter","Copy"),("Ctrl+Shift+C","Copy + Path"),("Ctrl+S","Save As"),("Esc","Close")):
+        shortcuts=(("Enter","Copy All"),("←/→","Switch"),("Ctrl+S","Save All"),("Esc","Close")) if self.is_multi else (("Enter","Copy"),("Ctrl+Shift+C","Copy + Path"),("Ctrl+S","Save As"),("Esc","Close"))
+        for key_txt,desc in shortcuts:
             chip=QLabel(f"<span style='color:{CP_TEXT};font-weight:bold;'>{key_txt}</span> <span style='color:{UI_MUTED};'>{desc}</span>")
             chip.setStyleSheet("font-size:7.5pt;")
             foot.addWidget(chip)
@@ -1106,8 +1332,138 @@ class FolderChooser(QDialog):
         foot.addWidget(drag_hint)
         root.addLayout(foot)
 
+        self._refresh_multi_ui()
         self.render()
         self._center_on_screen()
+
+    def _update_dim_pill(self):
+        if len(self.images)>1:
+            self.dim_pill.setText(f"{len(self.images)} SHOTS  •  #{self.active_index+1}  {self.image.width}×{self.image.height}")
+        else:
+            self.dim_pill.setText(f"{self.image.width}×{self.image.height}")
+
+    def _refresh_multi_ui(self):
+        multi=len(self.images)>1
+        self.is_multi=multi
+        self.thumb_scroll.setVisible(multi)
+        self._update_dim_pill()
+        if multi:
+            self.copy_primary_btn.setText(f"  COPY ALL ({len(self.images)})")
+            self.copy_primary_btn.setToolTip("Copy all screenshots together as files (best for Explorer, Claude, Discord, Slack)")
+            if hasattr(self,"copy_one_btn"):
+                self.copy_one_btn.setText(f" COPY #{self.active_index+1}")
+                self.copy_one_btn.setVisible(True)
+            if hasattr(self,"stitch_btn"):
+                self.stitch_btn.setVisible(True)
+            self.path_btn.setText(" COPY PATHS")
+            self.save_btn.setText(" SAVE ALL AS…")
+            self._render_thumbnails()
+        else:
+            self.copy_primary_btn.setText("  COPY TO CLIPBOARD")
+            self.copy_primary_btn.setToolTip("Copy image to clipboard (Enter / Ctrl+C)")
+            if hasattr(self,"copy_one_btn"): self.copy_one_btn.setVisible(False)
+            if hasattr(self,"stitch_btn"): self.stitch_btn.setVisible(False)
+            self.path_btn.setText(" COPY + PATH")
+            self.save_btn.setText(" SAVE AS…")
+
+    def _render_thumbnails(self):
+        while self.thumb_row.count():
+            item=self.thumb_row.takeAt(0)
+            if item.widget(): item.widget().deleteLater()
+        for i,img in enumerate(self.images):
+            active=(i==self.active_index)
+            copied=(i in self.copied_indices)
+            btn=QToolButton()
+            btn.setFixedSize(96,62)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            border=CP_CYAN if active else (CP_GREEN if copied else UI_BORDER)
+            btn.setStyleSheet(f"QToolButton{{background:#08090c;border:{'2' if active else '1'}px solid {border};border-radius:8px;padding:0;}} QToolButton:hover{{border-color:{CP_CYAN};}}")
+            lay=QVBoxLayout(btn); lay.setContentsMargins(2,2,2,2); lay.setSpacing(0)
+            pic=QLabel(); pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pix=pil_to_pixmap(img).scaled(QSize(90,46),Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+            pic.setPixmap(pix)
+            pic.setStyleSheet("background:transparent;border:none;")
+            tag_txt=f"#{i+1} ✓" if copied else f"#{i+1}"
+            tag_color=CP_GREEN if copied else (CP_CYAN if active else CP_TEXT)
+            tag=QLabel(tag_txt); tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            tag.setFixedHeight(13)
+            tag.setStyleSheet(f"color:{tag_color};font-size:7pt;font-weight:bold;background:transparent;border:none;")
+            for w in (pic,tag): w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            lay.addWidget(pic,1); lay.addWidget(tag)
+            btn.setToolTip(f"Shot #{i+1} ({img.width}×{img.height}) — click to preview, right-click to copy/remove")
+            btn.clicked.connect(lambda checked=False,idx=i:self.select_shot(idx))
+            btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            btn.customContextMenuRequested.connect(lambda pos,idx=i,b=btn:self.thumb_menu(b.mapToGlobal(pos),idx))
+            self.thumb_row.addWidget(btn)
+        self.thumb_row.addStretch()
+
+    def thumb_menu(self,global_pos,idx):
+        menu=QMenu(self); menu.setMinimumWidth(150)
+        menu.setStyleSheet(f"QMenu{{background:#141720;color:{CP_TEXT};border:1px solid {UI_BORDER};border-radius:8px;font-family:'{UI_FONT}';font-size:9pt;padding:5px;}} QMenu::item{{padding:7px 16px;border-radius:5px;}} QMenu::item:selected{{background:{color_rgba(CP_CYAN,0.18)};color:{CP_CYAN};}}")
+        copy_act=menu.addAction(f"Copy #{idx+1}")
+        rem_act=menu.addAction(f"Remove #{idx+1}") if len(self.images)>1 else None
+        act=menu.exec(global_pos)
+        if act==copy_act:
+            self.select_shot(idx); self.copy_active_image()
+        elif rem_act and act==rem_act:
+            self.remove_shot(idx)
+
+    def select_shot(self,idx):
+        if 0<=idx<len(self.images):
+            self.active_index=idx
+            self.image=self.images[idx]
+            self.preview.set_image(self.image)
+            self._refresh_multi_ui()
+
+    def remove_shot(self,idx):
+        if len(self.images)<=1: return
+        self.images.pop(idx)
+        new_copied=set()
+        for c in self.copied_indices:
+            if c<idx: new_copied.add(c)
+            elif c>idx: new_copied.add(c-1)
+        self.copied_indices=new_copied
+        self.active_index=min(self.active_index,len(self.images)-1)
+        self.image=self.images[self.active_index]
+        self.preview.set_image(self.image)
+        self._refresh_multi_ui()
+
+    def _flash_button(self,btn,temp_text,restore_fn,ms=1300):
+        btn.setText(temp_text)
+        QTimer.singleShot(ms,restore_fn)
+
+    def on_primary_copy(self):
+        if len(self.images)>1:
+            self.copy_all_images()
+        else:
+            self.choose("CLIPBOARD")
+
+    def copy_all_images(self):
+        send_multi_to_clipboard(self.images,include_paths_text=False)
+        self.copied_indices=set(range(len(self.images)))
+        self._render_thumbnails()
+        self._flash_button(self.copy_primary_btn,f"  ✓ COPIED ALL ({len(self.images)})!",lambda:self.copy_primary_btn.setText(f"  COPY ALL ({len(self.images)})"))
+
+    def copy_active_image(self):
+        send_to_clipboard(self.image)
+        self.copied_indices.add(self.active_index)
+        self._render_thumbnails()
+        if hasattr(self,"copy_one_btn"):
+            idx=self.active_index
+            self._flash_button(self.copy_one_btn,f" ✓ COPIED #{idx+1}",lambda:self.copy_one_btn.setText(f" COPY #{self.active_index+1}"))
+
+    def copy_stitched(self):
+        stitched=stitch_images_vertical(self.images)
+        if stitched is not None:
+            send_to_clipboard(stitched)
+            self._flash_button(self.stitch_btn," ✓ STITCHED COPIED",lambda:self.stitch_btn.setText(" STITCH & COPY"))
+
+    def copy_paths_action(self):
+        if len(self.images)>1:
+            send_multi_to_clipboard(self.images,include_paths_text=True)
+            self._flash_button(self.path_btn," ✓ PATHS COPIED",lambda:self.path_btn.setText(" COPY PATHS"))
+        else:
+            self.choose("CLIPBOARD_PATH")
 
     def _center_on_screen(self):
         screen=QApplication.primaryScreen()
@@ -1118,11 +1474,15 @@ class FolderChooser(QDialog):
     def keyPressEvent(self,e):
         k=e.key(); mods=e.modifiers()
         if k==Qt.Key.Key_Escape: self.reject()
-        elif k in (Qt.Key.Key_Return,Qt.Key.Key_Enter): self.choose("CLIPBOARD")
+        elif k==Qt.Key.Key_Left and len(self.images)>1:
+            self.select_shot((self.active_index-1)%len(self.images))
+        elif k==Qt.Key.Key_Right and len(self.images)>1:
+            self.select_shot((self.active_index+1)%len(self.images))
+        elif k in (Qt.Key.Key_Return,Qt.Key.Key_Enter): self.on_primary_copy()
         elif (mods&Qt.KeyboardModifier.ControlModifier) and (mods&Qt.KeyboardModifier.ShiftModifier) and k==Qt.Key.Key_C:
-            self.choose("CLIPBOARD_PATH")
+            self.copy_paths_action()
         elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_C:
-            self.choose("CLIPBOARD")
+            self.on_primary_copy()
         elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_S:
             self.move_to_folder()
         elif (mods&Qt.KeyboardModifier.ControlModifier) and k==Qt.Key.Key_O:
@@ -1263,7 +1623,11 @@ class FolderChooser(QDialog):
     def open_browser(self):
         f=Path(tempfile.gettempdir())/f"screenshot_{datetime.now():%Y%m%d_%H%M%S}.png"; self.image.save(f); subprocess.Popen(["cmd","/c","start","","chrome",str(f)]); self.accept()
     def open_claude(self):
-        if not copy_image_for_browser(self.image):
+        if len(self.images)>1:
+            ok=bool(send_multi_to_clipboard(self.images,include_paths_text=False))
+        else:
+            ok=copy_image_for_browser(self.image)
+        if not ok:
             QMessageBox.warning(self,"Clipboard error","Could not copy the screenshot. Please try again.")
             return
         os.startfile(CLAUDE_CHAT_URL)
@@ -1658,25 +2022,33 @@ def main():
     _dbg_time("QApplication ready")
     try:
         screen=capture_screen(); _dbg_time("capture_screen done")
-        image=RegionSelector.select(screen)
-        if image is None: return 0
-        chooser=FolderChooser(load_folders(),image)
+        images=RegionSelector.select(screen)
+        if not images: return 0
+        chooser=FolderChooser(load_folders(),images)
         chooser.show(); chooser.raise_(); chooser.activateWindow()
         if chooser.exec()!=QDialog.DialogCode.Accepted or not chooser.choice: return 0
         target=chooser.choice
-        if target=="CLIPBOARD": send_to_clipboard(image)
+        active_img=chooser.image
+        kept_images=chooser.images
+        if target=="CLIPBOARD": send_to_clipboard(active_img)
         elif target=="CLAUDE": pass  # Clipboard and browser were handled by the chooser action.
         elif target=="CLIPBOARD_PATH":
-            d=Path(tempfile.gettempdir())/"screenshot_temp"; d.mkdir(exist_ok=True); f=d/f"screenshot_{datetime.now():%Y%m%d_%H%M%S}.png"; image.save(f); send_to_clipboard(image,f)
+            d=Path(tempfile.gettempdir())/"screenshot_temp"; d.mkdir(exist_ok=True); f=d/f"screenshot_{datetime.now():%Y%m%d_%H%M%S}.png"; active_img.save(f); send_to_clipboard(active_img,f)
         elif target=="OCR_DONE":
             pass
         elif target=="OCR":
-            dlg=OCRDialog(image)
+            dlg=OCRDialog(active_img)
             dlg.show(); dlg.raise_(); dlg.activateWindow()
             force_window_visible(dlg)
             dlg.exec()
         else:
-            folder=Path(target); folder.mkdir(parents=True,exist_ok=True); image.save(folder/f"screenshot_{datetime.now():%Y%m%d_%H%M%S}.png")
+            folder=Path(target); folder.mkdir(parents=True,exist_ok=True)
+            stamp=datetime.now().strftime("%Y%m%d_%H%M%S")
+            if len(kept_images)==1:
+                kept_images[0].save(folder/f"screenshot_{stamp}.png")
+            else:
+                for i,im in enumerate(kept_images,1):
+                    im.save(folder/f"screenshot_{stamp}_{i:02d}.png")
         return 0
     except Exception as exc:
         QMessageBox.critical(None,"Screenshot error",f"{type(exc).__name__}: {exc}")
