@@ -1274,6 +1274,20 @@ body.tui-chat-open #terminal-wrapper {
     border-color: rgba(251, 191, 36, 0.5);
     background: rgba(245, 158, 11, 0.12);
 }
+.tchat-messages .tchat-code-pin.pinned {
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.42);
+    background: rgba(245, 158, 11, 0.14);
+}
+.tchat-messages .tchat-code-pin.pinned:hover {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(245, 158, 11, 0.22);
+}
+.tchat-messages .tchat-code-wrap.is-pinned {
+    border-color: rgba(251, 191, 36, 0.45);
+    box-shadow: inset 2px 0 0 rgba(251, 191, 36, 0.78);
+}
 .tchat-code-pin svg { width: 12px; height: 12px; pointer-events: none; }
 .tchat-code-copy svg { width: 13px; height: 13px; pointer-events: none; }
 .tchat-md pre {

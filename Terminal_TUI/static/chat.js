@@ -423,11 +423,13 @@
             const cls = code ? (code.className || '') : '';
             const langMatch = cls.match(/language-([\w+-]+)/);
             const lang = langMatch ? langMatch[1] : 'code';
+            const rawCode = code ? code.textContent : (pre.textContent || '');
+            const isCodePinned = Boolean(findSavedCodeItem(rawCode, lang));
             const wrap = document.createElement('div');
-            wrap.className = 'tchat-code-wrap';
+            wrap.className = 'tchat-code-wrap' + (isCodePinned ? ' is-pinned' : '');
             const head = document.createElement('div');
             head.className = 'tchat-code-head';
-            head.innerHTML = `<span>${escHtml(lang)}</span><span class="tchat-code-acts"><button class="tchat-code-pin" type="button" aria-label="Save code snippet" title="Save code snippet">${PIN_ICON_SVG}</button><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button></span>`;
+            head.innerHTML = `<span>${escHtml(lang)}</span><span class="tchat-code-acts"><button class="tchat-code-pin${isCodePinned ? ' pinned' : ''}" type="button" aria-label="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}" title="${isCodePinned ? 'Remove code snippet from Saved Items' : 'Save code snippet'}">${isCodePinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button><button class="tchat-code-copy" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button></span>`;
             pre.parentNode.insertBefore(wrap, pre);
             wrap.appendChild(head);
             wrap.appendChild(pre);
@@ -15297,6 +15299,34 @@
     // Pinned / Saved Messages & Code Snippets ("Snippets from AI")
     // ------------------------------------------------------------------
 
+    function findSavedCodeItem(codeText, lang) {
+        const cleanLang = (lang && lang !== 'code') ? String(lang) : '';
+        const body = String(codeText || '');
+        return (state.savedItemsCache || []).find(
+            it => it && it.kind === 'code' && String(it.lang || '') === cleanLang && String(it.content || '') === body
+        ) || null;
+    }
+
+    function syncPinnedCodeBlocksDom() {
+        const msgEl = $('tchat-messages');
+        if (!msgEl) return;
+        msgEl.querySelectorAll('.tchat-code-wrap').forEach(wrap => {
+            const pre = wrap.querySelector('pre');
+            const code = pre?.querySelector('code');
+            const text = code ? code.textContent : (pre?.textContent || '');
+            const lang = wrap.querySelector('.tchat-code-head > span')?.textContent?.trim() || 'code';
+            const pinned = Boolean(findSavedCodeItem(text, lang));
+            wrap.classList.toggle('is-pinned', pinned);
+            const btn = wrap.querySelector('.tchat-code-pin');
+            if (btn) {
+                btn.classList.toggle('pinned', pinned);
+                btn.innerHTML = pinned ? PIN_FILLED_SVG : PIN_ICON_SVG;
+                btn.title = pinned ? 'Remove code snippet from Saved Items' : 'Save code snippet';
+                btn.setAttribute('aria-label', btn.title);
+            }
+        });
+    }
+
     function syncSavedButtonBadge() {
         const badge = $('tchat-saved-count');
         const n = Number(state.savedItemsCount) || 0;
@@ -15310,6 +15340,7 @@
             state.savedItemsCount = 0;
             state.savedItemsCache = [];
             syncSavedButtonBadge();
+            syncPinnedCodeBlocksDom();
             return;
         }
         try {
@@ -15320,6 +15351,7 @@
             state.savedItemsCache = Array.isArray(data.items) ? data.items : [];
             state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
             syncSavedButtonBadge();
+            syncPinnedCodeBlocksDom();
         } catch (_) {}
     }
 
@@ -15397,6 +15429,25 @@
 
     async function saveCodeSnippetItem(codeText, lang, msgId, btn) {
         if (!state.project || !String(codeText || '').trim()) return;
+        const existing = findSavedCodeItem(codeText, lang);
+        if (existing) {
+            try {
+                const res = await fetch(
+                    `/api/chat/projects/${encodeURIComponent(state.project)}/saved/${encodeURIComponent(existing.id)}`,
+                    { method: 'DELETE' }
+                );
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not remove code snippet');
+                state.savedItemsCache = state.savedItemsCache.filter(it => it.id !== existing.id);
+                state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
+                syncSavedButtonBadge();
+                syncPinnedCodeBlocksDom();
+                showChatToast('Removed code snippet from Saved Items');
+            } catch (err) {
+                showChatToast(err.message || 'Could not remove code snippet');
+            }
+            return;
+        }
         const msg = msgId && state.activeChat
             ? (state.activeChat.messages || []).find(m => m.id === msgId)
             : null;
@@ -15423,11 +15474,7 @@
             }
             state.savedItemsCount = Number(data.project_count ?? state.savedItemsCache.length) || 0;
             syncSavedButtonBadge();
-            if (btn) {
-                btn.innerHTML = CHECK_ICON_SVG;
-                btn.style.color = '#fbbf24';
-                setTimeout(() => { btn.innerHTML = PIN_ICON_SVG; btn.style.color = ''; }, 1500);
-            }
+            syncPinnedCodeBlocksDom();
             showChatToast(data.already_saved ? 'Code snippet already saved' : 'Saved code snippet');
         } catch (err) {
             showChatToast(err.message || 'Could not save code snippet');
@@ -15723,6 +15770,7 @@
                         state.savedItemsCount = data.project_count;
                         state.savedItemsCache = state.savedItemsCache.filter(it => it.id !== active.id);
                         syncSavedButtonBadge();
+                        if (active.kind === 'code') syncPinnedCodeBlocksDom();
                     }
                     items = items.filter(it => it.id !== active.id);
                     selectedId = items[0]?.id || '';
