@@ -1995,6 +1995,8 @@
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         if (moved) {
+          el.dataset.justDragged = '1';
+          setTimeout(() => { delete el.dataset.justDragged; }, 80);
           savePrefs();
         } else if (typeof onClick === 'function') {
           onClick(upEv);
@@ -2375,13 +2377,12 @@
         }
       };
 
-      bindDrag(container.querySelector('#open-btn'), {
-        allowButtons: false,
-        onClick: (upEv) => {
-          if (upEv?.target?.closest?.('#mini-proj-btn')) {
-            toggleMiniProjPicker();
-          }
-        },
+      const openBtnEl = container.querySelector('#open-btn');
+      bindDrag(openBtnEl, { allowButtons: false });
+      container.querySelector('#mini-proj-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (openBtnEl?.dataset.justDragged === '1') return;
+        toggleMiniProjPicker();
       });
       container.querySelector('#mini-proj-btn')?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -2393,6 +2394,7 @@
 
       container.querySelector('#mini-sync-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
+        st.projPickerOpen = false;
         st.syncActiveProject = !st.syncActiveProject;
         savePrefs();
         if (st.syncActiveProject) {
@@ -2406,10 +2408,12 @@
       });
       container.querySelector('#mini-grab-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
+        st.projPickerOpen = false;
         cmGrabLatestReply();
       });
       container.querySelector('#mini-apply-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
+        st.projPickerOpen = false;
         cmApplyMerge();
       });
       container.querySelector('#mini-expand-btn')?.addEventListener('click', (e) => {
@@ -2808,7 +2812,7 @@
   });
 
   document.addEventListener('click', (e) => {
-    if (e.target === host) return;
+    if (e.target === host || e.composedPath?.().includes(host)) return;
     if (st.projPickerOpen || cm.provPickerOpen || cm.modelPickerOpen) {
       st.projPickerOpen = false;
       cm.provPickerOpen = false;
