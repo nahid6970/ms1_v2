@@ -15093,6 +15093,18 @@ try:
         load_gemini_cli_tools=_load_gemini_cli_tools,
         resolve_gemini_proxy_password=_resolve_gemini_proxy_password,
         codex_home_for_account_id=_codex_home_for_account_id,
+        codex_usage_accounts=_codex_usage_accounts,
+        read_codex_rate_limits=_read_codex_rate_limits,
+        read_codex_account_email=_read_codex_account_email,
+        codex_limits_cache=_CODEX_LIMITS_CACHE,
+        codex_limits_cache_lock=_CODEX_LIMITS_CACHE_LOCK,
+        kiro_usage_accounts=_kiro_usage_accounts,
+        kiro_home_for_account_id=_kiro_home_for_account_id,
+        read_kiro_usage=_read_kiro_usage,
+        read_kiro_account_email=_read_kiro_account_email,
+        kiro_usage_cache=_KIRO_USAGE_CACHE,
+        kiro_usage_cache_lock=_KIRO_USAGE_CACHE_LOCK,
+        ai_usage_default_cli_enabled=_ai_usage_default_cli_enabled,
     )
     app.register_blueprint(_tui_chat_bp)
 except Exception as _chat_exc:

@@ -71,6 +71,10 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "chat_notify_browser": False,
     "chat_notify_approval": True,
     "chat_notify_docs_toast": True,
+    "quota_warn_threshold": 15,
+    "quota_auto_switch": False,
+    "active_codex_account_id": "__auto__",
+    "active_kiro_account_id": "__auto__",
     "max_tool_loops": 15,
     "context_budget_tokens": 128000,
     "daily_request_soft_cap": 200,
@@ -594,8 +598,15 @@ def _save_chat_config(updates: Dict[str, Any]) -> Dict[str, Any]:
                 providers = {p: bool(v.get(p, current.get(p, True))) for p in ("gemini", "codex", "pi", "kiro", "ollama", "live")}
                 if any(providers.values()):
                     raw[k] = providers
-            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval", "chat_notify_docs_toast", "inherit_model_from_active_chat"):
+            elif k in ("pi_auto_continue_truncated", "pi_auto_continue_overload", "chat_notify_enabled", "chat_notify_inapp", "chat_notify_browser", "chat_notify_approval", "chat_notify_docs_toast", "inherit_model_from_active_chat", "quota_auto_switch"):
                 raw[k] = bool(v)
+            elif k == "quota_warn_threshold":
+                try:
+                    raw[k] = max(1, min(50, int(v)))
+                except (TypeError, ValueError):
+                    continue
+            elif k in ("active_codex_account_id", "active_kiro_account_id"):
+                raw[k] = str(v if v is not None else "__auto__").strip()[:64]
             elif k == "default_effort" and str(v).lower() in ("low", "medium", "high", "xhigh", "max"):
                 raw[k] = str(v).lower()
             elif k == "ollama_url":
@@ -2722,6 +2733,487 @@ def _resolve_codex_home(account_id: str = "") -> Optional[str]:
     return None
 
 
+def _resolve_kiro_home(account_id: str = "") -> Optional[str]:
+    if account_id:
+        fn = _DEPS.get("kiro_home_for_account_id")
+        if fn:
+            home = fn(account_id)
+            if home:
+                return str(home)
+    env_home = os.environ.get("KIRO_HOME")
+    if env_home and os.path.isdir(env_home):
+        return env_home
+    return None
+
+
+def _is_quota_rate_limit_error(err_text: str) -> bool:
+    low = str(err_text or "").lower()
+    if not low:
+        return False
+    return any(tok in low for tok in (
+        "usage_limit_reached",
+        "usage limit",
+        "rate limit",
+        "rate_limit",
+        "too many requests",
+        "429",
+        "quota exceeded",
+        "exceeded your current quota",
+        "insufficient_quota",
+        "limit_reached",
+        "hit your limit",
+        "weekly limit",
+        "5-hour limit",
+        "out of credits",
+    ))
+
+
+def _codex_profiles_list() -> List[Dict[str, str]]:
+    profiles: List[Dict[str, str]] = []
+    default_enabled_fn = _DEPS.get("ai_usage_default_cli_enabled")
+    default_enabled = bool(default_enabled_fn("codex")) if default_enabled_fn else True
+    profile_home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    default_home = os.path.abspath(os.environ.get("CODEX_HOME") or os.path.join(profile_home, ".codex"))
+    seen_homes = set()
+    if default_enabled and os.path.isdir(default_home):
+        seen_homes.add(os.path.normcase(os.path.realpath(default_home)))
+        profiles.append({"id": "", "name": "Default", "home": default_home})
+    accounts_fn = _DEPS.get("codex_usage_accounts")
+    if accounts_fn:
+        for acc in accounts_fn():
+            home = os.path.abspath(os.path.expandvars(os.path.expanduser(str(acc.get("codexHome") or ""))))
+            norm = os.path.normcase(os.path.realpath(home))
+            if not os.path.isdir(home) or norm in seen_homes:
+                continue
+            seen_homes.add(norm)
+            profiles.append({"id": str(acc["id"]), "name": str(acc["name"]), "home": home})
+    return profiles
+
+
+def _kiro_profiles_list() -> List[Dict[str, str]]:
+    profiles: List[Dict[str, str]] = []
+    default_enabled_fn = _DEPS.get("ai_usage_default_cli_enabled")
+    default_enabled = bool(default_enabled_fn("kiro")) if default_enabled_fn else True
+    profile_home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    default_home = os.path.abspath(os.environ.get("KIRO_HOME") or os.path.join(profile_home, ".kiro"))
+    seen_homes = set()
+    if default_enabled:
+        seen_homes.add(os.path.normcase(os.path.realpath(default_home)))
+        profiles.append({"id": "", "name": "Default", "home": default_home})
+    accounts_fn = _DEPS.get("kiro_usage_accounts")
+    if accounts_fn:
+        for acc in accounts_fn():
+            home = os.path.abspath(os.path.expandvars(os.path.expanduser(str(acc.get("kiroHome") or ""))))
+            norm = os.path.normcase(os.path.realpath(home))
+            if not os.path.isdir(home) or norm in seen_homes:
+                continue
+            seen_homes.add(norm)
+            profiles.append({"id": str(acc["id"]), "name": str(acc["name"]), "home": home})
+    return profiles
+
+
+def _resolve_active_codex_account_id(explicit_id: Optional[str] = None) -> str:
+    profiles = _codex_profiles_list()
+    valid_ids = {p["id"] for p in profiles}
+    if explicit_id and explicit_id in valid_ids:
+        return explicit_id
+    cfg = _load_chat_config()
+    configured = str(cfg.get("active_codex_account_id") if cfg.get("active_codex_account_id") is not None else "__auto__")
+    if configured != "__auto__" and configured in valid_ids:
+        return configured
+    # Auto-detect from ~/.terminal_tui/codex_profile.ps1 or CODEX_HOME
+    cur_home = _resolve_codex_home("")
+    if cur_home:
+        cur_norm = os.path.normcase(os.path.realpath(os.path.abspath(cur_home)))
+        for p in profiles:
+            if os.path.normcase(os.path.realpath(p["home"])) == cur_norm:
+                return p["id"]
+    if "" in valid_ids:
+        return ""
+    return profiles[0]["id"] if profiles else ""
+
+
+def _resolve_active_kiro_account_id(explicit_id: Optional[str] = None) -> str:
+    profiles = _kiro_profiles_list()
+    valid_ids = {p["id"] for p in profiles}
+    if explicit_id and explicit_id in valid_ids:
+        return explicit_id
+    cfg = _load_chat_config()
+    configured = str(cfg.get("active_kiro_account_id") if cfg.get("active_kiro_account_id") is not None else "__auto__")
+    if configured != "__auto__" and configured in valid_ids:
+        return configured
+    if "" in valid_ids:
+        return ""
+    return profiles[0]["id"] if profiles else ""
+
+
+def _codex_account_label(account_id: str) -> str:
+    for p in _codex_profiles_list():
+        if p["id"] == account_id:
+            return p["name"]
+    return "Default" if not account_id else account_id[:8]
+
+
+def _kiro_account_label(account_id: str) -> str:
+    for p in _kiro_profiles_list():
+        if p["id"] == account_id:
+            return p["name"]
+    return "Default" if not account_id else account_id[:8]
+
+
+def _extract_codex_quota_metrics(data: Dict[str, Any]) -> Dict[str, Any]:
+    windows = data.get("windows") if isinstance(data.get("windows"), list) else []
+    available = bool(data.get("available")) and bool(windows)
+    lefts: List[float] = []
+    primary_left: Optional[float] = None
+    weekly_left: Optional[float] = None
+    limit_reached = False
+    for w in windows:
+        if not isinstance(w, dict):
+            continue
+        if w.get("limitReached"):
+            limit_reached = True
+        lp = w.get("leftPercent")
+        if not isinstance(lp, (int, float)):
+            up = w.get("usedPercent")
+            if isinstance(up, (int, float)):
+                lp = max(0.0, min(100.0, 100.0 - float(up)))
+        if isinstance(lp, (int, float)):
+            val = round(max(0.0, min(100.0, float(lp))), 1)
+            lefts.append(val)
+            lbl = str(w.get("label") or "").lower()
+            dur = w.get("windowDurationMins")
+            if primary_left is None and ("5-hour" in lbl or (isinstance(dur, (int, float)) and dur <= 360)):
+                primary_left = val
+            elif weekly_left is None and ("week" in lbl or (isinstance(dur, (int, float)) and dur >= 24 * 60)):
+                weekly_left = val
+    if primary_left is None and lefts:
+        primary_left = lefts[0]
+    min_left = 0.0 if limit_reached else (min(lefts) if lefts else None)
+    return {
+        "available": available,
+        "windows": windows,
+        "primary_left": primary_left,
+        "weekly_left": weekly_left,
+        "min_left": min_left,
+        "limit_reached": limit_reached,
+    }
+
+
+def _get_codex_account_quota_entry(
+    profile: Dict[str, str],
+    refresh: bool = False,
+    cache_seconds: int = 120,
+    fetch_if_missing: bool = True,
+) -> Dict[str, Any]:
+    acc_id = profile["id"]
+    home = profile["home"]
+    cache = _DEPS.get("codex_limits_cache")
+    cache_lock = _DEPS.get("codex_limits_cache_lock")
+    read_limits = _DEPS.get("read_codex_rate_limits")
+    read_email = _DEPS.get("read_codex_account_email")
+    cache_key = f'identity-v2:{acc_id or "default"}'
+
+    data: Optional[Dict[str, Any]] = None
+    now = time.monotonic()
+    if cache is not None and cache_lock is not None and not refresh:
+        with cache_lock:
+            cached = cache.get(cache_key)
+            if cached and (now - float(cached.get("fetched_at") or 0.0) < cache_seconds):
+                data = dict(cached.get("data") or {})
+
+    if data is None and fetch_if_missing and read_limits is not None:
+        try:
+            data = read_limits(home)
+        except Exception as exc:
+            data = {"available": False, "windows": [], "error": str(exc), "fetchedAt": int(time.time())}
+        data["accountName"] = profile["name"]
+        if not data.get("accountEmail") and read_email:
+            data["accountEmail"] = read_email(home)
+        if cache is not None and cache_lock is not None:
+            with cache_lock:
+                cache[cache_key] = {"fetched_at": time.monotonic(), "data": dict(data)}
+
+    if data is None:
+        email = read_email(home) if read_email else None
+        return {
+            "id": acc_id,
+            "name": profile["name"],
+            "email": email,
+            "available": False,
+            "cached": False,
+            "windows": [],
+            "primary_left": None,
+            "weekly_left": None,
+            "min_left": None,
+            "limit_reached": False,
+            "plan_type": "",
+            "error": "",
+            "fetched_at": None,
+        }
+
+    metrics = _extract_codex_quota_metrics(data)
+    email = data.get("accountEmail") or (read_email(home) if read_email else None)
+    return {
+        "id": acc_id,
+        "name": profile["name"],
+        "email": email,
+        "available": metrics["available"],
+        "cached": True,
+        "windows": metrics["windows"],
+        "primary_left": metrics["primary_left"],
+        "weekly_left": metrics["weekly_left"],
+        "min_left": metrics["min_left"],
+        "limit_reached": metrics["limit_reached"],
+        "plan_type": str(data.get("planType") or ""),
+        "error": str(data.get("error") or ""),
+        "fetched_at": data.get("fetchedAt"),
+    }
+
+
+def _mark_codex_account_exhausted(account_id: str) -> None:
+    cache = _DEPS.get("codex_limits_cache")
+    cache_lock = _DEPS.get("codex_limits_cache_lock")
+    if cache is None or cache_lock is None:
+        return
+    cache_key = f'identity-v2:{account_id or "default"}'
+    with cache_lock:
+        existing = cache.get(cache_key)
+        data = dict((existing or {}).get("data") or {})
+        windows = [dict(w) for w in (data.get("windows") or []) if isinstance(w, dict)]
+        if windows:
+            for w in windows:
+                w["leftPercent"] = 0.0
+                w["usedPercent"] = 100.0
+                w["limitReached"] = True
+        else:
+            windows = [{"label": "5-hour", "usedPercent": 100.0, "leftPercent": 0.0, "limitReached": True}]
+        data["available"] = True
+        data["windows"] = windows
+        data["fetchedAt"] = int(time.time())
+        cache[cache_key] = {"fetched_at": time.monotonic(), "data": data}
+
+
+def _get_codex_quota_summary(
+    active_id: Optional[str] = None,
+    refresh: bool = False,
+    fetch_if_missing: bool = True,
+) -> Dict[str, Any]:
+    cfg = _load_chat_config()
+    threshold = int(cfg.get("quota_warn_threshold") or 15)
+    profiles = _codex_profiles_list()
+    resolved_active = _resolve_active_codex_account_id(active_id)
+
+    entries: List[Dict[str, Any]] = []
+    if profiles:
+        if fetch_if_missing:
+            with ThreadPoolExecutor(max_workers=min(6, len(profiles))) as pool:
+                entries = list(pool.map(
+                    lambda p: _get_codex_account_quota_entry(p, refresh=refresh, fetch_if_missing=True),
+                    profiles,
+                ))
+        else:
+            entries = [_get_codex_account_quota_entry(p, refresh=False, fetch_if_missing=False) for p in profiles]
+
+    best_alt: Optional[Dict[str, Any]] = None
+    best_score = (-1.0, -1.0, -1.0)
+    active_entry: Optional[Dict[str, Any]] = None
+
+    for item in entries:
+        ml = item.get("min_left")
+        item["low"] = ml is not None and ml <= threshold
+        item["exhausted"] = ml is not None and ml <= 0.0
+        if item["id"] == resolved_active:
+            active_entry = item
+        elif ml is not None and ml > 0.0:
+            score = (ml, float(item.get("primary_left") or 0.0), float(item.get("weekly_left") or 0.0))
+            if score > best_score:
+                best_score = score
+                best_alt = {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "email": item.get("email"),
+                    "min_left": ml,
+                    "primary_left": item.get("primary_left"),
+                    "weekly_left": item.get("weekly_left"),
+                }
+
+    return {
+        "provider": "codex",
+        "active_id": resolved_active,
+        "active_name": active_entry["name"] if active_entry else _codex_account_label(resolved_active),
+        "active_min_left": active_entry.get("min_left") if active_entry else None,
+        "active_low": bool(active_entry and active_entry.get("low")),
+        "active_exhausted": bool(active_entry and active_entry.get("exhausted")),
+        "threshold": threshold,
+        "auto_switch": bool(cfg.get("quota_auto_switch", False)),
+        "explicit": str(cfg.get("active_codex_account_id") or "__auto__") != "__auto__",
+        "accounts": entries,
+        "best_alternative": best_alt,
+    }
+
+
+def _pick_best_codex_account(
+    exclude_ids: Optional[set] = None,
+    refresh: bool = True,
+) -> Optional[Dict[str, Any]]:
+    summary = _get_codex_quota_summary(refresh=refresh, fetch_if_missing=True)
+    excluded = set(exclude_ids or set())
+    best: Optional[Dict[str, Any]] = None
+    best_score = (-1.0, -1.0, -1.0)
+    for item in summary.get("accounts") or []:
+        if item["id"] in excluded:
+            continue
+        ml = item.get("min_left")
+        if ml is None or ml <= 0.0:
+            continue
+        score = (ml, float(item.get("primary_left") or 0.0), float(item.get("weekly_left") or 0.0))
+        if score > best_score:
+            best_score = score
+            best = item
+    return best
+
+
+def _get_kiro_account_quota_entry(
+    profile: Dict[str, str],
+    refresh: bool = False,
+    cache_seconds: int = 120,
+    fetch_if_missing: bool = True,
+) -> Dict[str, Any]:
+    acc_id = profile["id"]
+    home = profile["home"]
+    cache = _DEPS.get("kiro_usage_cache")
+    cache_lock = _DEPS.get("kiro_usage_cache_lock")
+    read_usage = _DEPS.get("read_kiro_usage")
+    read_email = _DEPS.get("read_kiro_account_email")
+    cache_key = f'identity-v2:{acc_id or "__default__"}'
+
+    data: Optional[Dict[str, Any]] = None
+    now = time.monotonic()
+    if cache is not None and cache_lock is not None and not refresh:
+        with cache_lock:
+            cached = cache.get(cache_key)
+            if cached and cached.get("data") is not None and (now - float(cached.get("fetched_at") or 0.0) < cache_seconds):
+                data = dict(cached.get("data") or {})
+
+    if data is None and fetch_if_missing and read_usage is not None:
+        try:
+            data = read_usage(home)
+        except Exception as exc:
+            data = {"available": False, "error": str(exc), "fetchedAt": int(time.time())}
+        data["accountName"] = profile["name"]
+        if cache is not None and cache_lock is not None:
+            with cache_lock:
+                cache[cache_key] = {"fetched_at": time.monotonic(), "data": dict(data)}
+
+    if data is None:
+        email = read_email(home) if read_email else None
+        return {
+            "id": acc_id,
+            "name": profile["name"],
+            "email": email,
+            "available": False,
+            "cached": False,
+            "min_left": None,
+            "remaining_credits": None,
+            "included_credits": None,
+            "resets_on": None,
+            "plan": "",
+            "error": "",
+            "fetched_at": None,
+        }
+
+    lp = data.get("leftPercent")
+    min_left = round(max(0.0, min(100.0, float(lp))), 1) if isinstance(lp, (int, float)) else None
+    return {
+        "id": acc_id,
+        "name": profile["name"],
+        "email": data.get("accountEmail"),
+        "available": bool(data.get("available")),
+        "cached": True,
+        "min_left": min_left,
+        "remaining_credits": data.get("remainingCredits"),
+        "included_credits": data.get("includedCredits"),
+        "resets_on": data.get("resetsOn"),
+        "plan": str(data.get("plan") or ""),
+        "error": str(data.get("error") or ""),
+        "fetched_at": data.get("fetchedAt"),
+    }
+
+
+def _get_kiro_quota_summary(
+    active_id: Optional[str] = None,
+    refresh: bool = False,
+    fetch_if_missing: bool = True,
+) -> Dict[str, Any]:
+    cfg = _load_chat_config()
+    threshold = int(cfg.get("quota_warn_threshold") or 15)
+    profiles = _kiro_profiles_list()
+    resolved_active = _resolve_active_kiro_account_id(active_id)
+
+    entries: List[Dict[str, Any]] = []
+    if profiles:
+        if fetch_if_missing:
+            with ThreadPoolExecutor(max_workers=min(4, len(profiles))) as pool:
+                entries = list(pool.map(
+                    lambda p: _get_kiro_account_quota_entry(p, refresh=refresh, fetch_if_missing=True),
+                    profiles,
+                ))
+        else:
+            entries = [_get_kiro_account_quota_entry(p, refresh=False, fetch_if_missing=False) for p in profiles]
+
+    best_alt: Optional[Dict[str, Any]] = None
+    best_left = -1.0
+    active_entry: Optional[Dict[str, Any]] = None
+
+    for item in entries:
+        ml = item.get("min_left")
+        item["low"] = ml is not None and ml <= threshold
+        item["exhausted"] = ml is not None and ml <= 0.0
+        if item["id"] == resolved_active:
+            active_entry = item
+        elif ml is not None and ml > 0.0 and ml > best_left:
+            best_left = ml
+            best_alt = {
+                "id": item["id"],
+                "name": item["name"],
+                "email": item.get("email"),
+                "min_left": ml,
+            }
+
+    return {
+        "provider": "kiro",
+        "active_id": resolved_active,
+        "active_name": active_entry["name"] if active_entry else _kiro_account_label(resolved_active),
+        "active_min_left": active_entry.get("min_left") if active_entry else None,
+        "active_low": bool(active_entry and active_entry.get("low")),
+        "active_exhausted": bool(active_entry and active_entry.get("exhausted")),
+        "threshold": threshold,
+        "auto_switch": bool(cfg.get("quota_auto_switch", False)),
+        "accounts": entries,
+        "best_alternative": best_alt,
+    }
+
+
+def _bg_refresh_account_quota(provider: str, account_id: str) -> None:
+    def _run() -> None:
+        try:
+            if provider == "codex":
+                for p in _codex_profiles_list():
+                    if p["id"] == account_id:
+                        _get_codex_account_quota_entry(p, refresh=True, fetch_if_missing=True)
+                        break
+            elif provider == "kiro":
+                for p in _kiro_profiles_list():
+                    if p["id"] == account_id:
+                        _get_kiro_account_quota_entry(p, refresh=True, fetch_if_missing=True)
+                        break
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True, name=f"chat-quota-refresh-{provider}").start()
+
+
 def _list_codex_app_server_models(force: bool = False, account_id: str = "") -> List[Dict[str, Any]]:
     """Query `model/list` directly from the local Codex app-server harness."""
     now = time.monotonic()
@@ -3849,14 +4341,19 @@ def _run_kiro_acp_turn(
     checkpoint: Callable[..., None], status_event: Callable[[str], str],
     save_chat_fn: Callable[[Dict[str, Any]], None],
     user_segments: Optional[List[Dict[str, Any]]] = None,
+    kiro_account_id: str = "",
 ) -> Generator[str, None, None]:
     """Run one turn against `kiro-cli acp --agent-engine=v3 --auth-method=cli`."""
     kiro_exe = _resolve_kiro_command()
     target_cwd = cwd if (cwd and os.path.isdir(cwd)) else str(BASE_DIR)
     cmd = [kiro_exe, *_KIRO_ACP_ARGS]
+    env = os.environ.copy()
+    kiro_home = _resolve_kiro_home(kiro_account_id)
+    if kiro_home:
+        env["KIRO_HOME"] = kiro_home
 
     # Log Kiro agent startup attempt
-    _incident_logger.info(f"Starting Kiro ACP: model={model_id}, cwd={target_cwd}")
+    _incident_logger.info(f"Starting Kiro ACP: model={model_id}, cwd={target_cwd}, account={kiro_account_id or 'default'}")
     
     try:
         proc = subprocess.Popen(
@@ -3869,6 +4366,7 @@ def _run_kiro_acp_turn(
             errors="replace",
             bufsize=1,
             cwd=target_cwd,
+            env=env,
             creationflags=_CREATE_NO_WINDOW,
         )
         _incident_logger.info(f"Kiro ACP process spawned: pid={proc.pid}, run_id={run_id}")
@@ -5619,6 +6117,84 @@ def api_chat_agent_detail(agent_id: str):
 @chat_bp.route("/api/chat/usage", methods=["GET"])
 def api_chat_usage():
     return jsonify(_load_usage_summary())
+
+
+@chat_bp.route("/api/chat/accounts/quota", methods=["GET"])
+def api_chat_accounts_quota():
+    """Return cached or refreshed quota summaries for Codex and Kiro accounts."""
+    provider = str(request.args.get("provider") or "all").strip().lower()
+    refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
+    codex_acc_arg = request.args.get("codexAccountId")
+    kiro_acc_arg = request.args.get("kiroAccountId")
+
+    out: Dict[str, Any] = {}
+    if provider in ("all", "codex"):
+        out["codex"] = _get_codex_quota_summary(
+            active_id=codex_acc_arg,
+            refresh=refresh,
+            fetch_if_missing=True,
+        )
+    if provider in ("all", "kiro"):
+        out["kiro"] = _get_kiro_quota_summary(
+            active_id=kiro_acc_arg,
+            refresh=refresh,
+            fetch_if_missing=(provider == "kiro" or refresh),
+        )
+    cfg = _load_chat_config()
+    out["threshold"] = int(cfg.get("quota_warn_threshold") or 15)
+    out["auto_switch"] = bool(cfg.get("quota_auto_switch", False))
+    return jsonify(out)
+
+
+@chat_bp.route("/api/chat/accounts/select", methods=["POST"])
+def api_chat_accounts_select():
+    """Switch the active Codex or Kiro account for Chat and clear stale provider thread IDs."""
+    data = request.get_json(silent=True) or {}
+    provider = str(data.get("provider") or "codex").strip().lower()
+    account_id = str(data.get("account_id") if data.get("account_id") is not None else "").strip()
+    proj_name = str(data.get("project") or "").strip()
+    chat_id = str(data.get("chat_id") or "").strip()
+
+    if provider == "codex":
+        profiles = _codex_profiles_list()
+        if not any(p["id"] == account_id for p in profiles):
+            return jsonify({"error": "Selected Codex profile was not found."}), 404
+        cfg = _save_chat_config({"active_codex_account_id": account_id})
+        summary = _get_codex_quota_summary(active_id=account_id, refresh=False, fetch_if_missing=True)
+    elif provider == "kiro":
+        profiles = _kiro_profiles_list()
+        if not any(p["id"] == account_id for p in profiles):
+            return jsonify({"error": "Selected Kiro profile was not found."}), 404
+        cfg = _save_chat_config({"active_kiro_account_id": account_id})
+        summary = _get_kiro_quota_summary(active_id=account_id, refresh=False, fetch_if_missing=True)
+    else:
+        return jsonify({"error": "Unsupported provider for account switching."}), 400
+
+    updated_chat = None
+    if proj_name and chat_id:
+        proj = _find_project(proj_name)
+        if proj:
+            chat = _load_chat(proj["name"], chat_id)
+            if chat:
+                if provider == "codex":
+                    if str(chat.get("codex_account_id") or "") != account_id:
+                        chat["codex_thread_id"] = ""
+                    chat["codex_account_id"] = account_id
+                else:
+                    if str(chat.get("kiro_account_id") or "") != account_id:
+                        chat["kiro_session_id"] = ""
+                    chat["kiro_account_id"] = account_id
+                _save_chat(chat, merge_external_meta=True)
+                updated_chat = chat
+
+    return jsonify({
+        "ok": True,
+        "provider": provider,
+        "account_id": account_id,
+        "quota": summary,
+        "config": cfg,
+        "chat": updated_chat,
+    })
 
 
 @chat_bp.route("/api/chat/projects/<project>/threads", methods=["GET", "POST"])
@@ -8216,7 +8792,8 @@ def api_chat_stream():
     referenced_agents = data.get("referenced_agents") or []
     referenced_threads_in = data.get("referenced_threads") if isinstance(data.get("referenced_threads"), list) else []
     referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
-    codex_account_id = str(data.get("codexAccountId") or "").strip()
+    req_codex_account_id = str(data.get("codexAccountId") or "").strip()
+    req_kiro_account_id = str(data.get("kiroAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
     replace_attachments = bool(data.get("replace_attachments", False))
     orchestrate_enabled = bool(data.get("orchestrate", False))
@@ -8271,6 +8848,8 @@ def api_chat_stream():
         return jsonify({"error": "Message is empty"}), 400
 
     cfg = _load_chat_config()
+    codex_account_id = _resolve_active_codex_account_id(req_codex_account_id or None)
+    kiro_account_id = _resolve_active_kiro_account_id(req_kiro_account_id or None)
     model = str(data.get("model") or chat.get("model") or cfg["default_model"]).strip()
     if not cfg["enabled_providers"].get(_provider_for_model(model), True):
         return jsonify({"error": f"{_provider_for_model(model).title()} is disabled in Chat Providers settings."}), 400
@@ -8562,6 +9141,7 @@ def api_chat_stream():
         if use_orchestrate or is_codex or is_pi or is_kiro:
             ensure_turn_baseline()
 
+        nonlocal codex_account_id, kiro_account_id
         try:
             checkpoint(force=True)
             yield _sse("meta", {
@@ -8574,6 +9154,67 @@ def api_chat_stream():
                 "access_mode": access_mode,
                 "assistant_id": assistant_msg["id"],
             })
+
+            uses_codex_flow = is_codex or (
+                use_orchestrate and any(
+                    _provider_for_model(str(m or "")) == "codex"
+                    for m in (
+                        model,
+                        cfg.get("orchestrate_scout_model"),
+                        cfg.get("orchestrate_impl_model"),
+                        cfg.get("orchestrate_review_model"),
+                    )
+                )
+            )
+
+            # Pre-turn proactive quota auto-switch when active Codex account is low/exhausted
+            if uses_codex_flow and cfg.get("quota_auto_switch"):
+                codex_profiles = _codex_profiles_list()
+                if len(codex_profiles) > 1:
+                    cur_prof = next((p for p in codex_profiles if p["id"] == codex_account_id), None)
+                    if cur_prof:
+                        cur_q = _get_codex_account_quota_entry(cur_prof, refresh=False, fetch_if_missing=False)
+                        cur_left = cur_q.get("min_left")
+                        threshold = int(cfg.get("quota_warn_threshold") or 15)
+                        if cur_left is not None and cur_left <= threshold:
+                            best_acc = _pick_best_codex_account(exclude_ids={codex_account_id}, refresh=True)
+                            if best_acc and (
+                                (cur_left <= 0.0 and float(best_acc.get("min_left") or 0.0) > 0.0)
+                                or float(best_acc.get("min_left") or 0.0) > max(float(cur_left) + 5.0, float(threshold))
+                            ):
+                                old_id = codex_account_id
+                                old_name = cur_prof["name"]
+                                codex_account_id = best_acc["id"]
+                                chat["codex_thread_id"] = ""
+                                chat["codex_account_id"] = codex_account_id
+                                _save_chat_config({"active_codex_account_id": codex_account_id})
+                                _save_chat(chat, merge_external_meta=True)
+                                yield _sse("account_switched", {
+                                    "provider": "codex",
+                                    "from_id": old_id,
+                                    "from_name": old_name,
+                                    "from_left": cur_left,
+                                    "to_id": codex_account_id,
+                                    "to_name": best_acc["name"],
+                                    "to_left": best_acc.get("min_left"),
+                                    "reason": "low_quota",
+                                    "reset_partial": False,
+                                })
+                                yield status_event(
+                                    f"Low quota on {old_name} ({cur_left}%) — switched to {best_acc['name']} ({best_acc.get('min_left')}% left)…"
+                                )
+
+            # Clear old account's thread/session ID when switching accounts so conversation context carries over
+            if is_codex or uses_codex_flow:
+                prev_acc = chat.get("codex_account_id")
+                if prev_acc is not None and str(prev_acc) != str(codex_account_id):
+                    chat["codex_thread_id"] = ""
+                chat["codex_account_id"] = codex_account_id
+            if is_kiro:
+                prev_kiro = chat.get("kiro_account_id")
+                if prev_kiro is not None and str(prev_kiro) != str(kiro_account_id):
+                    chat["kiro_session_id"] = ""
+                chat["kiro_account_id"] = kiro_account_id
 
             if use_orchestrate:
                 selected_provider = _provider_for_model(model)
@@ -9497,43 +10138,84 @@ def api_chat_stream():
                 run_state["provider"] = assistant_msg["provider"]
             elif is_codex:
                 raw_model_id = model.split(":", 1)[1].strip()
-                codex_prompt = user_text
-                # If history was rewritten (edit/regenerate) or we switched from Gemini without a Codex thread id,
-                # carry prior conversation turns into the new Codex thread.
-                if (rewrote_history or not chat.get("codex_thread_id")) and len(chat.get("messages") or []) > 2:
-                    prior_lines: List[str] = []
-                    if chat.get("summary"):
-                        prior_lines.append(f"Conversation summary:\n{chat['summary']}")
-                    for pm in (chat.get("messages") or [])[:-2][-12:]:
-                        role_lbl = "User" if pm.get("role") == "user" else "Assistant"
-                        body = str(pm.get("content") or "").strip()
-                        if body:
-                            prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
-                    if prior_lines:
-                        codex_prompt = (
-                            "Previous conversation context:\n\n"
-                            + "\n\n---\n\n".join(prior_lines)
-                            + f"\n\n---\n\nCurrent User message:\n{user_text}"
+                tried_codex_ids = {codex_account_id}
+                for attempt in range(3):
+                    codex_prompt = user_text
+                    # If history was rewritten (edit/regenerate) or we switched accounts/providers without a Codex thread id,
+                    # carry prior conversation turns into the new Codex thread.
+                    if (rewrote_history or not chat.get("codex_thread_id")) and len(chat.get("messages") or []) > 2:
+                        prior_lines: List[str] = []
+                        if chat.get("summary"):
+                            prior_lines.append(f"Conversation summary:\n{chat['summary']}")
+                        for pm in (chat.get("messages") or [])[:-2][-12:]:
+                            role_lbl = "User" if pm.get("role") == "user" else "Assistant"
+                            body = str(pm.get("content") or "").strip()
+                            if body:
+                                prior_lines.append(f"{role_lbl}:\n{body[:3000]}")
+                        if prior_lines:
+                            codex_prompt = (
+                                "Previous conversation context:\n\n"
+                                + "\n\n---\n\n".join(prior_lines)
+                                + f"\n\n---\n\nCurrent User message:\n{user_text}"
+                            )
+                    try:
+                        yield from _run_codex_app_server_turn(
+                            chat=chat,
+                            assistant_msg=assistant_msg,
+                            model_id=raw_model_id,
+                            effort=effort,
+                            access_mode=access_mode,
+                            cwd=proj["path"],
+                            user_text=codex_prompt,
+                            attachments=attachments,
+                            skill_blocks=skill_blocks,
+                            codex_account_id=codex_account_id,
+                            run_id=run_id,
+                            run_state=run_state,
+                            cancel_event=cancel_event,
+                            checkpoint=checkpoint,
+                            status_event=status_event,
+                            save_chat_fn=_save_chat,
+                            user_segments=user_segments or None,
                         )
-                yield from _run_codex_app_server_turn(
-                    chat=chat,
-                    assistant_msg=assistant_msg,
-                    model_id=raw_model_id,
-                    effort=effort,
-                    access_mode=access_mode,
-                    cwd=proj["path"],
-                    user_text=codex_prompt,
-                    attachments=attachments,
-                    skill_blocks=skill_blocks,
-                    codex_account_id=codex_account_id,
-                    run_id=run_id,
-                    run_state=run_state,
-                    cancel_event=cancel_event,
-                    checkpoint=checkpoint,
-                    status_event=status_event,
-                    save_chat_fn=_save_chat,
-                    user_segments=user_segments or None,
-                )
+                        break
+                    except Exception as codex_exc:
+                        if (
+                            cancel_event.is_set()
+                            or not cfg.get("quota_auto_switch")
+                            or attempt >= 2
+                            or not _is_quota_rate_limit_error(str(codex_exc))
+                        ):
+                            raise
+                        _mark_codex_account_exhausted(codex_account_id)
+                        next_acc = _pick_best_codex_account(exclude_ids=tried_codex_ids, refresh=True)
+                        if not next_acc:
+                            raise
+                        old_id = codex_account_id
+                        old_name = _codex_account_label(old_id)
+                        codex_account_id = next_acc["id"]
+                        tried_codex_ids.add(codex_account_id)
+                        chat["codex_thread_id"] = ""
+                        chat["codex_account_id"] = codex_account_id
+                        _save_chat_config({"active_codex_account_id": codex_account_id})
+                        _save_chat(chat, merge_external_meta=True)
+                        assistant_msg["content"] = ""
+                        assistant_msg["tool_calls"] = []
+                        assistant_msg["segments"] = []
+                        yield _sse("account_switched", {
+                            "provider": "codex",
+                            "from_id": old_id,
+                            "from_name": old_name,
+                            "from_left": 0.0,
+                            "to_id": codex_account_id,
+                            "to_name": next_acc["name"],
+                            "to_left": next_acc.get("min_left"),
+                            "reason": "rate_limit",
+                            "reset_partial": True,
+                        })
+                        yield status_event(
+                            f"Rate limit on {old_name} — switched to {next_acc['name']} ({next_acc.get('min_left', '?')}% left)…"
+                        )
             elif is_kiro:
                 kiro_model_id = model.split(":", 1)[1].strip()
                 yield from _run_kiro_acp_turn(
@@ -9553,6 +10235,7 @@ def api_chat_stream():
                     status_event=status_event,
                     save_chat_fn=_save_chat,
                     user_segments=user_segments or None,
+                    kiro_account_id=kiro_account_id,
                 )
             elif is_pi:
                 pi_model_ref = model.split(":", 1)[1].strip()
@@ -9726,6 +10409,12 @@ def api_chat_stream():
                 usage_summary = _load_usage_summary()
             except Exception:
                 usage_summary = None
+
+            if not cancel_event.is_set():
+                if is_codex or uses_codex_flow:
+                    _bg_refresh_account_quota("codex", codex_account_id)
+                elif is_kiro:
+                    _bg_refresh_account_quota("kiro", kiro_account_id)
 
             yield _sse("done", {
                 "run_id": run_id,

@@ -144,6 +144,14 @@
         snippetsLoaded: false,
         snippetsOpen: false,
         snippetsSavedRange: null,
+        quota: {
+            loading: false,
+            popoverOpen: false,
+            codex: null,
+            kiro: null,
+            lastFetchedAt: 0,
+            dismissedWarnKey: '',
+        },
         userInteracting: false, // pause renders during interaction (workspace switch, thread click, etc)
         renderSuppressedUntil: 0,
     };
@@ -516,12 +524,23 @@
     }
 
     function getSelectedCodexAccount() {
+        const qCodex = state.quota?.codex;
+        if (qCodex && typeof qCodex.active_id === 'string') {
+            if (qCodex.active_id !== '' || qCodex.explicit) {
+                return qCodex.active_id;
+            }
+        }
         try {
             if (typeof getSelectedCodexUsageAccount === 'function') {
                 return getSelectedCodexUsageAccount() || '';
             }
         } catch (_) {}
-        return '';
+        return qCodex?.active_id || '';
+    }
+
+    function getSelectedKiroAccount() {
+        const qKiro = state.quota?.kiro;
+        return (qKiro && typeof qKiro.active_id === 'string') ? qKiro.active_id : '';
     }
 
     function formatTime(iso) {
@@ -638,6 +657,7 @@
                 loadSkills(),
                 loadCustomAgents(),
                 loadUsage(),
+                loadAccountQuotas(false),
             ]).catch(() => {});
         } else if (!state.models.length && !state.modelsLoading) {
             await Promise.all([bootstrapPromise, loadModels(false)]).catch(() => {});
@@ -2222,6 +2242,10 @@
         } else {
             updateComposerMeta();
         }
+        const prov = providerForModelId(modelId);
+        if ((prov === 'codex' || prov === 'kiro') && !state.quota.lastFetchedAt) {
+            loadAccountQuotas(false, prov);
+        }
     }
 
     function closeDropdown() {
@@ -2233,6 +2257,7 @@
         const mp = $('tchat-model-picker-menu');
         if (mp) { mp.classList.remove('show'); mp.innerHTML = ''; }
         if (typeof closeSnippetsPopover === 'function') closeSnippetsPopover();
+        if (typeof closeQuotaPopover === 'function') closeQuotaPopover();
     }
 
     function positionMenu(menu, anchor) {
@@ -2280,6 +2305,7 @@
             'tchat-snippets-btn',
             'tchat-open-chats-folder-btn',
             'tchat-attach-btn',
+            'tchat-quota-btn',
             'tchat-ollama-eject-btn',
             'tchat-live-voice-btn',
             'tchat-effort-btn',
@@ -3875,6 +3901,7 @@
         }
         syncComposerEjectButton();
         syncLiveVoiceButton();
+        renderQuotaIndicator();
         fitComposerFooterSingleLine(true);
     }
 
@@ -6584,6 +6611,9 @@
                 refreshThreadListOnly();
                 loadUsage();
                 if (runState.provider === 'ollama') refreshOllamaLoaded();
+                if (runState.provider === 'codex' || runState.provider === 'kiro' || liveAssistant?.orchestrated) {
+                    setTimeout(() => loadAccountQuotas(false), 1100);
+                }
             }
         })();
     }
@@ -6692,6 +6722,7 @@
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
+            kiroAccountId: getSelectedKiroAccount(),
             orchestrate: !!(overrideOpts?.orchestrate ?? state.orchestrateEnabled),
             orchestrate_auto_review: !!(overrideOpts?.orchestrate_auto_review ?? state.orchestrateConfig?.orchestrate_auto_review),
             orchestrate_auto_fix: !!(overrideOpts?.orchestrate_auto_fix ?? state.orchestrateConfig?.orchestrate_auto_fix),
@@ -6904,6 +6935,9 @@
             refreshThreadListOnly();
             loadUsage();
             if (runState.provider === 'ollama') refreshOllamaLoaded();
+            if (runState.provider === 'codex' || runState.provider === 'kiro' || liveAssistant?.orchestrated) {
+                setTimeout(() => loadAccountQuotas(false), 1100);
+            }
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
             const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId);
             if (nextIdx >= 0 && runProject === state.project && runChatId === state.activeChat?.id) {
@@ -6994,6 +7028,36 @@
             updateAssistantMetaBadgeDom(liveAssistant);
             scheduleRender();
             if (state.runningPopoverOpen) updateRunningAgentsUI();
+        } else if (evt === 'account_switched') {
+            if (data.reset_partial) {
+                liveAssistant.content = '';
+                liveAssistant.tool_calls = [];
+                liveAssistant.segments = [];
+                if (runState?.segCache) runState.segCache.clear();
+            }
+            if (data.provider === 'codex') {
+                if (!state.quota.codex) state.quota.codex = { provider: 'codex', accounts: [] };
+                state.quota.codex.active_id = data.to_id || '';
+                state.quota.codex.active_name = data.to_name || data.to_id || 'Default';
+                if (typeof data.to_left === 'number') state.quota.codex.active_min_left = data.to_left;
+                state.quota.codex.explicit = true;
+                try {
+                    if (typeof setSelectedCodexUsageAccount === 'function') {
+                        setSelectedCodexUsageAccount(data.to_id || '');
+                    }
+                } catch (_) {}
+            } else if (data.provider === 'kiro') {
+                if (!state.quota.kiro) state.quota.kiro = { provider: 'kiro', accounts: [] };
+                state.quota.kiro.active_id = data.to_id || '';
+                state.quota.kiro.active_name = data.to_name || data.to_id || 'Default';
+                if (typeof data.to_left === 'number') state.quota.kiro.active_min_left = data.to_left;
+            }
+            renderQuotaIndicator();
+            const fromLbl = data.from_name || data.from_id || 'previous';
+            const toLbl = data.to_name || data.to_id || 'next';
+            const leftPart = typeof data.to_left === 'number' ? ` (${data.to_left}% left)` : '';
+            showChatToast(`Auto-switched ${cap(data.provider)} account: ${fromLbl} → ${toLbl}${leftPart}`);
+            scheduleRender();
         } else if (evt === 'status') {
             liveAssistant.status_text = data.text || '';
             scheduleRender();
@@ -8989,6 +9053,395 @@
                 modelBtn.parentNode.insertBefore(voiceBtn, ejectBtn.nextSibling);
                 syncLiveVoiceButton();
             }
+        }
+        initQuotaUI();
+    }
+
+    function activeQuotaProvider() {
+        const selectedModel = state.activeChat?.model || state.selectedModel || '';
+        const directProv = providerForModelId(selectedModel);
+        if (directProv === 'codex' || directProv === 'kiro') return directProv;
+        if (state.orchestrateEnabled) {
+            const prev = resolveOrchestratePreview();
+            if (prev.implProvider === 'codex' || prev.scoutProvider === 'codex' || prev.reviewProvider === 'codex') return 'codex';
+            if (prev.implProvider === 'kiro' || prev.scoutProvider === 'kiro' || prev.reviewProvider === 'kiro') return 'kiro';
+        }
+        return '';
+    }
+
+    function formatQuotaResetEta(val) {
+        if (!val) return '';
+        if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)) return `Resets ${val}`;
+        const ts = typeof val === 'number' ? val : Number(val);
+        if (!Number.isFinite(ts) || ts <= 0) return '';
+        const diffSec = Math.max(0, Math.round(ts - Date.now() / 1000));
+        if (diffSec < 60) return 'Resets <1m';
+        const mins = Math.floor(diffSec / 60);
+        if (mins < 60) return `Resets in ${mins}m`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 48) return `Resets in ${hrs}h ${mins % 60}m`;
+        return `Resets in ${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+    }
+
+    async function loadAccountQuotas(force = false, onlyProvider = '') {
+        if (state.quota.loading && !force) return;
+        state.quota.loading = true;
+        if (state.quota.popoverOpen) renderQuotaPopover();
+        try {
+            const qs = new URLSearchParams();
+            if (onlyProvider) qs.set('provider', onlyProvider);
+            if (force) qs.set('refresh', '1');
+            const externalCodex = (() => {
+                try { return (typeof getSelectedCodexUsageAccount === 'function') ? (getSelectedCodexUsageAccount() || '') : ''; }
+                catch (_) { return ''; }
+            })();
+            if (externalCodex) qs.set('codexAccountId', externalCodex);
+            const res = await fetch('/api/chat/accounts/quota?' + qs.toString(), { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.codex) state.quota.codex = data.codex;
+            if (data.kiro) state.quota.kiro = data.kiro;
+            state.quota.lastFetchedAt = Date.now();
+            renderQuotaIndicator();
+            if (state.quota.popoverOpen) renderQuotaPopover();
+        } catch (_) {
+        } finally {
+            state.quota.loading = false;
+            if (state.quota.popoverOpen) renderQuotaPopover();
+        }
+    }
+
+    async function selectProviderAccount(provider, accountId) {
+        try {
+            const res = await fetch('/api/chat/accounts/select', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    provider,
+                    account_id: accountId,
+                    project: state.project || '',
+                    chat_id: state.activeChat?.id || '',
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not switch account');
+            if (provider === 'codex' && data.quota) {
+                state.quota.codex = data.quota;
+                try {
+                    if (typeof setSelectedCodexUsageAccount === 'function') {
+                        setSelectedCodexUsageAccount(accountId || '');
+                    }
+                } catch (_) {}
+            } else if (provider === 'kiro' && data.quota) {
+                state.quota.kiro = data.quota;
+            }
+            if (data.chat && state.activeChat?.id === data.chat.id) {
+                state.activeChat = data.chat;
+            }
+            state.quota.dismissedWarnKey = '';
+            renderQuotaIndicator();
+            if (state.quota.popoverOpen) renderQuotaPopover();
+            const label = data.quota?.active_name || accountId || 'Default';
+            const left = data.quota?.active_min_left;
+            showChatToast(`Switched ${cap(provider)} account to ${label}${typeof left === 'number' ? ` (${left}% left)` : ''}`);
+        } catch (err) {
+            showChatToast(err.message || 'Could not switch account');
+        }
+    }
+
+    async function updateQuotaSettings(patch) {
+        try {
+            const res = await fetch('/api/chat/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not save quota settings');
+            if (typeof patch.quota_auto_switch === 'boolean') {
+                if (state.quota.codex) state.quota.codex.auto_switch = patch.quota_auto_switch;
+                if (state.quota.kiro) state.quota.kiro.auto_switch = patch.quota_auto_switch;
+            }
+            if (patch.quota_warn_threshold !== undefined) {
+                const th = Number(patch.quota_warn_threshold) || 15;
+                if (state.quota.codex) state.quota.codex.threshold = th;
+                if (state.quota.kiro) state.quota.kiro.threshold = th;
+            }
+            await loadAccountQuotas(false);
+        } catch (err) {
+            showChatToast(err.message || 'Could not save quota settings');
+        }
+    }
+
+    function initQuotaUI() {
+        const footerLeft = document.querySelector('.tchat-footer-left');
+        const anchor = $('tchat-live-voice-btn') || $('tchat-ollama-eject-btn') || $('tchat-model-btn');
+        if (footerLeft && anchor && !$('tchat-quota-btn')) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'tchat-quota-btn';
+            btn.className = 'tchat-quota-btn';
+            btn.hidden = true;
+            btn.setAttribute('aria-expanded', 'false');
+            btn.innerHTML = `<span class="tchat-quota-dot" aria-hidden="true"></span><span class="tchat-quota-lbl" id="tchat-quota-lbl">Account</span>`;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleQuotaPopover(btn);
+            });
+            anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+        }
+
+        const composer = document.querySelector('.tchat-composer');
+        const chipsEl = $('tchat-composer-chips');
+        if (composer && chipsEl && !$('tchat-quota-warn-bar')) {
+            const bar = document.createElement('div');
+            bar.id = 'tchat-quota-warn-bar';
+            bar.className = 'tchat-quota-warn-bar';
+            bar.hidden = true;
+            composer.insertBefore(bar, chipsEl);
+        }
+
+        renderQuotaIndicator();
+    }
+
+    function renderQuotaIndicator() {
+        const btn = $('tchat-quota-btn');
+        const lbl = $('tchat-quota-lbl');
+        const warnBar = $('tchat-quota-warn-bar');
+        const prov = activeQuotaProvider();
+        if (!btn || !lbl) return;
+
+        if (!prov) {
+            btn.hidden = true;
+            if (warnBar) warnBar.hidden = true;
+            return;
+        }
+
+        const summary = prov === 'codex' ? state.quota.codex : state.quota.kiro;
+        if (!summary) {
+            btn.hidden = false;
+            btn.className = 'tchat-quota-btn';
+            lbl.textContent = `${cap(prov)} · …`;
+            btn.title = `Loading ${cap(prov)} account quota…`;
+            if (warnBar) warnBar.hidden = true;
+            if (!state.quota.loading && !state.quota.lastFetchedAt) {
+                loadAccountQuotas(false, prov);
+            }
+            return;
+        }
+
+        const accounts = Array.isArray(summary.accounts) ? summary.accounts : [];
+        if (prov === 'kiro' && accounts.length <= 1 && summary.active_min_left == null) {
+            btn.hidden = true;
+            if (warnBar) warnBar.hidden = true;
+            return;
+        }
+
+        const activeName = summary.active_name || 'Default';
+        const minLeft = summary.active_min_left;
+        const th = Number(summary.threshold || 15);
+        let levelCls = '';
+        if (typeof minLeft === 'number') {
+            if (minLeft <= 0) levelCls = 'crit';
+            else if (minLeft <= th) levelCls = 'warn';
+            else levelCls = 'ok';
+        }
+        const autoOn = Boolean(summary.auto_switch);
+        btn.hidden = false;
+        btn.className = `tchat-quota-btn${levelCls ? ' ' + levelCls : ''}${autoOn ? ' auto-on' : ''}`;
+        lbl.textContent = typeof minLeft === 'number'
+            ? `${activeName} · ${Math.round(minLeft)}%`
+            : activeName;
+
+        const activeEntry = accounts.find(a => a.id === summary.active_id);
+        const winLines = (activeEntry?.windows || []).map(w => {
+            const eta = formatQuotaResetEta(w.resetsAt);
+            return `${w.label}: ${Math.round(w.leftPercent)}% left${eta ? ` (${eta})` : ''}`;
+        });
+        btn.title = [
+            `${cap(prov)} account: ${activeName}${activeEntry?.email ? ` (${activeEntry.email})` : ''}`,
+            ...winLines,
+            `Auto-Switch: ${autoOn ? 'ON' : 'OFF'} (warn ≤ ${th}%)`,
+            'Click to switch account or configure Auto-Switch',
+        ].join('\n');
+
+        if (warnBar) {
+            const alt = summary.best_alternative;
+            const warnKey = `${prov}:${summary.active_id}:${typeof minLeft === 'number' ? Math.round(minLeft) : 'na'}`;
+            const showWarn = Boolean(
+                !autoOn
+                && typeof minLeft === 'number'
+                && minLeft <= th
+                && alt
+                && alt.min_left > minLeft
+                && state.quota.dismissedWarnKey !== warnKey
+            );
+            warnBar.hidden = !showWarn;
+            if (showWarn) {
+                warnBar.innerHTML = `
+                    <span class="tchat-qwarn-msg">
+                        <strong>${cap(prov)} "${escHtml(activeName)}"</strong> is low (${Math.round(minLeft)}% left)
+                    </span>
+                    <div class="tchat-qwarn-acts">
+                        <button type="button" class="tchat-qwarn-btn primary" id="tchat-qwarn-switch">Switch → ${escHtml(alt.name)} (${Math.round(alt.min_left)}%)</button>
+                        <button type="button" class="tchat-qwarn-btn" id="tchat-qwarn-auto">Auto-Switch</button>
+                        <button type="button" class="tchat-qwarn-close" id="tchat-qwarn-dismiss" title="Dismiss warning">×</button>
+                    </div>`;
+                warnBar.querySelector('#tchat-qwarn-switch')?.addEventListener('click', () => {
+                    selectProviderAccount(prov, alt.id);
+                });
+                warnBar.querySelector('#tchat-qwarn-auto')?.addEventListener('click', async () => {
+                    await updateQuotaSettings({ quota_auto_switch: true });
+                    await selectProviderAccount(prov, alt.id);
+                });
+                warnBar.querySelector('#tchat-qwarn-dismiss')?.addEventListener('click', () => {
+                    state.quota.dismissedWarnKey = warnKey;
+                    warnBar.hidden = true;
+                });
+            }
+        }
+        fitComposerFooterSingleLine(true);
+    }
+
+    function closeQuotaPopover() {
+        state.quota.popoverOpen = false;
+        const pop = $('tchat-quota-popover');
+        if (pop) {
+            pop.classList.remove('show');
+            pop.innerHTML = '';
+        }
+        const btn = $('tchat-quota-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function positionQuotaPopover(pop, anchor) {
+        if (!pop || !anchor) return;
+        const r = anchor.getBoundingClientRect();
+        pop.classList.add('show');
+        const pw = pop.offsetWidth || 340;
+        const ph = pop.offsetHeight || 280;
+        const left = Math.min(window.innerWidth - pw - 10, Math.max(10, r.left));
+        let top = r.top - ph - 8;
+        if (top < 10) top = Math.min(window.innerHeight - ph - 10, r.bottom + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+    }
+
+    function renderQuotaPopover() {
+        let pop = $('tchat-quota-popover');
+        const anchor = $('tchat-quota-btn');
+        if (!pop) {
+            pop = document.createElement('div');
+            pop.id = 'tchat-quota-popover';
+            pop.className = 'tchat-quota-popover';
+            pop.setAttribute('role', 'dialog');
+            pop.setAttribute('aria-label', 'Account Quota & Auto-Switch');
+            document.body.appendChild(pop);
+        }
+        const prov = activeQuotaProvider() || 'codex';
+        const summary = prov === 'kiro' ? state.quota.kiro : state.quota.codex;
+        const accounts = Array.isArray(summary?.accounts) ? summary.accounts : [];
+        const autoOn = Boolean(summary?.auto_switch);
+        const th = Number(summary?.threshold || 15);
+        const alt = summary?.best_alternative;
+
+        const rowsHtml = accounts.length ? accounts.map(acc => {
+            const isAct = acc.id === summary?.active_id;
+            const ml = acc.min_left;
+            const lvl = typeof ml === 'number' ? (ml <= 0 ? 'crit' : (ml <= th ? 'warn' : 'ok')) : 'na';
+            let metricsHtml = '';
+            if (prov === 'codex' && Array.isArray(acc.windows) && acc.windows.length) {
+                metricsHtml = acc.windows.map(w => {
+                    const lp = Math.round(Number(w.leftPercent ?? 0));
+                    const wCls = lp <= 0 ? 'crit' : (lp <= th ? 'warn' : 'ok');
+                    const eta = formatQuotaResetEta(w.resetsAt);
+                    const shortLbl = String(w.label || '').toLowerCase().includes('5-hour') ? '5h'
+                        : (String(w.label || '').toLowerCase().includes('week') ? 'Wk' : String(w.label || ''));
+                    return `<span class="tchat-qwin ${wCls}" title="${escHtml(`${w.label}: ${lp}% left${eta ? ` · ${eta}` : ''}`)}">
+                        <span class="tchat-qwin-lbl">${escHtml(shortLbl)}</span>
+                        <span class="tchat-qwin-bar"><i style="width:${Math.max(0, Math.min(100, lp))}%"></i></span>
+                        <span class="tchat-qwin-pct">${lp}%</span>
+                    </span>`;
+                }).join('');
+            } else if (typeof ml === 'number') {
+                const eta = formatQuotaResetEta(acc.resets_on);
+                metricsHtml = `<span class="tchat-qwin ${lvl}" title="${escHtml(`${ml}% left${eta ? ` · ${eta}` : ''}`)}">
+                    <span class="tchat-qwin-bar"><i style="width:${Math.max(0, Math.min(100, ml))}%"></i></span>
+                    <span class="tchat-qwin-pct">${Math.round(ml)}%</span>
+                </span>`;
+            } else {
+                metricsHtml = `<span class="tchat-qacc-err" title="${escHtml(acc.error || 'Quota not checked')}">${escHtml(acc.error ? 'Unavailable' : 'Unchecked')}</span>`;
+            }
+            return `
+                <button type="button" class="tchat-qacc-row${isAct ? ' active' : ''} ${lvl}" data-qacc-id="${escHtml(acc.id)}" title="${escHtml(acc.email || acc.name)}">
+                    <span class="tchat-qacc-main">
+                        <span class="tchat-qacc-name">${escHtml(acc.name)}</span>
+                        ${acc.email ? `<span class="tchat-qacc-email">${escHtml(acc.email)}</span>` : ''}
+                    </span>
+                    <span class="tchat-qacc-metrics">${metricsHtml}</span>
+                    <span class="tchat-qacc-chk">${isAct ? '✓' : ''}</span>
+                </button>`;
+        }).join('') : `<div class="tchat-qacc-empty">${state.quota.loading ? 'Loading accounts…' : `No ${cap(prov)} accounts configured.`}</div>`;
+
+        pop.innerHTML = `
+            <div class="tchat-qpop-head">
+                <span class="tchat-qpop-title">${providerIconHtml(prov)}<span>${cap(prov)} Accounts</span></span>
+                <div class="tchat-qpop-acts">
+                    <button type="button" class="tchat-qpop-refresh${state.quota.loading ? ' spinning' : ''}" id="tchat-qpop-refresh" title="Refresh all account quotas" ${state.quota.loading ? 'disabled' : ''}>${RETRY_ICON_SVG}</button>
+                    <button type="button" class="tchat-qpop-auto${autoOn ? ' on' : ''}" id="tchat-qpop-auto" title="Automatically switch to the highest-quota account when low or rate-limited">Auto: ${autoOn ? 'ON' : 'OFF'}</button>
+                </div>
+            </div>
+            <div class="tchat-qpop-sub">
+                <label class="tchat-qpop-th">
+                    <span>Warn / switch at ≤</span>
+                    <select id="tchat-qpop-th">
+                        ${[5, 10, 15, 25, 35].map(v => `<option value="${v}" ${th === v ? 'selected' : ''}>${v}%</option>`).join('')}
+                    </select>
+                </label>
+                ${alt && summary?.active_low ? `<button type="button" class="tchat-qpop-best" id="tchat-qpop-best">Use ${escHtml(alt.name)} (${Math.round(alt.min_left)}%)</button>` : ''}
+            </div>
+            <div class="tchat-qpop-list">${rowsHtml}</div>`;
+
+        if (anchor) positionQuotaPopover(pop, anchor);
+
+        pop.querySelector('#tchat-qpop-refresh')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            loadAccountQuotas(true, prov);
+        });
+        pop.querySelector('#tchat-qpop-auto')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            updateQuotaSettings({ quota_auto_switch: !autoOn });
+        });
+        pop.querySelector('#tchat-qpop-th')?.addEventListener('change', (e) => {
+            updateQuotaSettings({ quota_warn_threshold: Number(e.target.value) });
+        });
+        pop.querySelector('#tchat-qpop-best')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (alt) selectProviderAccount(prov, alt.id);
+        });
+        pop.querySelectorAll('[data-qacc-id]').forEach(row => {
+            row.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectProviderAccount(prov, row.dataset.qaccId || '');
+            });
+        });
+    }
+
+    async function toggleQuotaPopover(anchor) {
+        if (state.quota.popoverOpen) {
+            closeQuotaPopover();
+            return;
+        }
+        closeDropdown();
+        closeThreadContextMenu();
+        closeRunningAgentsPopover();
+        state.quota.popoverOpen = true;
+        anchor.setAttribute('aria-expanded', 'true');
+        renderQuotaPopover();
+        const prov = activeQuotaProvider() || 'codex';
+        const stale = (Date.now() - state.quota.lastFetchedAt) > 120000;
+        if (!state.quota[prov] || stale) {
+            await loadAccountQuotas(false, prov);
         }
     }
 
@@ -12092,6 +12545,10 @@
             if (state.snippetsOpen && snpPop && !snpPop.contains(e.target) && !e.target.closest('#tchat-snippets-btn')) {
                 closeSnippetsPopover();
             }
+            const qPop = $('tchat-quota-popover');
+            if (state.quota.popoverOpen && qPop && !qPop.contains(e.target) && !e.target.closest('#tchat-quota-btn')) {
+                closeQuotaPopover();
+            }
             if (state.settledOpen || state.trashOpen) {
                 const dock = $('tchat-settled-dock');
                 const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
@@ -12134,6 +12591,10 @@
             }
             if (e.key === 'Escape' && state.snippetsOpen) {
                 closeSnippetsPopover();
+                return;
+            }
+            if (e.key === 'Escape' && state.quota.popoverOpen) {
+                closeQuotaPopover();
                 return;
             }
             if (e.key === 'Escape' && $('tchat-history-modal')?.classList.contains('show')) {
