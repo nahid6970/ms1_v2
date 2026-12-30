@@ -11227,6 +11227,86 @@
         }
     }
 
+    let _docsCtxSeq = 0;
+
+    function positionDocsCtxMenu(menu, anchorX, anchorY) {
+        if (!menu) return;
+        const mw = menu.offsetWidth || 340;
+        const mh = menu.offsetHeight || 180;
+        const left = Math.min(window.innerWidth - mw - 10, Math.max(8, anchorX));
+        const top = Math.min(window.innerHeight - mh - 10, Math.max(8, anchorY));
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+    }
+
+    function renderDocsFileRowHtml(f) {
+        const rawPath = String(f?.path || '');
+        const lastSlash = rawPath.lastIndexOf('/');
+        const dirPart = lastSlash >= 0 ? rawPath.slice(0, lastSlash + 1) : '';
+        const namePart = lastSlash >= 0 ? rawPath.slice(lastSlash + 1) : rawPath;
+        const st = String(f?.status || 'M').toUpperCase();
+        const stCls = st === '?' ? 'Q' : st;
+        return `<div class="tui-docs-file" title="${escHtml(rawPath)}"><span class="tui-docs-fstat ${escHtml(stCls)}">${escHtml(st)}</span><span class="tui-docs-fpath">${dirPart ? `<span class="tui-docs-fdir">${escHtml(dirPart)}</span>` : ''}<span class="tui-docs-fname">${escHtml(namePart)}</span></span></div>`;
+    }
+
+    function renderDocsPendingPreviewHtml(details, mode) {
+        const commits = Array.isArray(details?.pending_commits) ? details.pending_commits : [];
+        const uncomm = Array.isArray(details?.uncommitted_files) ? details.uncommitted_files : [];
+        const uniqFiles = Number(details?.unique_file_count) || 0;
+        const blocks = [];
+
+        if (mode === 'uncommitted' && uncomm.length) {
+            blocks.push(`
+                <details class="tui-docs-commit" open>
+                    <summary>
+                        <span class="tui-docs-sha uncomm">WIP</span>
+                        <span class="tui-docs-subj">Uncommitted code changes</span>
+                        <span class="tui-docs-fcnt">${uncomm.length} file${uncomm.length === 1 ? '' : 's'}</span>
+                    </summary>
+                    <div class="tui-docs-files">${uncomm.map(renderDocsFileRowHtml).join('')}</div>
+                </details>`);
+        }
+
+        if (commits.length) {
+            const autoOpenLimit = commits.length <= 3 ? commits.length : 1;
+            commits.forEach((c, idx) => {
+                const files = Array.isArray(c.files) ? c.files : [];
+                const totalCnt = Number(c.file_count) || files.length;
+                const extra = Math.max(0, totalCnt - files.length);
+                const filesHtml = files.length
+                    ? files.map(renderDocsFileRowHtml).join('') + (extra > 0 ? `<div class="tui-docs-fmore">…and ${extra} more file${extra === 1 ? '' : 's'}</div>` : '')
+                    : `<div class="tui-docs-fmore">No files in workspace path</div>`;
+                blocks.push(`
+                    <details class="tui-docs-commit" ${idx < autoOpenLimit ? 'open' : ''}>
+                        <summary title="${escHtml(`${c.short} — ${c.subject || ''}`)}">
+                            <span class="tui-docs-sha">${escHtml(c.short || '')}</span>
+                            <span class="tui-docs-subj">${escHtml(c.subject || '(no message)')}</span>
+                            <span class="tui-docs-fcnt">${totalCnt}f</span>
+                        </summary>
+                        <div class="tui-docs-files">${filesHtml}</div>
+                    </details>`);
+            });
+        }
+
+        if (!blocks.length) {
+            if (mode === 'init') {
+                return `<div class="tui-docs-preview-empty">No commits found yet — MD init will inspect workspace folders &amp; files.</div>`;
+            }
+            return `<div class="tui-docs-preview-empty">No pending commits to include.</div>`;
+        }
+
+        const pillParts = [];
+        if (commits.length) pillParts.push(`${commits.length} commit${commits.length === 1 ? '' : 's'}`);
+        if (uniqFiles) pillParts.push(`${uniqFiles} file${uniqFiles === 1 ? '' : 's'}`);
+        if (mode === 'uncommitted' && uncomm.length) pillParts.push(`${uncomm.length} WIP`);
+        return `
+            <div class="tui-docs-preview-head">
+                <span>Included in chat</span>
+                ${pillParts.length ? `<span class="tui-docs-preview-pill">${escHtml(pillParts.join(' · '))}</span>` : ''}
+            </div>
+            <div class="tui-docs-preview-list">${blocks.join('')}</div>`;
+    }
+
     function openDocsDriftCtxMenu(ev, badgeEl) {
         if (!ev || !_docsStatus || !_docsStatus.is_repo || !_docsStatus.has_head) return;
         ev.preventDefault();
@@ -11237,16 +11317,20 @@
         if (!menu) {
             menu = document.createElement('div');
             menu.id = 'tui-docs-ctx-menu';
-            menu.className = 'tchat-ctx-menu';
+            menu.className = 'tchat-ctx-menu tui-docs-ctx-menu';
             menu.setAttribute('role', 'menu');
             document.body.appendChild(menu);
         }
         const status = _docsStatus;
         const proj = _docsStatusProject || activeProjectName();
+        const mode = badgeEl?.dataset.docsMode || 'since_last_doc';
         const headShort = status.head_short || 'HEAD';
         const behind = Number(status.commits_behind) || 0;
         const canIgnore = (!status.has_md_files && !status.ignore_active) || behind > 0;
         const ignShort = status.ignored_short || '';
+        const anchorX = ev.clientX;
+        const anchorY = ev.clientY;
+        const seq = ++_docsCtxSeq;
 
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
@@ -11260,7 +11344,10 @@
             </button>` : ''}
             <button type="button" class="tchat-ctx-item" data-docs-ctx="update">
                 ${RETRY_ICON_SVG}<span>Update .md docs now</span>
-            </button>`;
+            </button>
+            <div class="tui-docs-preview" id="tui-docs-preview">
+                <div class="tui-docs-preview-empty">Loading commits &amp; files…</div>
+            </div>`;
 
         menu.querySelectorAll('[data-docs-ctx]').forEach(btn => {
             btn.onclick = async (clickEv) => {
@@ -11272,18 +11359,29 @@
                 } else if (act === 'clear') {
                     await setDocsDriftIgnore('clear', proj);
                 } else if (act === 'update') {
-                    runCatchUpDocs(badgeEl?.dataset.docsMode || 'since_last_doc', proj);
+                    runCatchUpDocs(mode, proj);
                 }
             };
         });
 
         menu.classList.add('show');
-        const mw = menu.offsetWidth || 250;
-        const mh = menu.offsetHeight || 120;
-        const left = Math.min(window.innerWidth - mw - 10, Math.max(8, ev.clientX));
-        const top = Math.min(window.innerHeight - mh - 10, Math.max(8, ev.clientY));
-        menu.style.left = `${left}px`;
-        menu.style.top = `${top}px`;
+        positionDocsCtxMenu(menu, anchorX, anchorY);
+
+        if (proj) {
+            fetch(`/api/project/${encodeURIComponent(proj)}/git/docs-status?details=1`, { cache: 'no-store' })
+                .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+                .then(details => {
+                    if (seq !== _docsCtxSeq || !menu.classList.contains('show')) return;
+                    const previewEl = menu.querySelector('#tui-docs-preview');
+                    if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(details, mode);
+                    positionDocsCtxMenu(menu, anchorX, anchorY);
+                })
+                .catch(() => {
+                    if (seq !== _docsCtxSeq || !menu.classList.contains('show')) return;
+                    const previewEl = menu.querySelector('#tui-docs-preview');
+                    if (previewEl) previewEl.innerHTML = `<div class="tui-docs-preview-empty">Could not load commit files.</div>`;
+                });
+        }
     }
 
     function applyDocsBadgeAppearance(el, status, { modal = false } = {}) {

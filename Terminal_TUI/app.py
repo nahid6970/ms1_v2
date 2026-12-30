@@ -9450,6 +9450,103 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
     }
 
 
+def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head, cf, max_commits=25):
+    """Return pending commits and changed files that docs catch-up will include."""
+    if not has_head:
+        return [], 0
+    rel_ws = pathspec.replace('\\', '/').strip('/')
+    ws_prefix = '' if (not rel_ws or rel_ws == '.') else (rel_ws.rstrip('/') + '/')
+    range_spec = f'{baseline_commit}..HEAD' if baseline_commit else 'HEAD'
+    res = subprocess.run(
+        [
+            'git', 'log',
+            '-n', str(max_commits),
+            '--format=@@COMMIT@@%x00%H%x00%h%x00%ct%x00%s',
+            '--name-status',
+            range_spec,
+            '--', pathspec,
+        ],
+        cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        creationflags=cf, timeout=8,
+    )
+    if res.returncode != 0:
+        return [], 0
+
+    commits = []
+    cur = None
+    unique_paths = set()
+    for raw_line in (res.stdout or '').splitlines():
+        if not raw_line.strip():
+            continue
+        if raw_line.startswith('@@COMMIT@@\x00'):
+            parts = raw_line.split('\x00', 4)
+            if len(parts) >= 5:
+                if cur is not None:
+                    commits.append(cur)
+                try:
+                    ts_val = int(parts[3].strip() or 0)
+                except ValueError:
+                    ts_val = 0
+                cur = {
+                    'hash': parts[1].strip(),
+                    'short': parts[2].strip(),
+                    'ts': ts_val,
+                    'subject': parts[4].strip(),
+                    'files': [],
+                    'file_count': 0,
+                }
+            continue
+        if cur is None or '\t' not in raw_line:
+            continue
+        parts = raw_line.split('\t')
+        raw_status = parts[0].strip()
+        if not raw_status:
+            continue
+        status_code = raw_status[0].upper()
+        fpath = (
+            parts[2] if len(parts) >= 3 and status_code in ('R', 'C') else parts[1]
+        ).strip().strip('"').replace('\\', '/')
+        if not fpath:
+            continue
+        if ws_prefix and fpath.startswith(ws_prefix):
+            fpath = fpath[len(ws_prefix):]
+        unique_paths.add(fpath)
+        cur['file_count'] += 1
+        if len(cur['files']) < 40:
+            cur['files'].append({'status': status_code, 'path': fpath})
+
+    if cur is not None:
+        commits.append(cur)
+    return commits, len(unique_paths)
+
+
+def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40):
+    rel_ws = pathspec.replace('\\', '/').strip('/')
+    ws_prefix = '' if (not rel_ws or rel_ws == '.') else (rel_ws.rstrip('/') + '/')
+    st_res = subprocess.run(
+        ['git', 'status', '--porcelain', '-uall', '--', pathspec],
+        cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        creationflags=cf, timeout=5,
+    )
+    if st_res.returncode != 0:
+        return []
+    files = []
+    for ln in (st_res.stdout or '').splitlines():
+        if len(ln) < 4:
+            continue
+        xy = ln[:2]
+        fn = ln[3:].strip().strip('"').replace('\\', '/')
+        if not fn or fn.lower().endswith('.md'):
+            continue
+        if ws_prefix and fn.startswith(ws_prefix):
+            fn = fn[len(ws_prefix):]
+        code = '?' if xy == '??' else (xy[0].strip() or xy[1].strip() or 'M')
+        files.append({'status': code, 'path': fn})
+        if len(files) >= limit:
+            break
+    return files
+
+
 @app.route('/api/project/<project>/git/docs-status', methods=['GET'])
 def api_project_git_docs_status(project):
     """Return how many commits in this workspace have happened since the last .md update."""
@@ -9459,6 +9556,7 @@ def api_project_git_docs_status(project):
     workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
     if not os.path.isdir(workspace):
         return jsonify({'is_repo': False, 'commits_behind': 0}), 200
+    include_details = str(request.args.get('details') or '').lower() in {'1', 'true', 'yes'}
     cf = 0x08000000 if sys.platform == 'win32' else 0
     try:
         res_root = subprocess.run(
@@ -9471,7 +9569,18 @@ def api_project_git_docs_status(project):
         git_root = os.path.normpath((res_root.stdout or '').strip())
         rel_ws = os.path.relpath(workspace, git_root)
         pathspec = '.' if rel_ws == '.' else rel_ws
-        return jsonify(_get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name']))
+        result = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])
+        if include_details:
+            pending_commits, unique_file_count = _get_git_docs_pending_commits(
+                git_root, pathspec, result.get('baseline_commit') or '', result.get('has_head'), cf,
+            )
+            result['pending_commits'] = pending_commits
+            result['unique_file_count'] = unique_file_count
+            if result.get('uncommitted_code_count'):
+                result['uncommitted_files'] = _get_git_uncommitted_doc_files(git_root, pathspec, cf)
+            else:
+                result['uncommitted_files'] = []
+        return jsonify(result)
     except subprocess.TimeoutExpired:
         return jsonify({'is_repo': False, 'commits_behind': 0, 'error': 'timeout'})
     except Exception as exc:

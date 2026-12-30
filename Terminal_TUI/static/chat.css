@@ -157,6 +157,159 @@
     background: rgba(148, 163, 184, 0.16);
     color: #e2e8f0;
 }
+.tui-docs-ctx-menu {
+    min-width: 310px;
+    max-width: min(440px, calc(100vw - 20px));
+}
+.tui-docs-preview {
+    margin-top: 3px;
+    padding: 5px 4px 2px;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.tui-docs-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 5px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+.tui-docs-preview-pill {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: #7dd3fc;
+}
+.tui-docs-preview-list {
+    max-height: 290px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+}
+.tui-docs-preview-list::-webkit-scrollbar { width: 6px; }
+.tui-docs-preview-list::-webkit-scrollbar-track { background: transparent; }
+.tui-docs-preview-list::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+.tui-docs-preview-empty {
+    padding: 7px 8px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+.tui-docs-commit {
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 7px;
+    background: rgba(9, 13, 21, 0.72);
+    overflow: hidden;
+}
+.tui-docs-commit > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    font-size: 0.7rem;
+    color: #e2e8f0;
+    user-select: none;
+}
+.tui-docs-commit > summary::-webkit-details-marker { display: none; }
+.tui-docs-commit > summary:hover {
+    background: rgba(30, 41, 59, 0.65);
+}
+.tui-docs-sha {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 4px;
+    padding: 0 4px;
+    flex-shrink: 0;
+}
+.tui-docs-sha.uncomm {
+    color: #ddd6fe;
+    background: rgba(139, 92, 246, 0.14);
+    border-color: rgba(167, 139, 250, 0.34);
+}
+.tui-docs-subj {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+.tui-docs-fcnt {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+.tui-docs-files {
+    border-top: 1px solid rgba(148, 163, 184, 0.1);
+    padding: 4px 7px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: rgba(5, 8, 14, 0.62);
+}
+.tui-docs-file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.65rem;
+    line-height: 1.35;
+    min-width: 0;
+}
+.tui-docs-fstat {
+    min-width: 15px;
+    padding: 0 3px;
+    border-radius: 3px;
+    font-size: 0.58rem;
+    font-weight: 700;
+    text-align: center;
+    flex-shrink: 0;
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.16);
+}
+.tui-docs-fstat.A { color: #4ade80; background: rgba(16, 185, 129, 0.16); }
+.tui-docs-fstat.D { color: #f87171; background: rgba(239, 68, 68, 0.16); }
+.tui-docs-fstat.R, .tui-docs-fstat.C { color: #c4b5fd; background: rgba(139, 92, 246, 0.16); }
+.tui-docs-fstat.Q { color: #7dd3fc; background: rgba(56, 189, 248, 0.16); }
+.tui-docs-fpath {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tui-docs-fdir { color: #94a3b8; }
+.tui-docs-fname { color: #f1f5f9; }
+.tui-docs-fmore {
+    font-size: 0.62rem;
+    color: var(--text-muted);
+    font-style: italic;
+    padding-top: 2px;
+}
 .tui-docs-badge.busy {
     border-color: rgba(56, 189, 248, 0.5);
     background: rgba(14, 165, 233, 0.16);
