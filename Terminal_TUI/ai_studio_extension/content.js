@@ -792,6 +792,102 @@
     return { bytes, tokens, hasSizes: knownCount > 0 };
   }
 
+  function cmGetFileExtKey(rel) {
+    const slash = rel.lastIndexOf('/');
+    const base = slash >= 0 ? rel.slice(slash + 1) : rel;
+    const dot = base.lastIndexOf('.');
+    if (dot > 0 && dot < base.length - 1) {
+      return base.slice(dot).toLowerCase();
+    }
+    if (dot === 0 && base.length > 1) {
+      return base.toLowerCase();
+    }
+    return '(no ext)';
+  }
+
+  function cmGetExtensionStats() {
+    const groups = new Map();
+    for (const f of cm.files) {
+      const ext = cmGetFileExtKey(f);
+      let rec = groups.get(ext);
+      if (!rec) {
+        rec = { ext, total: 0, eligible: 0, selected: 0, bytes: 0, selectedBytes: 0 };
+        groups.set(ext, rec);
+      }
+      const sz = Number(cm.fileSizes[f]) || 0;
+      const skipped = cm.skipGiantFiles && cmIsGiantFile(f);
+      rec.total += 1;
+      rec.bytes += sz;
+      if (!skipped) rec.eligible += 1;
+      if (!skipped && cm.selected.has(f)) {
+        rec.selected += 1;
+        rec.selectedBytes += sz;
+      }
+    }
+    return [...groups.values()].sort((a, b) => {
+      if (b.total !== a.total) return b.total - a.total;
+      return a.ext.localeCompare(b.ext);
+    });
+  }
+
+  function cmToggleExtension(ext) {
+    const matching = cm.files.filter((f) => cmGetFileExtKey(f) === ext);
+    if (!matching.length) return;
+    const eligible = cm.skipGiantFiles
+      ? matching.filter((f) => !cmIsGiantFile(f))
+      : matching;
+    if (!eligible.length) {
+      setStatus(`All ${ext} files exceed ${cm.maxFileTokensK}k token limit`, 'err');
+      return;
+    }
+    const allEligibleSelected = eligible.every((f) => cm.selected.has(f));
+    if (allEligibleSelected) {
+      for (const f of matching) cm.selected.delete(f);
+      setStatus(`Unselected ${eligible.length} ${ext} file${eligible.length === 1 ? '' : 's'}`, 'ok');
+    } else {
+      for (const f of eligible) cm.selected.add(f);
+      const skippedCount = matching.length - eligible.length;
+      const skipMsg = skippedCount ? ` (skipped ${skippedCount} >${cm.maxFileTokensK}k)` : '';
+      setStatus(`Selected ${eligible.length} ${ext} file${eligible.length === 1 ? '' : 's'}${skipMsg}`, 'ok');
+    }
+    saveCmSelection();
+    cmUpdateFileListDom();
+  }
+
+  function cmUpdateExtStripDom() {
+    const extRow = container.querySelector('#cm-ext-row');
+    const stripEl = container.querySelector('#cm-ext-strip');
+    if (extRow) {
+      extRow.hidden = cm.files.length === 0;
+    }
+    if (!stripEl) return;
+    if (!cm.files.length) {
+      stripEl.innerHTML = '';
+      return;
+    }
+    const prevScroll = stripEl.scrollLeft;
+    const stats = cmGetExtensionStats();
+    stripEl.innerHTML = stats.map((g) => {
+      const denom = g.eligible;
+      const isAll = denom > 0 && g.selected === denom;
+      const isPartial = g.selected > 0 && g.selected < denom;
+      const cls = isAll ? 'all' : (isPartial ? 'partial' : '');
+      const countTxt = g.selected > 0 ? `${g.selected}/${denom}` : String(denom);
+      const skipped = g.total - g.eligible;
+      const tokStr = g.bytes > 0 ? ` · ~${fmtTokens(estTokens(g.bytes))} tok` : '';
+      const skipStr = skipped > 0 ? ` (${skipped} >${cm.maxFileTokensK}k skipped)` : '';
+      const actionHint = denom === 0
+        ? 'All files exceed max token limit'
+        : (isAll ? 'Click to unselect all' : 'Click to select all');
+      const tip = `${g.ext} — ${g.selected}/${denom} selected${skipStr}${tokStr} · ${actionHint}`;
+      return `<button type="button" class="cm-ext-pill ${cls}" data-cm-ext="${escHtml(g.ext)}" ${denom === 0 ? 'disabled' : ''} title="${escHtml(tip)}"><span>${escHtml(g.ext)}</span><span class="cm-ext-cnt">${escHtml(countTxt)}</span></button>`;
+    }).join('');
+    stripEl.scrollLeft = prevScroll;
+    stripEl.querySelectorAll('[data-cm-ext]').forEach((btn) => {
+      btn.onclick = () => cmToggleExtension(btn.dataset.cmExt);
+    });
+  }
+
   function cmUpdateFileListDom() {
     const listEl = container.querySelector('#cm-file-list');
     const countEl = container.querySelector('#cm-file-count');
@@ -817,8 +913,13 @@
     }
     if (tokEl) {
       const tot = cmGetSelectedTotals();
-      if (!cm.selected.size || !tot.hasSizes) {
+      if (!cm.files.length) {
         tokEl.hidden = true;
+      } else if (!cm.selected.size || !tot.hasSizes) {
+        tokEl.hidden = false;
+        tokEl.textContent = '~0 tok';
+        tokEl.title = 'No files selected';
+        tokEl.className = 'cm-tok-pill empty';
       } else {
         tokEl.hidden = false;
         tokEl.textContent = `~${fmtTokens(tot.tokens)} tok`;
@@ -826,6 +927,7 @@
         tokEl.className = `cm-tok-pill${tot.tokens >= 150000 ? ' high' : (tot.tokens >= 50000 ? ' mid' : '')}`;
       }
     }
+    cmUpdateExtStripDom();
     if (!listEl) return;
     if (cm.loadingFiles) {
       listEl.innerHTML = `<div class="cm-empty">Scanning project files…</div>`;
@@ -1920,8 +2022,31 @@
       padding: 2px 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
       color: var(--green-text); background: var(--green-soft); border: 1px solid var(--green-border);
     }
+    .cm-tok-pill.empty { color: var(--text-muted); background: var(--bg-subtle); border-color: var(--border-soft); }
     .cm-tok-pill.mid { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
     .cm-tok-pill.high { color: var(--red-text); background: var(--red-soft); border-color: var(--red-border); }
+
+    .cm-ext-row { gap: 6px; min-width: 0; }
+    .cm-ext-row[hidden] { display: none; }
+    .cm-ext-strip {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px;
+      overflow-x: auto; overflow-y: hidden; padding: 1px 0 2px;
+      scrollbar-width: thin;
+    }
+    .cm-ext-strip::-webkit-scrollbar { height: 3px; }
+    .cm-ext-pill {
+      display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+      height: 21px; padding: 0 7px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--bg-surface);
+      color: var(--text-sec); font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; user-select: none;
+      transition: all .12s ease;
+    }
+    .cm-ext-pill:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: var(--bg-subtle); }
+    .cm-ext-pill.all { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .cm-ext-pill.partial { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
+    .cm-ext-pill:disabled { opacity: .48; cursor: not-allowed; }
+    .cm-ext-cnt { font-size: 9px; opacity: .82; font-variant-numeric: tabular-nums; }
 
     .cm-giant-row { gap: 6px; font-size: 10.5px; }
     .giant-pill {
@@ -2238,7 +2363,6 @@
             <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" autocomplete="off" />
             <button type="button" class="search-clear" id="cm-search-clear" title="Clear filter" aria-label="Clear filter" ${cm.search ? '' : 'hidden'}>×</button>
           </div>
-          <span class="cm-tok-pill" id="cm-tok-total" hidden>~0 tok</span>
           <span class="cm-meta" id="cm-file-count">${cm.selected.size}/${cm.files.length}</span>
         </div>
         <div class="btns">
@@ -2256,6 +2380,10 @@
           <span class="cm-meta cm-giant-skipped" id="cm-giant-skipped" hidden></span>
         </div>
         ${exclHtml}
+        <div class="row cm-ext-row" id="cm-ext-row" ${cm.files.length ? '' : 'hidden'}>
+          <span class="cm-tok-pill empty" id="cm-tok-total">~0 tok</span>
+          <div class="cm-ext-strip" id="cm-ext-strip"></div>
+        </div>
         <div class="cm-files" id="cm-file-list"></div>
         <textarea id="cm-task" rows="2" placeholder="Task / instructions (optional)…">${escHtml(cm.task)}</textarea>
         <div class="row cm-suggest-row">
@@ -2725,6 +2853,15 @@
       });
       if (cm.subTab === 'prep') {
         cmUpdateFileListDom();
+        const extStripEl = container.querySelector('#cm-ext-strip');
+        if (extStripEl) {
+          extStripEl.addEventListener('wheel', (e) => {
+            if (extStripEl.scrollWidth > extStripEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.preventDefault();
+              extStripEl.scrollLeft += e.deltaY;
+            }
+          }, { passive: false });
+        }
         container.querySelector('#cm-search').oninput = (e) => { cm.search = e.target.value; cmUpdateFileListDom(); };
         container.querySelector('#cm-search-clear')?.addEventListener('click', () => {
           cm.search = '';
