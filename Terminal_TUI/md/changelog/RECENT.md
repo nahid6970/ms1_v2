@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Add Tool Access Modes to Agent Chat
+- Replaced Agent Chat's read-only tools checkbox with a persisted access selector offering Off, Read-only, Ask approval, and Full access. Each mode applies the corresponding enabled-tool policy and turn limit to both agents.
+- Streamed tool starts, results, and approval requests into the dialogue transcript with the existing tool cards; approvals use the shared chat approval endpoint, and stopping a dialogue denies its pending approvals.
+- Saved dialogue transcripts now retain tool-call records so saved chat threads can show the actions taken. Moderator and partner transcript context also includes concise tool-use summaries.
+
 ## [2026-12-31] - Harden Codex App-Server Login and Process Cleanup
 - Added process-tree termination for short-lived Codex app-server requests and login flows so Windows `.cmd` shims do not leave child processes behind.
 - Codex login now waits up to 12 seconds for the app-server `initialize` response before starting OAuth, and cleans up the process tree on startup errors and completion.

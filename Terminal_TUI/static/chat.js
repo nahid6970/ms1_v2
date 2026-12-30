@@ -16243,6 +16243,12 @@
         maxTurns: 8,
         targetGoal: '',
         effort: 'medium',
+        accessMode: (() => {
+            try {
+                const m = localStorage.getItem('tui-chat-dlg-access');
+                return ['off', 'read', 'ask', 'full'].includes(m) ? m : 'off';
+            } catch (_) { return 'off'; }
+        })(),
         allowTools: false,
         delayMs: 600,
         setupOpen: true,
@@ -16469,10 +16475,12 @@
                     <option value="1500" ${dlg.delayMs === 1500 ? 'selected' : ''}>1.5s</option>
                     <option value="3000" ${dlg.delayMs === 3000 ? 'selected' : ''}>3s</option>
                 </select>
-                <label class="tdlg-check" title="Allow read-only workspace tools during discussion">
-                    <input type="checkbox" id="tdlg-tools-chk" ${dlg.allowTools ? 'checked' : ''} />
-                    <span>Repo read</span>
-                </label>
+                <select class="tcmp-effort-sel tdlg-access-sel access-${escHtml(dlg.accessMode)}" id="tdlg-access-sel" title="Workspace tool access for both agents (Off / Read-only / Ask approval / Full access)">
+                    <option value="off" ${dlg.accessMode === 'off' ? 'selected' : ''}>Tools: Off</option>
+                    <option value="read" ${dlg.accessMode === 'read' ? 'selected' : ''}>Tools: Read-only</option>
+                    <option value="ask" ${dlg.accessMode === 'ask' ? 'selected' : ''}>Tools: Ask approval</option>
+                    <option value="full" ${dlg.accessMode === 'full' ? 'selected' : ''}>Tools: Full access</option>
+                </select>
             </div>
             <div class="tdlg-personas">
                 <div class="tdlg-persona-card a">
@@ -16501,7 +16509,12 @@
         el.querySelector('#tdlg-max-turns')?.addEventListener('input', e => { dlg.maxTurns = Math.max(1, Math.min(100, Number(e.target.value) || 6)); });
         el.querySelector('#tdlg-effort-sel')?.addEventListener('change', e => { dlg.effort = e.target.value; });
         el.querySelector('#tdlg-delay-sel')?.addEventListener('change', e => { dlg.delayMs = Number(e.target.value) || 0; });
-        el.querySelector('#tdlg-tools-chk')?.addEventListener('change', e => { dlg.allowTools = e.target.checked; });
+        el.querySelector('#tdlg-access-sel')?.addEventListener('change', e => {
+            dlg.accessMode = e.target.value;
+            dlg.allowTools = dlg.accessMode !== 'off';
+            try { localStorage.setItem('tui-chat-dlg-access', dlg.accessMode); } catch (_) {}
+            e.target.className = `tcmp-effort-sel tdlg-access-sel access-${dlg.accessMode}`;
+        });
         el.querySelector('#tdlg-name-a')?.addEventListener('input', e => { dlg.nameA = e.target.value || 'Agent A'; });
         el.querySelector('#tdlg-name-b')?.addEventListener('input', e => { dlg.nameB = e.target.value || 'Agent B'; });
         el.querySelector('#tdlg-persona-a')?.addEventListener('input', e => {
@@ -16551,12 +16564,19 @@
                 </div>`;
             return;
         }
+        const openToolIds = new Set();
+        feed.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+            if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
+        });
         const rows = all.map(m => {
             if (m.speaker === 'mod') {
                 return `<div class="tdlg-msg mod"><span class="tdlg-mod-tag">Moderator</span><span>${escHtml(m.text)}</span></div>`;
             }
             const prov = m.provider || providerForModelId(m.model);
             const dur = m.elapsedMs > 0 ? formatLiveElapsed(m.elapsedMs) : (m.streaming ? 'Speaking…' : '');
+            const toolsHtml = (Array.isArray(m.toolCalls) && m.toolCalls.length)
+                ? `<div class="tchat-tools-list tdlg-tools-list">${m.toolCalls.map(tc => renderToolCard(tc).replace(/window\._tuiChatDecide\(/g, 'window._tuiDlgDecide(')).join('')}</div>`
+                : '';
             return `
                 <article class="tdlg-msg ${escHtml(m.speaker)} ${m.streaming ? 'streaming' : ''}">
                     <header class="tdlg-msg-head">
@@ -16568,11 +16588,17 @@
                         ${dur ? `<span class="tdlg-msg-dur">${escHtml(dur)}</span>` : ''}
                         ${m.targetMet ? `<span class="tdlg-target-pill">Target Met ✓</span>` : ''}
                     </header>
+                    ${toolsHtml}
                     <div class="tdlg-msg-body tchat-md">${m.text ? renderMarkdown(m.text) : (m.status ? `<em class="tdlg-status">${escHtml(m.status)}</em>` : '')}</div>
                     ${m.error ? `<div class="tchat-error-box">${escHtml(m.error)}</div>` : ''}
                 </article>`;
         });
         feed.innerHTML = rows.join('');
+        if (openToolIds.size) {
+            feed.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                if (openToolIds.has(d.dataset.tcId)) d.open = true;
+            });
+        }
         if (nearBottom) feed.scrollTop = feed.scrollHeight;
     }
 
@@ -16638,7 +16664,8 @@
                     max_turns: dlg.maxTurns,
                     target_goal: dlg.targetGoal,
                     effort: dlg.effort,
-                    allow_tools: dlg.allowTools,
+                    access_mode: dlg.accessMode,
+                    allow_tools: dlg.accessMode !== 'off',
                     delay_ms: dlg.delayMs,
                     codexAccountId: getSelectedCodexAccount(),
                     kiroAccountId: getSelectedKiroAccount(),
@@ -16685,6 +16712,7 @@
                             model: data.model,
                             provider: data.provider,
                             text: '',
+                            toolCalls: [],
                             status: 'Thinking…',
                             streaming: true,
                             elapsedMs: 0,
@@ -16697,10 +16725,30 @@
                         dlg.activeTurn.status = '';
                         dlg.activeTurn.text += data.text || '';
                         renderDialogueFeed();
+                    } else if ((evt === 'turn_tool_start' || evt === 'turn_tool_result') && dlg.activeTurn) {
+                        const tc = data.tool_call;
+                        if (tc && tc.id) {
+                            dlg.activeTurn.toolCalls = dlg.activeTurn.toolCalls || [];
+                            const idx = dlg.activeTurn.toolCalls.findIndex(t => t.id === tc.id);
+                            if (idx >= 0) dlg.activeTurn.toolCalls[idx] = tc;
+                            else dlg.activeTurn.toolCalls.push(tc);
+                            renderDialogueFeed();
+                        }
+                    } else if (evt === 'turn_approval_required' && dlg.activeTurn) {
+                        const tc = data.tool_call;
+                        if (tc && tc.id) {
+                            dlg.activeTurn.toolCalls = dlg.activeTurn.toolCalls || [];
+                            const idx = dlg.activeTurn.toolCalls.findIndex(t => t.id === tc.id);
+                            if (idx >= 0) dlg.activeTurn.toolCalls[idx] = tc;
+                            else dlg.activeTurn.toolCalls.push(tc);
+                            renderDialogueFeed();
+                            showChatToast(`Approval required in Agent Chat (${tc.name || 'tool'})`);
+                        }
                     } else if (evt === 'turn_error' && dlg.activeTurn) {
                         dlg.activeTurn.streaming = false;
                         dlg.activeTurn.error = data.message || 'Model error';
                         dlg.activeTurn.elapsedMs = Number(data.elapsed_ms) || 0;
+                        if (Array.isArray(data.tool_calls)) dlg.activeTurn.toolCalls = data.tool_calls;
                         dlg.messages.push(dlg.activeTurn);
                         dlg.activeTurn = null;
                         renderDialogueFeed();
@@ -16709,7 +16757,10 @@
                         dlg.activeTurn.text = data.text ?? dlg.activeTurn.text;
                         dlg.activeTurn.elapsedMs = Number(data.elapsed_ms) || 0;
                         dlg.activeTurn.targetMet = Boolean(data.target_met);
-                        if (dlg.activeTurn.text.trim()) dlg.messages.push(dlg.activeTurn);
+                        if (Array.isArray(data.tool_calls)) dlg.activeTurn.toolCalls = data.tool_calls;
+                        if (dlg.activeTurn.text.trim() || (dlg.activeTurn.toolCalls && dlg.activeTurn.toolCalls.length)) {
+                            dlg.messages.push(dlg.activeTurn);
+                        }
                         dlg.activeTurn = null;
                         renderDialogueFeed();
                     } else if (evt === 'dialogue_done') {
@@ -16729,6 +16780,19 @@
             renderDialogueAll();
         }
     }
+
+    window._tuiDlgDecide = async function (approvalId, decision, comment) {
+        if (!dlg.runId) return;
+        try {
+            const body = { run_id: dlg.runId, approval_id: approvalId, decision };
+            if (comment) body.comment = comment;
+            await fetch('/api/chat/approve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+        } catch (_) {}
+    };
 
     async function stopDialogueRun() {
         if (dlg.runId) {
@@ -16793,7 +16857,7 @@
                     model_b: dlg.modelB,
                     name_a: dlg.nameA,
                     name_b: dlg.nameB,
-                    messages: dlg.messages,
+                    messages: dlg.messages.map(m => ({ ...m, tool_calls: m.toolCalls || [] })),
                 }),
             });
             const data = await res.json();

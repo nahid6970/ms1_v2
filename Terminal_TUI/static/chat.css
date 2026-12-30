@@ -9797,6 +9797,10 @@ button.tchat-thread-running-icon.error:hover {
     color: #6ee7b7;
 }
 .tdlg-msg-body { font-size: 0.82rem; line-height: 1.5; color: #e2e8f0; }
+.tdlg-tools-list { margin-bottom: 2px; }
+.tdlg-access-sel.access-read { border-color: rgba(56, 189, 248, 0.42); color: #bae6fd; }
+.tdlg-access-sel.access-ask { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+.tdlg-access-sel.access-full { border-color: rgba(248, 113, 113, 0.5); color: #fca5a5; }
 .tdlg-status { color: #38bdf8; font-size: 0.74rem; }
 .tdlg-composer-wrap {
     padding: 8px 14px 12px;

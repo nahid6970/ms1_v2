@@ -8685,7 +8685,7 @@ def api_chat_approve():
     decision = str(data.get("decision") or "deny").lower()
     comment = str(data.get("comment") or "").strip()
     with _ACTIVE_RUNS_LOCK:
-        state = _ACTIVE_RUNS.get(run_id)
+        state = _ACTIVE_RUNS.get(run_id) or _ACTIVE_DIALOGUE_RUNS.get(run_id)
         if not state:
             return jsonify({"ok": False, "error": "Run not active"}), 404
         if decision == "allow_all":
@@ -12851,27 +12851,58 @@ def _stream_persona_turn(
     effort: str,
     sys_inst: str,
     user_prompt: str,
-    allow_tools: bool,
+    allow_tools: bool = False,
+    access_mode: Optional[str] = None,
     codex_account_id: str,
     kiro_account_id: str,
     run_id: str,
     cancel_event: threading.Event,
     cfg: Dict[str, Any],
-) -> Generator[Tuple[str, str], None, str]:
+    shared_state: Optional[Dict[str, Any]] = None,
+) -> Generator[Tuple[str, Any], None, str]:
     """Stream one turn from ANY configured provider with custom system persona.
 
-    Yields `(kind, text)` where kind is `'token'` or `'status'`, and returns full text.
+    Yields `(kind, payload)` where kind is `'token'`, `'status'`, `'tool_start'`,
+    `'tool_result'`, or `'approval_required'`, and returns full text.
     """
+    if access_mode is None:
+        effective_mode = "read" if allow_tools else "off"
+    else:
+        effective_mode = str(access_mode).strip().lower()
+        if effective_mode not in ("off", "read", "ask", "full"):
+            effective_mode = "read" if allow_tools else "off"
+    tools_active = effective_mode in ("read", "ask", "full")
+    provider_access = effective_mode if tools_active else "read"
+
     provider = _provider_for_model(model)
     raw_id = model.split(":", 1)[1].strip() if ":" in model else model
     target_cwd = proj["path"] if (proj.get("path") and os.path.isdir(proj["path"])) else str(BASE_DIR)
+
+    cfg_tools = list(cfg.get("default_enabled_tools") or DEFAULT_CHAT_CONFIG["default_enabled_tools"])
+    if effective_mode == "off":
+        enabled_tools_for_turn: List[str] = []
+    elif effective_mode == "read":
+        enabled_tools_for_turn = [
+            t for t in cfg_tools
+            if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS
+        ]
+    else:
+        enabled_tools_for_turn = cfg_tools
+
+    if effective_mode == "off":
+        max_loops = 1
+    elif effective_mode == "read":
+        max_loops = 6
+    else:
+        max_loops = max(6, min(20, int(cfg.get("max_tool_loops") or 15)))
+
     dummy_chat: Dict[str, Any] = {
         "id": f"arena_{uuid.uuid4().hex[:10]}",
         "project": proj["name"],
         "model": model,
         "effort": effort,
-        "access_mode": "read",
-        "enabled_tools": list(READ_ONLY_SAFE_TOOLS) if allow_tools else [],
+        "access_mode": provider_access,
+        "enabled_tools": enabled_tools_for_turn,
         "codex_thread_id": "",
         "pi_session_id": "",
         "kiro_session_id": "",
@@ -12885,20 +12916,21 @@ def _stream_persona_turn(
         "tool_calls": [],
         "segments": [],
     }
-    slot_run_state: Dict[str, Any] = {
+    slot_run_state: Dict[str, Any] = shared_state if shared_state is not None else {
         "run_id": f"{run_id}_{uuid.uuid4().hex[:6]}",
         "cancel": cancel_event,
         "approvals": {},
-        "allow_all": False,
+        "allow_all": effective_mode == "full",
         "status_text": "",
     }
+    if effective_mode == "full":
+        slot_run_state["allow_all"] = True
     noop_cp = lambda force=False: None
     noop_save = lambda _c: None
 
     def status_event(text: str) -> str:
         return _sse("status", {"text": text})
 
-    enabled_ro = [t for t in (cfg.get("default_enabled_tools") or list(READ_ONLY_SAFE_TOOLS)) if t in READ_ONLY_SAFE_TOOLS and t not in MUTATING_OR_EXEC_TOOLS] if allow_tools else []
     gen: Generator[str, None, Any]
 
     if provider == "gemini":
@@ -12908,11 +12940,11 @@ def _stream_persona_turn(
             assistant_msg=assistant_msg,
             model=model,
             effort=effort if effort in ("low", "medium", "high", "xhigh", "max") else "medium",
-            access_mode="read",
+            access_mode=provider_access,
             sys_inst=sys_inst,
             history_messages=[{"role": "user", "content": user_prompt}],
-            enabled_tools=enabled_ro,
-            max_loops=4 if allow_tools else 1,
+            enabled_tools=enabled_tools_for_turn,
+            max_loops=max_loops,
             run_id=slot_run_state["run_id"],
             run_state=slot_run_state,
             cancel_event=cancel_event,
@@ -12924,12 +12956,12 @@ def _stream_persona_turn(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_id=raw_id,
-            access_mode="read",
+            access_mode=provider_access,
             cwd=target_cwd,
             sys_inst=sys_inst,
             history_messages=[{"role": "user", "content": user_prompt}],
-            enabled_tools=enabled_ro,
-            max_tool_loops=4 if allow_tools else 1,
+            enabled_tools=enabled_tools_for_turn,
+            max_tool_loops=max_loops,
             run_id=slot_run_state["run_id"],
             run_state=slot_run_state,
             cancel_event=cancel_event,
@@ -12941,12 +12973,12 @@ def _stream_persona_turn(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_id=raw_id,
-            effort="off" if allow_tools else (effort if effort in ("off", "low", "medium", "high") else "off"),
-            access_mode="read",
+            effort="off" if tools_active else (effort if effort in ("off", "low", "medium", "high") else "off"),
+            access_mode=provider_access,
             cwd=target_cwd,
             sys_inst=sys_inst,
             history_messages=[{"role": "user", "content": user_prompt}],
-            enabled_tools=enabled_ro,
+            enabled_tools=enabled_tools_for_turn,
             run_id=slot_run_state["run_id"],
             run_state=slot_run_state,
             cancel_event=cancel_event,
@@ -12961,7 +12993,7 @@ def _stream_persona_turn(
             assistant_msg=assistant_msg,
             model_id=raw_id,
             effort=effort if effort in ("low", "medium", "high", "xhigh") else "medium",
-            access_mode="read",
+            access_mode=provider_access,
             cwd=target_cwd,
             user_text=combined,
             attachments=[],
@@ -12975,16 +13007,22 @@ def _stream_persona_turn(
             save_chat_fn=noop_save,
         )
     elif provider == "pi":
+        pi_sys_inst = sys_inst
+        if provider_access == "ask":
+            pi_sys_inst += (
+                "\n\nAccess mode: Ask approval. The host will ask the user before every Pi tool call; "
+                "run a tool only after the host confirms it."
+            )
         gen = _run_pi_rpc_turn(
             chat=dummy_chat,
             assistant_msg=assistant_msg,
             model_ref=raw_id,
             effort=effort if effort in ("off", "minimal", "low", "medium", "high", "xhigh", "max") else "medium",
-            access_mode="read",
+            access_mode=provider_access,
             cwd=target_cwd,
             user_text=user_prompt,
             attachments=[],
-            system_instruction=sys_inst,
+            system_instruction=pi_sys_inst,
             auto_continue_truncated=False,
             auto_continue_overload=False,
             run_id=slot_run_state["run_id"],
@@ -13000,7 +13038,7 @@ def _stream_persona_turn(
             assistant_msg=assistant_msg,
             model_id=raw_id,
             effort=effort if effort in ("off", "low", "medium", "high", "xhigh", "max") else "medium",
-            access_mode="read",
+            access_mode=provider_access,
             cwd=target_cwd,
             user_text=combined,
             attachments=[],
@@ -13029,6 +13067,12 @@ def _stream_persona_turn(
                 yield ("token", txt)
         elif evt_name == "status":
             yield ("status", str(evt_data.get("text") or ""))
+        elif evt_name == "tool_start":
+            yield ("tool_start", evt_data)
+        elif evt_name == "tool_result":
+            yield ("tool_result", evt_data)
+        elif evt_name == "approval_required":
+            yield ("approval_required", evt_data)
         elif evt_name == "error":
             raise RuntimeError(str(evt_data.get("message") or "Model error"))
 
@@ -13085,7 +13129,12 @@ def api_chat_dialogue_stream():
     effort = str(data.get("effort") or "medium").lower()
     if effort not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
         effort = "medium"
-    allow_tools = bool(data.get("allow_tools", False))
+    raw_access_mode = str(data.get("access_mode") or "").strip().lower()
+    if raw_access_mode in ("off", "read", "ask", "full"):
+        access_mode = raw_access_mode
+    else:
+        access_mode = "read" if bool(data.get("allow_tools", False)) else "off"
+    allow_tools = access_mode != "off"
     try:
         delay_ms = max(0, min(8000, int(data.get("delay_ms", 600))))
     except (TypeError, ValueError):
@@ -13117,6 +13166,9 @@ def api_chat_dialogue_stream():
         "cancel": cancel_ev,
         "pause": pause_ev,
         "mod_queue": mod_queue,
+        "approvals": {},
+        "allow_all": access_mode == "full",
+        "status_text": "",
         "events": [],
         "cond": cond,
         "done": False,
@@ -13141,7 +13193,8 @@ def api_chat_dialogue_stream():
                 who = "MODERATOR (User)"
             else:
                 who = f"PARTNER ({item['name']})"
-            lines.append(f"\n### {who}:\n{item['text']}")
+            t_note = f"\n[Tools used:\n{item['tools']}\n]" if item.get("tools") else ""
+            lines.append(f"\n### {who}:{t_note}\n{item['text']}")
         lines.append("\n---\nReply directly as yourself to the latest message(s). Stay in character. Do NOT prefix your message with your own name.")
         return "\n".join(lines)
 
@@ -13153,6 +13206,7 @@ def api_chat_dialogue_stream():
             "max_turns": max_turns,
             "first_speaker": first_speaker,
             "target_goal": target_goal,
+            "access_mode": access_mode,
         })
         turn_num = 0
         # Continue naturally from the opposite of last agent message if resuming
@@ -13199,8 +13253,12 @@ def api_chat_dialogue_stream():
                         "put the exact marker `[[TARGET_MET]]` on its own line at the end of your message. "
                         "Do NOT emit `[[TARGET_MET]]` prematurely."
                     )
-                if allow_tools:
-                    sys_parts.append(f"You have read-only access to workspace `{proj['name']}` ({proj['path']}).")
+                if access_mode == "read":
+                    sys_parts.append(f"You have read-only tool access to workspace `{proj['name']}` ({proj['path']}). Do not attempt to edit files or run destructive commands.")
+                elif access_mode == "ask":
+                    sys_parts.append(f"You have read, write, edit, and command tool access to workspace `{proj['name']}` ({proj['path']}) in ASK APPROVAL mode. Mutating or shell actions will prompt the user for approval first.")
+                elif access_mode == "full":
+                    sys_parts.append(f"You have FULL tool access (read, write, edit, and run commands) in workspace `{proj['name']}` ({proj['path']}). Coordinate clearly with {other_name} so you do not overwrite each other's changes unnecessarily.")
                 sys_inst = "\n\n".join(sys_parts)
                 prompt = _format_transcript(speaker)
 
@@ -13217,6 +13275,21 @@ def api_chat_dialogue_stream():
                 })
 
                 collected = ""
+                collected_tools: List[Dict[str, Any]] = []
+                tool_by_id: Dict[str, Dict[str, Any]] = {}
+
+                def _upsert_tool(tc: Dict[str, Any]) -> Dict[str, Any]:
+                    tid = str(tc.get("id") or "")
+                    if not tid:
+                        return tc
+                    if tid in tool_by_id:
+                        tool_by_id[tid].update(tc)
+                        return tool_by_id[tid]
+                    copied = dict(tc)
+                    tool_by_id[tid] = copied
+                    collected_tools.append(copied)
+                    return copied
+
                 try:
                     gen = _stream_persona_turn(
                         proj=proj,
@@ -13225,34 +13298,61 @@ def api_chat_dialogue_stream():
                         sys_inst=sys_inst,
                         user_prompt=prompt,
                         allow_tools=allow_tools,
+                        access_mode=access_mode,
                         codex_account_id=codex_account_id,
                         kiro_account_id=kiro_account_id,
                         run_id=run_id,
                         cancel_event=cancel_ev,
                         cfg=cfg,
+                        shared_state=dlg_state,
                     )
-                    for kind, chunk_txt in gen:
+                    for kind, payload in gen:
                         if cancel_ev.is_set():
                             break
                         if kind == "token":
-                            collected += chunk_txt
-                            _emit("turn_token", {"turn_id": turn_id, "speaker": speaker, "text": chunk_txt})
+                            collected += str(payload)
+                            _emit("turn_token", {"turn_id": turn_id, "speaker": speaker, "text": str(payload)})
                         elif kind == "status":
-                            _emit("turn_status", {"turn_id": turn_id, "speaker": speaker, "text": chunk_txt})
+                            _emit("turn_status", {"turn_id": turn_id, "speaker": speaker, "text": str(payload)})
+                        elif kind == "tool_start" and isinstance(payload, dict):
+                            rec = _upsert_tool(payload)
+                            _emit("turn_tool_start", {"turn_id": turn_id, "speaker": speaker, "tool_call": rec})
+                        elif kind == "tool_result" and isinstance(payload, dict):
+                            rec = _upsert_tool(payload)
+                            _emit("turn_tool_result", {"turn_id": turn_id, "speaker": speaker, "tool_call": rec})
+                        elif kind == "approval_required" and isinstance(payload, dict):
+                            tc_obj = payload.get("tool_call") if isinstance(payload.get("tool_call"), dict) else None
+                            if tc_obj:
+                                _upsert_tool(tc_obj)
+                            _emit("turn_approval_required", {"turn_id": turn_id, "speaker": speaker, **payload})
                 except Exception as exc:
                     elapsed_ms = int((time.time() - started_at) * 1000)
-                    _emit("turn_error", {"turn_id": turn_id, "speaker": speaker, "message": str(exc), "elapsed_ms": elapsed_ms})
+                    _emit("turn_error", {"turn_id": turn_id, "speaker": speaker, "message": str(exc), "elapsed_ms": elapsed_ms, "tool_calls": collected_tools})
                     break
 
                 elapsed_ms = int((time.time() - started_at) * 1000)
-                if cancel_ev.is_set() and not collected.strip():
-                    _emit("turn_done", {"turn_id": turn_id, "speaker": speaker, "text": "", "elapsed_ms": elapsed_ms, "stopped": True, "target_met": False})
+                if cancel_ev.is_set() and not collected.strip() and not collected_tools:
+                    _emit("turn_done", {"turn_id": turn_id, "speaker": speaker, "text": "", "elapsed_ms": elapsed_ms, "stopped": True, "target_met": False, "tool_calls": []})
                     break
 
                 hit_target = bool(target_goal and "[[TARGET_MET]]" in collected)
                 clean_text = collected.replace("[[TARGET_MET]]", "").strip()
-                if clean_text:
-                    transcript.append({"speaker": speaker, "name": cur_name, "text": clean_text})
+                tool_summary = ""
+                if collected_tools:
+                    lines_tc = []
+                    for tc in collected_tools[-10:]:
+                        tname = str(tc.get("name") or "tool")
+                        tstat = str(tc.get("status") or "done")
+                        targs = json.dumps(tc.get("args") or {}, ensure_ascii=False)
+                        if len(targs) > 160:
+                            targs = targs[:157] + "..."
+                        lines_tc.append(f"- `{tname}`({targs}) [{tstat}]")
+                    tool_summary = "\n".join(lines_tc)
+                if clean_text or tool_summary:
+                    entry_rec: Dict[str, str] = {"speaker": speaker, "name": cur_name, "text": clean_text or "(performed tool actions)"}
+                    if tool_summary:
+                        entry_rec["tools"] = tool_summary
+                    transcript.append(entry_rec)
                 _emit("turn_done", {
                     "turn_id": turn_id,
                     "speaker": speaker,
@@ -13260,6 +13360,7 @@ def api_chat_dialogue_stream():
                     "elapsed_ms": elapsed_ms,
                     "stopped": cancel_ev.is_set(),
                     "target_met": hit_target,
+                    "tool_calls": collected_tools,
                 })
                 if hit_target:
                     target_met = True
@@ -13294,6 +13395,9 @@ def api_chat_dialogue_stop():
             return jsonify({"ok": False, "error": "Dialogue not active"}), 404
         st["cancel"].set()
         st["pause"].clear()
+        for pending in (st.get("approvals") or {}).values():
+            pending["decision"] = "deny"
+            pending["event"].set()
     return jsonify({"ok": True})
 
 
@@ -13369,11 +13473,12 @@ def api_chat_dialogue_save():
                 "created_at": _now_iso(),
             })
         else:
+            saved_tcs = [tc for tc in (m.get("tool_calls") or []) if isinstance(tc, dict)]
             chat["messages"].append({
                 "id": f"m_{uuid.uuid4().hex[:8]}",
                 "role": "assistant",
                 "content": f"**{who}:**\n\n{str(m['text']).strip()}",
-                "tool_calls": [],
+                "tool_calls": saved_tcs,
                 "segments": [],
                 "model": mdl,
                 "provider": _provider_for_model(mdl) if mdl else "gemini",
