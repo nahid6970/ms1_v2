@@ -307,6 +307,8 @@ Always state one clear outcome at the end of the response. Do not say “restart
 
 **Chat catch-up:** The Git documentation coverage indicator can start a catch-up in a new integrated chat thread. `GET/POST /api/project/<project>/git/docs-context` gathers the commit range since the latest `.md` update, a Markdown inventory, and a prompt; the selected chat model then performs and streams the documentation work through the regular chat workflow. The thread opens with a catch-up title and a cleared composer draft. The direct suggestion endpoint remains available for its existing Git modal flow.
 
+**Pending-change preview:** Right-clicking a Git documentation coverage badge opens a preview of the commits and files included in catch-up. `GET /api/project/<project>/git/docs-status?details=1` adds up to 25 pending commits with changed-file summaries (up to 40 paths displayed per commit), the unique changed-file total, and up to 40 uncommitted non-Markdown files when applicable. Commit entries expand to show file status and paths; oversized lists show a remaining-file count. Uncommitted code changes appear separately as a WIP row. The ordinary docs-status response remains compact when `details` is omitted.
+
 The documentation context endpoint also supports `init` and `organize` modes. These modes can run in a non-Git workspace, supply a bounded top-level workspace overview and recent commits when present, and prompt the model to initialize or consolidate docs using the standard project documentation layout while preserving existing history. A default chat snippet offers the same initialization/organization task.
 
 **Files Involved:** `app.py`, `templates/index.html`, `Gemini_CLI/gemini_cli.py`, `md/ARCHITECTURE.md`, `md/FEATURES.md`

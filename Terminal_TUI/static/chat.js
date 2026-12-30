@@ -11307,6 +11307,13 @@
             <div class="tui-docs-preview-list">${blocks.join('')}</div>`;
     }
 
+    function renderDocsExtChipsHtml(exts) {
+        const list = Array.isArray(exts) ? exts : [];
+        return list.map(ext =>
+            `<span class="tui-docs-ext-chip"><span>${escHtml(ext)}</span><button type="button" class="tui-docs-ext-rm" data-docs-rm-ext="${escHtml(ext)}" title="Stop ignoring ${escHtml(ext)}" aria-label="Remove ${escHtml(ext)}">×</button></span>`
+        ).join('');
+    }
+
     function openDocsDriftCtxMenu(ev, badgeEl) {
         if (!ev || !_docsStatus || !_docsStatus.is_repo || !_docsStatus.has_head) return;
         ev.preventDefault();
@@ -11332,6 +11339,66 @@
         const anchorY = ev.clientY;
         const seq = ++_docsCtxSeq;
 
+        const wireExtChips = () => {
+            menu.querySelectorAll('[data-docs-rm-ext]').forEach(btn => {
+                btn.onclick = (clickEv) => {
+                    clickEv.stopPropagation();
+                    updateIgnoredExts('remove', btn.dataset.docsRmExt);
+                };
+            });
+        };
+
+        const applyUpdatedDetails = (details) => {
+            if (!details || typeof details !== 'object') return;
+            _docsStatus = details;
+            _docsStatusProject = proj;
+            renderDocsDriftBadges();
+            const chipsEl = menu.querySelector('#tui-docs-ext-chips');
+            if (chipsEl) {
+                chipsEl.innerHTML = renderDocsExtChipsHtml(details.ignored_extensions);
+                wireExtChips();
+            }
+            const previewEl = menu.querySelector('#tui-docs-preview');
+            if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(details, mode);
+            positionDocsCtxMenu(menu, anchorX, anchorY);
+        };
+
+        const updateIgnoredExts = async (action, rawExt) => {
+            if (!proj) return;
+            const addBtn = menu.querySelector('#tui-docs-ext-add');
+            const inp = menu.querySelector('#tui-docs-ext-input');
+            if (addBtn) addBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/project/${encodeURIComponent(proj)}/git/docs-ignore-extensions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action,
+                        extension: rawExt,
+                        details: true,
+                    }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+                if (inp && action === 'add') inp.value = '';
+                if (seq === _docsCtxSeq && menu.classList.contains('show') && data.status) {
+                    applyUpdatedDetails(data.status);
+                } else if (data.status) {
+                    _docsStatus = data.status;
+                    renderDocsDriftBadges();
+                }
+                showChatToast(
+                    action === 'remove'
+                        ? `Removed ${rawExt} from MD ignore list`
+                        : `Updated MD ignored extensions`
+                );
+            } catch (err) {
+                showChatToast(err.message || 'Could not update ignored extensions');
+            } finally {
+                if (addBtn) addBtn.disabled = false;
+            }
+        };
+
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
             ${canIgnore ? `
@@ -11345,6 +11412,14 @@
             <button type="button" class="tchat-ctx-item" data-docs-ctx="update">
                 ${RETRY_ICON_SVG}<span>Update .md docs now</span>
             </button>
+            <div class="tui-docs-exts">
+                <div class="tui-docs-exts-head">Ignored extensions (global)</div>
+                <div class="tui-docs-ext-chips" id="tui-docs-ext-chips">${renderDocsExtChipsHtml(status.ignored_extensions)}</div>
+                <form class="tui-docs-ext-form" id="tui-docs-ext-form">
+                    <input type="text" class="tui-docs-ext-input" id="tui-docs-ext-input" placeholder=".json, .svg, .css" autocomplete="off" />
+                    <button type="submit" class="tui-docs-ext-add" id="tui-docs-ext-add">Add</button>
+                </form>
+            </div>
             <div class="tui-docs-preview" id="tui-docs-preview">
                 <div class="tui-docs-preview-empty">Loading commits &amp; files…</div>
             </div>`;
@@ -11364,6 +11439,19 @@
             };
         });
 
+        wireExtChips();
+        const extForm = menu.querySelector('#tui-docs-ext-form');
+        extForm?.addEventListener('submit', (subEv) => {
+            subEv.preventDefault();
+            subEv.stopPropagation();
+            const val = menu.querySelector('#tui-docs-ext-input')?.value?.trim() || '';
+            if (!val) return;
+            updateIgnoredExts('add', val);
+        });
+        menu.querySelector('#tui-docs-ext-input')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+
         menu.classList.add('show');
         positionDocsCtxMenu(menu, anchorX, anchorY);
 
@@ -11372,9 +11460,7 @@
                 .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
                 .then(details => {
                     if (seq !== _docsCtxSeq || !menu.classList.contains('show')) return;
-                    const previewEl = menu.querySelector('#tui-docs-preview');
-                    if (previewEl) previewEl.innerHTML = renderDocsPendingPreviewHtml(details, mode);
-                    positionDocsCtxMenu(menu, anchorX, anchorY);
+                    applyUpdatedDetails(details);
                 })
                 .catch(() => {
                     if (seq !== _docsCtxSeq || !menu.classList.contains('show')) return;

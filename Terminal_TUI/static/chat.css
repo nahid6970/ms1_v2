@@ -310,6 +310,100 @@
     font-style: italic;
     padding-top: 2px;
 }
+.tui-docs-exts {
+    margin-top: 3px;
+    padding: 6px 5px 3px;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.tui-docs-exts-head {
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    padding: 0 2px;
+}
+.tui-docs-ext-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.tui-docs-ext-chips:empty {
+    display: none;
+}
+.tui-docs-ext-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 4px 0 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.34);
+    background: rgba(245, 158, 11, 0.11);
+    color: #fde68a;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.62rem;
+    font-weight: 600;
+}
+.tui-docs-ext-rm {
+    border: none;
+    background: transparent;
+    color: rgba(253, 230, 138, 0.7);
+    padding: 0 2px;
+    font-size: 0.78rem;
+    line-height: 1;
+    cursor: pointer;
+    border-radius: 4px;
+}
+.tui-docs-ext-rm:hover {
+    color: #fecaca;
+    background: rgba(239, 68, 68, 0.24);
+}
+.tui-docs-ext-form {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.tui-docs-ext-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 25px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid #2b364a;
+    background: #070b12;
+    color: #f1f5f9;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.67rem;
+    outline: none;
+}
+.tui-docs-ext-input:focus {
+    border-color: #38bdf8;
+}
+.tui-docs-ext-add {
+    height: 25px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(14, 165, 233, 0.16);
+    color: #bae6fd;
+    font-family: inherit;
+    font-size: 0.67rem;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.tui-docs-ext-add:hover:not(:disabled) {
+    background: rgba(14, 165, 233, 0.28);
+    color: #fff;
+}
+.tui-docs-ext-add:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
 .tui-docs-badge.busy {
     border-color: rgba(56, 189, 248, 0.5);
     background: rgba(14, 165, 233, 0.16);

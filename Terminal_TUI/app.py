@@ -9289,6 +9289,62 @@ def api_git_save_ignore(project):
         return jsonify({'error': f'Could not write .gitignore: {exc}'}), 500
 
 
+def _normalize_docs_ext_token(raw):
+    tok = str(raw or '').strip().lower()
+    if not tok:
+        return ''
+    tok = tok.replace('\\', '/')
+    if '/' in tok:
+        tok = tok.rsplit('/', 1)[-1]
+    tok = tok.lstrip('*').strip()
+    if not tok:
+        return ''
+    if not tok.startswith('.'):
+        tok = '.' + tok
+    if tok == '.md':
+        return ''
+    if not re.fullmatch(r'\.[a-z0-9][a-z0-9._-]{0,20}', tok):
+        return ''
+    return tok
+
+
+def _normalize_docs_ignored_extensions(raw_items):
+    if isinstance(raw_items, str):
+        raw_list = re.split(r'[\s,;]+', raw_items)
+    elif isinstance(raw_items, list):
+        raw_list = raw_items
+    else:
+        return []
+    out = []
+    seen = set()
+    for item in raw_list:
+        ext = _normalize_docs_ext_token(item)
+        if ext and ext not in seen:
+            seen.add(ext)
+            out.append(ext)
+    return sorted(out)
+
+
+def _load_git_docs_ignored_extensions():
+    raw = get_config_val('git_docs_ignored_extensions', list)
+    return _normalize_docs_ignored_extensions(raw if isinstance(raw, list) else [])
+
+
+def _build_git_docs_exclude_pathspecs(ignored_exts):
+    specs = []
+    for ext in (ignored_exts or []):
+        specs.append(f':(exclude,glob,icase)*{ext}')
+        specs.append(f':(exclude,glob,icase)**/*{ext}')
+    return specs
+
+
+def _is_docs_ignored_path(rel_path, ignored_exts):
+    low = str(rel_path or '').lower()
+    if low.endswith('.md'):
+        return True
+    return any(low.endswith(ext) for ext in (ignored_exts or []))
+
+
 def _git_is_ancestor(git_root, anc, desc, cf):
     if not anc or not desc:
         return False
@@ -9329,6 +9385,9 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
     )
     has_md_files = bool((ls_md.stdout or '').strip())
 
+    ignored_exts = _load_git_docs_ignored_extensions()
+    doc_excludes = _build_git_docs_exclude_pathspecs(ignored_exts)
+
     uncommitted_md_count = 0
     uncommitted_code_count = 0
     st_res = subprocess.run(
@@ -9343,7 +9402,7 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
             fname = line[3:].strip().strip('"')
             if fname.lower().endswith('.md'):
                 uncommitted_md_count += 1
-            else:
+            elif not _is_docs_ignored_path(fname, ignored_exts):
                 uncommitted_code_count += 1
 
     last_doc_commit = ''
@@ -9379,9 +9438,9 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
                 last_doc_subject = parts[3].strip()
 
         raw_count_cmd = (
-            ['git', 'rev-list', '--count', f'{last_doc_commit}..HEAD', '--', pathspec]
+            ['git', 'rev-list', '--count', f'{last_doc_commit}..HEAD', '--', pathspec, *doc_excludes]
             if last_doc_commit
-            else ['git', 'rev-list', '--count', 'HEAD', '--', pathspec]
+            else ['git', 'rev-list', '--count', 'HEAD', '--', pathspec, *doc_excludes]
         )
         cnt_res = subprocess.run(
             raw_count_cmd,
@@ -9416,7 +9475,7 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
                         commits_behind = 0
                     else:
                         ign_cnt = subprocess.run(
-                            ['git', 'rev-list', '--count', f'{ignored_commit}..HEAD', '--', pathspec],
+                            ['git', 'rev-list', '--count', f'{ignored_commit}..HEAD', '--', pathspec, *doc_excludes],
                             cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
                             creationflags=cf, timeout=5
                         )
@@ -9445,15 +9504,18 @@ def _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=''):
         'ignored_commit': ignored_commit,
         'ignored_short': ignored_short,
         'ignored_subject': ignored_subject,
+        'ignored_extensions': ignored_exts,
         'uncommitted_md_count': uncommitted_md_count,
         'uncommitted_code_count': uncommitted_code_count,
     }
 
 
-def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head, cf, max_commits=25):
+def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head, cf, max_commits=25, ignored_exts=None):
     """Return pending commits and changed files that docs catch-up will include."""
     if not has_head:
         return [], 0
+    exts = ignored_exts if ignored_exts is not None else _load_git_docs_ignored_extensions()
+    doc_excludes = _build_git_docs_exclude_pathspecs(exts)
     rel_ws = pathspec.replace('\\', '/').strip('/')
     ws_prefix = '' if (not rel_ws or rel_ws == '.') else (rel_ws.rstrip('/') + '/')
     range_spec = f'{baseline_commit}..HEAD' if baseline_commit else 'HEAD'
@@ -9464,7 +9526,7 @@ def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head,
             '--format=@@COMMIT@@%x00%H%x00%h%x00%ct%x00%s',
             '--name-status',
             range_spec,
-            '--', pathspec,
+            '--', pathspec, *doc_excludes,
         ],
         cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
         creationflags=cf, timeout=8,
@@ -9481,7 +9543,7 @@ def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head,
         if raw_line.startswith('@@COMMIT@@\x00'):
             parts = raw_line.split('\x00', 4)
             if len(parts) >= 5:
-                if cur is not None:
+                if cur is not None and cur['file_count'] > 0:
                     commits.append(cur)
                 try:
                     ts_val = int(parts[3].strip() or 0)
@@ -9508,6 +9570,8 @@ def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head,
         ).strip().strip('"').replace('\\', '/')
         if not fpath:
             continue
+        if any(fpath.lower().endswith(ext) for ext in exts):
+            continue
         if ws_prefix and fpath.startswith(ws_prefix):
             fpath = fpath[len(ws_prefix):]
         unique_paths.add(fpath)
@@ -9515,12 +9579,13 @@ def _get_git_docs_pending_commits(git_root, pathspec, baseline_commit, has_head,
         if len(cur['files']) < 40:
             cur['files'].append({'status': status_code, 'path': fpath})
 
-    if cur is not None:
+    if cur is not None and cur['file_count'] > 0:
         commits.append(cur)
     return commits, len(unique_paths)
 
 
-def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40):
+def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40, ignored_exts=None):
+    exts = ignored_exts if ignored_exts is not None else _load_git_docs_ignored_extensions()
     rel_ws = pathspec.replace('\\', '/').strip('/')
     ws_prefix = '' if (not rel_ws or rel_ws == '.') else (rel_ws.rstrip('/') + '/')
     st_res = subprocess.run(
@@ -9536,7 +9601,7 @@ def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40):
             continue
         xy = ln[:2]
         fn = ln[3:].strip().strip('"').replace('\\', '/')
-        if not fn or fn.lower().endswith('.md'):
+        if not fn or _is_docs_ignored_path(fn, exts):
             continue
         if ws_prefix and fn.startswith(ws_prefix):
             fn = fn[len(ws_prefix):]
@@ -9545,6 +9610,25 @@ def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40):
         if len(files) >= limit:
             break
     return files
+
+
+def _build_git_docs_status_response(workspace, git_root, pathspec, cf, project_name='', include_details=False):
+    result = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=project_name)
+    if include_details:
+        exts = result.get('ignored_extensions') or []
+        pending_commits, unique_file_count = _get_git_docs_pending_commits(
+            git_root, pathspec, result.get('baseline_commit') or '', result.get('has_head'), cf,
+            ignored_exts=exts,
+        )
+        result['pending_commits'] = pending_commits
+        result['unique_file_count'] = unique_file_count
+        if result.get('uncommitted_code_count'):
+            result['uncommitted_files'] = _get_git_uncommitted_doc_files(
+                git_root, pathspec, cf, ignored_exts=exts,
+            )
+        else:
+            result['uncommitted_files'] = []
+    return result
 
 
 @app.route('/api/project/<project>/git/docs-status', methods=['GET'])
@@ -9569,18 +9653,9 @@ def api_project_git_docs_status(project):
         git_root = os.path.normpath((res_root.stdout or '').strip())
         rel_ws = os.path.relpath(workspace, git_root)
         pathspec = '.' if rel_ws == '.' else rel_ws
-        result = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])
-        if include_details:
-            pending_commits, unique_file_count = _get_git_docs_pending_commits(
-                git_root, pathspec, result.get('baseline_commit') or '', result.get('has_head'), cf,
-            )
-            result['pending_commits'] = pending_commits
-            result['unique_file_count'] = unique_file_count
-            if result.get('uncommitted_code_count'):
-                result['uncommitted_files'] = _get_git_uncommitted_doc_files(git_root, pathspec, cf)
-            else:
-                result['uncommitted_files'] = []
-        return jsonify(result)
+        return jsonify(_build_git_docs_status_response(
+            workspace, git_root, pathspec, cf, project_name=proj['name'], include_details=include_details,
+        ))
     except subprocess.TimeoutExpired:
         return jsonify({'is_repo': False, 'commits_behind': 0, 'error': 'timeout'})
     except Exception as exc:
@@ -9655,6 +9730,60 @@ def api_project_git_docs_ignore(project):
         return jsonify({'error': str(exc)}), 500
 
 
+@app.route('/api/project/<project>/git/docs-ignore-extensions', methods=['GET', 'POST'])
+def api_project_git_docs_ignore_extensions(project):
+    """Get or update file extensions ignored by the MD docs drift badge & catch-up."""
+    if request.method == 'GET':
+        return jsonify({'ignored_extensions': _load_git_docs_ignored_extensions()})
+
+    proj = runtime_project_details(project)
+    if not proj:
+        return jsonify({'error': 'Project not found'}), 404
+    workspace = os.path.abspath(os.path.normpath(proj.get('path') or ''))
+    if not os.path.isdir(workspace):
+        return jsonify({'error': 'Workspace folder does not exist.'}), 404
+
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or 'add').strip().lower()
+    current = _load_git_docs_ignored_extensions()
+
+    if action == 'set':
+        updated = _normalize_docs_ignored_extensions(data.get('extensions') or [])
+    elif action == 'remove':
+        target_ext = _normalize_docs_ext_token(data.get('extension') or '')
+        if not target_ext:
+            return jsonify({'error': 'Invalid file extension'}), 400
+        updated = [e for e in current if e != target_ext]
+    else:
+        to_add = _normalize_docs_ignored_extensions(data.get('extension') or data.get('extensions') or '')
+        if not to_add:
+            return jsonify({'error': 'Enter a valid extension (e.g. .json, .svg, .css).'}), 400
+        updated = sorted(set(current) | set(to_add))
+
+    set_config_val('git_docs_ignored_extensions', updated)
+    include_details = bool(data.get('details', True))
+    cf = 0x08000000 if sys.platform == 'win32' else 0
+    try:
+        res_root = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'],
+            cwd=workspace, capture_output=True, text=True, encoding='utf-8', errors='replace',
+            creationflags=cf, timeout=5
+        )
+        if res_root.returncode != 0:
+            return jsonify({'ok': True, 'ignored_extensions': updated, 'status': {'is_repo': False, 'commits_behind': 0, 'ignored_extensions': updated}})
+        git_root = os.path.normpath((res_root.stdout or '').strip())
+        rel_ws = os.path.relpath(workspace, git_root)
+        pathspec = '.' if rel_ws == '.' else rel_ws
+        status = _build_git_docs_status_response(
+            workspace, git_root, pathspec, cf, project_name=proj['name'], include_details=include_details,
+        )
+        return jsonify({'ok': True, 'ignored_extensions': updated, 'status': status})
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Git command timed out.'}), 504
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
+
+
 def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files=None):
     """Gather git diff/commit context and workspace .md file list for doc updates."""
     mode = str(mode or 'uncommitted').strip().lower()
@@ -9692,6 +9821,8 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             rel_ws = os.path.relpath(workspace, git_root)
             pathspec = '.' if rel_ws == '.' else rel_ws
 
+        ignored_exts = _load_git_docs_ignored_extensions()
+        doc_excludes = _build_git_docs_exclude_pathspecs(ignored_exts)
         commits_behind = 0
         last_doc_short = ''
         change_context = ''
@@ -9699,7 +9830,7 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             if isinstance(files, list) and len(files) > 0:
                 diff_pathspecs = [str(f) for f in files if str(f).strip()]
             else:
-                diff_pathspecs = [pathspec]
+                diff_pathspecs = [pathspec, *doc_excludes]
             d1 = subprocess.run(
                 ['git', 'diff', 'HEAD', '--'] + diff_pathspecs,
                 cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
@@ -9754,17 +9885,17 @@ def _build_git_docs_context(project, mode='uncommitted', custom_prompt='', files
             if last_doc_sha:
                 range_spec = f'{last_doc_sha}..HEAD'
                 log_res = subprocess.run(
-                    ['git', 'log', '--oneline', '--stat', '-n', '40', range_spec, '--', pathspec],
+                    ['git', 'log', '--oneline', '--stat', '-n', '40', range_spec, '--', pathspec, *doc_excludes],
                     cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
                     creationflags=cf, timeout=15
                 )
                 stat_res = subprocess.run(
-                    ['git', 'diff', '--stat', range_spec, '--', pathspec],
+                    ['git', 'diff', '--stat', range_spec, '--', pathspec, *doc_excludes],
                     cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
                     creationflags=cf, timeout=10
                 )
                 patch_res = subprocess.run(
-                    ['git', 'diff', '--unified=2', range_spec, '--', pathspec],
+                    ['git', 'diff', '--unified=2', range_spec, '--', pathspec, *doc_excludes],
                     cwd=git_root, capture_output=True, text=True, encoding='utf-8', errors='replace',
                     creationflags=cf, timeout=15
                 )

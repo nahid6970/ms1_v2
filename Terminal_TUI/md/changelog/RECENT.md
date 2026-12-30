@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2026-12-30] - Preview Pending Documentation Commits and Files
+- Expanded the Git documentation status endpoint with optional `details=1` data: up to 25 commits since the effective documentation baseline, changed-file summaries per commit, the unique changed-file count, and up to 40 uncommitted non-Markdown files when uncommitted code drift exists.
+- Added a right-click documentation badge preview showing pending commits and their changed paths, with expandable commit rows, file-status markers, truncation counts, and a separate WIP row for uncommitted code changes.
+- Updated the catch-up documentation to describe the preview and detailed status response.
+
+> **Git documentation coverage:** Updated through commit `a9b9df9` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.
+
 ## [2026-12-30] - Handle Chat Stream Closure and Clear Stale State
 - Chat streaming now parses provider SSE events directly and skips empty/unparseable chunks instead of serializing and reparsing each event. Summary threads use ISO timestamps for `created_at` and `updated_at`.
 - The Gemini Live bridge now detects client disconnects from the response socket and finishes only when the response did not end normally, avoiding treating an incoming request close as a failed stream.

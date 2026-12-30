@@ -24,6 +24,8 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 6. WinPTY on Windows or the POSIX PTY adapter on Termux - Creates persistent shell sessions per workspace
 7. Custom PowerShell profiles per workspace on Windows (stored in `Project_data/`)
 
+**Git documentation drift details:** `GET /api/project/<project>/git/docs-status` keeps its default response compact. Passing `details=1` adds the bounded pending commit/file preview data consumed by the documentation badge context menu: at most 25 commits, up to 40 paths per commit, a unique path count, and up to 40 uncommitted non-Markdown paths when code drift is present. The frontend renders this data without changing the existing docs catch-up flow.
+
 ---
 
 ## Key Features
