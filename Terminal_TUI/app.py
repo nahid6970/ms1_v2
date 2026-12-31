@@ -5683,9 +5683,10 @@ def _antigravity_cli_conversation_summary(session_id, session_path, project_path
     summary_db = os.path.realpath(os.path.join(gemini_home, 'antigravity-cli', 'conversation_summaries.db'))
     if os.path.normcase(os.path.realpath(os.path.abspath(session_path))) != os.path.normcase(summary_db):
         return None
+    from contextlib import closing
     db_uri = 'file:' + summary_db.replace('\\', '/') + '?mode=ro'
     try:
-        with sqlite3.connect(db_uri, uri=True, timeout=1) as db:
+        with closing(sqlite3.connect(db_uri, uri=True, timeout=1)) as db:
             try:
                 row = db.execute(
                     'SELECT title, preview, raw_summary, workspace_uris, not_fully_idle FROM conversation_summaries WHERE conversation_id = ?',
@@ -5734,7 +5735,7 @@ def _antigravity_cli_conversation_summary(session_id, session_path, project_path
     if _path_is_within(conversation_db, os.path.join(gemini_home, 'antigravity-cli', 'conversations')):
         conversation_uri = 'file:' + conversation_db.replace('\\', '/') + '?mode=ro'
         try:
-            with sqlite3.connect(conversation_uri, uri=True, timeout=1) as db:
+            with closing(sqlite3.connect(conversation_uri, uri=True, timeout=1)) as db:
                 steps = db.execute(
                     'SELECT idx, step_payload FROM steps WHERE step_type = 14 ORDER BY idx DESC LIMIT 40'
                 ).fetchall()
@@ -6842,10 +6843,12 @@ def api_agent_session_delete():
         except OSError as exc:
             return jsonify({'error': f'Could not delete the Antigravity conversation files. Windows reports that a file is still open by another process: {exc}'}), 409
         try:
-            with sqlite3.connect(summary['dbPath'], timeout=2) as summary_db:
-                deleted = summary_db.execute(
-                    'DELETE FROM conversation_summaries WHERE conversation_id = ?', (session_id,)
-                ).rowcount
+            from contextlib import closing
+            with closing(sqlite3.connect(summary['dbPath'], timeout=2)) as summary_db:
+                with summary_db:
+                    deleted = summary_db.execute(
+                        'DELETE FROM conversation_summaries WHERE conversation_id = ?', (session_id,)
+                    ).rowcount
             if not deleted:
                 return jsonify({'error': 'Antigravity conversation was already removed from its index.'}), 404
         except sqlite3.Error as exc:
@@ -6891,11 +6894,21 @@ def api_agent_session_delete():
                 not any(_path_is_within(session_path, root) for root in allowed_roots)):
             return jsonify({'error': 'Session file is outside the configured agent session folders.'}), 403
         try:
-            with open(session_path, 'r', encoding='utf-8', errors='replace') as session_file:
-                metadata = _agent_session_metadata(agent, session_path)
+            metadata = _agent_session_metadata(agent, session_path)
             stored_id = str(metadata.get('session_id') or metadata.get('sessionId') or metadata.get('id') or '')
             cwd = str(metadata.get('cwd') or '')
-            if stored_id != session_id or not cwd or not _path_is_within(cwd, project_path):
+            cwd_matches = bool(cwd and _path_is_within(cwd, project_path))
+            if not cwd_matches:
+                # Allow deleting sessions listed under a renamed/moved workspace via the index cache
+                # as long as the file path, extension, stored session ID, and file signature match.
+                cache_key = f"{agent}:{os.path.normcase(os.path.abspath(session_path))}"
+                with _AGENT_SESSION_INDEX_LOCK:
+                    cached = _get_agent_session_index_cache().get(cache_key)
+                if isinstance(cached, dict) and cached.get('sig') == _file_sig(session_path):
+                    cached_norm_cwd = str(cached.get('normCwd') or '')
+                    if cached_norm_cwd and _path_is_within(cached_norm_cwd, project_path):
+                        cwd_matches = True
+            if stored_id != session_id or not cwd_matches:
                 return jsonify({'error': 'Session does not belong to this workspace.'}), 404
         except (OSError, ValueError, TypeError, AttributeError):
             return jsonify({'error': 'Could not read the saved session.'}), 404
@@ -6907,9 +6920,29 @@ def api_agent_session_delete():
                 files_to_delete.insert(0, companion_path)
         try:
             for path in files_to_delete:
-                os.remove(path)
+                for attempt in range(5):
+                    try:
+                        os.remove(path)
+                        break
+                    except PermissionError:
+                        try:
+                            os.chmod(path, stat.S_IWRITE)
+                        except OSError:
+                            pass
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.15 * (2 ** attempt))
+                    except OSError as exc:
+                        if getattr(exc, 'winerror', None) not in {32, 33} or attempt == 4:
+                            raise
+                        time.sleep(0.15 * (2 ** attempt))
         except OSError as exc:
             return jsonify({'error': f'Could not delete the session file: {exc}'}), 409
+        with _AGENT_SESSION_INDEX_LOCK:
+            index_cache = _get_agent_session_index_cache()
+            cache_key = f"{agent}:{os.path.normcase(os.path.abspath(session_path))}"
+            if index_cache.pop(cache_key, None) is not None:
+                _save_agent_session_index_cache(index_cache)
 
     conversations = get_runtime_state_val('agent_handoff_conversations', list)
     updated_conversations = []

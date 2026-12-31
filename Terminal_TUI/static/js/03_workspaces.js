@@ -32,7 +32,25 @@
                 count.textContent = `${agentSavedSessions.length} saved ${agentSavedSessions.length === 1 ? 'session' : 'sessions'} in this workspace`;
                 filterAgentSessions();
             } catch (error) {
-                alert(String(error.message || error));
+                const msg = String(error.message || error);
+                if (typeof showAgentSessionErrorModal === 'function') {
+                    showAgentSessionErrorModal({
+                        title: 'Could not delete saved session',
+                        note: /WinError 32|WinError 33|still open by another process/i.test(msg)
+                            ? 'Windows reports that a conversation file is still open by another process. Wait for the handle to be released, then try again.'
+                            : '',
+                        failures: [{
+                            agent,
+                            sessionId,
+                            sessionPath: session.sessionPath || sessionPath || '',
+                            title: session.title || sessionId,
+                            message: msg,
+                        }],
+                        agentNames,
+                    });
+                } else {
+                    alert(msg);
+                }
             }
         }
 

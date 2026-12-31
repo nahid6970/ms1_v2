@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Improve Saved Agent Session Deletion Feedback and Reliability
+- Saved agent session deletion now retries transient Windows file locks and read-only file failures, removes stale session-index cache entries after successful deletion, and uses cached workspace metadata to validate deletion after a workspace has been renamed or moved.
+- Antigravity summary and conversation SQLite connections are explicitly closed; summary deletion commits within the connection transaction.
+- Individual and bulk deletion failures now open a detailed error dialog with per-session IDs, paths, and messages, plus a copy-errors action. Bulk failures keep their rows selected for retry, with guidance for locked Antigravity files.
+
 ## [2026-12-31] - Add Tool Access Modes to Agent Chat
 - Replaced Agent Chat's read-only tools checkbox with a persisted access selector offering Off, Read-only, Ask approval, and Full access. Each mode applies the corresponding enabled-tool policy and turn limit to both agents.
 - Streamed tool starts, results, and approval requests into the dialogue transcript with the existing tool cards; approvals use the shared chat approval endpoint, and stopping a dialogue denies its pending approvals.

@@ -1420,6 +1420,8 @@
                 } catch (error) {
                     failures.push({
                         agent: session.agent,
+                        sessionId: session.sessionId || '',
+                        sessionPath: session.sessionPath || '',
                         title: session.title || session.sessionId,
                         message: String(error.message || error),
                     });
@@ -1440,14 +1442,136 @@
                 const hasLockedAntigravity = failures.some(failure =>
                     failure.agent === 'antigravity' && /WinError 32|WinError 33|still open by another process|being used by another process|close this antigravity conversation/i.test(failure.message)
                 );
-                const failedTitles = failures.slice(0, 8).map(failure => `${agentNames[failure.agent] || failure.agent}: ${failure.title}`);
-                const moreCount = failures.length - failedTitles.length;
                 const followUp = hasLockedAntigravity
                     ? 'Windows reports that a conversation file is still open by another process. This does not necessarily mean AGY is active; wait for the file handle to be released, then retry the still-selected rows.'
                     : 'The failed rows remain selected so you can retry them.';
-                alert(`Deleted ${deletedCount} of ${sessions.length} selected sessions. ${failures.length} could not be deleted.\n\n${followUp}\n\nFailed: ${failedTitles.join('; ')}${moreCount ? `; and ${moreCount} more` : ''}`);
+                showAgentSessionErrorModal({
+                    title: `Could not delete ${failures.length} of ${sessions.length} selected ${sessions.length === 1 ? 'session' : 'sessions'}`,
+                    summary: `Deleted ${deletedCount} of ${sessions.length} selected sessions.`,
+                    note: followUp,
+                    failures,
+                    agentNames,
+                });
             }
         }
+
+        let _agentSessionErrorReportText = '';
+
+        function _escapeAgentSessionErrorHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showAgentSessionErrorModal({ title, summary = '', note = '', failures = [], agentNames = {} }) {
+            const modal = document.getElementById('agent-session-error-modal');
+            const titleEl = document.getElementById('agent-session-error-title');
+            const summaryEl = document.getElementById('agent-session-error-summary');
+            const noteEl = document.getElementById('agent-session-error-note');
+            const listEl = document.getElementById('agent-session-error-list');
+            const copyLabel = document.getElementById('agent-session-error-copy-label');
+
+            const names = { codex: 'Codex', pi: 'Pi', kiro: 'Kiro CLI', antigravity: 'Antigravity CLI', freebuff: 'Freebuff', ...agentNames };
+            const reportLines = [title];
+            if (summary) reportLines.push(summary);
+            if (note) reportLines.push('', note);
+            if (failures.length) {
+                reportLines.push('', `Failed (${failures.length}):`);
+                failures.forEach((item, idx) => {
+                    const label = names[item.agent] || item.agent || 'Session';
+                    const cleanTitle = String(item.title || item.sessionId || 'Untitled').replace(/\s+/g, ' ').trim();
+                    reportLines.push(`${idx + 1}. [${label}] ${cleanTitle}`);
+                    if (item.sessionId) reportLines.push(`   ID: ${item.sessionId}`);
+                    if (item.sessionPath) reportLines.push(`   Path: ${item.sessionPath}`);
+                    reportLines.push(`   Error: ${item.message || 'Delete failed'}`);
+                });
+            }
+            _agentSessionErrorReportText = reportLines.join('\n');
+
+            if (!modal || !listEl) {
+                alert(_agentSessionErrorReportText);
+                return;
+            }
+            if (titleEl) titleEl.textContent = title || 'Could not delete session';
+            if (summaryEl) {
+                summaryEl.textContent = summary;
+                summaryEl.style.display = summary ? '' : 'none';
+            }
+            if (noteEl) {
+                noteEl.textContent = note;
+                noteEl.style.display = note ? '' : 'none';
+            }
+            if (copyLabel) copyLabel.textContent = 'Copy errors';
+
+            listEl.innerHTML = failures.map(item => {
+                const label = _escapeAgentSessionErrorHtml(names[item.agent] || item.agent || 'Session');
+                const cleanTitle = String(item.title || item.sessionId || 'Untitled').replace(/\s+/g, ' ').trim();
+                const shortTitle = cleanTitle.length > 140 ? cleanTitle.slice(0, 137) + '...' : cleanTitle;
+                const sidHtml = item.sessionId
+                    ? `<div style="font-size:.66rem;color:#64748b;font-family:'Fira Code',monospace;margin-top:2px;user-select:text;">${_escapeAgentSessionErrorHtml(item.sessionId)}</div>`
+                    : '';
+                return `<div style="padding:9px 11px;border-radius:8px;background:#111318;border:1px solid rgba(255,255,255,.08);user-select:text;">
+                    <div style="display:flex;align-items:baseline;gap:7px;min-width:0;">
+                        <span style="flex:none;font-size:.64rem;font-weight:700;padding:1px 6px;border-radius:4px;background:rgba(148,163,184,.14);color:#cbd5e1;">${label}</span>
+                        <span title="${_escapeAgentSessionErrorHtml(cleanTitle)}" style="font-size:.76rem;color:#e5e7eb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escapeAgentSessionErrorHtml(shortTitle)}</span>
+                    </div>
+                    ${sidHtml}
+                    <div style="font-size:.71rem;color:#fca5a5;margin-top:5px;line-height:1.4;word-break:break-word;">${_escapeAgentSessionErrorHtml(item.message || 'Delete failed')}</div>
+                </div>`;
+            }).join('');
+
+            modal.classList.add('show');
+            document.getElementById('agent-session-error-ok')?.focus();
+        }
+
+        function closeAgentSessionErrorModal() {
+            document.getElementById('agent-session-error-modal')?.classList.remove('show');
+        }
+
+        async function copyAgentSessionErrors() {
+            const text = _agentSessionErrorReportText || '';
+            if (!text) return;
+            const copyLabel = document.getElementById('agent-session-error-copy-label');
+            let copied = false;
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    copied = true;
+                }
+            } catch (_) {}
+            if (!copied) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                try {
+                    copied = document.execCommand('copy');
+                } catch (_) {}
+                ta.remove();
+            }
+            if (copyLabel) {
+                copyLabel.textContent = copied ? '✓ Copied' : 'Copy failed';
+                setTimeout(() => {
+                    if (copyLabel) copyLabel.textContent = 'Copy errors';
+                }, 1800);
+            }
+        }
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                const errorModal = document.getElementById('agent-session-error-modal');
+                if (errorModal && errorModal.classList.contains('show')) {
+                    event.stopPropagation();
+                    closeAgentSessionErrorModal();
+                }
+            }
+        }, true);
 
         function syncCodexLimitAutoRefreshSettings() {
             const enabled = document.getElementById('settings-codex-limit-auto-refresh')?.checked === true;
