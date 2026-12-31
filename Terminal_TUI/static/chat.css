@@ -256,6 +256,59 @@
     accent-color: #34d399;
     cursor: pointer;
 }
+.tui-docs-followup-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 1px 6px 6px;
+    color: #94a3b8;
+    font-size: 0.67rem;
+}
+.tui-docs-followup-edit,
+.tui-docs-followup-actions button {
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    border-radius: 5px;
+    background: rgba(14, 165, 233, 0.1);
+    color: #bae6fd;
+    padding: 3px 8px;
+    font: inherit;
+    cursor: pointer;
+}
+.tui-docs-followup-editor {
+    margin: 0 6px 7px;
+    padding: 7px;
+    border: 1px solid #334155;
+    border-radius: 7px;
+    background: #0b1220;
+    color-scheme: dark;
+}
+.tui-docs-followup-editor[hidden] { display: none; }
+.tui-docs-followup-editor textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 88px;
+    resize: vertical;
+    padding: 7px;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    background: #070b12;
+    color: #e2e8f0;
+    font: 0.68rem/1.4 'Fira Code', monospace;
+}
+.tui-docs-followup-editor textarea::-webkit-resizer { background-color: #070b12; }
+.tui-docs-followup-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 5px;
+    margin-top: 6px;
+}
+.tui-docs-followup-actions button:last-child {
+    border-color: rgba(52, 211, 153, 0.38);
+    background: rgba(16, 185, 129, 0.13);
+    color: #a7f3d0;
+}
 .tui-docs-model-row {
     display: flex;
     align-items: center;

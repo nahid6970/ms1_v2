@@ -11712,6 +11712,33 @@
         return next;
     }
 
+    const DOCS_AUTO_FOLLOWUP_KEY = 'tui-docs-auto-followup';
+
+    function getDocsAutoFollowup() {
+        try {
+            return localStorage.getItem(DOCS_AUTO_FOLLOWUP_KEY) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function setDocsAutoFollowup(enabled) {
+        const next = Boolean(enabled);
+        try { localStorage.setItem(DOCS_AUTO_FOLLOWUP_KEY, next ? '1' : '0'); } catch (_) {}
+        return next;
+    }
+
+    const DOCS_AUTO_FOLLOWUP_MESSAGE_KEY = 'tui-docs-auto-followup-message';
+    const DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE = 'Review the documentation changes you just made against the current project. Correct any omissions or inaccuracies you find, then briefly summarize the review and any additional changes.';
+
+    function getDocsAutoFollowupMessage() {
+        try {
+            return localStorage.getItem(DOCS_AUTO_FOLLOWUP_MESSAGE_KEY) || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE;
+        } catch (_) {
+            return DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE;
+        }
+    }
+
     function getDocsStarredModelOptions() {
         let favIds = Array.isArray(state.favModels) && state.favModels.length ? [...state.favModels] : [];
         if (!favIds.length) {
@@ -12044,6 +12071,21 @@
                 <input type="checkbox" id="tui-docs-auto-commit-chk" ${getDocsAutoCommit() ? 'checked' : ''} />
                 <span>Auto-commit after MD update</span>
             </label>
+            <label class="tui-docs-toggle-row" id="tui-docs-auto-followup-row" title="After the MD update reply finishes, automatically send a second message to review and correct the documentation in the same chat">
+                <input type="checkbox" id="tui-docs-auto-followup-chk" ${getDocsAutoFollowup() ? 'checked' : ''} />
+                <span>Follow-up Message</span>
+            </label>
+            <div class="tui-docs-followup-tools" id="tui-docs-followup-tools">
+                <span>Follow-up message</span>
+                <button type="button" class="tui-docs-followup-edit" id="tui-docs-followup-edit" title="Edit follow-up message" aria-label="Edit follow-up message"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
+            </div>
+            <div class="tui-docs-followup-editor" id="tui-docs-followup-editor" hidden>
+                <textarea id="tui-docs-followup-message" rows="5" aria-label="Custom automatic follow-up message">${escHtml(getDocsAutoFollowupMessage())}</textarea>
+                <div class="tui-docs-followup-actions">
+                    <button type="button" id="tui-docs-followup-cancel">Cancel</button>
+                    <button type="button" id="tui-docs-followup-save">Save</button>
+                </div>
+            </div>
             <div class="tui-docs-model-row" id="tui-docs-model-row" title="${escHtml(docsModelTitle)}">
                 <label class="tui-docs-model-label" for="tui-docs-model-select">
                     <span class="tui-docs-model-star" aria-hidden="true">${PROVIDER_ICONS.starFilled || '★'}</span>
@@ -12072,6 +12114,32 @@
         menu.querySelector('#tui-docs-auto-commit-chk')?.addEventListener('change', (chgEv) => {
             const on = setDocsAutoCommit(chgEv.target.checked);
             showChatToast(on ? 'Auto-commit after MD update: ON' : 'Auto-commit after MD update: OFF');
+        });
+        menu.querySelector('#tui-docs-auto-followup-row')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+        menu.querySelector('#tui-docs-auto-followup-chk')?.addEventListener('change', (chgEv) => {
+            const on = setDocsAutoFollowup(chgEv.target.checked);
+            showChatToast(on ? 'Follow-up Message: ON' : 'Follow-up Message: OFF');
+        });
+        const followupEditor = menu.querySelector('#tui-docs-followup-editor');
+        const followupMessage = menu.querySelector('#tui-docs-followup-message');
+        menu.querySelector('#tui-docs-followup-edit')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+            if (followupEditor) followupEditor.hidden = false;
+            followupMessage?.focus();
+        });
+        followupEditor?.addEventListener('click', (clickEv) => clickEv.stopPropagation());
+        menu.querySelector('#tui-docs-followup-cancel')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+            if (followupMessage) followupMessage.value = getDocsAutoFollowupMessage();
+            if (followupEditor) followupEditor.hidden = true;
+        });
+        menu.querySelector('#tui-docs-followup-save')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+            try { localStorage.setItem(DOCS_AUTO_FOLLOWUP_MESSAGE_KEY, followupMessage?.value || ''); } catch (_) {}
+            if (followupEditor) followupEditor.hidden = true;
+            showChatToast('Custom follow-up message saved');
         });
         const docsModelRow = menu.querySelector('#tui-docs-model-row');
         const docsModelSel = menu.querySelector('#tui-docs-model-select');
@@ -12406,9 +12474,23 @@
                 referencedThreads: [],
                 referencedElements: [],
             });
-            const lastMsg = (state.activeChat?.id === docsChatId && Array.isArray(state.activeChat.messages))
+            let lastMsg = (state.activeChat?.id === docsChatId && Array.isArray(state.activeChat.messages))
                 ? [...state.activeChat.messages].reverse().find(m => m && m.role === 'assistant')
                 : null;
+            if (getDocsAutoFollowup() && lastMsg && !lastMsg.error && !lastMsg.stopped && state.activeChat?.id === docsChatId) {
+                if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
+                state.queuedSend.push({
+                    id: `q_${Date.now().toString(36)}_${++_pendingItemSeq}`,
+                    project: target,
+                    chatId: docsChatId,
+                    manual: true,
+                    text: getDocsAutoFollowupMessage().trim() || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE,
+                    segments: [], attachments: [], referencedFiles: [], skills: [],
+                    referencedAgents: [], referencedThreads: [], referencedElements: [],
+                });
+                syncQueuedSendIndicator();
+                showChatToast('Follow-up added to drafts — review or send it from the composer queue.');
+            }
             shouldAutoCommit = Boolean(
                 getDocsAutoCommit()
                 && (!lastMsg || (!lastMsg.error && !lastMsg.stopped))

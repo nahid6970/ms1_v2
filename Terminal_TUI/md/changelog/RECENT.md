@@ -1,8 +1,8 @@
 # Recent Development Log
 ## [2027-01-01] - Add Optional Documentation Review Follow-Up
-- Added a persistent Docs Drift context-menu toggle that sends a second review-and-correct prompt in the same catch-up chat after the initial assistant response succeeds and is not stopped.
-- Added an editable follow-up message with a built-in default; the toggle and custom prompt persist in browser local storage, and an empty prompt falls back to the default when sent.
-- Documented the setting, prompt editor, and send conditions in the feature and UI notes.
+- Added a persistent **Follow-up Message** toggle and editable prompt to the Docs Drift context menu; the toggle and custom prompt persist in browser local storage, and an empty prompt uses the built-in review-and-correct message.
+- After a successful, non-stopped documentation update response, the configured follow-up is added to the composer queue as a draft in the same catch-up chat for review or manual sending; failed or stopped responses do not queue it.
+- Documented the setting, prompt editor, and queue behavior in the feature and UI notes.
 
 ## [2026-12-31] - Enhance AI Studio Interactions API and Turn Footer Token Tracking
 - Added support for `CreateInteraction` and `GetInteractionStream` network requests in the AI Studio extension network hook, along with active interaction tracking and streaming generation lifecycle management.

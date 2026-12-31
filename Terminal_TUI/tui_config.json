@@ -20,7 +20,7 @@
         "accentColor": "#2563eb"
       },
       "bookmarks": [],
-      "orderLocked": false,
+      "orderLocked": true,
       "androidPath": "",
       "gitRemote": "",
       "hideGitInit": true
