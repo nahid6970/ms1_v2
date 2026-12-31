@@ -265,6 +265,28 @@
       "iconPath": "svg.svg"
     },
     {
+      "name": "odoo",
+      "path": "C:\\Users\\nahid\\delta\\ms1\\odoo",
+      "androidPath": "",
+      "category": "",
+      "pinned": false,
+      "theme": {
+        "background": "#000000",
+        "foreground": "#d1d5db",
+        "cursor": "#3b82f6",
+        "scrollbarColor": "#475569",
+        "scrollbarIdleColor": "#2d3748"
+      },
+      "cardTheme": {
+        "bgColor": "#161c26",
+        "textColor": "#f1f5f9",
+        "pathColor": "#94a3b8",
+        "accentColor": "#2563eb"
+      },
+      "bookmarks": [],
+      "iconPath": "odoo.svg"
+    },
+    {
       "name": "Startup Manager",
       "path": "C:\\@delta\\ms1\\tools\\startup_manager",
       "androidPath": "",
@@ -1331,7 +1353,8 @@
       "bookmarks": [],
       "gitRemote": "",
       "androidPath": "",
-      "hideGitInit": false
+      "hideGitInit": false,
+      "iconPath": "assets/myrss-tray.svg"
     },
     {
       "name": "Vplus",
@@ -1721,27 +1744,6 @@
       "bookmarks": []
     },
     {
-      "name": "odoo",
-      "path": "C:\\Users\\nahid\\delta\\ms1\\odoo",
-      "androidPath": "",
-      "category": "",
-      "pinned": false,
-      "theme": {
-        "background": "#000000",
-        "foreground": "#d1d5db",
-        "cursor": "#3b82f6",
-        "scrollbarColor": "#475569",
-        "scrollbarIdleColor": "#2d3748"
-      },
-      "cardTheme": {
-        "bgColor": "#161c26",
-        "textColor": "#f1f5f9",
-        "pathColor": "#94a3b8",
-        "accentColor": "#2563eb"
-      },
-      "bookmarks": []
-    },
-    {
       "name": "Gemini Live",
       "path": "C:\\Users\\nahid\\Desktop\\Live",
       "androidPath": "",
@@ -1782,7 +1784,8 @@
         "pathColor": "#94a3b8",
         "accentColor": "#2563eb"
       },
-      "bookmarks": []
+      "bookmarks": [],
+      "iconPath": "icon.png"
     },
     {
       "name": "my3code",
@@ -1865,7 +1868,8 @@
         "pathColor": "#94a3b8",
         "accentColor": "#2563eb"
       },
-      "bookmarks": []
+      "bookmarks": [],
+      "iconPath": ""
     },
     {
       "name": "Network Speed (Glasswire ALT)",
