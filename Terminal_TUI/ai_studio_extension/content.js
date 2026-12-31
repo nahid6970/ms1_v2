@@ -129,6 +129,10 @@
   const aisTracker = {
     wasGenerating: false,
     lastTurnCount: 0,
+    lastUrl: location.href,
+    urlChangedAt: Date.now(),
+    lastFinishedAt: 0,
+    lastCountedAt: 0,
     pendingTurn: null,
     lastErrorSig: '',
     lastErrorAt: 0,
@@ -834,7 +838,7 @@
   }
 
   function checkAiStudioPageActivity() {
-    if (!st.enabled) return;
+    // Track usage even when the floating widget is hidden/turned off.
     let changedMeta = false;
     const acc = detectAiStudioAccount();
     if (acc && acc !== usageState.detectedAccount) {
@@ -850,11 +854,34 @@
     }
     if (rollUsageDateIfNeeded()) changedMeta = true;
 
+    const now = Date.now();
+    const curUrl = location.href;
     const generating = isGenerating();
     const latestTurn = getLatestModelTurn();
     const turnCount = latestTurn.index || 0;
 
+    // Reset baseline when switching chats/URLs so hydrating an existing thread isn't counted
+    if (curUrl !== aisTracker.lastUrl) {
+      aisTracker.lastUrl = curUrl;
+      aisTracker.urlChangedAt = now;
+      aisTracker.lastTurnCount = turnCount;
+      aisTracker.wasGenerating = generating;
+      aisTracker.pendingTurn = null;
+      if (changedMeta) refreshUsageUi();
+      return;
+    }
+
+    const inHydrationCooldown = (now - aisTracker.urlChangedAt) < 2500;
+    const inPostGenCooldown = (now - aisTracker.lastFinishedAt) < 6000;
+
     if (!aisTracker.wasGenerating && generating) {
+      // Ignore brief Stop-button flicker (<2.5s after previous gen ended)
+      if ((now - aisTracker.lastFinishedAt) < 2500 && (now - aisTracker.lastCountedAt) < 12000) {
+        aisTracker.wasGenerating = true;
+        aisTracker.lastTurnCount = turnCount;
+        if (changedMeta) refreshUsageUi();
+        return;
+      }
       const modelId = usageState.detectedModelId || 'unknown';
       const modelLabel = usageState.detectedModelLabel || modelId;
       const inTokens = detectAiStudioContextTokens();
@@ -865,70 +892,77 @@
         inTokens,
         prevTurnCount: aisTracker.lastTurnCount,
         prevTurnTextLen: (latestTurn.text || '').length,
-        startedAt: Date.now(),
+        startedAt: now,
       };
+      aisTracker.lastCountedAt = now;
       recordUsageDelta({ account: aisTracker.pendingTurn.account, modelId, modelLabel, deltaReqs: 1, inTokens });
     } else if (aisTracker.wasGenerating && !generating) {
       const finished = aisTracker.pendingTurn;
       aisTracker.pendingTurn = null;
+      aisTracker.lastFinishedAt = now;
       setTimeout(() => {
         const err = detectVisibleQuotaError();
-        if (err && finished) {
-          const curTurn = getLatestModelTurn();
-          const noReplyAdded = curTurn.index <= finished.prevTurnCount && (curTurn.text || '').length <= finished.prevTurnTextLen + 40;
+        const curTurn = getLatestModelTurn();
+        const noReplyAdded = curTurn.index <= finished?.prevTurnCount && (curTurn.text || '').length <= (finished?.prevTurnTextLen || 0) + 40;
+        if (err && finished && noReplyAdded) {
           if (err.kind === 'daily') {
             recordUsageLimitHit({
               account: finished.account,
               modelId: finished.modelId,
               modelLabel: finished.modelLabel,
-              undoLast: noReplyAdded,
-              undoInTokens: noReplyAdded ? finished.inTokens : 0,
+              undoLast: true,
+              undoInTokens: finished.inTokens,
             });
           } else {
-            if (noReplyAdded) {
-              recordUsageDelta({
-                account: finished.account,
-                modelId: finished.modelId,
-                modelLabel: finished.modelLabel,
-                deltaReqs: -1,
-                inTokens: -finished.inTokens,
-              });
-            }
+            recordUsageDelta({
+              account: finished.account,
+              modelId: finished.modelId,
+              modelLabel: finished.modelLabel,
+              deltaReqs: -1,
+              inTokens: -finished.inTokens,
+            });
             setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
           }
           aisTracker.lastErrorSig = simpleHash(err.text);
           aisTracker.lastErrorAt = Date.now();
-        } else if (finished) {
-          const curTurn = getLatestModelTurn();
-          if (curTurn.index > finished.prevTurnCount && curTurn.text) {
-            const outTok = Math.round(curTurn.text.length / 4);
-            if (outTok > 0) {
-              recordUsageDelta({
-                account: finished.account,
-                modelId: finished.modelId,
-                modelLabel: finished.modelLabel,
-                deltaReqs: 0,
-                outTokens: outTok,
-              });
-            }
+        } else if (finished && curTurn.text) {
+          const addedChars = curTurn.index > finished.prevTurnCount
+            ? curTurn.text.length
+            : Math.max(0, curTurn.text.length - (finished.prevTurnTextLen || 0));
+          const outTok = Math.round(addedChars / 4);
+          if (outTok > 0) {
+            recordUsageDelta({
+              account: finished.account,
+              modelId: finished.modelId,
+              modelLabel: finished.modelLabel,
+              deltaReqs: 0,
+              outTokens: outTok,
+            });
           }
         }
-      }, 320);
-    } else if (!generating && !aisTracker.pendingTurn && turnCount > aisTracker.lastTurnCount) {
-      if (aisTracker.lastTurnCount > 0 || turnCount === 1) {
-        const modelId = usageState.detectedModelId || 'unknown';
-        const modelLabel = usageState.detectedModelLabel || modelId;
-        const inTokens = detectAiStudioContextTokens();
-        const outTokens = latestTurn.text ? Math.round(latestTurn.text.length / 4) : 0;
-        recordUsageDelta({
-          account: usageState.detectedAccount || 'default',
-          modelId,
-          modelLabel,
-          deltaReqs: 1,
-          inTokens,
-          outTokens,
-        });
-      }
+      }, 550);
+    } else if (
+      !generating
+      && !aisTracker.pendingTurn
+      && !inHydrationCooldown
+      && !inPostGenCooldown
+      && (now - aisTracker.lastCountedAt) > 3000
+      && turnCount === aisTracker.lastTurnCount + 1
+    ) {
+      // Fallback only for super-fast single-turn replies missed between polls
+      const modelId = usageState.detectedModelId || 'unknown';
+      const modelLabel = usageState.detectedModelLabel || modelId;
+      const inTokens = detectAiStudioContextTokens();
+      const outTokens = latestTurn.text ? Math.round(latestTurn.text.length / 4) : 0;
+      aisTracker.lastCountedAt = now;
+      recordUsageDelta({
+        account: usageState.detectedAccount || 'default',
+        modelId,
+        modelLabel,
+        deltaReqs: 1,
+        inTokens,
+        outTokens,
+      });
     }
 
     if (!generating) {

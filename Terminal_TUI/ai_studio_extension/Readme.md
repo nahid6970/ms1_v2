@@ -27,6 +27,12 @@
    - The extension runs the tool locally against your selected workspace,
    - Pastes `[Workspace Tool Results]` back into AI Studio and clicks **Run** automatically.
 
+### AI Studio Usage Tracking
+
+The extension's **Usage** tab and compact pill estimate daily requests and input/output tokens for the detected Google account and model. Tracking runs even when the floating widget is disabled or hidden. Requests are counted when generation starts; input tokens are estimated from the current context and output tokens from newly added reply text, at roughly four characters per token. A fallback catches very fast replies that complete between polling checks.
+
+When switching chats, the tracker resets its turn baseline and ignores initial thread hydration. Short cooldowns after generation prevent stop-button flicker or delayed turn updates from being counted twice. A visible quota error with no new reply reverses the failed request estimate; daily-limit errors also update the learned daily cap. These are estimates because AI Studio does not expose live remaining quota.
+
 **Quick notes:**
 - The AI File Picker places **+ MD** beside the provider and model controls. Its scrollable lists keep rows aligned by reserving scrollbar space and hiding horizontal overflow; the Soft Light theme uses muted cool-gray surfaces.
 - In **Settings**, **Font rendering** switches between **ClearType** (default; browser-native rendering) and **Smooth** (antialiased text). The choice is saved with the extension preferences. The UI and monospace font selectors also control their respective extension text, with common Windows system fonts prioritized in the fallback list.

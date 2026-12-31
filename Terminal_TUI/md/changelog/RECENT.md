@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Refine AI Studio Usage Tracking
+- Keep account/model usage tracking active when the floating widget is disabled or hidden.
+- Reset the turn baseline on URL changes and suppress thread hydration, post-generation updates, and brief Stop-button flicker to avoid duplicate or historical counts; retain a fallback for fast replies missed between polls.
+- Estimate output tokens from only the newly added reply text, and reverse failed request estimates when a quota error appears without a new reply.
+
 ## [2026-12-31] - Improve AI Studio Usage Model Detection and Cleanup
 - Ignore an `unknown` saved model and recover the detected model from the account's most recently used known model history when current detection is empty.
 - Check visible model selectors, mounted selectors in collapsed settings, and short visible model-labelled controls outside chat turns; save detected model changes locally.
