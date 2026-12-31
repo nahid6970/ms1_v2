@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Expand AI Documentation Initialization Guidance
+- Updated the Git documentation initialization/organization prompt and the default chat snippet to request comprehensive, AI-agent-friendly Markdown documentation, based on inspection of real code and existing docs.
+- Defined `md/core/AI_CONTEXT.md` as a standalone project reference with stack and structure maps, feature-to-file mappings, entry points, diagnostic commands, dependencies, invariants, gotchas, preferred workflow, and a “Where Is...?” lookup.
+- Kept the workflow scoped to Markdown edits and clarified the separation of current project facts from changelog and incident history.
+
 ## [2026-12-31] - Add Agent Storage Cleanup and Arena-Aware Thread Summaries
 - Added `POST /api/agent/storage-cleanup` with dry-run reporting and cleanup for empty Kiro v3 folders, stale session-index entries, inactive Compare sandboxes, orphaned Pi RPC transcripts, and reclaimable Antigravity SQLite pages.
 - Cleanup results include category counts and byte totals, with warnings for busy databases and failed file operations.
