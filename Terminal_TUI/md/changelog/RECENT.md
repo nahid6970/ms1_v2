@@ -1,6 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Remove AI Studio Starter Template Copy Controls
+- Removed **Tpl** from the compact AI Studio extension pill and **Copy Tpl** from the expanded Merger preparation view. The extension keeps the existing prompt injection and copy actions.
+
 ## [2026-12-31] - Add AI Studio Starter Template Copy Controls
-- Added a **Tpl** control to the collapsed AI Studio extension pill. It copies the full protocol and format rules from Terminal TUI, with a minimal `@@FILE` / `@@MODE` / `@@RUN` starter template fallback when Terminal TUI is unavailable.
+- Added a **Tpl** control to the collapsed AI Studio extension pill. It copied the full protocol and format rules from Terminal TUI, with a minimal `@@FILE` / `@@MODE` / `@@RUN` starter template fallback when Terminal TUI was unavailable.
 - Added **Copy Tpl** to the expanded Merger preparation actions to copy the minimal starter template, including replace-block and PowerShell run examples.
 
 ## [2026-12-31] - Add AI Studio Page JavaScript Diagnostics and Request-Level Usage Tracking
