@@ -79,19 +79,23 @@ from PyQt6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QGraphi
 # CYBERPUNK THEME PALETTE (THEME_GUIDE.md)
 CP_BG="#050505"; CP_PANEL="#111111"; CP_YELLOW="#FCEE0A"; CP_CYAN="#00F0FF"; CP_RED="#FF003C"; CP_GREEN="#00ff21"; CP_ORANGE="#ff934b"; CP_DIM="#3a3a3a"; CP_TEXT="#E0E0E0"; CP_SUBTEXT="#808080"
 UI_FONT="JetBrainsMono NFP"
-BASE_DIR=Path(__file__).resolve().parent; CONFIG_FILE=BASE_DIR / "folders.json"; SETTINGS_FILE=BASE_DIR / "setting.json"
+BASE_DIR=Path(__file__).resolve().parent; CONFIG_FILE=BASE_DIR / "folders.json"; SETTINGS_FILE=BASE_DIR / "setting.json"; TEMP_SETTINGS_FILE=BASE_DIR / "temp.json"
 CLAUDE_CHAT_URL="https://claude.ai/new"
 ACTION_LABELS={"BROWSER":"OPEN IN CHROME","CLAUDE":"OPEN IN CLAUDE","GOOGLE_IMG":"GOOGLE LENS","OCR":"EXTRACT TEXT"}
 ACTION_GLYPHS={"BROWSER":"🌏","CLAUDE":"🤖","GOOGLE_IMG":"🔍","OCR":"📝"}
 
 def load_settings():
-    try:
-        data=json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data,dict) else {}
-    except (OSError,ValueError): return {}
+    settings={}
+    for path in (SETTINGS_FILE,TEMP_SETTINGS_FILE):
+        try:
+            data=json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data,dict): settings.update(data)
+        except (OSError,ValueError):
+            pass
+    return settings
 
 def save_settings(settings):
-    try: SETTINGS_FILE.write_text(json.dumps(settings,indent=2),encoding="utf-8")
+    try: TEMP_SETTINGS_FILE.write_text(json.dumps(settings,indent=2),encoding="utf-8")
     except OSError as exc: QMessageBox.critical(None,"Settings error",str(exc))
 
 def svg_icon(svg):
