@@ -11,6 +11,7 @@ same live browser tabs, cookies, console logs, and network error buffer.
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import hashlib
 import json
 import os
@@ -2087,3 +2088,244 @@ def api_browser_aistudio_execute():
             return jsonify({"ok": False, "results": results, "reply_text": reply_text, "error": str(exc)}), 502
 
     return jsonify({"ok": True, "results": results, "reply_text": reply_text, "sent": sent_info})
+
+
+_AISTUDIO_USAGE_LOCK = threading.Lock()
+_AISTUDIO_USAGE_FILE = BASE_DIR / "Project_data" / "_aistudio_web_usage.json"
+
+
+def _aistudio_pt_day_info() -> Tuple[str, int]:
+    """Return (pt_date_iso, next_midnight_pt_unix_ts) using America/Los_Angeles."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo("America/Los_Angeles")
+        now_pt = dt.datetime.now(tz)
+        next_mid = dt.datetime.combine(
+            now_pt.date() + dt.timedelta(days=1),
+            dt.time(0, 0, 0),
+            tzinfo=tz,
+        )
+        return now_pt.date().isoformat(), int(next_mid.timestamp())
+    except Exception:
+        now_utc = dt.datetime.now(dt.timezone.utc)
+        year = now_utc.year
+        march_first = dt.date(year, 3, 1)
+        march_first_sunday = 1 + ((6 - march_first.weekday()) % 7)
+        dst_start = dt.datetime(year, 3, march_first_sunday + 7, 10, tzinfo=dt.timezone.utc)
+        november_first = dt.date(year, 11, 1)
+        november_first_sunday = 1 + ((6 - november_first.weekday()) % 7)
+        dst_end = dt.datetime(year, 11, november_first_sunday, 9, tzinfo=dt.timezone.utc)
+        pacific_offset = dt.timedelta(hours=-7 if dst_start <= now_utc < dst_end else -8)
+        tz = dt.timezone(pacific_offset)
+        now_pt = now_utc.astimezone(tz)
+        next_mid = dt.datetime.combine(
+            now_pt.date() + dt.timedelta(days=1),
+            dt.time(0, 0, 0),
+            tzinfo=tz,
+        )
+        return now_pt.date().isoformat(), int(next_mid.timestamp())
+
+
+def _load_aistudio_usage_store(pt_date: str) -> Tuple[Dict[str, Any], bool]:
+    """Load persisted AI Studio web usage and roll over stale PT days."""
+    store: Dict[str, Any] = {"accounts": {}, "caps": {}, "learned_caps": {}}
+    dirty = False
+    if _AISTUDIO_USAGE_FILE.is_file():
+        try:
+            raw = json.loads(_AISTUDIO_USAGE_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                if isinstance(raw.get("accounts"), dict):
+                    store["accounts"] = raw["accounts"]
+                if isinstance(raw.get("caps"), dict):
+                    store["caps"] = {
+                        str(k).strip().lower(): max(1, int(v))
+                        for k, v in raw["caps"].items()
+                        if str(k).strip() and str(v).isdigit() and int(v) > 0
+                    }
+                if isinstance(raw.get("learned_caps"), dict):
+                    store["learned_caps"] = {
+                        str(k).strip().lower(): max(1, int(v))
+                        for k, v in raw["learned_caps"].items()
+                        if str(k).strip() and str(v).isdigit() and int(v) > 0
+                    }
+        except Exception:
+            pass
+
+    for acc_key, acc_obj in list(store["accounts"].items()):
+        if not isinstance(acc_obj, dict):
+            store["accounts"].pop(acc_key, None)
+            dirty = True
+            continue
+        models = acc_obj.get("models")
+        if not isinstance(models, dict):
+            models = {}
+            acc_obj["models"] = models
+            dirty = True
+        if str(acc_obj.get("date") or "") != pt_date:
+            acc_obj["date"] = pt_date
+            for m_entry in models.values():
+                if isinstance(m_entry, dict):
+                    m_entry["today_reqs"] = 0
+                    m_entry["today_in_tokens"] = 0
+                    m_entry["today_out_tokens"] = 0
+                    m_entry["exhausted"] = False
+            dirty = True
+    return store, dirty
+
+
+def _save_aistudio_usage_store(store: Dict[str, Any]) -> None:
+    _AISTUDIO_USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _AISTUDIO_USAGE_FILE.with_name(f"_aistudio_web_usage.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _AISTUDIO_USAGE_FILE)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _ensure_aistudio_model_entry(
+    store: Dict[str, Any],
+    pt_date: str,
+    account: str,
+    model_id: str,
+    model_label: str = "",
+) -> Tuple[str, str, Dict[str, Any]]:
+    acc_key = (str(account or "").strip().lower() or "default")[:120]
+    mid = re.sub(r"[^a-z0-9._-]+", "-", str(model_id or "").strip().lower()).strip("-") or "unknown"
+    acc_obj = store["accounts"].setdefault(acc_key, {"date": pt_date, "models": {}})
+    acc_obj["date"] = pt_date
+    models = acc_obj.setdefault("models", {})
+    entry = models.get(mid)
+    if not isinstance(entry, dict):
+        entry = {
+            "label": model_label or mid,
+            "today_reqs": 0,
+            "today_in_tokens": 0,
+            "today_out_tokens": 0,
+            "total_reqs": 0,
+            "exhausted": False,
+            "last_used_at": 0,
+        }
+        models[mid] = entry
+    elif model_label:
+        entry["label"] = model_label
+    return acc_key, mid, entry
+
+
+@browser_bp.route("/api/browser/aistudio/usage", methods=["GET", "POST", "OPTIONS"])
+def api_browser_aistudio_usage():
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    pt_date, reset_at = _aistudio_pt_day_info()
+    with _AISTUDIO_USAGE_LOCK:
+        store, dirty = _load_aistudio_usage_store(pt_date)
+        if request.method == "GET":
+            if dirty:
+                _save_aistudio_usage_store(store)
+            return jsonify({
+                "ok": True,
+                "date": pt_date,
+                "reset_at": reset_at,
+                "accounts": store["accounts"],
+                "caps": store["caps"],
+                "learned_caps": store["learned_caps"],
+            })
+
+        data = request.get_json(silent=True) or {}
+        action = str(data.get("action") or "record").strip().lower()
+        account = str(data.get("account") or "default").strip().lower() or "default"
+        model_id = str(data.get("model_id") or "").strip()
+        model_label = str(data.get("model_label") or "").strip()[:120]
+
+        if action == "set_cap":
+            mid = re.sub(r"[^a-z0-9._-]+", "-", model_id.lower()).strip("-")
+            if mid:
+                raw_cap = data.get("cap")
+                if raw_cap in (None, "", 0, "0"):
+                    store["caps"].pop(mid, None)
+                else:
+                    try:
+                        store["caps"][mid] = max(1, min(10000, int(raw_cap)))
+                    except (TypeError, ValueError):
+                        pass
+                _save_aistudio_usage_store(store)
+        elif model_id:
+            _acc_key, mid, entry = _ensure_aistudio_model_entry(store, pt_date, account, model_id, model_label)
+            if action == "record":
+                try:
+                    delta_reqs = int(data.get("delta_reqs", 1))
+                except (TypeError, ValueError):
+                    delta_reqs = 1
+                try:
+                    in_tok = max(0, int(data.get("in_tokens") or 0))
+                except (TypeError, ValueError):
+                    in_tok = 0
+                try:
+                    out_tok = max(0, int(data.get("out_tokens") or 0))
+                except (TypeError, ValueError):
+                    out_tok = 0
+                entry["today_reqs"] = max(0, int(entry.get("today_reqs") or 0) + delta_reqs)
+                if delta_reqs > 0:
+                    entry["total_reqs"] = max(0, int(entry.get("total_reqs") or 0) + delta_reqs)
+                    entry["exhausted"] = False
+                entry["today_in_tokens"] = max(0, int(entry.get("today_in_tokens") or 0) + in_tok)
+                entry["today_out_tokens"] = max(0, int(entry.get("today_out_tokens") or 0) + out_tok)
+                entry["last_used_at"] = int(time.time())
+                _save_aistudio_usage_store(store)
+            elif action == "adjust":
+                if data.get("reset"):
+                    entry["today_reqs"] = 0
+                    entry["today_in_tokens"] = 0
+                    entry["today_out_tokens"] = 0
+                    entry["exhausted"] = False
+                elif data.get("set_count") is not None:
+                    try:
+                        entry["today_reqs"] = max(0, int(data["set_count"]))
+                    except (TypeError, ValueError):
+                        pass
+                else:
+                    try:
+                        delta = int(data.get("delta", 0))
+                    except (TypeError, ValueError):
+                        delta = 0
+                    entry["today_reqs"] = max(0, int(entry.get("today_reqs") or 0) + delta)
+                    if delta < 0 and entry["today_reqs"] == 0:
+                        entry["exhausted"] = False
+                entry["last_used_at"] = int(time.time())
+                _save_aistudio_usage_store(store)
+            elif action == "limit_hit":
+                undo_last = bool(data.get("undo_last", True))
+                learn_cap = bool(data.get("learn_cap", True))
+                try:
+                    undo_in_tok = max(0, int(data.get("undo_in_tokens") or 0))
+                except (TypeError, ValueError):
+                    undo_in_tok = 0
+                if undo_last and int(entry.get("today_reqs") or 0) > 0:
+                    entry["today_reqs"] = max(0, int(entry.get("today_reqs") or 0) - 1)
+                    entry["total_reqs"] = max(0, int(entry.get("total_reqs") or 0) - 1)
+                    entry["today_in_tokens"] = max(0, int(entry.get("today_in_tokens") or 0) - undo_in_tok)
+                entry["exhausted"] = True
+                entry["last_used_at"] = int(time.time())
+                if learn_cap and int(entry.get("today_reqs") or 0) > 0:
+                    store["learned_caps"][mid] = int(entry["today_reqs"])
+                _save_aistudio_usage_store(store)
+            elif action == "clear_exhausted":
+                entry["exhausted"] = False
+                _save_aistudio_usage_store(store)
+        elif dirty:
+            _save_aistudio_usage_store(store)
+
+        return jsonify({
+            "ok": True,
+            "date": pt_date,
+            "reset_at": reset_at,
+            "accounts": store["accounts"],
+            "caps": store["caps"],
+            "learned_caps": store["learned_caps"],
+        })

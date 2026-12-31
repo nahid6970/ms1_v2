@@ -40,7 +40,7 @@
   const st = {
     enabled: true,
     expanded: false,
-    tab: 'merger', // 'merger' | 'bridge' | 'settings'
+    tab: 'merger', // 'merger' | 'bridge' | 'usage' | 'settings'
     theme: 'light', // 'light' | 'dark'
     uiFont: '',
     monoFont: '',
@@ -113,6 +113,31 @@
     runResult: null,
   };
 
+  const usageState = {
+    date: '',
+    resetAt: 0,
+    accounts: {},
+    caps: {},
+    learnedCaps: {},
+    detectedAccount: 'default',
+    detectedModelId: '',
+    detectedModelLabel: '',
+    viewAccount: '',
+    syncing: false,
+  };
+
+  const aisTracker = {
+    wasGenerating: false,
+    lastTurnCount: 0,
+    pendingTurn: null,
+    lastErrorSig: '',
+    lastErrorAt: 0,
+    observer: null,
+    checkTimer: null,
+    pollTimer: null,
+    countdownTimer: null,
+  };
+
   function escHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -165,7 +190,7 @@
             'tui_ais_skip_giant', 'tui_ais_max_tok_k',
             'tui_ais_ui_font', 'tui_ais_mono_font', 'tui_ais_font_size',
             'tui_ais_file_font', 'tui_ais_file_weight', 'tui_ais_font_smooth',
-            'tui_ais_panel_width', 'tui_ais_files_height',
+            'tui_ais_panel_width', 'tui_ais_files_height', 'tui_ais_web_usage',
           ],
           (res) => {
             st.enabled = res?.tui_ais_enabled !== false;
@@ -181,7 +206,11 @@
             if (Number(res?.tui_ais_files_height) >= 120 && Number(res?.tui_ais_files_height) <= 420) st.filesHeight = Number(res.tui_ais_files_height);
             if (res?.tui_ais_project) st.project = String(res.tui_ais_project);
             if (res?.tui_ais_mode && ['ask', 'full', 'read'].includes(res.tui_ais_mode)) st.accessMode = res.tui_ais_mode;
-            if (res?.tui_ais_tab && ['merger', 'bridge', 'settings'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
+            if (res?.tui_ais_tab && ['merger', 'bridge', 'usage', 'settings'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
+            if (res?.tui_ais_web_usage && typeof res.tui_ais_web_usage === 'object') {
+              applyUsagePayload(res.tui_ais_web_usage, { skipSaveLocal: true });
+            }
+            rollUsageDateIfNeeded();
             if (res?.tui_ais_cm_provider) cm.selectedProvider = String(res.tui_ais_cm_provider);
             if (res?.tui_ais_cm_model) cm.selectedModel = String(res.tui_ais_cm_model);
             if (Array.isArray(res?.tui_ais_cm_excludes)) cm.excludePatterns = res.tui_ais_cm_excludes.map(String);
@@ -362,6 +391,567 @@
       index: modelTurns.length,
       text: (clone.innerText || clone.textContent || '').trim(),
     };
+  }
+
+  // ---- AI Studio Per-Account / Per-Model Daily Usage Tracker ----
+  function getPtDateString() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Los_Angeles',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch (_) {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  function getPtResetSecondsRemaining() {
+    if (usageState.resetAt > 0) {
+      const diff = Math.round(usageState.resetAt - Date.now() / 1000);
+      if (diff > 0 && diff <= 90000) return diff;
+    }
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Los_Angeles',
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }).formatToParts(new Date());
+      const getPart = (t) => Number(parts.find((p) => p.type === t)?.value || 0);
+      const h = getPart('hour') % 24;
+      const m = getPart('minute');
+      const s = getPart('second');
+      return Math.max(0, 24 * 3600 - (h * 3600 + m * 60 + s));
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function formatResetCountdown(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    if (s < 60) return '<1m';
+    const mins = Math.floor(s / 60);
+    const hrs = Math.floor(mins / 60);
+    const remM = mins % 60;
+    return hrs > 0 ? `${hrs}h ${remM}m` : `${remM}m`;
+  }
+
+  function saveUsageLocal() {
+    try {
+      chrome.storage.local.set({
+        tui_ais_web_usage: {
+          date: usageState.date || getPtDateString(),
+          resetAt: usageState.resetAt || 0,
+          accounts: usageState.accounts,
+          caps: usageState.caps,
+          learnedCaps: usageState.learnedCaps,
+          lastModelId: usageState.detectedModelId,
+          lastModelLabel: usageState.detectedModelLabel,
+        },
+      });
+    } catch (_) {}
+  }
+
+  function rollUsageDateIfNeeded() {
+    const ptToday = getPtDateString();
+    let changed = false;
+    if (usageState.date !== ptToday) {
+      usageState.date = ptToday;
+      changed = true;
+    }
+    for (const accKey of Object.keys(usageState.accounts)) {
+      const acc = usageState.accounts[accKey];
+      if (!acc || typeof acc !== 'object') {
+        delete usageState.accounts[accKey];
+        changed = true;
+        continue;
+      }
+      if (!acc.models || typeof acc.models !== 'object') acc.models = {};
+      if (acc.date !== ptToday) {
+        acc.date = ptToday;
+        for (const mEntry of Object.values(acc.models)) {
+          if (mEntry && typeof mEntry === 'object') {
+            mEntry.today_reqs = 0;
+            mEntry.today_in_tokens = 0;
+            mEntry.today_out_tokens = 0;
+            mEntry.exhausted = false;
+          }
+        }
+        changed = true;
+      }
+    }
+    if (changed) saveUsageLocal();
+    return changed;
+  }
+
+  function applyUsagePayload(data, { skipSaveLocal = false } = {}) {
+    if (!data || typeof data !== 'object') return;
+    if (data.date) usageState.date = String(data.date);
+    if (Number(data.reset_at || data.resetAt) > 0) usageState.resetAt = Number(data.reset_at || data.resetAt);
+    if (data.accounts && typeof data.accounts === 'object') usageState.accounts = data.accounts;
+    if (data.caps && typeof data.caps === 'object') usageState.caps = data.caps;
+    const learned = data.learned_caps || data.learnedCaps;
+    if (learned && typeof learned === 'object') usageState.learnedCaps = learned;
+    if (!usageState.detectedModelId && data.lastModelId) {
+      usageState.detectedModelId = String(data.lastModelId);
+      usageState.detectedModelLabel = String(data.lastModelLabel || data.lastModelId);
+    }
+    rollUsageDateIfNeeded();
+    if (!skipSaveLocal) saveUsageLocal();
+  }
+
+  async function loadAiStudioUsage() {
+    try {
+      const data = await tuiApi('/api/browser/aistudio/usage');
+      if (data && data.ok) {
+        applyUsagePayload(data);
+        refreshUsageUi();
+      }
+    } catch (_) {}
+  }
+
+  function normalizeAiStudioModel(rawText) {
+    const raw = String(rawText || '').trim();
+    if (!raw) return null;
+    const noiseExact = new Set([
+      'model', 'new', 'preview', 'experimental', 'exp', 'free', 'pro', 'beta',
+      'arrow_drop_down', 'expand_more', 'chevron_right', 'tune', 'keyboard_arrow_down',
+    ]);
+    const lines = raw
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => {
+        if (!s) return false;
+        const low = s.toLowerCase();
+        if (noiseExact.has(low)) return false;
+        if (/^\d+(?:\.\d+)?\s*[mk]\s*tokens?$/i.test(low)) return false;
+        return true;
+      });
+    let label = lines.find((l) => /(gemini|hydrogen|helium|gemma|learnlm|imagen|veo|flash|pro|nano)/i.test(l)) || lines[0] || '';
+    label = label
+      .replace(/\b(?:arrow_drop_down|expand_more|keyboard_arrow_down|chevron_right)\b/gi, '')
+      .replace(/\s+(?:new|preview|exp)\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!label || label.length > 80) return null;
+    const id = label
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    if (!id) return null;
+    return { id, label };
+  }
+
+  function detectAiStudioModel() {
+    const directSelectors = [
+      'ms-model-selector-v3 button',
+      'ms-model-selector button',
+      '[data-test-id="model-selector"]',
+      '[data-testid*="model-selector" i]',
+      '.model-selector-card',
+      'ms-run-settings ms-model-selector-v3',
+      'ms-run-settings button[aria-label*="model" i]',
+    ];
+    for (const sel of directSelectors) {
+      const nodes = [...document.querySelectorAll(sel)].filter(isVisible);
+      for (const el of nodes) {
+        const cand = normalizeAiStudioModel(el.innerText || el.textContent || el.getAttribute('aria-label') || '');
+        if (cand) return cand;
+      }
+    }
+    const settingsBtns = [...document.querySelectorAll('ms-run-settings button, ms-run-settings mat-select, header button')]
+      .filter(isVisible);
+    for (const btn of settingsBtns) {
+      const txt = (btn.innerText || btn.textContent || '').trim();
+      if (/(gemini|hydrogen|helium|gemma|learnlm)/i.test(txt)) {
+        const cand = normalizeAiStudioModel(txt);
+        if (cand) return cand;
+      }
+    }
+    return null;
+  }
+
+  function detectAiStudioAccount() {
+    const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+    const els = document.querySelectorAll(
+      'a[aria-label*="Google Account" i], button[aria-label*="Google Account" i], [aria-label*="@"], [title*="@"], [data-email]'
+    );
+    for (const el of els) {
+      if (el === host || host.contains(el)) continue;
+      const cand = el.getAttribute('data-email') || el.getAttribute('aria-label') || el.getAttribute('title') || '';
+      const m = cand.match(emailRe);
+      if (m) return m[0].toLowerCase();
+    }
+    return 'default';
+  }
+
+  function detectAiStudioContextTokens() {
+    const els = document.querySelectorAll('ms-token-count, [class*="token-count" i], [aria-label*="token" i]');
+    for (const el of els) {
+      if (!isVisible(el) || el === host || host.contains(el)) continue;
+      const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
+      const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
+      if (m) {
+        const val = Number(m[1].replace(/,/g, ''));
+        if (Number.isFinite(val) && val >= 0) return val;
+      }
+    }
+    return 0;
+  }
+
+  function getEstimatedCapInfo(modelId) {
+    const mid = String(modelId || '').toLowerCase();
+    if (mid && Number(usageState.caps[mid]) > 0) {
+      return { cap: Number(usageState.caps[mid]), source: 'custom' };
+    }
+    if (mid && Number(usageState.learnedCaps[mid]) > 0) {
+      return { cap: Number(usageState.learnedCaps[mid]), source: 'learned' };
+    }
+    if (/hydrogen|helium/.test(mid)) return { cap: 20, source: 'default' };
+    if (/ultra|opus/.test(mid)) return { cap: 15, source: 'default' };
+    if (/pro/.test(mid)) return { cap: 25, source: 'default' };
+    if (/flash|lite/.test(mid)) return { cap: 50, source: 'default' };
+    return { cap: 20, source: 'default' };
+  }
+
+  function getModelUsageEntry(account, modelId) {
+    rollUsageDateIfNeeded();
+    const accKey = String(account || 'default').toLowerCase() || 'default';
+    const mid = String(modelId || '').toLowerCase();
+    const acc = usageState.accounts[accKey];
+    const entry = (acc && acc.models && mid) ? acc.models[mid] : null;
+    const capInfo = getEstimatedCapInfo(mid);
+    const used = Number(entry?.today_reqs || 0);
+    const exhausted = Boolean(entry?.exhausted);
+    const left = exhausted ? 0 : Math.max(0, capInfo.cap - used);
+    return {
+      account: accKey,
+      modelId: mid,
+      label: String(entry?.label || usageState.detectedModelLabel || mid || 'No model'),
+      used,
+      inTokens: Number(entry?.today_in_tokens || 0),
+      outTokens: Number(entry?.today_out_tokens || 0),
+      totalReqs: Number(entry?.total_reqs || 0),
+      exhausted,
+      cap: capInfo.cap,
+      capSource: capInfo.source,
+      left,
+    };
+  }
+
+  function ensureLocalUsageEntry(account, modelId, modelLabel) {
+    rollUsageDateIfNeeded();
+    const ptToday = usageState.date || getPtDateString();
+    const accKey = String(account || 'default').toLowerCase() || 'default';
+    const mid = String(modelId || 'unknown').toLowerCase();
+    if (!usageState.accounts[accKey]) {
+      usageState.accounts[accKey] = { date: ptToday, models: {} };
+    }
+    usageState.accounts[accKey].date = ptToday;
+    const models = usageState.accounts[accKey].models || (usageState.accounts[accKey].models = {});
+    if (!models[mid]) {
+      models[mid] = {
+        label: modelLabel || mid,
+        today_reqs: 0,
+        today_in_tokens: 0,
+        today_out_tokens: 0,
+        total_reqs: 0,
+        exhausted: false,
+        last_used_at: 0,
+      };
+    } else if (modelLabel) {
+      models[mid].label = modelLabel;
+    }
+    return models[mid];
+  }
+
+  function syncUsageBackend(payload) {
+    tuiApi('/api/browser/aistudio/usage', 'POST', payload)
+      .then((res) => {
+        if (res && res.ok) {
+          applyUsagePayload(res);
+          refreshUsageUi();
+        }
+      })
+      .catch(() => {});
+  }
+
+  function recordUsageDelta({ account, modelId, modelLabel, deltaReqs = 1, inTokens = 0, outTokens = 0 }) {
+    if (!modelId) return;
+    const entry = ensureLocalUsageEntry(account, modelId, modelLabel);
+    entry.today_reqs = Math.max(0, Number(entry.today_reqs || 0) + deltaReqs);
+    if (deltaReqs > 0) {
+      entry.total_reqs = Math.max(0, Number(entry.total_reqs || 0) + deltaReqs);
+      entry.exhausted = false;
+    }
+    entry.today_in_tokens = Math.max(0, Number(entry.today_in_tokens || 0) + Math.max(0, Math.round(inTokens || 0)));
+    entry.today_out_tokens = Math.max(0, Number(entry.today_out_tokens || 0) + Math.max(0, Math.round(outTokens || 0)));
+    entry.last_used_at = Math.floor(Date.now() / 1000);
+    saveUsageLocal();
+    refreshUsageUi();
+    syncUsageBackend({
+      action: 'record',
+      account,
+      model_id: modelId,
+      model_label: modelLabel,
+      delta_reqs: deltaReqs,
+      in_tokens: Math.max(0, Math.round(inTokens || 0)),
+      out_tokens: Math.max(0, Math.round(outTokens || 0)),
+    });
+  }
+
+  function recordUsageLimitHit({ account, modelId, modelLabel, undoLast = true, undoInTokens = 0 }) {
+    if (!modelId) return;
+    const entry = ensureLocalUsageEntry(account, modelId, modelLabel);
+    if (undoLast && Number(entry.today_reqs || 0) > 0) {
+      entry.today_reqs = Math.max(0, Number(entry.today_reqs || 0) - 1);
+      entry.total_reqs = Math.max(0, Number(entry.total_reqs || 0) - 1);
+      entry.today_in_tokens = Math.max(0, Number(entry.today_in_tokens || 0) - Math.max(0, Math.round(undoInTokens || 0)));
+    }
+    entry.exhausted = true;
+    entry.last_used_at = Math.floor(Date.now() / 1000);
+    if (entry.today_reqs > 0) {
+      usageState.learnedCaps[modelId] = entry.today_reqs;
+    }
+    saveUsageLocal();
+    refreshUsageUi();
+    setStatus(`${modelLabel || modelId} daily limit reached (${entry.today_reqs} today)`, 'err');
+    syncUsageBackend({
+      action: 'limit_hit',
+      account,
+      model_id: modelId,
+      model_label: modelLabel,
+      undo_last: undoLast,
+      undo_in_tokens: Math.max(0, Math.round(undoInTokens || 0)),
+      learn_cap: true,
+    });
+  }
+
+  function detectVisibleQuotaError() {
+    const selectors = [
+      'mat-snack-bar-container',
+      'simple-snack-bar',
+      '.cdk-overlay-container [role="alert"]',
+      '[role="alert"]',
+      '.error-message',
+      '.model-error',
+      '[class*="error-banner" i]',
+    ];
+    const texts = [];
+    for (const sel of selectors) {
+      document.querySelectorAll(sel).forEach((el) => {
+        if (!isVisible(el) || el === host || host.contains(el)) return;
+        const t = (el.innerText || el.textContent || '').trim();
+        if (t && t.length < 800) texts.push(t);
+      });
+    }
+    const latestTurn = getLatestModelTurn();
+    if (latestTurn.text && latestTurn.text.length < 400) {
+      texts.push(latestTurn.text);
+    }
+    const combined = texts.join('\n');
+    if (!combined) return null;
+
+    const dailyRe = /out of free generations|daily limit|daily quota|free quota.*reached|reached.*limit.*today|quota exceeded.*(?:per day|today)|exhausted.*today/i;
+    const tempRe = /too many requests|rate limit|tokens per minute|requests per minute|resource has been exhausted|high demand|temporarily unavailable|\b429\b/i;
+
+    if (dailyRe.test(combined)) return { kind: 'daily', text: combined.slice(0, 240) };
+    if (tempRe.test(combined)) return { kind: 'temp', text: combined.slice(0, 240) };
+    return null;
+  }
+
+  function refreshUsageUi() {
+    if (!st.enabled) return;
+    const activeAcc = usageState.detectedAccount || 'default';
+    const activeMid = usageState.detectedModelId || '';
+    const info = getModelUsageEntry(activeAcc, activeMid);
+
+    if (!st.expanded) {
+      const miniPill = container.querySelector('#mini-usage-pill');
+      if (miniPill) {
+        const cls = info.exhausted || info.left <= 0
+          ? 'err'
+          : (info.used / Math.max(1, info.cap) >= 0.75 ? 'warn' : (info.used > 0 ? 'ok' : ''));
+        miniPill.className = `pill-act usage ${cls}`;
+        miniPill.textContent = !activeMid
+          ? 'Usage'
+          : (info.exhausted ? '0 left' : `${info.used}/${info.capSource === 'custom' ? '' : '~'}${info.cap}`);
+        miniPill.title = buildUsageTooltip(info);
+      }
+    } else if (st.tab === 'usage') {
+      const activeInp = shadow.activeElement;
+      if (!activeInp || activeInp.id !== 'usage-cap-input') {
+        render();
+      }
+    }
+  }
+
+  function buildUsageTooltip(info) {
+    const resetTxt = formatResetCountdown(getPtResetSecondsRemaining());
+    const prefix = info.capSource === 'custom' ? '' : '~';
+    const lines = [
+      `Model: ${info.label || 'Detecting…'}`,
+      `Account: ${info.account}`,
+      info.exhausted
+        ? `Today: ${info.used} used · Daily limit reached`
+        : `Today: ${info.used} / ${prefix}${info.cap} (~${info.left} left)`,
+    ];
+    if (info.inTokens > 0 || info.outTokens > 0) {
+      lines.push(`Tokens today: ~${fmtTokens(info.inTokens)} in · ~${fmtTokens(info.outTokens)} out`);
+    }
+    lines.push(`Resets in ${resetTxt} (midnight PT)`);
+    lines.push('Click for details & cap settings');
+    return lines.join('\n');
+  }
+
+  function checkAiStudioPageActivity() {
+    if (!st.enabled) return;
+    let changedMeta = false;
+    const acc = detectAiStudioAccount();
+    if (acc && acc !== usageState.detectedAccount) {
+      usageState.detectedAccount = acc;
+      changedMeta = true;
+    }
+    const mdl = detectAiStudioModel();
+    if (mdl && mdl.id !== usageState.detectedModelId) {
+      usageState.detectedModelId = mdl.id;
+      usageState.detectedModelLabel = mdl.label;
+      changedMeta = true;
+    }
+    if (rollUsageDateIfNeeded()) changedMeta = true;
+
+    const generating = isGenerating();
+    const latestTurn = getLatestModelTurn();
+    const turnCount = latestTurn.index || 0;
+
+    if (!aisTracker.wasGenerating && generating) {
+      const modelId = usageState.detectedModelId || 'unknown';
+      const modelLabel = usageState.detectedModelLabel || modelId;
+      const inTokens = detectAiStudioContextTokens();
+      aisTracker.pendingTurn = {
+        account: usageState.detectedAccount || 'default',
+        modelId,
+        modelLabel,
+        inTokens,
+        prevTurnCount: aisTracker.lastTurnCount,
+        prevTurnTextLen: (latestTurn.text || '').length,
+        startedAt: Date.now(),
+      };
+      recordUsageDelta({ account: aisTracker.pendingTurn.account, modelId, modelLabel, deltaReqs: 1, inTokens });
+    } else if (aisTracker.wasGenerating && !generating) {
+      const finished = aisTracker.pendingTurn;
+      aisTracker.pendingTurn = null;
+      setTimeout(() => {
+        const err = detectVisibleQuotaError();
+        if (err && finished) {
+          const curTurn = getLatestModelTurn();
+          const noReplyAdded = curTurn.index <= finished.prevTurnCount && (curTurn.text || '').length <= finished.prevTurnTextLen + 40;
+          if (err.kind === 'daily') {
+            recordUsageLimitHit({
+              account: finished.account,
+              modelId: finished.modelId,
+              modelLabel: finished.modelLabel,
+              undoLast: noReplyAdded,
+              undoInTokens: noReplyAdded ? finished.inTokens : 0,
+            });
+          } else {
+            if (noReplyAdded) {
+              recordUsageDelta({
+                account: finished.account,
+                modelId: finished.modelId,
+                modelLabel: finished.modelLabel,
+                deltaReqs: -1,
+                inTokens: -finished.inTokens,
+              });
+            }
+            setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
+          }
+          aisTracker.lastErrorSig = simpleHash(err.text);
+          aisTracker.lastErrorAt = Date.now();
+        } else if (finished) {
+          const curTurn = getLatestModelTurn();
+          if (curTurn.index > finished.prevTurnCount && curTurn.text) {
+            const outTok = Math.round(curTurn.text.length / 4);
+            if (outTok > 0) {
+              recordUsageDelta({
+                account: finished.account,
+                modelId: finished.modelId,
+                modelLabel: finished.modelLabel,
+                deltaReqs: 0,
+                outTokens: outTok,
+              });
+            }
+          }
+        }
+      }, 320);
+    } else if (!generating && !aisTracker.pendingTurn && turnCount > aisTracker.lastTurnCount) {
+      if (aisTracker.lastTurnCount > 0 || turnCount === 1) {
+        const modelId = usageState.detectedModelId || 'unknown';
+        const modelLabel = usageState.detectedModelLabel || modelId;
+        const inTokens = detectAiStudioContextTokens();
+        const outTokens = latestTurn.text ? Math.round(latestTurn.text.length / 4) : 0;
+        recordUsageDelta({
+          account: usageState.detectedAccount || 'default',
+          modelId,
+          modelLabel,
+          deltaReqs: 1,
+          inTokens,
+          outTokens,
+        });
+      }
+    }
+
+    if (!generating) {
+      const err = detectVisibleQuotaError();
+      if (err && err.kind === 'daily') {
+        const sig = simpleHash(err.text);
+        if (sig !== aisTracker.lastErrorSig || (Date.now() - aisTracker.lastErrorAt) > 15000) {
+          aisTracker.lastErrorSig = sig;
+          aisTracker.lastErrorAt = Date.now();
+          const modelId = usageState.detectedModelId || 'unknown';
+          recordUsageLimitHit({
+            account: usageState.detectedAccount || 'default',
+            modelId,
+            modelLabel: usageState.detectedModelLabel || modelId,
+            undoLast: false,
+          });
+        }
+      }
+    }
+
+    aisTracker.wasGenerating = generating;
+    aisTracker.lastTurnCount = turnCount;
+    if (changedMeta) refreshUsageUi();
+  }
+
+  function startAiStudioTracker() {
+    if (aisTracker.observer) return;
+    aisTracker.lastTurnCount = getLatestModelTurn().index || 0;
+    aisTracker.wasGenerating = isGenerating();
+    checkAiStudioPageActivity();
+
+    const scheduleCheck = () => {
+      if (aisTracker.checkTimer) return;
+      aisTracker.checkTimer = setTimeout(() => {
+        aisTracker.checkTimer = null;
+        checkAiStudioPageActivity();
+      }, 180);
+    };
+    aisTracker.observer = new MutationObserver((mutations) => {
+      const relevant = mutations.some((m) => m.target !== host && !host.contains(m.target));
+      if (relevant) scheduleCheck();
+    });
+    if (document.body) {
+      aisTracker.observer.observe(document.body, { childList: true, subtree: true, characterData: false });
+    }
+    aisTracker.pollTimer = setInterval(checkAiStudioPageActivity, 1000);
+    aisTracker.countdownTimer = setInterval(() => {
+      if (st.enabled && st.expanded && st.tab === 'usage') refreshUsageUi();
+    }, 30000);
   }
 
   function findSystemTextarea() {
@@ -1908,6 +2498,19 @@
     .pill-act.run:hover:not(:disabled) {
       border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text);
     }
+    .pill-act.usage {
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: 10px; padding: 0 7px;
+    }
+    .pill-act.usage.ok {
+      border-color: var(--green-border); background: var(--green-soft); color: var(--green-text);
+    }
+    .pill-act.usage.warn {
+      border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text);
+    }
+    .pill-act.usage.err {
+      border-color: var(--red-border); background: var(--red-soft); color: var(--red-text);
+    }
     .pill-act:disabled { opacity: .55; cursor: wait; }
     .mini-status {
       position: absolute; top: calc(100% + 5px); right: 0; max-width: 290px;
@@ -1970,7 +2573,7 @@
     .title { font-weight: 500; color: var(--text); font-size: calc(var(--ui-size, 12px) + 0.5px); }
     .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
     .tabs {
-      display: grid; grid-template-columns: 1fr 1fr 1fr;
+      display: grid; grid-template-columns: repeat(4, 1fr);
       background: var(--bg-head); border-bottom: 1px solid var(--border-soft);
       padding: 0 8px; gap: 4px; flex-shrink: 0;
     }
@@ -2526,6 +3129,72 @@
     .log-name { font-weight: 500; color: var(--text); flex-shrink: 0; }
     .log-args { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
     .log-dur { color: var(--green-text); flex-shrink: 0; }
+    .usage-hero {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .usage-top {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    }
+    .usage-model-name {
+      font-size: 12.5px; font-weight: 600; color: var(--text);
+      line-height: 1.25; word-break: break-word;
+    }
+    .usage-acct {
+      font-size: 10px; color: var(--text-muted); margin-top: 2px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .usage-left-pill {
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--green-border); background: var(--green-soft); color: var(--green-text);
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .usage-left-pill.warn { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
+    .usage-left-pill.err { border-color: var(--red-border); background: var(--red-soft); color: var(--red-text); }
+    .usage-bar-track {
+      width: 100%; height: 7px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden;
+    }
+    .usage-bar-fill {
+      height: 100%; border-radius: 999px; background: var(--green); transition: width .25s ease;
+    }
+    .usage-bar-fill.warn { background: #d97706; }
+    .usage-bar-fill.err { background: #dc2626; }
+    .usage-meta-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 10.5px; color: var(--text-sec); flex-wrap: wrap;
+    }
+    .usage-mono { font-family: var(--mono-font, Consolas, monospace); }
+    .usage-ctrls {
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+      padding-top: 4px; border-top: 1px solid var(--border-soft);
+    }
+    .usage-cap-lbl { font-size: 10.5px; color: var(--text-sec); margin-left: auto; }
+    .usage-cap-inp {
+      width: 54px; height: 24px; padding: 0 6px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--bg-surface); color: var(--text);
+      font-family: var(--mono-font, Consolas, monospace); font-size: 11px; outline: none;
+    }
+    .usage-cap-inp:focus { border-color: var(--accent); }
+    .usage-list {
+      display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto;
+    }
+    .usage-row {
+      display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
+      border-radius: 8px; background: var(--bg-surface); border: 1px solid var(--border-soft);
+    }
+    .usage-row.active { border-color: var(--accent-border); }
+    .usage-row-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px;
+    }
+    .usage-row-name {
+      font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .usage-row-val {
+      font-family: var(--mono-font, Consolas, monospace); font-size: 10.5px; color: var(--text-sec); flex-shrink: 0;
+    }
+    .usage-note {
+      font-size: 10px; line-height: 1.4; color: var(--text-muted);
+    }
   `;
   const container = document.createElement('div');
   shadow.appendChild(styleEl);
@@ -2905,6 +3574,102 @@
       ${logsHtml ? `<div class="sec-card"><div class="sec-head"><span class="sec-title">Activity Log <span class="sec-count">${st.logs.length}</span></span></div>${logsHtml}</div>` : ''}`;
   }
 
+  function renderUsageBodyHtml() {
+    rollUsageDateIfNeeded();
+    const accountKeys = Object.keys(usageState.accounts || {});
+    const activeAcc = (usageState.viewAccount && usageState.accounts[usageState.viewAccount])
+      ? usageState.viewAccount
+      : (usageState.detectedAccount || 'default');
+    const activeMid = usageState.detectedModelId || '';
+    const info = getModelUsageEntry(activeAcc, activeMid);
+    const pct = info.cap > 0 ? Math.min(100, Math.round((info.used / info.cap) * 100)) : 0;
+    const lvl = info.exhausted || info.left <= 0 ? 'err' : (pct >= 75 ? 'warn' : '');
+    const prefix = info.capSource === 'custom' ? '' : '~';
+    const resetTxt = formatResetCountdown(getPtResetSecondsRemaining());
+
+    const accObj = usageState.accounts[activeAcc];
+    const modelsMap = (accObj && accObj.models) ? accObj.models : {};
+    const sortedModels = Object.entries(modelsMap).sort((a, b) => {
+      if (a[0] === activeMid) return -1;
+      if (b[0] === activeMid) return 1;
+      return (Number(b[1]?.today_reqs || 0) - Number(a[1]?.today_reqs || 0)) || String(a[0]).localeCompare(String(b[0]));
+    });
+
+    const modelRowsHtml = sortedModels.length ? sortedModels.map(([mid, m]) => {
+      const mInfo = getModelUsageEntry(activeAcc, mid);
+      const mPct = mInfo.cap > 0 ? Math.min(100, Math.round((mInfo.used / mInfo.cap) * 100)) : 0;
+      const mLvl = mInfo.exhausted || mInfo.left <= 0 ? 'err' : (mPct >= 75 ? 'warn' : '');
+      const mPref = mInfo.capSource === 'custom' ? '' : '~';
+      const tokStr = (mInfo.inTokens + mInfo.outTokens) > 0 ? ` · ~${fmtTokens(mInfo.inTokens + mInfo.outTokens)} tok` : '';
+      return `
+        <div class="usage-row ${mid === activeMid ? 'active' : ''}">
+          <div class="usage-row-top">
+            <span class="usage-row-name" title="${escHtml(mid)}">${escHtml(mInfo.label)}</span>
+            <span class="usage-row-val">${mInfo.used}/${mPref}${mInfo.cap}${mInfo.exhausted ? ' · LIMIT' : tokStr}</span>
+          </div>
+          <div class="usage-bar-track"><div class="usage-bar-fill ${mLvl}" style="width:${mInfo.exhausted ? 100 : mPct}%"></div></div>
+        </div>`;
+    }).join('') : `<div class="cm-empty">Send a prompt in AI Studio to start tracking today's model usage.</div>`;
+
+    const accountOptions = Array.from(new Set([activeAcc, ...accountKeys])).filter(Boolean);
+    const accSelectHtml = accountOptions.length > 1 ? `
+      <select id="usage-acc-sel" class="mode-sel" style="flex:0 0 auto;max-width:175px;height:22px;font-size:10.5px;">
+        ${accountOptions.map((a) => `<option value="${escHtml(a)}" ${a === activeAcc ? 'selected' : ''}>${escHtml(a)}</option>`).join('')}
+      </select>` : `<span class="sec-hint">${escHtml(activeAcc)}</span>`;
+
+    return `
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Current Model Today</span>
+          <span class="sec-hint">PT day · ${escHtml(usageState.date || getPtDateString())}</span>
+        </div>
+        <div class="usage-hero">
+          <div class="usage-top">
+            <div style="min-width:0;">
+              <div class="usage-model-name">${escHtml(info.label || 'Open a chat to detect model')}</div>
+              <div class="usage-acct" title="${escHtml(activeAcc)}">Account: ${escHtml(activeAcc)}</div>
+            </div>
+            <span class="usage-left-pill ${lvl}">
+              ${!activeMid ? 'No model' : (info.exhausted ? 'Limit reached' : `${prefix}${info.left} left`)}
+            </span>
+          </div>
+          <div class="usage-bar-track">
+            <div class="usage-bar-fill ${lvl}" style="width:${info.exhausted ? 100 : pct}%"></div>
+          </div>
+          <div class="usage-meta-row">
+            <span class="usage-mono"><strong>${info.used}</strong> / ${prefix}${info.cap} turns${info.capSource === 'learned' ? ' (learned)' : ''}</span>
+            <span>Resets in <strong>${escHtml(resetTxt)}</strong></span>
+          </div>
+          <div class="usage-meta-row">
+            <span>Tokens today: <strong class="usage-mono">~${fmtTokens(info.inTokens)}</strong> in · <strong class="usage-mono">~${fmtTokens(info.outTokens)}</strong> out</span>
+            <span>All-time: <strong class="usage-mono">${info.totalReqs}</strong></span>
+          </div>
+          ${activeMid ? `
+          <div class="usage-ctrls">
+            <button type="button" class="btn xs" id="usage-dec-btn" title="Subtract 1 from today's count">−1</button>
+            <button type="button" class="btn xs" id="usage-inc-btn" title="Add 1 to today's count">+1</button>
+            <button type="button" class="btn xs" id="usage-reset-btn" title="Reset today's count for this model">Reset</button>
+            ${info.exhausted ? `<button type="button" class="btn xs primary" id="usage-unmark-btn">Clear Limit</button>` : ''}
+            <span class="usage-cap-lbl">Cap</span>
+            <input type="number" class="usage-cap-inp" id="usage-cap-input" min="1" max="5000" value="${escHtml(info.cap)}" title="Estimated daily request limit for ${escHtml(info.label)}" />
+            <button type="button" class="btn xs accent" id="usage-cap-save">Save</button>
+          </div>` : ''}
+        </div>
+      </div>
+
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Models Today</span>
+          ${accSelectHtml}
+        </div>
+        <div class="usage-list">${modelRowsHtml}</div>
+      </div>
+
+      <div class="usage-note">
+        AI Studio does not publish a live remaining-quota API for Playground turns; limits weigh both turn count and context tokens (long chats hit limits faster). Counts persist locally and sync with Terminal TUI, resetting at midnight PT.
+      </div>`;
+  }
+
   async function loadSystemFonts() {
     try {
       const data = await tuiApi('/api/browser/aistudio/fonts');
@@ -3259,6 +4024,34 @@
         }
         render();
       });
+      const miniInfo = getModelUsageEntry(usageState.detectedAccount || 'default', usageState.detectedModelId || '');
+      const miniUsageCls = miniInfo.exhausted || miniInfo.left <= 0
+        ? 'err'
+        : (miniInfo.used / Math.max(1, miniInfo.cap) >= 0.75 ? 'warn' : (miniInfo.used > 0 ? 'ok' : ''));
+      const miniUsageText = !usageState.detectedModelId
+        ? 'Usage'
+        : (miniInfo.exhausted ? '0 left' : `${miniInfo.used}/${miniInfo.capSource === 'custom' ? '' : '~'}${miniInfo.cap}`);
+      const miniExpandBtn = container.querySelector('#mini-expand-btn');
+      if (miniExpandBtn && miniExpandBtn.parentNode) {
+        const uBtn = document.createElement('button');
+        uBtn.type = 'button';
+        uBtn.id = 'mini-usage-pill';
+        uBtn.className = `pill-act usage ${miniUsageCls}`;
+        uBtn.textContent = miniUsageText;
+        uBtn.title = buildUsageTooltip(miniInfo);
+        uBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          st.projPickerOpen = false;
+          st.expanded = true;
+          st.tab = 'usage';
+          savePrefs();
+          if (!st.projects.length) loadProjects();
+          loadAiStudioUsage();
+          render();
+        });
+        miniExpandBtn.parentNode.insertBefore(uBtn, miniExpandBtn);
+      }
+
       container.querySelector('#mini-grab-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         st.projPickerOpen = false;
@@ -3307,10 +4100,12 @@
     const minSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>`;
     const refreshSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
 
-    const showWsCard = st.tab !== 'settings';
+    const showWsCard = st.tab !== 'settings' && st.tab !== 'usage';
     const bodyHtml = st.tab === 'merger'
       ? renderMergerBodyHtml()
-      : (st.tab === 'bridge' ? renderBridgeBodyHtml() : renderSettingsBodyHtml());
+      : (st.tab === 'bridge'
+        ? renderBridgeBodyHtml()
+        : (st.tab === 'usage' ? renderUsageBodyHtml() : renderSettingsBodyHtml()));
 
     container.innerHTML = `
       <div class="${rootCls}" style="${escHtml(rootInlineCssVars())}">
@@ -3328,6 +4123,7 @@
           <div class="tabs">
             <button type="button" class="tab-btn ${st.tab === 'merger' ? 'active' : ''}" data-tab="merger">Merger</button>
             <button type="button" class="tab-btn ${st.tab === 'bridge' ? 'active' : ''}" data-tab="bridge">Bridge${st.autoWatch ? '<span class="tab-dot"></span>' : ''}</button>
+            <button type="button" class="tab-btn ${st.tab === 'usage' ? 'active' : ''}" data-tab="usage">Usage</button>
             <button type="button" class="tab-btn ${st.tab === 'settings' ? 'active' : ''}" data-tab="settings">Settings</button>
           </div>
           <div class="body">
@@ -3406,6 +4202,8 @@
         if (st.tab === 'merger') {
           if (!cm.models.length) cmLoadModels();
           if (st.project && !cm.files.length) cmLoadFiles();
+        } else if (st.tab === 'usage') {
+          loadAiStudioUsage();
         } else if (st.tab === 'settings' && !st.systemFontsLoaded) {
           loadSystemFonts();
         }
@@ -3678,6 +4476,65 @@
       container.querySelector('#ap-allow')?.addEventListener('click', () => decideApproval('allow'));
       container.querySelector('#ap-all')?.addEventListener('click', () => decideApproval('allow_all'));
       container.querySelector('#ap-deny')?.addEventListener('click', () => decideApproval('deny'));
+    } else if (st.tab === 'usage') {
+      const activeAcc = (usageState.viewAccount && usageState.accounts[usageState.viewAccount])
+        ? usageState.viewAccount
+        : (usageState.detectedAccount || 'default');
+      const activeMid = usageState.detectedModelId || '';
+      const activeLabel = usageState.detectedModelLabel || activeMid;
+
+      const adjustUsage = (patch) => {
+        if (!activeMid) return;
+        const entry = ensureLocalUsageEntry(activeAcc, activeMid, activeLabel);
+        if (patch.reset) {
+          entry.today_reqs = 0;
+          entry.today_in_tokens = 0;
+          entry.today_out_tokens = 0;
+          entry.exhausted = false;
+        } else if (patch.clearExhausted) {
+          entry.exhausted = false;
+        } else if (typeof patch.delta === 'number') {
+          entry.today_reqs = Math.max(0, Number(entry.today_reqs || 0) + patch.delta);
+          if (patch.delta < 0 && entry.today_reqs === 0) entry.exhausted = false;
+        }
+        saveUsageLocal();
+        render();
+        syncUsageBackend({
+          action: patch.clearExhausted ? 'clear_exhausted' : 'adjust',
+          account: activeAcc,
+          model_id: activeMid,
+          model_label: activeLabel,
+          ...(patch.reset ? { reset: true } : {}),
+          ...(typeof patch.delta === 'number' ? { delta: patch.delta } : {}),
+        });
+      };
+
+      container.querySelector('#usage-dec-btn')?.addEventListener('click', () => adjustUsage({ delta: -1 }));
+      container.querySelector('#usage-inc-btn')?.addEventListener('click', () => adjustUsage({ delta: 1 }));
+      container.querySelector('#usage-reset-btn')?.addEventListener('click', () => adjustUsage({ reset: true }));
+      container.querySelector('#usage-unmark-btn')?.addEventListener('click', () => adjustUsage({ clearExhausted: true }));
+      container.querySelector('#usage-acc-sel')?.addEventListener('change', (e) => {
+        usageState.viewAccount = e.target.value;
+        render();
+      });
+      const saveCap = () => {
+        if (!activeMid) return;
+        const val = Number(container.querySelector('#usage-cap-input')?.value);
+        if (!Number.isFinite(val) || val < 1) return;
+        const cleanCap = Math.max(1, Math.min(10000, Math.round(val)));
+        usageState.caps[activeMid] = cleanCap;
+        saveUsageLocal();
+        render();
+        setStatus(`Saved cap ~${cleanCap}/day for ${activeLabel}`, 'ok');
+        syncUsageBackend({ action: 'set_cap', model_id: activeMid, cap: cleanCap });
+      };
+      container.querySelector('#usage-cap-save')?.addEventListener('click', saveCap);
+      container.querySelector('#usage-cap-input')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCap();
+        }
+      });
     } else {
       if (!st.systemFontsLoaded) loadSystemFonts();
       container.querySelectorAll('[data-set-theme]').forEach((b) => {
@@ -3855,6 +4712,8 @@
     render();
     if (st.enabled) {
       loadProjects();
+      loadAiStudioUsage();
+      startAiStudioTracker();
       if (st.tab === 'settings') loadSystemFonts();
     }
   })();

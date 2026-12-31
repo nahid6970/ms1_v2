@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Track AI Studio Playground Daily Usage
+- Added a Usage tab and compact pill that track estimated turns and input/output tokens by detected Google account and model, show a daily reset countdown and model history, and flag detected daily quota exhaustion.
+- Added manual count adjustments, per-model custom caps, learned caps from daily-limit errors, and local/backend synchronization with daily rollover at midnight Pacific Time.
+- Added `GET/POST /api/browser/aistudio/usage`; the backend stores the tracker in `Project_data/_aistudio_web_usage.json` with serialized, atomic persistence.
+- Usage is an estimate because AI Studio does not expose a live remaining-quota API.
 
 ## [2026-12-31] - Add Composer Drafts and Manageable Pending Messages
 - Press **Ctrl+Enter** (or **Cmd+Enter** on macOS) to hold the current composer payload as a draft while a chat response is running; ordinary **Enter** still sends immediately or queues the message for automatic send after the response.
