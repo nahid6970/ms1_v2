@@ -27,7 +27,9 @@ Element IDs refer to the cached result from the most recent annotated screenshot
 
 ## Screen Paint
 
-`/paint` launches a transparent PyQt6 full-desktop overlay. The overlay includes pen/pencil/marker, line/arrow/shapes/text/eraser, palette/custom color, width control, undo/redo, clear, save-to-PNG and toolbar toggle. AI drawing and controls use `screen_paint_draw` and `screen_paint_control`; command IPC and element cache live under `screenshots/`.
+`/paint` launches a transparent PyQt6 virtual-desktop overlay. It includes pen/pencil/marker, line/arrow/shapes/text/eraser, palette/custom color, width control, undo/redo, clear, full virtual-desktop PNG save and toolbar toggle. F8 enables/disables real Win32 click-through so desktop clicks can pass through the drawing while the separate floating toolbar remains clickable; use `screen_paint_control` with `clickthrough` to pass clicks through and `draw` to restore drawing (the control API also accepts `passthrough` as an alias).
+
+AI drawing uses `screen_paint_draw`. Coordinates default to physical screen pixels, matching `take_screenshot` and UIA, and are mapped per monitor to overlay logical coordinates for mixed-DPI layouts; callers can set `coord_space="logical"` when supplying Qt logical screen coordinates. Freehand point lists are validated and converted to numeric pairs. The overlay uses a high-DPI canvas, and its JSONL IPC waits for complete newline-terminated UTF-8 commands. Command IPC and paint state live under `screenshots/`.
 
 ## UX invariants and known friction
 

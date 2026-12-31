@@ -3709,7 +3709,7 @@ def os_launch_screen_paint() -> str:
                 start_new_session=True,
                 close_fds=True,
             )
-        return "Launched Screen Paint overlay (Esc to exit, 1-9 tools, Ctrl+Z undo, Ctrl+S save, Tab hide toolbar, Scroll width)."
+        return "Launched Screen Paint overlay (Esc exit, F8 click-through, 1-9 tools, Ctrl+Z undo, Ctrl+S save, Tab hide toolbar, Scroll width)."
     except Exception as exc:
         return f"Error launching Screen Paint overlay: {exc}"
 
@@ -3751,19 +3751,32 @@ def os_screen_paint_draw(
     y: Optional[float] = None,
     text: str = "",
     points: Optional[List[Any]] = None,
+    coord_space: str = "physical",
 ) -> str:
     t = str(tool or "").strip().lower()
     if t not in {"pen", "pencil", "marker", "line", "arrow", "rect", "ellipse", "text", "eraser"}:
         return "Error: tool must be one of pen, pencil, marker, line, arrow, rect, ellipse, text, eraser."
+    cs = str(coord_space or "physical").strip().lower()
+    if cs not in {"physical", "logical"}:
+        return "Error: coord_space must be 'physical' or 'logical'."
     payload: Dict[str, Any] = {
         "action": t,
         "color": str(color or "#FF3B30"),
         "width": max(1, min(40, int(width or 4))),
+        "coord_space": cs,
     }
     if t in {"pen", "pencil", "marker", "eraser"}:
         if not isinstance(points, list) or len(points) < 2:
             return f"Error: tool '{t}' requires points as a list of at least two [x, y] pairs."
-        payload["points"] = points
+        clean_points: List[List[float]] = []
+        for pt in points:
+            if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                return f"Error: each point for '{t}' must be a numeric [x, y] pair."
+            try:
+                clean_points.append([float(pt[0]), float(pt[1])])
+            except (TypeError, ValueError):
+                return f"Error: invalid numeric coordinate in points: {pt!r}"
+        payload["points"] = clean_points
     elif t == "text":
         if not str(text or "").strip():
             return "Error: tool 'text' requires non-empty text."
@@ -3782,8 +3795,10 @@ def os_screen_paint_draw(
 
 def os_screen_paint_control(action: str) -> str:
     a = str(action or "").strip().lower()
-    if a not in {"clear", "undo", "redo", "save", "close"}:
-        return "Error: action must be one of clear, undo, redo, save, close."
+    if a == "passthrough":
+        a = "clickthrough"
+    if a not in {"clear", "undo", "redo", "save", "close", "clickthrough", "draw"}:
+        return "Error: action must be one of clear, undo, redo, save, close, clickthrough, draw."
     return _send_paint_command({"action": a}, auto_launch=False)
 
 
@@ -5473,7 +5488,7 @@ FUNCTIONS = {
     },
     "screen_paint_draw": {
         "name": "screen_paint_draw",
-        "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches it if not open). Supports pen, pencil, marker, eraser (with points=[[x,y],...]), line/arrow/rect/ellipse (with x1,y1,x2,y2), and text (with x,y,text).",
+        "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches it if not open). Coordinates default to physical screen pixels (matching take_screenshot/UIA) and are DPI-mapped automatically. Supports pen, pencil, marker, eraser, line/arrow/rect/ellipse, and text.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -5492,17 +5507,18 @@ FUNCTIONS = {
                     "description": "List of [x, y] coordinate pairs for pen/pencil/marker/eraser.",
                     "items": {"type": "ARRAY", "items": {"type": "NUMBER"}},
                 },
+                "coord_space": {"type": "STRING", "description": "Coordinate space: 'physical' (default, matches take_screenshot) or 'logical'."},
             },
             "required": ["tool"],
         },
     },
     "screen_paint_control": {
         "name": "screen_paint_control",
-        "description": "Control the open Screen Paint overlay: clear, undo, redo, save (saves annotated screenshot PNG), or close.",
+        "description": "Control the open Screen Paint overlay: clear, undo, redo, save (full multi-monitor PNG), close, clickthrough (let clicks pass through drawings), or draw (re-enable drawing).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action": {"type": "STRING", "description": "One of: clear, undo, redo, save, close."},
+                "action": {"type": "STRING", "description": "One of: clear, undo, redo, save, close, clickthrough, draw."},
             },
             "required": ["action"],
         },
@@ -5817,6 +5833,7 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
             y=args.get("y"),
             text=str(args.get("text", "")),
             points=args.get("points"),
+            coord_space=str(args.get("coord_space", "physical") or "physical"),
         )
     if name == "screen_paint_control":
         return os_screen_paint_control(str(args.get("action", "")))

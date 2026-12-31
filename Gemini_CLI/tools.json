@@ -503,18 +503,18 @@
     "name": "screen_paint",
     "category": "OS & GUI Automation",
     "rating": "Interactive (Screen Paint)",
-    "description": "Launch the transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser)."
+    "description": "Launch the transparent on-screen painting and annotation overlay (pen, pencil, marker, line, arrow, rect, ellipse, text, eraser) with real Win32 click-through toggle (F8 / Pass button) and separate floating toolbar."
   },
   {
     "name": "screen_paint_draw",
     "category": "OS & GUI Automation",
     "rating": "Interactive (AI Drawing)",
-    "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches it if closed). Supports pen, pencil, marker, eraser, line, arrow, rect, ellipse, and text."
+    "description": "Draw directly on the user's screen using the transparent Screen Paint overlay (auto-launches if closed). Automatically DPI-maps physical screen coordinates (matching take_screenshot) across monitors. Supports pen, pencil, marker, eraser, line, arrow, rect, ellipse, text, and optional coord_space ('physical'|'logical')."
   },
   {
     "name": "screen_paint_control",
     "category": "OS & GUI Automation",
     "rating": "Interactive (Overlay Control)",
-    "description": "Control the open Screen Paint overlay: clear, undo, redo, save (PNG), or close."
+    "description": "Control the open Screen Paint overlay: clear, undo, redo, save (multi-monitor PNG), close, clickthrough (let desktop clicks pass through drawings), or draw (re-enable drawing)."
   }
 ]

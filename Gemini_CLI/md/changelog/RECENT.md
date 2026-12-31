@@ -1,5 +1,12 @@
 # Recent Development History
 
+## [2027-01-01] - Improve Screen Paint multi-monitor drawing and click-through
+- Screen Paint now saves the full virtual-desktop capture with annotations and uses a high-DPI canvas with per-monitor physical-to-logical coordinate mapping for AI drawing. `screen_paint_draw` accepts `coord_space="physical"` by default (matching screenshot/UIA coordinates) or `"logical"`, and validates/normalizes point pairs before sending them to the overlay.
+- Added real Win32 click-through control while keeping the floating toolbar clickable; F8 toggles click-through, and `screen_paint_control` supports `clickthrough` (also accepting the `passthrough` alias) and `draw` to re-enable drawing.
+- Improved overlay lifecycle/toolbar visibility and made JSONL IPC consume only complete newline-terminated UTF-8 commands, including multibyte text.
+- Updated current Screen Paint feature, architecture and UI documentation.
+**Files Modified:** `gemini_cli.py`, `screen_paint.py`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/core/UI_UX.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Expand screenshot capture and harden Windows desktop input
 - Extended `take_screenshot` with grid control, physical-pixel region crops, 1-based monitor selection, optional width downscaling, PNG/JPEG/WebP output, and bounded retention of auto-generated captures/debug images (30 files).
 - Made UIA element detection region-aware and time-bounded (1.5 seconds); screenshot element cache now stores capture time and foreground HWND so clicks can warn when the window changed or the cache is over two minutes old. Existing list-shaped caches remain readable.
