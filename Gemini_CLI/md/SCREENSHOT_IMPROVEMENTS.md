@@ -250,3 +250,10 @@ Possible enhancements:
 - **Pixel Coordinate Grid Overlay** (`e84d85e`): Added cyan 100px major / 50px dashed minor grid lines with top/bottom X and left Y ruler labels on annotated screenshots, plus an explicit prompt note to use real pixel coordinates (not 0–1000 normalized).
 - **`uiautomation` Backend & Desktop Icons** (`54d48c9`): Installed `uiautomation` (`comtypes`-backed) and updated `detect_ui_elements()` to detect all Desktop icons (`SysListView32`) and foreground window controls, increasing the screenshot listing up to 80 elements.
 - **Deep UIA Search Fallback** (`b65f752`): Increased foreground window `WalkControl` depth to `maxDepth=14` (up to 80 controls, adding `SplitButtonControl` and `TreeItemControl`) and added a `maxDepth=20` fallback search in `os_mouse_click_element(search_text=...)` for nested HTML/browser controls.
+
+## Recent Updates (2027-01-01)
+
+- **Capture controls:** `os_take_screenshot()` now supports `show_grid`, physical-pixel `region` crops, 1-based `monitor` selection, `max_width`, and PNG/JPEG/WebP output with quality control. Grid and element overlays are drawn before resizing so their coordinates remain tied to source physical pixels.
+- **Bounded screenshot lifecycle:** Auto-generated screenshots and click-debug images are pruned to the newest 30 matching files. Explicit save paths are not pruned.
+- **Bounded and safer element cache:** UIA detection can filter to a capture region and runs with a 1.5-second deadline. Cache metadata includes foreground HWND and capture time; element clicks warn when the active window changed or the cache is more than two minutes old. Existing list-form cache data is supported.
+- **Windows input reliability:** Keyboard typing uses UTF-16 code units for supplementary Unicode, sends Enter/Tab events, and clamps delay to 0–200 ms. Hotkey parsing handles literal plus and punctuation. Focus attempts use foreground-lock fallbacks and verify the result; clipboard operations use Win32 Unicode APIs with retries.

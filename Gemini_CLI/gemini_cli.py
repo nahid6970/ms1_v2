@@ -2195,46 +2195,197 @@ SCREENSHOTS_DIR = Path(__file__).parent / "screenshots"
 SCREENSHOT_ELEMENTS_CACHE_FILE = Path(__file__).parent / "screenshots" / ".last_elements.json"
 
 
-def _save_screenshot_elements_cache(elements: List[Dict[str, Any]]) -> None:
+_MAX_AUTO_SCREENSHOTS = 30
+
+
+def _get_foreground_hwnd() -> int:
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+    except Exception:
+        return 0
+
+
+def _get_monitor_rects() -> List[Tuple[int, int, int, int]]:
+    """Return list of (left, top, right, bottom) rects for all monitors (primary first)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        _ensure_dpi_awareness()
+        user32 = ctypes.windll.user32
+        primary: List[Tuple[int, int, int, int]] = []
+        others: List[Tuple[int, int, int, int]] = []
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        MONITORENUMPROC = ctypes.WINFUNCTYPE(
+            ctypes.c_int,
+            wintypes.HMONITOR,
+            wintypes.HDC,
+            ctypes.POINTER(wintypes.RECT),
+            wintypes.LPARAM,
+        )
+
+        def _cb(hmon, _hdc, lprect, _lparam) -> int:
+            r = lprect.contents
+            box = (int(r.left), int(r.top), int(r.right), int(r.bottom))
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)) and (mi.dwFlags & 1):
+                primary.append(box)
+            else:
+                others.append(box)
+            return 1
+
+        user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(_cb), 0)
+        return primary + others
+    except Exception:
+        return []
+
+
+def _prune_old_screenshots(keep: int = _MAX_AUTO_SCREENSHOTS) -> None:
+    """Keep only the most recent auto-generated screenshots and click-debug images."""
+    try:
+        if not SCREENSHOTS_DIR.exists():
+            return
+        auto_files = [
+            p for p in SCREENSHOTS_DIR.iterdir()
+            if p.is_file() and (
+                re.fullmatch(r"screenshot_\d{8}_\d{6}(?:_\d+)?\.(?:png|jpg|jpeg|webp)", p.name, re.IGNORECASE)
+                or re.fullmatch(r"click_debug_\d{6}\.png", p.name, re.IGNORECASE)
+            )
+        ]
+        if len(auto_files) <= keep:
+            return
+        auto_files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for old_p in auto_files[keep:]:
+            try:
+                old_p.unlink()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _save_screenshot_elements_cache(elements: List[Dict[str, Any]], fg_hwnd: int = 0) -> None:
     try:
         SCREENSHOT_ELEMENTS_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "hwnd": int(fg_hwnd or 0),
+            "captured_at": time.time(),
+            "elements": elements,
+        }
         SCREENSHOT_ELEMENTS_CACHE_FILE.write_text(
-            json.dumps(elements, ensure_ascii=False),
+            json.dumps(payload, ensure_ascii=False),
             encoding="utf-8",
         )
     except Exception:
         pass
 
 
-def _load_screenshot_elements_cache() -> List[Dict[str, Any]]:
+def _load_screenshot_elements_meta() -> Dict[str, Any]:
     try:
         if SCREENSHOT_ELEMENTS_CACHE_FILE.exists():
             data = json.loads(SCREENSHOT_ELEMENTS_CACHE_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, list):
+            if isinstance(data, dict) and isinstance(data.get("elements"), list):
                 return data
+            if isinstance(data, list):
+                return {"hwnd": 0, "captured_at": 0.0, "elements": data}
     except Exception:
         pass
-    return []
+    return {"hwnd": 0, "captured_at": 0.0, "elements": []}
 
 
-def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -> str:
-    """Captures a screenshot with optional UI element annotations for easier click targeting."""
+def _load_screenshot_elements_cache() -> List[Dict[str, Any]]:
+    return list(_load_screenshot_elements_meta().get("elements") or [])
+
+
+def os_take_screenshot(
+    save_path: Optional[str] = None,
+    annotate: bool = True,
+    show_grid: bool = True,
+    region: Optional[List[int]] = None,
+    monitor: Optional[int] = None,
+    max_width: Optional[int] = None,
+    img_format: str = "png",
+    quality: int = 85,
+) -> str:
+    """Capture a screenshot with optional UI element annotations, grid, crop, monitor select, and compression."""
     try:
-        from PIL import ImageGrab, ImageDraw, ImageFont
+        from PIL import Image, ImageGrab, ImageDraw, ImageFont
         _ensure_dpi_awareness()
         SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-        if save_path and save_path.strip():
+
+        fmt = str(img_format or "png").strip().lower().lstrip(".")
+        if fmt == "jpg":
+            fmt = "jpeg"
+        if fmt not in {"png", "jpeg", "webp"}:
+            fmt = "png"
+        ext = "jpg" if fmt == "jpeg" else fmt
+        quality = max(30, min(95, int(quality or 85)))
+
+        is_auto_path = not (save_path and save_path.strip())
+        if not is_auto_path:
             target_p = Path(save_path.strip())
+            suf = target_p.suffix.lower().lstrip(".")
+            if suf in {"jpg", "jpeg"}:
+                fmt = "jpeg"
+            elif suf == "webp":
+                fmt = "webp"
+            elif suf == "png":
+                fmt = "png"
         else:
             stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-            target_p = SCREENSHOTS_DIR / f"screenshot_{stamp}.png"
+            target_p = SCREENSHOTS_DIR / f"screenshot_{stamp}.{ext}"
+            if target_p.exists():
+                target_p = SCREENSHOTS_DIR / f"screenshot_{stamp}_{int(time.time() * 1000) % 1000:03d}.{ext}"
 
         target_p.parent.mkdir(parents=True, exist_ok=True)
-        origin_x, origin_y = _get_virtual_screen_origin()
-        img = ImageGrab.grab(all_screens=True)
-        
-        elements_info = []
-        if annotate:
+        virt_origin_x, virt_origin_y = _get_virtual_screen_origin()
+        crop_rect: Optional[Tuple[int, int, int, int]] = None
+
+        if region is not None and isinstance(region, (list, tuple)) and len(region) == 4:
+            rx, ry, rw, rh = (int(v) for v in region)
+            if rw <= 0 or rh <= 0:
+                return "Error: region width and height must be positive integers [x, y, width, height]."
+            crop_rect = (rx, ry, rx + rw, ry + rh)
+        elif monitor is not None:
+            mon_idx = int(monitor)
+            monitors = _get_monitor_rects()
+            if not monitors:
+                return "Error: could not enumerate display monitors."
+            if mon_idx < 1 or mon_idx > len(monitors):
+                return f"Error: monitor must be between 1 and {len(monitors)}."
+            crop_rect = monitors[mon_idx - 1]
+
+        if crop_rect is not None:
+            origin_x, origin_y = crop_rect[0], crop_rect[1]
+            try:
+                img = ImageGrab.grab(bbox=crop_rect, all_screens=True)
+            except TypeError:
+                full = ImageGrab.grab(all_screens=True)
+                img = full.crop((
+                    max(0, crop_rect[0] - virt_origin_x),
+                    max(0, crop_rect[1] - virt_origin_y),
+                    min(full.width, crop_rect[2] - virt_origin_x),
+                    min(full.height, crop_rect[3] - virt_origin_y),
+                ))
+        else:
+            origin_x, origin_y = virt_origin_x, virt_origin_y
+            img = ImageGrab.grab(all_screens=True)
+
+        phys_w, phys_h = img.width, img.height
+        elements_info: List[str] = []
+        detect_timed_out = False
+
+        if annotate or show_grid:
             try:
                 draw = ImageDraw.Draw(img)
                 try:
@@ -2244,71 +2395,90 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
                     font = ImageFont.load_default()
                     small_font = font
 
-                # Draw pixel coordinate grid & edge rulers so vision models read exact pixels (not 0-1000)
-                grid_step = 100
-                for gx in range(0, img.width, 50):
-                    if gx % grid_step == 0:
-                        draw.line([(gx, 0), (gx, img.height)], fill=(0, 255, 255), width=1)
-                        label = str(origin_x + gx)
-                        draw.rectangle([gx + 2, 2, gx + 42, 16], fill=(0, 0, 0))
-                        draw.text((gx + 4, 2), label, fill=(0, 255, 255), font=small_font)
-                        # Also repeat X labels near the bottom so they're easy to read anywhere
-                        draw.rectangle([gx + 2, img.height - 18, gx + 42, img.height - 2], fill=(0, 0, 0))
-                        draw.text((gx + 4, img.height - 16), label, fill=(0, 255, 255), font=small_font)
-                    else:
-                        # Subtle 50px dashed line for accurate midpoint reading
-                        for dy in range(0, img.height, 20):
-                            draw.line([(gx, dy), (gx, min(dy + 6, img.height))], fill=(0, 180, 180), width=1)
-                for gy in range(50, img.height, 50):
-                    if gy % grid_step == 0:
-                        draw.line([(0, gy), (img.width, gy)], fill=(0, 255, 255), width=1)
-                        label = str(origin_y + gy)
-                        draw.rectangle([2, gy + 2, 42, gy + 16], fill=(0, 0, 0))
-                        draw.text((4, gy + 2), label, fill=(0, 255, 255), font=small_font)
-                    else:
-                        for dx in range(0, img.width, 20):
-                            draw.line([(dx, gy), (min(dx + 6, img.width), gy)], fill=(0, 180, 180), width=1)
+                # Optional pixel coordinate grid & edge rulers (drawn BEFORE any downscaling)
+                if show_grid:
+                    grid_step = 100
+                    for gx in range(0, img.width, 50):
+                        if gx % grid_step == 0:
+                            draw.line([(gx, 0), (gx, img.height)], fill=(0, 255, 255), width=1)
+                            label = str(origin_x + gx)
+                            draw.rectangle([gx + 2, 2, gx + 42, 16], fill=(0, 0, 0))
+                            draw.text((gx + 4, 2), label, fill=(0, 255, 255), font=small_font)
+                            draw.rectangle([gx + 2, img.height - 18, gx + 42, img.height - 2], fill=(0, 0, 0))
+                            draw.text((gx + 4, img.height - 16), label, fill=(0, 255, 255), font=small_font)
+                        else:
+                            for dy in range(0, img.height, 20):
+                                draw.line([(gx, dy), (gx, min(dy + 6, img.height))], fill=(0, 180, 180), width=1)
+                    for gy in range(50, img.height, 50):
+                        if gy % grid_step == 0:
+                            draw.line([(0, gy), (img.width, gy)], fill=(0, 255, 255), width=1)
+                            label = str(origin_y + gy)
+                            draw.rectangle([2, gy + 2, 42, gy + 16], fill=(0, 0, 0))
+                            draw.text((4, gy + 2), label, fill=(0, 255, 255), font=small_font)
+                        else:
+                            for dx in range(0, img.width, 20):
+                                draw.line([(dx, gy), (min(dx + 6, img.width), gy)], fill=(0, 180, 180), width=1)
 
-                # Detect UI elements using Windows UI Automation
-                elements = detect_ui_elements()
-                _save_screenshot_elements_cache(elements)
-                if elements:
+                if annotate:
+                    fg_hwnd = _get_foreground_hwnd()
+                    t0 = time.monotonic()
+                    elements = detect_ui_elements(timeout_seconds=1.5, region=crop_rect)
+                    if time.monotonic() - t0 >= 1.48:
+                        detect_timed_out = True
+                    _save_screenshot_elements_cache(elements, fg_hwnd=fg_hwnd)
                     for idx, elem in enumerate(elements, 1):
                         x, y, w, h = elem['rect']
-                        # Convert screen coordinates to screenshot image coordinates
                         ix, iy = x - origin_x, y - origin_y
                         label = f"[{idx}]"
-                        
-                        # Draw bounding box
+
                         draw.rectangle([ix, iy, ix + w, iy + h], outline='#00FF00', width=2)
-                        
-                        # Draw label with background
                         try:
-                            bbox = draw.textbbox((ix, iy - 18), label, font=font)
+                            bbox = draw.textbbox((ix, max(0, iy - 18)), label, font=font)
                         except Exception:
-                            bbox = (ix, iy - 18, ix + 30, iy)
-                        draw.rectangle([bbox[0]-2, bbox[1]-2, bbox[2]+2, bbox[3]+2], fill='#00FF00')
-                        draw.text((ix, iy - 18), label, fill='black', font=font)
-                        
-                        # Add element info (keep real screen coordinates for clicking)
+                            bbox = (ix, max(0, iy - 18), ix + 30, max(16, iy))
+                        draw.rectangle([bbox[0] - 2, bbox[1] - 2, bbox[2] + 2, bbox[3] + 2], fill='#00FF00')
+                        draw.text((ix, max(0, iy - 18)), label, fill='black', font=font)
+
                         elem_desc = f"[{idx}] {elem['type']}"
                         if elem.get('name'):
                             elem_desc += f" '{elem['name']}'"
-                        elem_desc += f" at ({x + w//2}, {y + h//2})"
+                        elem_desc += f" at ({x + w // 2}, {y + h // 2})"
                         elements_info.append(elem_desc)
-            except Exception as e:
-                # Annotation failed, save without annotations
+            except Exception:
                 pass
-        
-        img.save(str(target_p))
-        
+
+        # Optional resize after drawing rulers/boxes so ruler numbers stay in real physical pixels
+        resized_note = ""
+        if max_width is not None and int(max_width) > 0 and img.width > int(max_width):
+            target_w = max(320, int(max_width))
+            target_h = max(1, int(round(img.height * (target_w / img.width))))
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+            img = img.resize((target_w, target_h), resample)
+            resized_note = f", Saved image resized to: {target_w}x{target_h}"
+
+        save_kwargs: Dict[str, Any] = {}
+        if fmt == "jpeg":
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            save_kwargs = {"quality": quality, "optimize": True}
+        elif fmt == "webp":
+            save_kwargs = {"quality": quality}
+        else:
+            save_kwargs = {"optimize": True}
+
+        img.save(str(target_p), format=fmt.upper(), **save_kwargs)
+        if is_auto_path:
+            _prune_old_screenshots()
+
         origin_note = f", Virtual origin: ({origin_x}, {origin_y})" if (origin_x or origin_y) else ""
-        result = f"Screenshot captured: {target_p} (Resolution: {img.width}x{img.height}{origin_note})."
-        if annotate:
+        result = f"Screenshot captured: {target_p} (Resolution: {phys_w}x{phys_h}{origin_note}{resized_note})."
+        if annotate or show_grid:
             result += (
-                f"\nIMPORTANT: Use exact screen PIXEL coordinates (0..{img.width} x 0..{img.height}, "
-                "read from the cyan pixel grid/ruler on the image), NOT normalized 0-1000 coordinates."
+                f"\nIMPORTANT: Use exact screen PIXEL coordinates ({origin_x}..{origin_x + phys_w} x {origin_y}..{origin_y + phys_h}, "
+                "from the element list or cyan ruler labels), NOT normalized 0-1000 coordinates."
             )
+        if detect_timed_out:
+            result += "\nNote: UI element scan hit the 1.5s deadline (partial element list returned)."
         if elements_info:
             shown = min(len(elements_info), 80)
             result += f"\n\nDetected UI Elements ({len(elements_info)} items):\n" + "\n".join(elements_info[:shown])
@@ -2317,16 +2487,27 @@ def os_take_screenshot(save_path: Optional[str] = None, annotate: bool = True) -
             result += "\n\nPREFERRED: Use mouse_click_element(element_id=N) or mouse_click_element(search_text='name') for EXACT clicks. Only use mouse_click(x, y) if the target is not listed."
         else:
             result += " Gemini can inspect it via inspect_image."
-        
+
         return result
     except Exception as exc:
         return f"Error taking screenshot: {exc}"
 
 
-def detect_ui_elements() -> List[Dict[str, Any]]:
+def detect_ui_elements(
+    timeout_seconds: float = 1.5,
+    region: Optional[Tuple[int, int, int, int]] = None,
+) -> List[Dict[str, Any]]:
     """Detect clickable UI elements (including Desktop icons) using Windows UI Automation API."""
     _ensure_dpi_awareness()
+    deadline = time.monotonic() + max(0.2, float(timeout_seconds or 1.5))
     elements: List[Dict[str, Any]] = []
+
+    def _in_region(rect: Tuple[int, int, int, int]) -> bool:
+        if region is None:
+            return True
+        x, y, w, h = rect
+        cx, cy = x + w // 2, y + h // 2
+        return region[0] <= cx <= region[2] and region[1] <= cy <= region[3]
 
     # 1. Primary: uiautomation (fast, exact bounding boxes for desktop icons + active window controls)
     try:
@@ -2359,17 +2540,22 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
             fg_hwnd = user32.GetForegroundWindow()
             fg_maximized = bool(fg_hwnd and not _is_desktop_hwnd(fg_hwnd) and user32.IsZoomed(fg_hwnd))
 
-            if not fg_maximized:
+            if not fg_maximized and time.monotonic() < deadline:
                 desktop = auto.Control(searchDepth=2, ClassName='SysListView32', Name='Desktop')
-                if not desktop.Exists(0.5, 0.1):
+                if not desktop.Exists(0.3, 0.05):
                     desktop = auto.PaneControl(Name='Program Manager').ListControl(ClassName='SysListView32')
-                if desktop.Exists(0.5, 0.1):
+                if desktop.Exists(0.3, 0.05):
                     for icon in desktop.GetChildren():
+                        if time.monotonic() >= deadline:
+                            break
                         try:
                             name = (icon.Name or "").strip()
                             r = icon.BoundingRectangle
                             w, h = r.width(), r.height()
                             if name and w > 0 and h > 0:
+                                rect = (int(r.left), int(r.top), int(w), int(h))
+                                if not _in_region(rect):
+                                    continue
                                 cx = int(r.left + w // 2)
                                 cy = int(r.top + h // 2)
                                 hit_hwnd = user32.WindowFromPoint(POINT(cx, cy))
@@ -2378,41 +2564,45 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
                                 elements.append({
                                     'type': 'DesktopIcon',
                                     'name': name,
-                                    'rect': (int(r.left), int(r.top), int(w), int(h)),
+                                    'rect': rect,
                                 })
                         except Exception:
                             continue
         except Exception:
             pass
 
-        # Active foreground window interactive controls (deep walk to reach HTML/browser elements)
+        # Active foreground window interactive controls (deep walk with time budget)
         try:
-            fg = auto.GetForegroundControl()
-            if fg and fg.Exists(0.3, 0.05):
-                interactive_types = {
-                    'ButtonControl', 'ListItemControl', 'MenuItemControl',
-                    'TabItemControl', 'HyperlinkControl', 'EditControl',
-                    'ComboBoxControl', 'CheckBoxControl', 'RadioButtonControl',
-                    'SplitButtonControl', 'TreeItemControl',
-                }
-                count = 0
-                for ctrl, _depth in auto.WalkControl(fg, maxDepth=14):
-                    if count >= 80:
-                        break
-                    try:
-                        if ctrl.ControlTypeName in interactive_types:
-                            name = (ctrl.Name or "").strip()
-                            r = ctrl.BoundingRectangle
-                            w, h = r.width(), r.height()
-                            if name and w > 5 and h > 5:
-                                elements.append({
-                                    'type': ctrl.ControlTypeName.replace('Control', ''),
-                                    'name': name,
-                                    'rect': (int(r.left), int(r.top), int(w), int(h)),
-                                })
-                                count += 1
-                    except Exception:
-                        continue
+            if time.monotonic() < deadline:
+                fg = auto.GetForegroundControl()
+                if fg and fg.Exists(0.3, 0.05):
+                    interactive_types = {
+                        'ButtonControl', 'ListItemControl', 'MenuItemControl',
+                        'TabItemControl', 'HyperlinkControl', 'EditControl',
+                        'ComboBoxControl', 'CheckBoxControl', 'RadioButtonControl',
+                        'SplitButtonControl', 'TreeItemControl',
+                    }
+                    count = 0
+                    for ctrl, _depth in auto.WalkControl(fg, maxDepth=14):
+                        if count >= 80 or time.monotonic() >= deadline:
+                            break
+                        try:
+                            if ctrl.ControlTypeName in interactive_types:
+                                name = (ctrl.Name or "").strip()
+                                r = ctrl.BoundingRectangle
+                                w, h = r.width(), r.height()
+                                if name and w > 5 and h > 5:
+                                    rect = (int(r.left), int(r.top), int(w), int(h))
+                                    if not _in_region(rect):
+                                        continue
+                                    elements.append({
+                                        'type': ctrl.ControlTypeName.replace('Control', ''),
+                                        'name': name,
+                                        'rect': rect,
+                                    })
+                                    count += 1
+                        except Exception:
+                            continue
         except Exception:
             pass
 
@@ -2421,85 +2611,78 @@ def detect_ui_elements() -> List[Dict[str, Any]]:
     except Exception:
         pass
 
+    # 2. Fallback: pywinauto (UIA backend)
     try:
-        import ctypes
-        from ctypes import POINTER, byref, c_int
-        from ctypes.wintypes import HWND, RECT, POINT
-        
-        # Import comtypes for UI Automation
-        try:
-            from comtypes import client
-            from comtypes.automation import VARIANT
-        except Exception:
-            # comtypes not available, try pywinauto
+        from pywinauto import Desktop
+        desktop = Desktop(backend="uia")
+        for win in desktop.windows()[:5]:
+            if time.monotonic() >= deadline:
+                break
             try:
-                import pywinauto
-                from pywinauto import Desktop
-                desktop = Desktop(backend="uia")
-                windows = desktop.windows()
-                
-                elements = []
-                for win in windows[:5]:  # Limit to top 5 windows
+                if not win.is_visible() or not win.is_enabled():
+                    continue
+                r = win.rectangle()
+                rect = (int(r.left), int(r.top), int(r.width()), int(r.height()))
+                if _in_region(rect):
+                    elements.append({
+                        'type': 'Window',
+                        'name': win.window_text(),
+                        'rect': rect,
+                    })
+                for child in win.descendants()[:20]:
+                    if time.monotonic() >= deadline:
+                        break
                     try:
-                        if not win.is_visible() or not win.is_enabled():
-                            continue
-                        rect = win.rectangle()
-                        elements.append({
-                            'type': 'Window',
-                            'name': win.window_text(),
-                            'rect': (rect.left, rect.top, rect.width(), rect.height())
-                        })
-                        
-                        # Get child controls
-                        for child in win.descendants()[:20]:  # Limit children
-                            try:
-                                if child.is_visible() and child.is_enabled():
-                                    child_rect = child.rectangle()
-                                    ctrl_type = child.friendly_class_name()
-                                    elements.append({
-                                        'type': ctrl_type,
-                                        'name': child.window_text(),
-                                        'rect': (child_rect.left, child_rect.top, 
-                                               child_rect.width(), child_rect.height())
-                                    })
-                            except Exception:
-                                continue
+                        if child.is_visible() and child.is_enabled():
+                            cr = child.rectangle()
+                            crect = (int(cr.left), int(cr.top), int(cr.width()), int(cr.height()))
+                            if _in_region(crect):
+                                elements.append({
+                                    'type': child.friendly_class_name(),
+                                    'name': child.window_text(),
+                                    'rect': crect,
+                                })
                     except Exception:
                         continue
-                
-                return elements[:50]  # Return max 50 elements
             except Exception:
-                pass
-        
-        # Fallback: enumerate windows using Win32 API
+                continue
+        if elements:
+            return elements[:50]
+    except Exception:
+        pass
+
+    # 3. Fallback: enumerate visible top-level windows using Win32 API
+    try:
+        import ctypes
+        from ctypes import byref
+        from ctypes.wintypes import HWND, RECT
+
         user32 = ctypes.windll.user32
-        elements = []
-        
+
         def enum_window_callback(hwnd, _):
             if user32.IsWindowVisible(hwnd) and user32.IsWindowEnabled(hwnd):
                 rect = RECT()
                 if user32.GetWindowRect(hwnd, byref(rect)):
                     width = rect.right - rect.left
                     height = rect.bottom - rect.top
-                    if width > 50 and height > 30:  # Filter tiny windows
+                    if width > 50 and height > 30:
                         length = user32.GetWindowTextLengthW(hwnd)
                         buffer = ctypes.create_unicode_buffer(length + 1)
                         user32.GetWindowTextW(hwnd, buffer, length + 1)
-                        title = buffer.value
-                        
-                        if title:  # Only add windows with titles
-                            elements.append({
-                                'type': 'Window',
-                                'name': title,
-                                'rect': (rect.left, rect.top, width, height)
-                            })
+                        win_title = buffer.value
+                        if win_title:
+                            box = (int(rect.left), int(rect.top), int(width), int(height))
+                            if _in_region(box):
+                                elements.append({
+                                    'type': 'Window',
+                                    'name': win_title,
+                                    'rect': box,
+                                })
             return True
-        
-        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, HWND, ctypes.POINTER(ctypes.c_int))
+
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, HWND, ctypes.c_void_p)
         user32.EnumWindows(EnumWindowsProc(enum_window_callback), 0)
-        
-        return elements[:30]  # Return max 30 windows
-        
+        return elements[:30]
     except Exception:
         return []
 
@@ -2602,7 +2785,9 @@ def os_mouse_click_element(element_id: Optional[int] = None, search_text: Option
     try:
         if element_id is not None:
             # Prefer exact elements captured by the last annotated screenshot so [N] never drifts.
-            elements = _load_screenshot_elements_cache() or detect_ui_elements()
+            meta = _load_screenshot_elements_meta()
+            cached_elements = list(meta.get("elements") or [])
+            elements = cached_elements or detect_ui_elements()
             idx = int(element_id) - 1
             if 0 <= idx < len(elements):
                 elem = elements[idx]
@@ -2610,7 +2795,16 @@ def os_mouse_click_element(element_id: Optional[int] = None, search_text: Option
                 center_x = x + w // 2
                 center_y = y + h // 2
                 result = os_mouse_click(center_x, center_y, button)
-                return f"Clicked element [{element_id}] {elem['type']} '{elem.get('name', '')}' at ({center_x}, {center_y}). {result}"
+                stale_note = ""
+                if cached_elements:
+                    saved_hwnd = int(meta.get("hwnd") or 0)
+                    captured_at = float(meta.get("captured_at") or 0.0)
+                    cur_hwnd = _get_foreground_hwnd()
+                    if saved_hwnd and cur_hwnd and saved_hwnd != cur_hwnd:
+                        stale_note = " (Note: active window changed since last screenshot — verify position.)"
+                    elif captured_at and (time.time() - captured_at) > 120:
+                        stale_note = " (Note: screenshot cache is >2 min old — re-capture if layout changed.)"
+                return f"Clicked element [{element_id}] {elem['type']} '{elem.get('name', '')}' at ({center_x}, {center_y}). {result}{stale_note}"
             else:
                 return f"Error: Element ID {element_id} not found. Available: 1-{len(elements)}"
 
@@ -2931,154 +3125,235 @@ def os_mouse_drag(x1: int, y1: int, x2: int, y2: int, button: str = "left") -> s
         return f"Error executing drag: {exc}"
 
 
+_EXTENDED_VKS = {
+    0x21, 0x22, 0x23, 0x24,  # pageup, pagedown, end, home
+    0x25, 0x26, 0x27, 0x28,  # arrow keys
+    0x2C, 0x2D, 0x2E,        # printscreen, insert, delete
+    0x5B, 0x5C, 0x5D,        # lwin, rwin, apps
+    0x90,                    # numlock
+    0xA3, 0xA5,              # rctrl, ralt
+}
+
+
+def _win32_send_keyboard_events(events: List[Tuple[int, int, int]]) -> int:
+    """Send a batch of (wVk, wScan, dwFlags) keyboard events via Win32 SendInput."""
+    import ctypes
+
+    if not events:
+        return 0
+    user32 = ctypes.windll.user32
+    ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", ctypes.c_ushort),
+            ("wScan", ctypes.c_ushort),
+            ("dwFlags", ctypes.c_ulong),
+            ("time", ctypes.c_ulong),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", ctypes.c_long),
+            ("dy", ctypes.c_long),
+            ("mouseData", ctypes.c_ulong),
+            ("dwFlags", ctypes.c_ulong),
+            ("time", ctypes.c_ulong),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ("uMsg", ctypes.c_ulong),
+            ("wParamL", ctypes.c_ushort),
+            ("wParamH", ctypes.c_ushort),
+        ]
+
+    class INPUT(ctypes.Structure):
+        class _INPUT(ctypes.Union):
+            _fields_ = [
+                ("ki", KEYBDINPUT),
+                ("mi", MOUSEINPUT),
+                ("hi", HARDWAREINPUT),
+            ]
+        _fields_ = [
+            ("type", ctypes.c_ulong),
+            ("_input", _INPUT),
+        ]
+
+    INPUT_KEYBOARD = 1
+    arr = (INPUT * len(events))()
+    for i, (vk, scan, flags) in enumerate(events):
+        arr[i].type = INPUT_KEYBOARD
+        arr[i]._input.ki.wVk = vk
+        arr[i]._input.ki.wScan = scan
+        arr[i]._input.ki.dwFlags = flags
+        arr[i]._input.ki.time = 0
+        arr[i]._input.ki.dwExtraInfo = 0
+    return int(user32.SendInput(len(events), arr, ctypes.sizeof(INPUT)))
+
+
+def _parse_hotkey_tokens(hotkey: str) -> List[str]:
+    """Parse hotkey strings while preserving literal '+' (e.g. 'ctrl++', '+')."""
+    s = str(hotkey or "").strip().lower()
+    if not s:
+        return []
+    if "+" not in s:
+        return s.split()
+    parts = s.split("+")
+    tokens: List[str] = []
+    i = 0
+    while i < len(parts):
+        p = parts[i].strip()
+        if p:
+            tokens.extend(p.split())
+        elif i + 1 < len(parts) and parts[i + 1].strip() == "":
+            tokens.append("+")
+            i += 1
+        elif i == len(parts) - 1 and tokens:
+            tokens.append("+")
+        i += 1
+    return tokens
+
+
 def os_keyboard_type(text: str, delay_ms: int = 20) -> str:
-    """Type text character by character with configurable delay between keystrokes.
-    
-    Uses SendInput with KEYEVENTF_UNICODE to support all Unicode characters.
-    Adds small delays between keystrokes to ensure reliable input.
-    """
+    """Type text via Win32 SendInput with UTF-16 surrogate pairs and Enter/Tab handling."""
     try:
         import ctypes
-        import time
-        
+
         if not text:
             return "Error: text is required."
-        
+
         user32 = ctypes.windll.user32
-        
-        # Complete INPUT structure definitions
-        class KEYBDINPUT(ctypes.Structure):
-            _fields_ = [
-                ("wVk", ctypes.c_ushort),
-                ("wScan", ctypes.c_ushort),
-                ("dwFlags", ctypes.c_ulong),
-                ("time", ctypes.c_ulong),
-                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-            ]
-
-        class MOUSEINPUT(ctypes.Structure):
-            _fields_ = [
-                ("dx", ctypes.c_long),
-                ("dy", ctypes.c_long),
-                ("mouseData", ctypes.c_ulong),
-                ("dwFlags", ctypes.c_ulong),
-                ("time", ctypes.c_ulong),
-                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-            ]
-
-        class HARDWAREINPUT(ctypes.Structure):
-            _fields_ = [
-                ("uMsg", ctypes.c_ulong),
-                ("wParamL", ctypes.c_ushort),
-                ("wParamH", ctypes.c_ushort),
-            ]
-
-        class INPUT(ctypes.Structure):
-            class _INPUT(ctypes.Union):
-                _fields_ = [
-                    ("ki", KEYBDINPUT),
-                    ("mi", MOUSEINPUT),
-                    ("hi", HARDWAREINPUT),
-                ]
-            _fields_ = [
-                ("type", ctypes.c_ulong),
-                ("_input", _INPUT),
-            ]
-
-        INPUT_KEYBOARD = 1
         KEYEVENTF_UNICODE = 0x0004
         KEYEVENTF_KEYUP = 0x0002
-        
+
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        delay_sec = max(0, min(int(delay_ms), 200)) / 1000.0
+        vk_return_scan = int(user32.MapVirtualKeyW(0x0D, 0))
+        vk_tab_scan = int(user32.MapVirtualKeyW(0x09, 0))
+
         # Give the target window a moment to be ready
-        time.sleep(0.1)
-        
-        # Type each character
+        time.sleep(0.08)
+
         char_count = 0
-        delay_sec = max(10, min(delay_ms, 200)) / 1000.0  # Clamp delay between 10-200ms
-        
-        for char in text:
-            code = ord(char)
-            
-            # Key down
-            inp_down = INPUT()
-            inp_down.type = INPUT_KEYBOARD
-            inp_down._input.ki.wScan = code
-            inp_down._input.ki.dwFlags = KEYEVENTF_UNICODE
-            inp_down._input.ki.wVk = 0
-            inp_down._input.ki.time = 0
-            inp_down._input.ki.dwExtraInfo = None
-            
-            result = user32.SendInput(1, ctypes.byref(inp_down), ctypes.sizeof(INPUT))
-            if result == 0:
-                return f"Error: SendInput failed at character {char_count + 1} ('{char}'). Make sure a text field is focused."
-            
-            # Small delay between down and up
-            time.sleep(0.005)
-            
-            # Key up
-            inp_up = INPUT()
-            inp_up.type = INPUT_KEYBOARD
-            inp_up._input.ki.wScan = code
-            inp_up._input.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
-            inp_up._input.ki.wVk = 0
-            inp_up._input.ki.time = 0
-            inp_up._input.ki.dwExtraInfo = None
-            
-            result = user32.SendInput(1, ctypes.byref(inp_up), ctypes.sizeof(INPUT))
-            if result == 0:
-                return f"Error: SendInput key-up failed at character {char_count + 1} ('{char}')."
-            
+        total_chars = len(normalized)
+        for char in normalized:
+            if char == "\n":
+                sent = _win32_send_keyboard_events([
+                    (0x0D, vk_return_scan, 0),
+                    (0x0D, vk_return_scan, KEYEVENTF_KEYUP),
+                ])
+                expected = 2
+            elif char == "\t":
+                sent = _win32_send_keyboard_events([
+                    (0x09, vk_tab_scan, 0),
+                    (0x09, vk_tab_scan, KEYEVENTF_KEYUP),
+                ])
+                expected = 2
+            else:
+                # Encode to UTF-16-LE so non-BMP chars (emojis > U+FFFF) emit surrogate pairs properly
+                raw_u16 = char.encode("utf-16-le")
+                units = [
+                    int.from_bytes(raw_u16[i:i + 2], "little")
+                    for i in range(0, len(raw_u16), 2)
+                ]
+                events: List[Tuple[int, int, int]] = []
+                for unit in units:
+                    events.append((0, unit, KEYEVENTF_UNICODE))
+                    events.append((0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+                sent = _win32_send_keyboard_events(events)
+                expected = len(events)
+
+            if sent < expected:
+                return (
+                    f"Error: SendInput failed at character {char_count + 1} ({char!r}). "
+                    "Ensure a text field is focused and not running elevated (admin) relative to this process."
+                )
+
             char_count += 1
-            
-            # Delay between characters for reliability
-            if char_count < len(text):
+            if delay_sec > 0 and char_count < total_chars:
                 time.sleep(delay_sec)
 
-        return f"Successfully typed {char_count} character(s) into active window: \"{text[:50]}{'...' if len(text) > 50 else ''}\""
-        
+        preview = normalized[:50] + ("..." if len(normalized) > 50 else "")
+        return f'Successfully typed {char_count} character(s) into active window: "{preview}"'
     except Exception as exc:
         import traceback
         return f"Error typing text: {exc}\n{traceback.format_exc()}"
 
 
 def os_keyboard_hotkey(hotkey: str) -> str:
+    """Send a key or key combination via Win32 SendInput (supports literal '+', punctuation, extended keys)."""
     try:
         import ctypes
-        import time
+
         user32 = ctypes.windll.user32
+        KEYEVENTF_EXTENDEDKEY = 0x0001
+        KEYEVENTF_KEYUP = 0x0002
 
         VK_MAP = {
-            "ctrl": 0x11, "control": 0x11,
-            "shift": 0x10,
-            "alt": 0x12,
-            "win": 0x5B, "super": 0x5B,
+            "ctrl": 0x11, "control": 0x11, "lctrl": 0xA2, "rctrl": 0xA3,
+            "shift": 0x10, "lshift": 0xA0, "rshift": 0xA1,
+            "alt": 0x12, "lalt": 0xA4, "ralt": 0xA5,
+            "win": 0x5B, "super": 0x5B, "meta": 0x5B, "lwin": 0x5B, "rwin": 0x5C,
+            "apps": 0x5D, "menu": 0x5D,
             "enter": 0x0D, "return": 0x0D,
             "tab": 0x09,
             "esc": 0x1B, "escape": 0x1B,
-            "backspace": 0x08,
+            "backspace": 0x08, "bs": 0x08,
             "space": 0x20,
             "delete": 0x2E, "del": 0x2E,
+            "insert": 0x2D, "ins": 0x2D,
+            "capslock": 0x14, "numlock": 0x90, "scrolllock": 0x91,
+            "printscreen": 0x2C, "prtsc": 0x2C, "pause": 0x13,
             "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
-            "pageup": 0x21, "pagedown": 0x22, "home": 0x24, "end": 0x23,
-            "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74,
-            "f6": 0x75, "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79,
-            "f11": 0x7A, "f12": 0x7B,
+            "pageup": 0x21, "pgup": 0x21, "pagedown": 0x22, "pgdn": 0x22,
+            "home": 0x24, "end": 0x23,
+            "plus": 0xBB, "equal": 0xBB, "minus": 0xBD,
+            "comma": 0xBC, "period": 0xBE, "slash": 0xBF,
+            "backslash": 0xDC, "semicolon": 0xBA, "quote": 0xDE,
+            "bracketleft": 0xDB, "bracketright": 0xDD, "backtick": 0xC0,
         }
+        for fn in range(1, 25):
+            VK_MAP[f"f{fn}"] = 0x6F + fn
 
-        keys = hotkey.lower().replace("+", " ").split()
-        vk_keys = []
+        keys = _parse_hotkey_tokens(hotkey)
+        if not keys:
+            return "Error: hotkey is required."
+
+        vk_keys: List[int] = []
         for k in keys:
             if k in VK_MAP:
                 vk_keys.append(VK_MAP[k])
             elif len(k) == 1:
-                vk_keys.append(ord(k.upper()))
+                ch_upper = k.upper()
+                if "A" <= ch_upper <= "Z" or "0" <= ch_upper <= "9":
+                    vk_keys.append(ord(ch_upper))
+                else:
+                    vk_scan = int(user32.VkKeyScanW(ord(k)))
+                    if vk_scan == -1:
+                        return f"Error: unknown key {k!r} in hotkey {hotkey!r}."
+                    vk_keys.append(vk_scan & 0xFF)
+            else:
+                return f"Error: unknown key {k!r} in hotkey {hotkey!r}."
 
+        down_events: List[Tuple[int, int, int]] = []
+        up_events: List[Tuple[int, int, int]] = []
         for vk in vk_keys:
-            user32.keybd_event(vk, 0, 0, 0)
-        time.sleep(0.05)
+            scan = int(user32.MapVirtualKeyW(vk, 0))
+            ext = KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED_VKS else 0
+            down_events.append((vk, scan, ext))
         for vk in reversed(vk_keys):
-            user32.keybd_event(vk, 0, 2, 0)
+            scan = int(user32.MapVirtualKeyW(vk, 0))
+            ext = KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED_VKS else 0
+            up_events.append((vk, scan, ext | KEYEVENTF_KEYUP))
 
+        sent_down = _win32_send_keyboard_events(down_events)
+        time.sleep(0.04)
+        sent_up = _win32_send_keyboard_events(up_events)
+        if sent_down < len(down_events) or sent_up < len(up_events):
+            return f"Error: SendInput failed for hotkey {hotkey!r} (target window may be elevated)."
         return f"Sent key combo: {hotkey}"
     except Exception as exc:
         return f"Error executing hotkey: {exc}"
@@ -3134,7 +3409,7 @@ def os_list_windows(filter_text: str = "") -> str:
 
 
 def os_focus_window(title_query: str) -> str:
-    """Bring a visible top-level window matching title_query to the foreground."""
+    """Restore (if minimized) and reliably bring a matching top-level window to the foreground."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -3144,7 +3419,18 @@ def os_focus_window(title_query: str) -> str:
             return "Error: title_query is required."
 
         user32 = ctypes.windll.user32
-        matches: List[tuple[int, str]] = []
+        kernel32 = ctypes.windll.kernel32
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.GetForegroundWindow.restype = wintypes.HWND
+
+        matches: List[Tuple[int, int, str]] = []
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
 
         def _enum_cb(hwnd: int, _lparam: int) -> bool:
@@ -3156,43 +3442,126 @@ def os_focus_window(title_query: str) -> str:
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
             title_text = buf.value.strip()
-            if title_text and needle in title_text.lower():
-                matches.append((int(hwnd), title_text))
+            tl = title_text.lower()
+            if title_text and needle in tl:
+                # Prefer exact match (0), then prefix (1), then substring (2)
+                rank = 0 if tl == needle else (1 if tl.startswith(needle) else 2)
+                matches.append((rank, int(hwnd), title_text))
             return True
 
         user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
         if not matches:
             return f"Error: no visible window matching '{title_query}'."
 
-        hwnd, matched_title = matches[0]
+        matches.sort(key=lambda item: item[0])
+        _rank, hwnd, matched_title = matches[0]
         SW_RESTORE = 9
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, SW_RESTORE)
+
+        # Attempt 1: direct SetForegroundWindow
         user32.SetForegroundWindow(hwnd)
-        return f"Focused window '{matched_title}' (hwnd={hwnd})."
+        if int(user32.GetForegroundWindow() or 0) != hwnd:
+            # Attempt 2: AttachThreadInput bypass for Windows foreground lock
+            cur_tid = int(kernel32.GetCurrentThreadId())
+            fg_hwnd = user32.GetForegroundWindow()
+            fg_tid = int(user32.GetWindowThreadProcessId(fg_hwnd, None)) if fg_hwnd else 0
+            tgt_tid = int(user32.GetWindowThreadProcessId(hwnd, None))
+            attached_fg = False
+            attached_tgt = False
+            try:
+                if fg_tid and fg_tid != cur_tid:
+                    attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+                if tgt_tid and tgt_tid != cur_tid and tgt_tid != fg_tid:
+                    attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                if attached_tgt:
+                    user32.AttachThreadInput(cur_tid, tgt_tid, False)
+                if attached_fg:
+                    user32.AttachThreadInput(cur_tid, fg_tid, False)
+
+        if int(user32.GetForegroundWindow() or 0) != hwnd:
+            # Attempt 3: harmless Alt key tap unlocks SetForegroundWindow on restricted desktops
+            _win32_send_keyboard_events([(0x12, 0x38, 0), (0x12, 0x38, 0x0002)])
+            time.sleep(0.03)
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+
+        if int(user32.GetForegroundWindow() or 0) == hwnd:
+            return f"Focused window '{matched_title}' (hwnd={hwnd})."
+        return (
+            f"Warning: requested focus for '{matched_title}' (hwnd={hwnd}), "
+            "but Windows kept another window in the foreground (it may be elevated/admin)."
+        )
     except Exception as exc:
         return f"Error focusing window: {exc}"
 
 
+def _open_clipboard_with_retry(user32: Any, retries: int = 5) -> bool:
+    for attempt in range(retries):
+        if user32.OpenClipboard(None):
+            return True
+        if attempt < retries - 1:
+            time.sleep(0.02)
+    return False
+
+
+def _configure_win32_clipboard(kernel32: Any, user32: Any) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.restype = wintypes.HGLOBAL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+
+
 def os_get_clipboard() -> str:
-    """Read plain text from the system clipboard on Windows."""
+    """Read Unicode plain text directly from the Windows clipboard via ctypes (~1ms)."""
     try:
-        proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-        )
-        if proc.returncode != 0:
-            err = (proc.stderr or "").strip()
-            return f"Error reading clipboard: {err or f'exit code {proc.returncode}'}"
-        text = proc.stdout
-        if text.endswith("\r\n"):
-            text = text[:-2]
-        elif text.endswith("\n"):
-            text = text[:-1]
+        import ctypes
+
+        CF_UNICODETEXT = 13
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+        _configure_win32_clipboard(kernel32, user32)
+
+        if not _open_clipboard_with_retry(user32):
+            return "Error reading clipboard: clipboard is locked by another application."
+        try:
+            if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+                return "Clipboard is empty (or contains non-text data)."
+            handle = user32.GetClipboardData(CF_UNICODETEXT)
+            if not handle:
+                return "Clipboard is empty."
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                return "Error reading clipboard: could not lock clipboard memory."
+            try:
+                text = ctypes.wstring_at(ptr)
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+
         if not text:
             return "Clipboard is empty."
         return text
@@ -3201,25 +3570,41 @@ def os_get_clipboard() -> str:
 
 
 def os_set_clipboard(text: str) -> str:
-    """Write Unicode text to the system clipboard on Windows."""
+    """Write Unicode text directly to the Windows clipboard via ctypes (~1ms)."""
     try:
-        proc = subprocess.run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-Command",
-                "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
-            ],
-            input=text,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-        )
-        if proc.returncode != 0:
-            err = (proc.stderr or "").strip()
-            return f"Error setting clipboard: {err or f'exit code {proc.returncode}'}"
+        import ctypes
+
+        CF_UNICODETEXT = 13
+        GMEM_MOVEABLE = 0x0002
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+        _configure_win32_clipboard(kernel32, user32)
+
+        if not _open_clipboard_with_retry(user32):
+            return "Error setting clipboard: clipboard is locked by another application."
+        try:
+            if not user32.EmptyClipboard():
+                return "Error setting clipboard: EmptyClipboard failed."
+            if not text:
+                return "Cleared clipboard."
+            raw = text.encode("utf-16-le") + b"\x00\x00"
+            hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(raw))
+            if not hmem:
+                return "Error setting clipboard: GlobalAlloc failed."
+            ptr = kernel32.GlobalLock(hmem)
+            if not ptr:
+                kernel32.GlobalFree(hmem)
+                return "Error setting clipboard: GlobalLock failed."
+            try:
+                ctypes.memmove(ptr, raw, len(raw))
+            finally:
+                kernel32.GlobalUnlock(hmem)
+            if not user32.SetClipboardData(CF_UNICODETEXT, hmem):
+                kernel32.GlobalFree(hmem)
+                return "Error setting clipboard: SetClipboardData failed."
+        finally:
+            user32.CloseClipboard()
+
         return f"Copied {len(text)} character(s) to clipboard."
     except Exception as exc:
         return f"Error setting clipboard: {exc}"
@@ -4880,12 +5265,22 @@ FUNCTIONS = {
     },
     "take_screenshot": {
         "name": "take_screenshot",
-        "description": "Take an annotated screenshot showing clickable UI elements with numbered labels for easier targeting.",
+        "description": "Take a screenshot with optional UI element annotations, pixel grid, region/monitor crop, and JPEG/WebP/resize compression.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "save_path": {"type": "STRING", "description": "Optional file path to save screenshot (default: screenshots/screen_<timestamp>.png)."},
-                "annotate": {"type": "BOOLEAN", "description": "Whether to annotate with UI element labels (default: true)."},
+                "save_path": {"type": "STRING", "description": "Optional file path to save screenshot (default: screenshots/screenshot_<timestamp>.<ext>)."},
+                "annotate": {"type": "BOOLEAN", "description": "Whether to detect and label clickable UI elements (default: true)."},
+                "show_grid": {"type": "BOOLEAN", "description": "Draw cyan pixel coordinate grid & edge rulers (default: true). Set false for cleaner OCR/small-text reading."},
+                "region": {
+                    "type": "ARRAY",
+                    "description": "Optional capture crop [x, y, width, height] in virtual screen physical pixels.",
+                    "items": {"type": "INTEGER"},
+                },
+                "monitor": {"type": "INTEGER", "description": "Optional 1-based monitor index (1 = primary) to capture a single monitor."},
+                "max_width": {"type": "INTEGER", "description": "Optional max saved image width in pixels (e.g. 1280) to save tokens; rulers/coords stay in real physical pixels."},
+                "img_format": {"type": "STRING", "description": "Output format: 'png' (default), 'jpeg', or 'webp'."},
+                "quality": {"type": "INTEGER", "description": "Compression quality 30-95 for jpeg/webp (default: 85)."},
             },
         },
     },
@@ -5350,7 +5745,22 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
     if name == "take_screenshot":
         save_path = args.get("save_path")
         annotate = bool(args.get("annotate", True))
-        return os_take_screenshot(save_path, annotate)
+        show_grid = bool(args.get("show_grid", True))
+        region = args.get("region")
+        monitor = args.get("monitor")
+        max_width = args.get("max_width")
+        img_format = str(args.get("img_format", "png") or "png")
+        quality = int(args.get("quality", 85) or 85)
+        return os_take_screenshot(
+            save_path=save_path,
+            annotate=annotate,
+            show_grid=show_grid,
+            region=region if isinstance(region, list) else None,
+            monitor=int(monitor) if monitor not in (None, "", 0) else None,
+            max_width=int(max_width) if max_width not in (None, "", 0) else None,
+            img_format=img_format,
+            quality=quality,
+        )
     if name == "mouse_click":
         x = args.get("x")
         y = args.get("y")

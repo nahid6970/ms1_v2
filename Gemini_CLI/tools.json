@@ -308,7 +308,7 @@
 
     "rating": "Best (Enhanced Visual Perception)",
 
-    "description": "Capture an annotated screenshot showing clickable UI elements with numbered green labels [1], [2], etc. This makes it easy to identify and click targets without manually finding pixel coordinates."
+    "description": "Capture a screenshot with optional numbered UI element labels [1], [2], ..., cyan pixel grid toggle (show_grid), single-monitor selection (monitor), crop (region=[x,y,w,h]), max_width downscaling, and png/jpeg/webp compression. Auto-prunes old auto-generated screenshots and tracks window HWND for element-cache staleness warnings."
 
   },
 
@@ -377,13 +377,13 @@
 
     "category": "OS & GUI Automation",
     "rating": "Interactive (Unicode Input)",
-    "description": "Type a string of characters into the currently focused window or field using Windows SendInput. IMPORTANT: Click the target text field FIRST to ensure it's focused before typing. Supports all Unicode characters with configurable delay between keystrokes."
+    "description": "Type a string into the currently focused window using Win32 SendInput with full UTF-16 surrogate pair support (Bangla + emojis), real Enter/Tab key events for newlines/tabs, and configurable delay_ms (0-200). Click the target field first."
   },
   {
     "name": "keyboard_hotkey",
     "category": "OS & GUI Automation",
     "rating": "Interactive (Key Combos)",
-    "description": "Send keyboard shortcuts and key combinations such as ctrl+s, win+r, alt+f4, enter, tab, ctrl+c, ctrl+v."
+    "description": "Send keyboard shortcuts via Win32 SendInput (e.g. ctrl+s, ctrl++, win+r, alt+f4, enter, tab, f1-f24). Supports literal '+', punctuation via VkKeyScanW, and extended keys."
   },
   {
     "name": "mouse_scroll",
@@ -479,19 +479,19 @@
     "name": "focus_window",
     "category": "OS & GUI Automation",
     "rating": "Best (Window Management)",
-    "description": "Restore (if minimized) and bring a visible Windows application window matching title_query to the foreground."
+    "description": "Restore (if minimized) and bring a matching Windows application window to the foreground using AttachThreadInput/Alt-tap fallbacks to bypass Windows foreground locks, then verifies focus."
   },
   {
     "name": "get_clipboard",
     "category": "OS & GUI Automation",
     "rating": "Good (Clipboard)",
-    "description": "Read plain text from the Windows clipboard."
+    "description": "Read Unicode plain text directly from the Windows clipboard via Win32 ctypes (~1ms, with lock retry)."
   },
   {
     "name": "set_clipboard",
     "category": "OS & GUI Automation",
     "rating": "Good (Clipboard)",
-    "description": "Write Unicode text to the Windows clipboard (fast lossless alternative to keyboard_type for long text, URLs, or Bangla)."
+    "description": "Write Unicode text directly to the Windows clipboard via Win32 ctypes (~1ms, with lock retry; fast lossless alternative to keyboard_type for long text, URLs, or Bangla)."
   },
   {
     "name": "wait_ms",

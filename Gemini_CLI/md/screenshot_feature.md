@@ -23,6 +23,22 @@ Instead of manually specifying pixel coordinates, you can now:
 
 ## Workflow
 
+## Capture options
+
+`take_screenshot` keeps annotations and the cyan pixel grid enabled by default. Set `annotate=false` to omit UIA labels and `show_grid=false` to remove rulers. Optional arguments:
+
+| Argument | Behavior |
+|---|---|
+| `region=[x, y, width, height]` | Capture a crop in physical virtual-screen coordinates; dimensions must be positive. |
+| `monitor=N` | Capture one monitor by 1-based index, with monitor 1 being primary. |
+| `max_width=N` | Downscale the saved image when wider than N pixels; overlays are drawn first and continue to represent physical pixels. |
+| `img_format="png"` | Choose `png`, `jpeg` (or `jpg`), or `webp`; default is PNG. |
+| `quality=85` | JPEG/WebP quality, clamped to 30–95. |
+
+Use either `region` or `monitor` in a call; a region takes precedence. Auto-generated screenshot names use the selected format. Automatic cleanup keeps the newest 30 matching generated screenshot and click-debug files; user-supplied save paths are not pruned. UIA detection has a 1.5-second time budget and may return a partial list. Element-cache clicks warn when the foreground window changed or the screenshot is over two minutes old. Legacy list-only cache files are still accepted.
+
+## Workflow
+
 ### Enhanced Workflow (Recommended)
 ```
 1. take_screenshot(annotate=true)
@@ -55,8 +71,8 @@ Instead of manually specifying pixel coordinates, you can now:
 
 ### Fallback Workflow (manual coordinates)
 ```
-1. take_screenshot(annotate=false)
-   → Plain screenshot without annotations
+1. take_screenshot(annotate=false, show_grid=false)
+   → Plain screenshot without annotations or grid
 
 2. inspect_image("screenshots/screenshot_20241215_120000.png")
    → AI analyzes the image visually
@@ -66,6 +82,11 @@ Instead of manually specifying pixel coordinates, you can now:
 ```
 
 ## Technical Details
+
+### Windows desktop input
+- `keyboard_type` sends text through Win32 `SendInput`, including UTF-16 surrogate pairs for emoji and other non-BMP characters; newline and tab characters are sent as Enter and Tab key events. `delay_ms` is bounded to 0–200.
+- `keyboard_hotkey` parses literal plus signs (for example `ctrl++`), punctuation through `VkKeyScanW`, and extended keys including F1–F24.
+- Clipboard reads and writes use Win32 Unicode clipboard APIs and retry briefly when another process holds the clipboard. `focus_window` restores and attempts foreground activation through Windows lock fallbacks, then reports whether focus succeeded.
 
 ### UI Element Detection
 - Uses `uiautomation` (Windows UI Automation API) as the primary backend with per-monitor DPI awareness (`_ensure_dpi_awareness()`)

@@ -1,5 +1,12 @@
 # Recent Development History
 
+## [2027-01-01] - Expand screenshot capture and harden Windows desktop input
+- Extended `take_screenshot` with grid control, physical-pixel region crops, 1-based monitor selection, optional width downscaling, PNG/JPEG/WebP output, and bounded retention of auto-generated captures/debug images (30 files).
+- Made UIA element detection region-aware and time-bounded (1.5 seconds); screenshot element cache now stores capture time and foreground HWND so clicks can warn when the window changed or the cache is over two minutes old. Existing list-shaped caches remain readable.
+- Reworked Windows keyboard input for UTF-16 surrogate pairs, Enter/Tab events, punctuation and literal-plus hotkeys; moved clipboard access to Win32 Unicode APIs with retries, and strengthened window-focus attempts with verification.
+- Updated screenshot, desktop interaction and current feature documentation.
+**Files Modified:** `gemini_cli.py`, `tools.json`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/core/UI_UX.md`, `md/screenshot_feature.md`, `md/SCREENSHOT_IMPROVEMENTS.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Make block replacement and fuzzy patches safer across line endings
 - Updated `smart_replace_block` to match in three tiers: exact text, normalized line endings, then trailing whitespace ignored. Multiple matches now return their line numbers unless a 1-based `occurrence` or `replace_all=true` is provided.
 - Preserved each file's detected CRLF/LF style and trailing-newline state when smart replacements or fuzzy patches write changes.

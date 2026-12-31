@@ -1,4 +1,11 @@
 # Recent Development Log
+## [2027-01-01] - Expand screenshot capture and harden Windows desktop input
+- Extended `take_screenshot` with grid control, physical-pixel region crops, 1-based monitor selection, optional width downscaling, PNG/JPEG/WebP output, and bounded retention of auto-generated captures/debug images (30 files).
+- Made UIA element detection region-aware and time-bounded (1.5 seconds); screenshot element cache now stores capture time and foreground HWND so clicks can warn when the window changed or the cache is over two minutes old. Existing list-shaped caches remain readable.
+- Reworked Windows keyboard input for UTF-16 surrogate pairs, Enter/Tab events, punctuation and literal-plus hotkeys; moved clipboard access to Win32 Unicode APIs with retries, and strengthened window-focus attempts with verification.
+- Updated screenshot, desktop interaction and current feature documentation.
+**Files Modified:** `gemini_cli.py`, `tools.json`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/core/UI_UX.md`, `md/screenshot_feature.md`, `md/SCREENSHOT_IMPROVEMENTS.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Match multi-word OCR form labels and align physical screen clicks
 - Updated `click_input_field()` to reject empty label queries and match multi-word label phrases across contiguous OCR words on the same line, with a line-level fallback for split text.
 - Made OCR screenshot bounds and mouse clicks use DPI-aware physical virtual-screen coordinates, including the virtual desktop origin for multi-monitor layouts; debug overlays use image-space drawing while displaying the physical click position.
