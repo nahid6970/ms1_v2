@@ -2136,7 +2136,6 @@
     const selectedFiles = cm.files
       .filter((f) => cm.selected.has(f) && !(cm.skipGiantFiles && cmIsGiantFile(f)))
       .sort((a, b) => estTokens(cm.fileSizes[b] || 0) - estTokens(cm.fileSizes[a] || 0));
-    if (!selectedFiles.length) throw new Error('Check at least one file within the token limit first');
 
     const contents = new Array(selectedFiles.length);
     const batchSize = 12;
@@ -2154,6 +2153,14 @@
     }
 
     const parts = [cmFormatGuide(), '', '---', '', `## PROJECT: ${st.project}`, ''];
+    if (!selectedFiles.length) {
+      parts.push(
+        cm.files.length === 0
+          ? `_(This workspace is currently empty — use \`${CM_MODE} replace_file\` to create new files.)_`
+          : '_(No files attached yet.)_',
+        ''
+      );
+    }
     for (const item of contents) {
       if (item.error) {
         parts.push(`### ${item.rel}`, `\`\`\`\n// Error reading file: ${item.error}\n\`\`\``, '');
@@ -2182,7 +2189,10 @@
       }
       insertTextIntoInput(el, text, false);
       const ms = Math.round(performance.now() - t0);
-      setStatus(`Injected ${count} files (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
+      const label = count
+        ? `${count} file${count === 1 ? '' : 's'}`
+        : (cm.files.length === 0 ? 'empty project prompt' : 'prompt (no files)');
+      setStatus(`Injected ${label} (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
     } catch (err) {
       setStatus(err.message || 'Build prompt failed', 'err');
     } finally {
@@ -2205,7 +2215,10 @@
       const copied = await copyTextSafe(text);
       if (!copied) throw new Error('Clipboard write failed');
       const ms = Math.round(performance.now() - t0);
-      setStatus(`Copied ${count} files (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
+      const label = count
+        ? `${count} file${count === 1 ? '' : 's'}`
+        : (cm.files.length === 0 ? 'empty project prompt' : 'prompt (no files)');
+      setStatus(`Copied ${label} (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
     } catch (err) {
       setStatus(err.message || 'Copy failed', 'err');
     } finally {

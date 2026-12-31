@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Allow AI Studio Merge Prompts Without Selected Files
+- Removed the requirement to select at least one Merger file before building, injecting, or copying a merge prompt.
+- Empty workspaces now receive an explicit empty-project note with guidance to create files using `replace_file`; workspaces with files but no selected files receive a “No files attached yet” note.
+- Updated prompt status text and documented both no-selection cases in the AI Studio extension guide and feature specification.
+
 ## [2026-12-31] - Document AI Studio Browser JavaScript Run Mode
 - Expanded the extension guide and feature specification with the `js` run label, page-context execution behavior, async and return-value support, console stream mapping, automatic output copying, and the `@diag` shortcut.
 
