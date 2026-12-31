@@ -232,10 +232,12 @@
     st.statusKind = kind;
     clearTimeout(statusTimer);
     const statusEl = container.querySelector('#ais-status-bar');
+    const footEl = container.querySelector('#ais-foot');
     if (statusEl) {
       statusEl.textContent = msg;
       statusEl.className = `status ${kind}`;
       statusEl.hidden = !msg;
+      if (footEl) footEl.hidden = !msg;
     } else {
       const miniEl = container.querySelector('#mini-status-bar');
       if (miniEl) {
@@ -253,6 +255,8 @@
           st.statusKind = '';
           const s = container.querySelector('#ais-status-bar') || container.querySelector('#mini-status-bar');
           if (s) { s.textContent = ''; s.hidden = true; }
+          const f = container.querySelector('#ais-foot');
+          if (f) f.hidden = true;
         }
       }, 4500);
     }
@@ -943,8 +947,11 @@
       const isGiant = hasAnySize && cmIsGiantFile(f);
       const isSkipped = cm.skipGiantFiles && isGiant;
       const isChecked = !isSkipped && cm.selected.has(f);
+      const lastSlash = f.lastIndexOf('/');
+      const dirPart = lastSlash >= 0 ? f.slice(0, lastSlash + 1) : '';
+      const namePart = lastSlash >= 0 ? f.slice(lastSlash + 1) : f;
       const dotIdx = f.lastIndexOf('.');
-      const ext = dotIdx > f.lastIndexOf('/') ? f.slice(dotIdx + 1).toLowerCase() : '';
+      const ext = dotIdx > lastSlash ? f.slice(dotIdx + 1).toLowerCase() : '';
       const sz = hasAnySize ? (Number(cm.fileSizes[f]) || 0) : -1;
       const tok = sz >= 0 ? estTokens(sz) : 0;
       const tokBadge = sz >= 0
@@ -954,7 +961,7 @@
       return `
         <label class="cm-file-row ${isChecked ? 'checked' : ''} ${isSkipped ? 'giant-skipped' : ''}" title="${escHtml(f)}${sz >= 0 ? ` (${fmtBytes(sz)}, ~${tok.toLocaleString()} tokens)` : ''}${isSkipped ? ` — skipped (>${cm.maxFileTokensK}k tokens)` : ''}">
           <input type="checkbox" data-cm-file="${escHtml(f)}" ${isChecked ? 'checked' : ''} ${isSkipped ? 'disabled' : ''} />
-          <span class="cm-file-path">${escHtml(f)}</span>
+          <span class="cm-file-path">${dirPart ? `<span class="cm-file-dir">${escHtml(dirPart)}</span>` : ''}<span class="cm-file-name">${escHtml(namePart)}</span></span>
           ${skipBadge}
           ${tokBadge}
           ${ext ? `<span class="cm-file-ext">${escHtml(ext.slice(0, 6))}</span>` : `<span class="cm-file-ext empty"></span>`}
@@ -1673,84 +1680,94 @@
   const styleEl = document.createElement('style');
   styleEl.textContent = `
     * { box-sizing: border-box; font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
-    *::-webkit-scrollbar { width: 5px; height: 5px; }
+    *::-webkit-scrollbar { width: 6px; height: 6px; }
     *::-webkit-scrollbar-track { background: transparent; }
     *::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 999px; }
     *::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); }
     *::-webkit-scrollbar-corner { background: transparent; }
     *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    textarea::-webkit-resizer { background-color: var(--bg-surface); }
     @supports not selector(::-webkit-scrollbar) {
       * { scrollbar-width: thin; scrollbar-color: var(--sb-thumb) transparent; }
     }
 
+    /* Soft, low-glare Light theme (no blinding pure white) */
     .root {
-      --bg-panel: #f8fafc;
-      --bg-head: #ffffff;
-      --bg-tabs: #eef2f6;
-      --bg-surface: #ffffff;
-      --bg-subtle: #f1f5f9;
-      --bg-hover: #e2e8f0;
-      --bg-active: #eff6ff;
-      --border: #cbd5e1;
-      --border-soft: #e2e8f0;
-      --text: #0f172a;
-      --text-sec: #475569;
-      --text-muted: #64748b;
-      --text-ph: #94a3b8;
+      color-scheme: light;
+      --bg-panel: #eaedf2;
+      --bg-head: #f2f4f8;
+      --bg-card: #f6f7fa;
+      --bg-tabs: #dfe4ec;
+      --bg-surface: #fbfcfd;
+      --bg-subtle: #e6eaf0;
+      --bg-hover: #dce1ea;
+      --bg-active: rgba(37, 99, 235, 0.10);
+      --border: #c5ccd8;
+      --border-soft: #d6dce6;
+      --text: #1c2432;
+      --text-sec: #434f63;
+      --text-muted: #5f6c80;
+      --text-ph: #8491a4;
       --accent: #2563eb;
-      --accent-soft: #dbeafe;
-      --accent-text: #1d4ed8;
-      --green: #059669;
-      --green-hover: #047857;
-      --green-soft: #ecfdf5;
-      --green-border: #6ee7b7;
-      --green-text: #047857;
-      --amber-soft: #fffbeb;
-      --amber-border: #fcd34d;
-      --amber-text: #b45309;
-      --red-soft: #fef2f2;
-      --red-border: #fca5a5;
-      --red-text: #b91c1c;
-      --shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
-      --dd-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
-      --sb-thumb: rgba(100, 116, 139, 0.35);
-      --sb-thumb-hover: rgba(37, 99, 235, 0.6);
+      --accent-soft: rgba(37, 99, 235, 0.11);
+      --accent-border: rgba(37, 99, 235, 0.34);
+      --accent-text: #1e40af;
+      --green: #0f8a5f;
+      --green-hover: #0c734f;
+      --green-soft: rgba(15, 138, 95, 0.10);
+      --green-border: rgba(15, 138, 95, 0.35);
+      --green-text: #0b6b49;
+      --amber-soft: rgba(180, 83, 9, 0.09);
+      --amber-border: rgba(217, 119, 6, 0.34);
+      --amber-text: #92400e;
+      --red-soft: rgba(185, 28, 28, 0.09);
+      --red-border: rgba(220, 38, 38, 0.34);
+      --red-text: #991b1b;
+      --shadow: 0 18px 42px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.06);
+      --dd-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+      --sb-thumb: rgba(100, 116, 139, 0.34);
+      --sb-thumb-hover: rgba(37, 99, 235, 0.55);
     }
 
+    /* Soft slate-charcoal Dark theme (no pitch-black void, no neon glare) */
     .root.dark {
-      --bg-panel: #0d131d;
-      --bg-head: #131c2b;
-      --bg-tabs: #090e17;
-      --bg-surface: #090d14;
-      --bg-subtle: #111827;
-      --bg-hover: rgba(148, 163, 184, 0.14);
-      --bg-active: rgba(14, 165, 233, 0.18);
-      --border: rgba(148, 163, 184, 0.26);
-      --border-soft: rgba(148, 163, 184, 0.16);
-      --text: #f1f5f9;
-      --text-sec: #cbd5e1;
-      --text-muted: #94a3b8;
-      --text-ph: #64748b;
-      --accent: #38bdf8;
-      --accent-soft: rgba(14, 165, 233, 0.18);
-      --accent-text: #bae6fd;
-      --green: #10b981;
-      --green-hover: #059669;
-      --green-soft: rgba(16, 185, 129, 0.16);
-      --green-border: rgba(52, 211, 153, 0.5);
-      --green-text: #a7f3d0;
-      --amber-soft: rgba(245, 158, 11, 0.14);
-      --amber-border: rgba(251, 191, 36, 0.45);
-      --amber-text: #fde68a;
-      --red-soft: rgba(239, 68, 68, 0.14);
-      --red-border: rgba(248, 113, 113, 0.42);
-      --red-text: #fca5a5;
-      --shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
-      --dd-shadow: 0 14px 34px rgba(0, 0, 0, 0.84);
-      --sb-thumb: rgba(148, 163, 184, 0.24);
-      --sb-thumb-hover: rgba(56, 189, 248, 0.55);
+      color-scheme: dark;
+      --bg-panel: #1a1e26;
+      --bg-head: #202530;
+      --bg-card: #222834;
+      --bg-tabs: #151921;
+      --bg-surface: #1b202a;
+      --bg-subtle: #29303e;
+      --bg-hover: #323a4a;
+      --bg-active: rgba(96, 165, 250, 0.14);
+      --border: rgba(203, 213, 225, 0.15);
+      --border-soft: rgba(203, 213, 225, 0.09);
+      --text: #e6ebf2;
+      --text-sec: #b8c2d1;
+      --text-muted: #8a95a8;
+      --text-ph: #657084;
+      --accent: #5b9ef7;
+      --accent-soft: rgba(91, 158, 247, 0.15);
+      --accent-border: rgba(91, 158, 247, 0.38);
+      --accent-text: #bfdbfe;
+      --green: #1ea377;
+      --green-hover: #188a64;
+      --green-soft: rgba(30, 163, 119, 0.14);
+      --green-border: rgba(52, 211, 153, 0.35);
+      --green-text: #8ce5c5;
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --amber-border: rgba(251, 191, 36, 0.32);
+      --amber-text: #f5cc7a;
+      --red-soft: rgba(239, 68, 68, 0.12);
+      --red-border: rgba(248, 113, 113, 0.34);
+      --red-text: #f5a6a6;
+      --shadow: 0 20px 48px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.05);
+      --dd-shadow: 0 14px 32px rgba(0, 0, 0, 0.62);
+      --sb-thumb: rgba(148, 163, 184, 0.25);
+      --sb-thumb-hover: rgba(91, 158, 247, 0.52);
     }
 
+    /* ── Minimal Pill Mode (kept compact & clean) ── */
     .pill-wrap {
       position: relative;
       display: inline-flex;
@@ -1762,7 +1779,7 @@
       height: 32px; padding: 0 6px 0 11px; border-radius: 999px;
       background: var(--bg-head); border: 1px solid var(--border);
       color: var(--text); font-size: 12px; font-weight: 600;
-      box-shadow: 0 8px 24px rgba(0,0,0,.38); cursor: pointer; user-select: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,.32); cursor: pointer; user-select: none;
       touch-action: none;
     }
     .pill-label { white-space: nowrap; padding-right: 1px; }
@@ -1775,7 +1792,7 @@
       transition: all .12s ease;
     }
     .pill-act:hover:not(:disabled) {
-      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+      border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text);
     }
     .pill-act.apply.ready {
       border-color: var(--green-border); background: var(--green-soft); color: var(--green-text);
@@ -1799,7 +1816,7 @@
       border-color: var(--red-border); background: var(--red-soft); color: var(--red-text);
     }
     .pill-act.run:hover:not(:disabled) {
-      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+      border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text);
     }
     .pill-act:disabled { opacity: .55; cursor: wait; }
     .mini-status {
@@ -1808,7 +1825,7 @@
       background: var(--bg-head); border: 1px solid var(--border);
       color: var(--accent-text); font-size: 10.5px; font-weight: 600; line-height: 1.3;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      box-shadow: 0 8px 20px rgba(0,0,0,.3); pointer-events: none;
+      box-shadow: 0 8px 20px rgba(0,0,0,.28); pointer-events: none;
     }
     .mini-status[hidden] { display: none; }
     .mini-status.ok { border-color: var(--green-border); background: var(--green-soft); color: var(--green-text); }
@@ -1823,7 +1840,7 @@
     }
     .pill-chev { font-size: 9.5px; color: var(--text-muted); line-height: 1; }
     .pill-act.sync.active {
-      border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text);
+      border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text);
     }
     .pill-act.icon,
     .pill-act.expand {
@@ -1838,69 +1855,119 @@
       width: 270px; max-width: calc(100vw - 24px);
     }
     .proj-dd.mini-proj-dd.align-left { left: 0; right: auto; }
-    .pill:hover { border-color: var(--accent); background: var(--bg-subtle); }
-    .pill.watching { border-color: var(--green); }
+    .pill:hover { border-color: var(--accent-border); background: var(--bg-subtle); }
+    .pill.watching { border-color: var(--green-border); }
     .pill.pending { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
     .pill.dragging { opacity: .85; cursor: move; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
-    .dot.ok { background: #10b981; box-shadow: 0 0 8px rgba(16,185,129,.75); }
-    .dot.err { background: #ef4444; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .dot.ok { background: #1ea377; box-shadow: 0 0 0 3px rgba(30, 163, 119, 0.22); }
+    .dot.err { background: #e05d5d; box-shadow: 0 0 0 3px rgba(224, 93, 93, 0.2); }
 
+    /* ── Full Window Panel ── */
     .panel {
-      width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 90px);
+      width: 416px; max-width: calc(100vw - 24px); max-height: calc(100vh - 76px);
       display: flex; flex-direction: column;
       background: var(--bg-panel); border: 1px solid var(--border);
-      border-radius: 12px; color: var(--text); font-size: 12px;
+      border-radius: 14px; color: var(--text); font-size: 12px;
       box-shadow: var(--shadow); overflow: hidden;
     }
     .head {
-      display: flex; align-items: center; gap: 7px;
-      padding: 8px 10px; background: var(--bg-head);
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; background: var(--bg-head);
       border-bottom: 1px solid var(--border-soft);
       cursor: move; user-select: none; flex-shrink: 0; touch-action: none;
     }
-    .title { font-weight: 700; color: var(--text); font-size: 12.5px; }
-    .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; }
+    .title { font-weight: 700; color: var(--text); font-size: 12.5px; letter-spacing: -0.01em; }
+    .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
     .tabs {
       display: grid; grid-template-columns: 1fr 1fr;
-      background: var(--bg-tabs); border-bottom: 1px solid var(--border-soft);
-      flex-shrink: 0;
+      background: var(--bg-head); border-bottom: 1px solid var(--border-soft);
+      padding: 0 8px; gap: 4px; flex-shrink: 0;
     }
     .tab-btn {
-      height: 30px; border: none; background: transparent;
+      height: 32px; border: none; background: transparent;
       color: var(--text-muted); font-size: 11.5px; font-weight: 600;
       cursor: pointer; border-bottom: 2px solid transparent;
-      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: color .12s ease, border-color .12s ease;
     }
-    .tab-btn:hover { color: var(--text); background: var(--bg-hover); }
-    .tab-btn.active { color: var(--accent-text); border-bottom-color: var(--accent); background: var(--bg-head); }
-    .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+    .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 
     .watch {
-      height: 22px; padding: 0 9px; border-radius: 999px;
+      height: 24px; padding: 0 10px; border-radius: 999px;
       border: 1px solid var(--border); background: var(--bg-surface);
-      color: var(--text-sec); font-size: 11px; font-weight: 700; cursor: pointer;
+      color: var(--text-sec); font-size: 10.5px; font-weight: 700; cursor: pointer;
+      transition: all .12s ease;
     }
     .watch.on { border-color: var(--green-border); background: var(--green-soft); color: var(--green-text); }
     .icon-btn {
-      width: 24px; height: 24px; border: 1px solid transparent; border-radius: 6px;
+      width: 26px; height: 26px; border: 1px solid transparent; border-radius: 7px;
       background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13px; line-height: 1;
       display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+      transition: background .12s ease, color .12s ease;
     }
+    .icon-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
     .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
     .icon-btn.power:hover { background: var(--red-soft); color: var(--red-text); }
 
-    .body { padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
-    .row { display: flex; align-items: center; gap: 5px; position: relative; }
+    .body {
+      padding: 10px; display: flex; flex-direction: column; gap: 9px;
+      flex: 1 1 auto; overflow-y: auto; min-height: 0;
+    }
+    .row { display: flex; align-items: center; gap: 6px; position: relative; }
+
+    /* Grouped section card (overflow visible so popovers never clip) */
+    .sec-card {
+      background: var(--bg-card); border: 1px solid var(--border-soft);
+      border-radius: 10px; padding: 9px 10px;
+      display: flex; flex-direction: column; gap: 7px;
+      overflow: visible;
+    }
+    .sec-card.ws-card { padding: 6px; gap: 6px; }
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 6px; min-height: 20px;
+    }
+    .sec-title {
+      font-size: 10px; font-weight: 700; letter-spacing: .06em;
+      text-transform: uppercase; color: var(--text-muted);
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .sec-hint {
+      font-size: 10px; font-weight: 500; text-transform: none;
+      letter-spacing: 0; color: var(--text-ph);
+    }
+    .sec-count {
+      font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
+      text-transform: none; letter-spacing: 0; color: var(--text-sec);
+      background: var(--bg-subtle); border: 1px solid var(--border-soft);
+      padding: 1px 6px; border-radius: 999px;
+    }
+    .sec-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+
+    .panel-foot {
+      flex-shrink: 0; padding: 8px 10px 9px;
+      background: var(--bg-head); border-top: 1px solid var(--border-soft);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .panel-foot[hidden] { display: none !important; }
+
     select, input[type="text"], textarea {
       background: var(--bg-surface); border: 1px solid var(--border);
       border-radius: 7px; color: var(--text); font-size: 11.5px; outline: none;
+      transition: border-color .12s ease, background .12s ease;
     }
     select:focus, input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
-    select { flex: 1; min-width: 0; height: 28px; padding: 0 7px; }
-    .mode-sel { flex: 0 0 68px; }
-    input[type="text"] { flex: 1; min-width: 0; height: 27px; padding: 0 8px; }
-    textarea { width: 100%; padding: 6px 8px; resize: vertical; font-family: Consolas, monospace; font-size: 11px; line-height: 1.4; }
+    select { flex: 1; min-width: 0; height: 28px; padding: 0 7px; cursor: pointer; }
+    .mode-sel { flex: 0 0 82px; }
+    input[type="text"] { flex: 1; min-width: 0; height: 28px; padding: 0 8px; }
+    textarea {
+      width: 100%; padding: 7px 9px; resize: vertical;
+      font-family: 'Fira Code', Consolas, monospace; font-size: 11px; line-height: 1.45;
+    }
+    textarea.task-ta { font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 11.5px; min-height: 46px; }
     textarea::placeholder, input::placeholder { color: var(--text-ph); }
 
     .search-wrap {
@@ -1910,7 +1977,7 @@
       background: var(--bg-surface); border: 1px solid var(--border);
       transition: border-color .12s ease;
     }
-    .search-wrap:hover { border-color: #94a3b8; }
+    .search-wrap:hover { border-color: var(--text-ph); }
     .search-wrap:focus-within { border-color: var(--accent); }
     .proj-dd .search-wrap, .mp-dd .search-wrap {
       height: 28px; padding: 0 6px 2px; gap: 7px;
@@ -1944,27 +2011,27 @@
 
     .proj-wrap { position: relative; flex: 1; min-width: 0; }
     .proj-btn {
-      width: 100%; height: 28px; padding: 0 9px; border-radius: 7px;
+      width: 100%; height: 29px; padding: 0 9px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--bg-surface);
-      color: var(--text); font-size: 11.5px; font-weight: 500;
+      color: var(--text); font-size: 12px; font-weight: 600;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      cursor: pointer; text-align: left;
+      cursor: pointer; text-align: left; transition: all .12s ease;
     }
-    .proj-btn:hover { border-color: #94a3b8; background: var(--bg-subtle); }
+    .proj-btn:hover { border-color: var(--text-ph); background: var(--bg-subtle); }
     .proj-btn.open { border-color: var(--accent); }
     .proj-btn-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
     .proj-btn-chev { color: var(--text-muted); font-size: 10px; flex-shrink: 0; }
-    .star { color: #f59e0b; margin-right: 4px; }
+    .star { color: #d99b1a; margin-right: 4px; }
     .proj-dd {
-      position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20;
-      background: var(--bg-surface); border: 1px solid var(--border);
-      border-radius: 9px; padding: 4px 5px 5px; box-shadow: var(--dd-shadow);
+      position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 5px; box-shadow: var(--dd-shadow);
       display: flex; flex-direction: column; gap: 4px;
     }
-    .proj-dd-list { max-height: 185px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .proj-dd-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
     .proj-dd-item {
-      width: 100%; border: none; border-radius: 5px; background: transparent;
-      color: var(--text-sec); font-size: 11.5px; padding: 5px 7px;
+      width: 100%; border: none; border-radius: 6px; background: transparent;
+      color: var(--text-sec); font-size: 11.5px; padding: 6px 8px;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       text-align: left; cursor: pointer;
     }
@@ -1975,31 +2042,43 @@
 
     .seg {
       display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px;
-      padding: 2px; border-radius: 8px; background: var(--bg-tabs);
+      padding: 3px; border-radius: 9px; background: var(--bg-tabs);
       border: 1px solid var(--border-soft);
     }
     .seg-btn {
-      height: 24px; border: none; border-radius: 6px;
-      background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 600; cursor: pointer;
+      height: 25px; border: none; border-radius: 6px;
+      background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: all .12s ease;
     }
-    .seg-btn.active { background: var(--bg-surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active {
+      background: var(--bg-card); color: var(--text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    }
 
     .btns { display: flex; flex-wrap: wrap; gap: 5px; }
     .btn {
-      height: 26px; padding: 0 9px; border-radius: 6px;
+      height: 27px; padding: 0 10px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--bg-surface);
       color: var(--text-sec); font-size: 11px; font-weight: 600; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 4px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      transition: all .12s ease;
     }
-    .btn:hover:not(:disabled) { border-color: #94a3b8; background: var(--bg-subtle); color: var(--text); }
+    .btn.xs { height: 22px; padding: 0 7px; font-size: 10px; border-radius: 5px; }
+    .btn.xs.active { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
+    .btn:hover:not(:disabled) { border-color: var(--text-ph); background: var(--bg-subtle); color: var(--text); }
     .btn:disabled { opacity: .5; cursor: wait; }
     .btn.primary { border-color: var(--green); background: var(--green); color: #ffffff; }
     .btn.primary:hover:not(:disabled) { background: var(--green-hover); border-color: var(--green-hover); color: #ffffff; }
-    .btn.accent { border-color: var(--accent); background: var(--accent); color: #ffffff; }
-    .btn.accent:hover:not(:disabled) { filter: brightness(0.92); color: #ffffff; }
+    .btn.accent {
+      border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text);
+    }
+    .btn.accent:hover:not(:disabled) {
+      border-color: var(--accent); background: var(--accent); color: #ffffff;
+    }
 
-    .cm-prep-actions { justify-content: center; gap: 8px; padding-top: 2px; }
-    .cm-prep-actions .btn { flex: 1; max-width: 165px; height: 29px; justify-content: center; }
+    .cm-prep-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .cm-prep-actions .btn { height: 31px; font-size: 11.5px; }
 
     .sync-pill, .md-pill, .star-pill {
       height: 28px; border-radius: 7px; border: 1px solid var(--border);
@@ -2007,147 +2086,173 @@
       font-size: 10.5px; font-weight: 700; cursor: pointer; flex-shrink: 0; user-select: none;
       transition: all .12s ease;
     }
-    .sync-pill { padding: 0 8px; }
-    .md-pill { padding: 0 8px; letter-spacing: .04em; }
+    .sync-pill { padding: 0 9px; height: 29px; }
+    .md-pill { padding: 0 7px; height: 20px; font-size: 9.5px; border-radius: 5px; letter-spacing: .04em; }
     .star-pill { padding: 0 8px; font-size: 11.5px; line-height: 1; }
-    .sync-pill:hover, .md-pill:hover { border-color: var(--accent); color: var(--text); }
-    .sync-pill.active { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent); }
+    .sync-pill:hover, .md-pill:hover { border-color: var(--accent-border); color: var(--text); }
+    .sync-pill.active { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-border); }
     .md-pill.active { color: var(--green-text); background: var(--green-soft); border-color: var(--green-border); }
     .star-pill:hover { border-color: var(--amber-border); color: var(--amber-text); }
-    .star-pill.active { color: #d97706; background: var(--amber-soft); border-color: var(--amber-border); }
+    .star-pill.active { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
 
-    .cm-meta { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
+    .cm-meta { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
     .cm-tok-pill {
-      display: inline-flex; align-items: center; height: 20px;
+      display: inline-flex; align-items: center; height: 21px;
       font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
       padding: 0 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
       color: var(--green-text); background: var(--green-soft); border: 1px solid var(--green-border);
     }
     .cm-tok-pill.empty { color: var(--text-muted); background: var(--bg-subtle); border-color: var(--border-soft); }
-    .cm-tok-pill.mid { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
-    .cm-tok-pill.high { color: var(--red-text); background: var(--red-soft); border-color: var(--red-border); }
+    .cm-tok-pill.mid { color: var(--amber-text); background: var(--amber-soft); border: 1px solid var(--amber-border); }
+    .cm-tok-pill.high { color: var(--red-text); background: var(--red-soft); border: 1px solid var(--red-border); }
 
-    .cm-ext-row { gap: 6px; min-width: 0; align-items: flex-start; }
+    .cm-ext-row { gap: 6px; min-width: 0; align-items: center; padding-top: 1px; }
     .cm-ext-row[hidden] { display: none; }
     .cm-ext-strip {
-      flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
-      max-height: 70px; overflow-x: hidden; overflow-y: auto;
+      flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px;
+      overflow-x: auto; overflow-y: hidden; padding-bottom: 2px;
+      scrollbar-width: thin;
     }
     .cm-ext-pill {
       display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
-      height: 20px; padding: 0 6px; border-radius: 999px;
-      border: 1px solid var(--border); background: var(--bg-surface);
+      height: 21px; padding: 0 7px; border-radius: 6px;
+      border: 1px solid var(--border-soft); background: var(--bg-surface);
       color: var(--text-sec); font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
       cursor: pointer; white-space: nowrap; user-select: none;
       transition: all .12s ease;
     }
-    .cm-ext-pill:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: var(--bg-subtle); }
-    .cm-ext-pill.all { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .cm-ext-pill:hover:not(:disabled) { border-color: var(--border); color: var(--text); background: var(--bg-subtle); }
+    .cm-ext-pill.all { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .cm-ext-pill.partial { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
-    .cm-ext-pill:disabled { opacity: .48; cursor: not-allowed; }
-    .cm-ext-cnt { font-size: 9px; opacity: .82; font-variant-numeric: tabular-nums; }
+    .cm-ext-pill:disabled { opacity: .45; cursor: not-allowed; }
+    .cm-ext-cnt { font-size: 9px; opacity: .78; font-variant-numeric: tabular-nums; }
 
-    .cm-giant-row { gap: 6px; font-size: 10.5px; }
+    .cm-giant-wrap {
+      display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+    }
     .giant-pill {
-      height: 22px; padding: 0 8px; border-radius: 999px;
+      height: 28px; padding: 0 8px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--bg-surface);
       color: var(--text-muted); font-size: 10px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+      transition: all .12s ease;
     }
+    .giant-pill:hover { border-color: var(--text-ph); color: var(--text); }
     .giant-pill.active { color: var(--green-text); background: var(--green-soft); border-color: var(--green-border); }
     .cm-max-tok-wrap {
-      display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px;
-      border-radius: 6px; background: var(--bg-surface); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px;
+      border-radius: 7px; background: var(--bg-surface); border: 1px solid var(--border);
       color: var(--text-muted); font-size: 10px;
     }
     .cm-max-tok-wrap:focus-within { border-color: var(--accent); }
     .cm-max-tok-wrap input {
-      width: 44px; height: 100%; padding: 0; border: none; outline: none; background: transparent;
+      width: 34px; height: 100%; padding: 0; border: none; outline: none; background: transparent;
       color: var(--text); font-family: Consolas, monospace; font-size: 10.5px; text-align: right;
     }
-    .cm-giant-skipped { color: var(--amber-text); font-weight: 600; margin-left: auto; }
+    .cm-giant-skipped { color: var(--amber-text); font-weight: 600; font-size: 10px; }
 
+    /* Clean flat file list (no loud bordered boxes per row) */
     .cm-files {
-      max-height: 155px; overflow-y: auto;
-      border: 1px solid var(--border); border-radius: 7px;
-      background: var(--bg-surface); padding: 3px;
-      display: flex; flex-direction: column; gap: 1px;
+      max-height: 196px; overflow-y: auto;
+      border: 1px solid var(--border-soft); border-radius: 8px;
+      background: var(--bg-surface); padding: 3px 0;
+      display: flex; flex-direction: column;
     }
     .cm-file-row {
-      display: flex; align-items: center; gap: 5px;
-      padding: 3px 6px; border-radius: 4px; cursor: pointer;
-      font-family: Consolas, monospace; font-size: 10.5px; color: var(--text-sec);
+      display: flex; align-items: center; gap: 7px;
+      padding: 5px 9px; cursor: pointer;
+      font-family: 'Fira Code', Consolas, monospace; font-size: 10.5px; color: var(--text-sec);
+      border-bottom: 1px solid var(--border-soft);
+      transition: background .1s ease;
     }
-    .cm-file-row:hover { background: var(--bg-subtle); color: var(--text); }
-    .cm-file-row.checked { background: var(--bg-active); color: var(--text); font-weight: 600; }
-    .cm-file-row.giant-skipped { opacity: .52; cursor: not-allowed; }
-    .cm-file-row input { margin: 0; accent-color: var(--accent); cursor: pointer; }
-    .cm-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cm-file-tok { width: 44px; text-align: right; font-size: 9.5px; color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cm-file-row:last-child { border-bottom: none; }
+    .cm-file-row:hover { background: var(--bg-hover); color: var(--text); }
+    .cm-file-row.checked {
+      background: var(--bg-active); color: var(--text);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+    .cm-file-row.giant-skipped { opacity: .48; cursor: not-allowed; }
+    .cm-file-row input {
+      margin: 0; width: 13px; height: 13px;
+      accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+    }
+    .cm-file-path {
+      flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .cm-file-dir { color: var(--text-muted); font-weight: 400; }
+    .cm-file-name { color: var(--text); font-weight: 500; }
+    .cm-file-row.checked .cm-file-name { font-weight: 600; }
+    .cm-file-tok {
+      min-width: 38px; text-align: right; font-size: 9.5px; color: var(--text-muted);
+      flex-shrink: 0; font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
     .cm-file-tok.mid { color: var(--amber-text); }
     .cm-file-tok.high { color: var(--red-text); }
     .cm-file-ext {
-      width: 38px; text-align: center; font-size: 9.5px; color: var(--text-sec);
-      background: var(--bg-subtle); border: 1px solid var(--border-soft); padding: 1px 3px; border-radius: 3px;
+      min-width: 30px; text-align: center; font-size: 9px; font-weight: 600;
+      color: var(--text-muted); background: var(--bg-subtle);
+      padding: 1px 5px; border-radius: 4px;
       flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      text-transform: lowercase;
     }
-    .cm-file-ext.empty { background: transparent; border-color: transparent; }
+    .cm-file-ext.empty { background: transparent; padding: 0; min-width: 0; }
     .cm-skip-tag {
-      font-size: 8.5px; font-weight: 700; padding: 0 4px; border-radius: 3px; flex-shrink: 0;
+      font-size: 8.5px; font-weight: 700; padding: 1px 4px; border-radius: 3px; flex-shrink: 0;
       color: var(--amber-text); background: var(--amber-soft); border: 1px solid var(--amber-border);
     }
-    .cm-empty { padding: 14px 8px; text-align: center; color: var(--text-muted); font-size: 11px; }
+    .cm-empty { padding: 18px 10px; text-align: center; color: var(--text-muted); font-size: 11px; }
 
     .cm-excl-box {
-      padding: 6px; border-radius: 7px; background: var(--bg-subtle);
-      border: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px;
+      padding: 7px; border-radius: 8px; background: var(--bg-surface);
+      border: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 6px;
     }
-    .cm-tags { display: flex; flex-wrap: wrap; gap: 3px; max-height: 62px; overflow-y: auto; }
+    .cm-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow-y: auto; }
     .cm-tag {
-      display: inline-flex; align-items: center; gap: 3px;
+      display: inline-flex; align-items: center; gap: 4px;
       font-family: Consolas, monospace; font-size: 10px; color: var(--text-sec);
-      background: var(--bg-surface); border: 1px solid var(--border-soft); border-radius: 4px; padding: 1px 5px;
+      background: var(--bg-subtle); border: 1px solid var(--border-soft); border-radius: 5px; padding: 2px 6px;
     }
     .cm-tag button { border: none; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0; font-size: 11px; line-height: 1; }
     .cm-tag button:hover { color: var(--red-text); }
 
     /* Provider + full-width non-clipping Model dropdown */
     .cm-suggest-row { position: relative; }
-    .prov-wrap { position: relative; flex: 0 0 96px; }
+    .prov-wrap { position: relative; flex: 0 0 98px; }
     .mp-wrap { position: static; flex: 1; min-width: 0; }
     .mp-btn {
-      width: 100%; height: 28px; padding: 0 7px; border-radius: 7px;
+      width: 100%; height: 28px; padding: 0 8px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--bg-surface);
       color: var(--text); font-size: 11px; font-weight: 500;
       display: flex; align-items: center; gap: 5px; cursor: pointer; text-align: left;
+      transition: all .12s ease;
     }
     .mp-btn:hover, .mp-btn.open { border-color: var(--accent); background: var(--bg-subtle); }
     .mp-btn-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mp-ico { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
     .mp-ico svg { width: 13px; height: 13px; display: block; }
-    .mp-ico.fav { color: #f59e0b; }
-    .mp-ico.gemini { color: #7c3aed; }
-    .mp-ico.codex { color: #0891b2; }
-    .mp-ico.pi { color: #c026d3; }
-    .mp-ico.kiro { color: #9333ea; }
-    .mp-ico.ollama { color: #059669; }
+    .mp-ico.fav { color: #d99b1a; }
+    .mp-ico.gemini { color: #8b5cf6; }
+    .mp-ico.codex { color: #38bdf8; }
+    .mp-ico.pi { color: #d946ef; }
+    .mp-ico.kiro { color: #a78bfa; }
+    .mp-ico.ollama { color: #34d399; }
     .mp-ico.live { color: #10b981; }
     .prov-dd {
-      position: absolute; left: 0; bottom: calc(100% + 5px); z-index: 26;
-      background: var(--bg-surface); border: 1px solid var(--border);
-      border-radius: 9px; padding: 4px; box-shadow: var(--dd-shadow);
-      display: flex; flex-direction: column; gap: 2px; min-width: 158px;
+      position: absolute; left: 0; bottom: calc(100% + 5px); z-index: 36;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 4px; box-shadow: var(--dd-shadow);
+      display: flex; flex-direction: column; gap: 2px; min-width: 162px;
     }
     .prov-sep { height: 1px; background: var(--border-soft); margin: 2px 4px; }
     .mp-dd {
-      position: absolute; left: 0; right: 0; width: auto; bottom: calc(100% + 5px); z-index: 25;
-      background: var(--bg-surface); border: 1px solid var(--border);
-      border-radius: 9px; padding: 4px 6px 6px; box-shadow: var(--dd-shadow);
+      position: absolute; left: 0; right: 0; width: auto; bottom: calc(100% + 5px); z-index: 35;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 5px 6px 6px; box-shadow: var(--dd-shadow);
       display: flex; flex-direction: column; gap: 5px;
     }
-    .mp-list { max-height: 185px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .mp-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
     .mp-item {
-      width: 100%; border: none; border-radius: 5px; background: transparent;
-      color: var(--text-sec); font-size: 11px; padding: 5px 7px;
+      width: 100%; border: none; border-radius: 6px; background: transparent;
+      color: var(--text-sec); font-size: 11px; padding: 6px 8px;
       display: flex; align-items: center; gap: 6px; text-align: left; cursor: pointer;
     }
     .mp-item:hover, .mp-item.kb { background: var(--bg-hover); color: var(--text); }
@@ -2173,66 +2278,69 @@
     .cm-ok-banner summary::-webkit-details-marker { display: none; }
     .cm-ok-hint { margin-left: auto; font-size: 9.5px; font-weight: 500; opacity: .78; }
     .cm-ok-list {
-      border-top: 1px solid var(--green-border); padding: 5px 8px;
-      display: flex; flex-direction: column; gap: 3px; max-height: 110px; overflow-y: auto;
+      border-top: 1px solid var(--green-border); padding: 6px 8px;
+      display: flex; flex-direction: column; gap: 3px; max-height: 115px; overflow-y: auto;
       background: var(--bg-surface);
     }
     .cm-ok-sub { display: flex; align-items: center; gap: 6px; font-family: Consolas, monospace; font-size: 10px; color: var(--text-sec); }
 
     .cm-res-list {
-      max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
-      border-top: 1px solid var(--border-soft); padding-top: 5px;
+      max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
     }
     .cm-res-row {
-      display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; font-size: 10.5px;
-      font-family: Consolas, monospace; background: var(--bg-surface); border: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; font-size: 10.5px;
+      font-family: Consolas, monospace; background: var(--bg-surface); border: 1px solid var(--border-soft);
     }
     .cm-res-row.ok { border-color: var(--green-border); background: var(--green-soft); color: var(--green-text); }
-    .cm-res-row.err { border-color: var(--red-border); background: var(--red-soft); color: var(--red-text); flex-direction: column; align-items: flex-start; gap: 2px; }
-    .cm-res-mode { font-size: 9.5px; padding: 0 4px; border-radius: 3px; background: var(--accent-soft); color: var(--accent-text); flex-shrink: 0; }
+    .cm-res-row.err { border-color: var(--red-border); background: var(--red-soft); color: var(--red-text); flex-direction: column; align-items: flex-start; gap: 3px; }
+    .cm-res-mode { font-size: 9px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-text); flex-shrink: 0; }
     .cm-err-pre {
-      width: 100%; margin: 3px 0 0; padding: 5px 6px; border-radius: 4px;
+      width: 100%; margin: 3px 0 0; padding: 6px 7px; border-radius: 5px;
       background: var(--bg-surface); border: 1px solid var(--red-border);
       color: var(--text); font-family: Consolas, monospace; font-size: 9.5px;
-      line-height: 1.35; overflow-x: auto; max-height: 95px; white-space: pre;
+      line-height: 1.4; overflow-x: auto; max-height: 95px; white-space: pre;
     }
     .cm-err-det { width: 100%; }
     .cm-err-det summary { cursor: pointer; color: var(--text-muted); font-size: 9.5px; user-select: none; }
     .cm-err-det summary:hover { color: var(--text); }
 
     .cm-run-meta { display: flex; align-items: center; gap: 6px; font-size: 10.5px; }
-    .cm-run-badge { padding: 1px 6px; border-radius: 999px; font-weight: 700; font-size: 9.5px; font-family: Consolas, monospace; }
+    .cm-run-badge { padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 9.5px; font-family: Consolas, monospace; }
     .cm-run-badge.ok { color: var(--green-text); background: var(--green-soft); border: 1px solid var(--green-border); }
     .cm-run-badge.err { color: var(--red-text); background: var(--red-soft); border: 1px solid var(--red-border); }
     .cm-run-out {
-      margin: 0; padding: 6px 8px; border-radius: 7px; background: var(--bg-surface); border: 1px solid var(--border);
-      color: var(--text); font-family: Consolas, monospace; font-size: 10.5px; line-height: 1.35;
-      max-height: 170px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+      margin: 0; padding: 7px 9px; border-radius: 7px; background: var(--bg-surface); border: 1px solid var(--border-soft);
+      color: var(--text); font-family: Consolas, monospace; font-size: 10.5px; line-height: 1.4;
+      max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
     }
     .cm-run-out.stderr { border-color: var(--red-border); color: var(--red-text); }
 
     .approval {
-      padding: 8px; border-radius: 8px; background: var(--amber-soft); border: 1px solid var(--amber-border);
+      padding: 9px; border-radius: 9px; background: var(--amber-soft); border: 1px solid var(--amber-border);
       display: flex; flex-direction: column; gap: 6px;
     }
     .approval-title { font-size: 11px; font-weight: 700; color: var(--amber-text); }
     .approval-pre {
       font-family: Consolas, monospace; font-size: 10.5px; background: var(--bg-surface);
-      border: 1px solid var(--border); border-radius: 5px; padding: 5px 6px;
-      max-height: 90px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text);
+      border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 7px;
+      max-height: 95px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text);
     }
     .allow { background: var(--green-soft); border-color: var(--green-border); color: var(--green-text); }
-    .all { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+    .all { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
     .deny { background: var(--red-soft); border-color: var(--red-border); color: var(--red-text); }
-    .status { font-size: 11px; color: var(--accent-text); line-height: 1.3; padding: 2px 0; }
-    .status.ok { color: var(--green-text); }
-    .status.err { color: var(--red-text); }
+    .status {
+      font-size: 11px; color: var(--text-sec); line-height: 1.3;
+      padding: 3px 6px; border-radius: 6px; background: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
+    }
+    .status[hidden] { display: none; }
+    .status.ok { color: var(--green-text); background: var(--green-soft); border-color: var(--green-border); }
+    .status.err { color: var(--red-text); background: var(--red-soft); border-color: var(--red-border); }
     .logs {
-      max-height: 135px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
-      border-top: 1px solid var(--border-soft); padding-top: 6px;
+      max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
     }
     .log {
-      display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px;
+      display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px;
       background: var(--bg-surface); border: 1px solid var(--border-soft); font-family: Consolas, monospace; font-size: 10.5px;
     }
     .log.error, .log.denied { border-color: var(--red-border); color: var(--red-text); }
@@ -2356,55 +2464,69 @@
           <button type="button" class="seg-btn" data-cm-sub="merge">Merge</button>
           <button type="button" class="seg-btn" data-cm-sub="run">Run</button>
         </div>
-        <div class="row">
-          <div class="search-wrap">
-            <span class="search-ico">${searchSvg}</span>
-            <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" autocomplete="off" />
-            <button type="button" class="search-clear" id="cm-search-clear" title="Clear filter" aria-label="Clear filter" ${cm.search ? '' : 'hidden'}>×</button>
+        <div class="sec-card">
+          <div class="sec-head">
+            <span class="sec-title">Files <span class="sec-count" id="cm-file-count">${cm.selected.size}/${cm.files.length}</span></span>
+            <div class="sec-actions">
+              <button type="button" class="btn xs" id="cm-load-btn">${cm.loadingFiles ? 'Loading…' : 'Load'}</button>
+              <button type="button" class="btn xs" id="cm-all-btn" title="Select all visible files">All</button>
+              <button type="button" class="btn xs" id="cm-none-btn" title="Clear selection">None</button>
+              <button type="button" class="btn xs ${cm.excludesOpen ? 'active' : ''}" id="cm-excl-toggle" title="Exclude patterns">⊘ Excludes</button>
+            </div>
           </div>
-          <span class="cm-meta" id="cm-file-count">${cm.selected.size}/${cm.files.length}</span>
-        </div>
-        <div class="btns">
-          <button type="button" class="btn" id="cm-load-btn">${cm.loadingFiles ? 'Loading…' : 'Load'}</button>
-          <button type="button" class="btn" id="cm-all-btn">All</button>
-          <button type="button" class="btn" id="cm-none-btn">None</button>
-          <button type="button" class="btn" id="cm-excl-toggle">⊘ Excludes</button>
-        </div>
-        <div class="row cm-giant-row">
-          <button type="button" class="giant-pill ${cm.skipGiantFiles ? 'active' : ''}" id="cm-skip-giant-btn" aria-pressed="${cm.skipGiantFiles ? 'true' : 'false'}" title="Automatically skip files larger than max token size">Skip Giant</button>
-          <div class="cm-max-tok-wrap" title="Maximum tokens per file in thousands (e.g. 100 = 100k tokens)">
-            <input type="number" id="cm-max-tok-input" min="1" max="5000" step="10" value="${escHtml(cm.maxFileTokensK)}" />
-            <span>k tok</span>
+          <div class="row">
+            <div class="search-wrap">
+              <span class="search-ico">${searchSvg}</span>
+              <input type="text" id="cm-search" value="${escHtml(cm.search)}" placeholder="Filter files…" autocomplete="off" />
+              <button type="button" class="search-clear" id="cm-search-clear" title="Clear filter" aria-label="Clear filter" ${cm.search ? '' : 'hidden'}>×</button>
+            </div>
+            <div class="cm-giant-wrap">
+              <button type="button" class="giant-pill ${cm.skipGiantFiles ? 'active' : ''}" id="cm-skip-giant-btn" aria-pressed="${cm.skipGiantFiles ? 'true' : 'false'}" title="Skip files larger than max token limit">Skip</button>
+              <div class="cm-max-tok-wrap" title="Maximum tokens per file in thousands (e.g. 100 = 100k tokens)">
+                <input type="number" id="cm-max-tok-input" min="1" max="5000" step="10" value="${escHtml(cm.maxFileTokensK)}" />
+                <span>k</span>
+              </div>
+            </div>
           </div>
-          <span class="cm-meta cm-giant-skipped" id="cm-giant-skipped" hidden></span>
-        </div>
-        ${exclHtml}
-        <div class="row cm-ext-row" id="cm-ext-row" ${cm.files.length ? '' : 'hidden'}>
-          <span class="cm-tok-pill empty" id="cm-tok-total">~0 tok</span>
-          <div class="cm-ext-strip" id="cm-ext-strip"></div>
-        </div>
-        <div class="cm-files" id="cm-file-list"></div>
-        <textarea id="cm-task" rows="2" placeholder="Task / instructions (optional)…">${escHtml(cm.task)}</textarea>
-        <div class="row cm-suggest-row">
-          <div class="prov-wrap" id="cm-prov-wrap">
-            <button type="button" class="mp-btn ${cm.provPickerOpen ? 'open' : ''}" id="cm-prov-btn" title="Select AI provider or Starred models">
-              <span class="mp-ico ${escHtml(activeProv)}">${cmProviderIcon(activeProv)}</span>
-              <span class="mp-btn-lbl">${escHtml(cmProviderLabel(activeProv))}</span>
-              <span class="proj-btn-chev">▾</span>
-            </button>
-            ${provDdHtml}
+          ${exclHtml}
+          <div class="row cm-ext-row" id="cm-ext-row" ${cm.files.length ? '' : 'hidden'}>
+            <span class="cm-tok-pill empty" id="cm-tok-total">~0 tok</span>
+            <span class="cm-giant-skipped" id="cm-giant-skipped" hidden></span>
+            <div class="cm-ext-strip" id="cm-ext-strip"></div>
           </div>
-          <div class="mp-wrap" id="cm-model-wrap">
-            <button type="button" class="mp-btn ${cm.modelPickerOpen ? 'open' : ''}" id="cm-model-btn" title="${escHtml(cm.selectedModel || 'Select model')}">
-              <span class="mp-btn-lbl">${escHtml(curModelLabel)}</span>
-              <span class="proj-btn-chev">▾</span>
-            </button>
-            ${modelDdHtml}
-          </div>
-          <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">MD</button>
-          <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 8px;flex-shrink:0;">${cm.suggesting ? '…' : '✨ Suggest'}</button>
+          <div class="cm-files" id="cm-file-list"></div>
         </div>
-        <div class="btns cm-prep-actions">
+        <div class="sec-card">
+          <div class="sec-head">
+            <span class="sec-title">Task <span class="sec-hint">optional</span></span>
+          </div>
+          <textarea id="cm-task" class="task-ta" rows="2" placeholder="Describe what you want the AI to build, refactor, or fix…">${escHtml(cm.task)}</textarea>
+        </div>
+        <div class="sec-card">
+          <div class="sec-head">
+            <span class="sec-title">AI File Picker</span>
+            <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">+ MD</button>
+          </div>
+          <div class="row cm-suggest-row">
+            <div class="prov-wrap" id="cm-prov-wrap">
+              <button type="button" class="mp-btn ${cm.provPickerOpen ? 'open' : ''}" id="cm-prov-btn" title="Select AI provider or Starred models">
+                <span class="mp-ico ${escHtml(activeProv)}">${cmProviderIcon(activeProv)}</span>
+                <span class="mp-btn-lbl">${escHtml(cmProviderLabel(activeProv))}</span>
+                <span class="proj-btn-chev">▾</span>
+              </button>
+              ${provDdHtml}
+            </div>
+            <div class="mp-wrap" id="cm-model-wrap">
+              <button type="button" class="mp-btn ${cm.modelPickerOpen ? 'open' : ''}" id="cm-model-btn" title="${escHtml(cm.selectedModel || 'Select model')}">
+                <span class="mp-btn-lbl">${escHtml(curModelLabel)}</span>
+                <span class="proj-btn-chev">▾</span>
+              </button>
+              ${modelDdHtml}
+            </div>
+            <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 10px;height:28px;flex-shrink:0;">${cm.suggesting ? '…' : 'Suggest'}</button>
+          </div>
+        </div>
+        <div class="cm-prep-actions">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
           <button type="button" class="btn" id="cm-copy-btn" ${cm.building ? 'disabled' : ''}>Copy Prompt</button>
         </div>`;
@@ -2413,17 +2535,19 @@
     if (cm.subTab === 'run') {
       const rr = cm.runResult;
       const outHtml = rr ? `
-        <div class="cm-run-meta">
-          <span class="cm-run-badge ${rr.ok ? 'ok' : 'err'}">${rr.timed_out ? 'TIMEOUT' : `exit=${rr.exit_code}`}</span>
-          <span class="cm-meta">${escHtml(rr.shell || cm.runShell)} · ${rr.duration_ms || 0}ms</span>
-          <div class="btns" style="margin-left:auto;">
-            <button type="button" class="btn" id="cm-run-copy-btn">Copy</button>
-            <button type="button" class="btn accent" id="cm-run-send-btn">Send to AI</button>
+        <div class="sec-card">
+          <div class="cm-run-meta">
+            <span class="cm-run-badge ${rr.ok ? 'ok' : 'err'}">${rr.timed_out ? 'TIMEOUT' : `exit=${rr.exit_code}`}</span>
+            <span class="cm-meta">${escHtml(rr.shell || cm.runShell)} · ${rr.duration_ms || 0}ms</span>
+            <div class="sec-actions" style="margin-left:auto;">
+              <button type="button" class="btn xs" id="cm-run-copy-btn">Copy</button>
+              <button type="button" class="btn xs accent" id="cm-run-send-btn">Send to AI</button>
+            </div>
           </div>
-        </div>
-        ${rr.stdout ? `<pre class="cm-run-out">${escHtml(rr.stdout)}</pre>` : ''}
-        ${rr.stderr ? `<pre class="cm-run-out stderr">${escHtml(rr.stderr)}</pre>` : ''}
-        ${(!rr.stdout && !rr.stderr) ? `<div class="cm-empty">(no output)</div>` : ''}` : '';
+          ${rr.stdout ? `<pre class="cm-run-out">${escHtml(rr.stdout)}</pre>` : ''}
+          ${rr.stderr ? `<pre class="cm-run-out stderr">${escHtml(rr.stderr)}</pre>` : ''}
+          ${(!rr.stdout && !rr.stderr) ? `<div class="cm-empty">(no output)</div>` : ''}
+        </div>` : '';
 
       return `
         <div class="seg">
@@ -2431,27 +2555,39 @@
           <button type="button" class="seg-btn" data-cm-sub="merge">Merge</button>
           <button type="button" class="seg-btn active" data-cm-sub="run">Run</button>
         </div>
-        <div class="row">
-          <select id="cm-run-shell" title="Shell to run command in" style="flex:0 0 112px;">
-            <option value="powershell" ${cm.runShell === 'powershell' ? 'selected' : ''}>powershell</option>
-            <option value="pwsh" ${cm.runShell === 'pwsh' ? 'selected' : ''}>pwsh</option>
-            <option value="cmd" ${cm.runShell === 'cmd' ? 'selected' : ''}>cmd</option>
-            <option value="python" ${cm.runShell === 'python' ? 'selected' : ''}>python</option>
-            <option value="bash" ${cm.runShell === 'bash' ? 'selected' : ''}>bash</option>
-          </select>
-          <button type="button" class="btn accent" id="cm-run-grab-btn" ${cm.runRunning ? 'disabled' : ''} style="margin-left:auto;" title="Grab ${escHtml(CM_RUN)} command from latest AI Studio reply, run it &amp; auto-copy output">Grab &amp; Run</button>
-          <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''}>${cm.runRunning ? 'Running…' : '▶ Run'}</button>
-          ${rr ? `<button type="button" class="btn" id="cm-run-clear-btn">Clear</button>` : ''}
+        <div class="sec-card">
+          <div class="sec-head">
+            <span class="sec-title">Command</span>
+            <select id="cm-run-shell" title="Shell to run command in" style="flex:0 0 112px;height:24px;font-size:11px;">
+              <option value="powershell" ${cm.runShell === 'powershell' ? 'selected' : ''}>powershell</option>
+              <option value="pwsh" ${cm.runShell === 'pwsh' ? 'selected' : ''}>pwsh</option>
+              <option value="cmd" ${cm.runShell === 'cmd' ? 'selected' : ''}>cmd</option>
+              <option value="python" ${cm.runShell === 'python' ? 'selected' : ''}>python</option>
+              <option value="bash" ${cm.runShell === 'bash' ? 'selected' : ''}>bash</option>
+            </select>
+          </div>
+          <textarea id="cm-run-cmd" rows="4" placeholder="Paste single-line or multiline diagnostic command… (Ctrl+Enter to run)">${escHtml(cm.runCommand)}</textarea>
+          <div class="row" style="justify-content:space-between;">
+            ${rr ? `<button type="button" class="btn" id="cm-run-clear-btn">Clear</button>` : '<span></span>'}
+            <div class="btns">
+              <button type="button" class="btn accent" id="cm-run-grab-btn" ${cm.runRunning ? 'disabled' : ''} title="Grab ${escHtml(CM_RUN)} command from latest AI Studio reply, run it &amp; auto-copy output">Grab &amp; Run</button>
+              <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''}>${cm.runRunning ? 'Running…' : '▶ Run'}</button>
+            </div>
+          </div>
         </div>
-        <textarea id="cm-run-cmd" rows="4" placeholder="Paste single-line or multiline diagnostic command… (Ctrl+Enter to run)">${escHtml(cm.runCommand)}</textarea>
         ${outHtml}`;
     }
 
     const previewHtml = (cm.previewBlocks && !cm.applyResults) ? `
-      <div class="cm-res-list">
-        ${cm.previewBlocks.length
-          ? cm.previewBlocks.map((b) => `<div class="cm-res-row"><span class="cm-res-mode">${escHtml(b.mode)}</span><span class="cm-file-path">${escHtml(b.file)}</span></div>`).join('')
-          : `<div class="cm-empty">No ${escHtml(CM_FILE)} blocks detected</div>`}
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Preview <span class="sec-count">${cm.previewBlocks.length}</span></span>
+        </div>
+        <div class="cm-res-list">
+          ${cm.previewBlocks.length
+            ? cm.previewBlocks.map((b) => `<div class="cm-res-row"><span class="cm-res-mode">${escHtml(b.mode)}</span><span class="cm-file-path">${escHtml(b.file)}</span></div>`).join('')
+            : `<div class="cm-empty">No ${escHtml(CM_FILE)} blocks detected</div>`}
+        </div>
       </div>` : '';
 
     const resultsHtml = cm.applyResults ? (() => {
@@ -2465,7 +2601,7 @@
         return `
           <details class="cm-ok-banner">
             <summary>
-              <span>✅</span>
+              <span>✓</span>
               <span>Applied ${okCount} change${okCount === 1 ? '' : 's'} across ${uniqueFiles} file${uniqueFiles === 1 ? '' : 's'}</span>
               <span class="cm-ok-hint">details</span>
             </summary>
@@ -2475,23 +2611,28 @@
           </details>`;
       }
       return `
-        <div class="cm-res-list">
-          ${okCount ? `<div class="cm-res-row ok"><span>✅</span><span>${okCount} change${okCount === 1 ? '' : 's'} applied</span></div>` : ''}
-          ${failed.map((r) => `
-            <div class="cm-res-row err">
-              <div>❌ ${escHtml(r.file)} — ${escHtml(r.message || 'error')}</div>
-              ${(r.detail?.closest_match?.context_snippet || r.detail?.anchor_text) ? `
-                <details class="cm-err-det">
-                  <summary>${r.detail?.closest_match?.line_number ? `Closest match near line ${r.detail.closest_match.line_number} — view details` : 'View error details'}</summary>
-                  ${r.detail?.closest_match?.context_snippet ? `<pre class="cm-err-pre">${escHtml(r.detail.closest_match.context_snippet)}</pre>` : ''}
-                  ${r.detail?.anchor_text ? `<pre class="cm-err-pre" style="opacity:.8;">${escHtml(r.detail.anchor_text)}</pre>` : ''}
-                </details>` : ''}
-            </div>`
-          ).join('')}
-        </div>
-        <div class="btns">
-          <button type="button" class="btn accent" id="cm-send-errs-btn" title="Send failed patch details &amp; closest lines back to AI Studio">Send Errors to AI</button>
-          <button type="button" class="btn" id="cm-copy-errs-btn">Copy Errors</button>
+        <div class="sec-card">
+          <div class="sec-head">
+            <span class="sec-title">Results</span>
+            <div class="sec-actions">
+              <button type="button" class="btn xs accent" id="cm-send-errs-btn" title="Send failed patch details &amp; closest lines back to AI Studio">Send to AI</button>
+              <button type="button" class="btn xs" id="cm-copy-errs-btn">Copy</button>
+            </div>
+          </div>
+          <div class="cm-res-list">
+            ${okCount ? `<div class="cm-res-row ok"><span>✓</span><span>${okCount} change${okCount === 1 ? '' : 's'} applied</span></div>` : ''}
+            ${failed.map((r) => `
+              <div class="cm-res-row err">
+                <div>✕ ${escHtml(r.file)} — ${escHtml(r.message || 'error')}</div>
+                ${(r.detail?.closest_match?.context_snippet || r.detail?.anchor_text) ? `
+                  <details class="cm-err-det">
+                    <summary>${r.detail?.closest_match?.line_number ? `Closest match near line ${r.detail.closest_match.line_number} — view details` : 'View error details'}</summary>
+                    ${r.detail?.closest_match?.context_snippet ? `<pre class="cm-err-pre">${escHtml(r.detail.closest_match.context_snippet)}</pre>` : ''}
+                    ${r.detail?.anchor_text ? `<pre class="cm-err-pre" style="opacity:.8;">${escHtml(r.detail.anchor_text)}</pre>` : ''}
+                  </details>` : ''}
+              </div>`
+            ).join('')}
+          </div>
         </div>`;
     })() : '';
 
@@ -2501,17 +2642,20 @@
         <button type="button" class="seg-btn active" data-cm-sub="merge">Merge</button>
         <button type="button" class="seg-btn" data-cm-sub="run">Run</button>
       </div>
-      <div class="btns">
-        <button type="button" class="btn accent" id="cm-grab-btn" title="Grab latest AI Studio model response automatically">Grab Latest Reply</button>
-        <button type="button" class="btn" id="cm-paste-btn">Paste</button>
-        <button type="button" class="btn" id="cm-clear-btn">Clear</button>
-      </div>
-      <textarea id="cm-resp" rows="6" placeholder="Click 'Grab Latest Reply' or paste AI response here…">${escHtml(cm.responseText)}</textarea>
-      <div class="row" style="justify-content:space-between;">
-        <div class="btns">
-          <button type="button" class="btn" id="cm-preview-btn">Preview</button>
-          <button type="button" class="btn primary" id="cm-apply-btn" ${cm.applying ? 'disabled' : ''}>${cm.applying ? 'Applying…' : 'Apply Changes'}</button>
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">AI Response</span>
+          <div class="sec-actions">
+            <button type="button" class="btn xs accent" id="cm-grab-btn" title="Grab latest AI Studio model response automatically">Grab Latest</button>
+            <button type="button" class="btn xs" id="cm-paste-btn">Paste</button>
+            <button type="button" class="btn xs" id="cm-clear-btn">Clear</button>
+          </div>
         </div>
+        <textarea id="cm-resp" rows="6" placeholder="Click 'Grab Latest' or paste AI response here…">${escHtml(cm.responseText)}</textarea>
+      </div>
+      <div class="cm-prep-actions">
+        <button type="button" class="btn primary" id="cm-apply-btn" ${cm.applying ? 'disabled' : ''}>${cm.applying ? 'Applying…' : 'Apply Changes'}</button>
+        <button type="button" class="btn" id="cm-preview-btn">Preview</button>
       </div>
       ${previewHtml}
       ${resultsHtml}`;
@@ -2540,24 +2684,34 @@
       </div>` : '';
 
     return `
-      <div class="row" style="justify-content:space-between;">
-        <span style="font-size:11px;color:var(--text-muted);">Mode:</span>
-        <select id="mode-sel" class="mode-sel" title="Access mode" style="flex:0 0 90px;">
-          <option value="ask" ${st.accessMode === 'ask' ? 'selected' : ''}>Ask</option>
-          <option value="full" ${st.accessMode === 'full' ? 'selected' : ''}>Full</option>
-          <option value="read" ${st.accessMode === 'read' ? 'selected' : ''}>Read</option>
-        </select>
-        <button type="button" class="watch ${st.autoWatch ? 'on' : ''}" id="watch-btn" style="margin-left:auto;">${st.autoWatch ? 'Auto: ON' : 'Auto: OFF'}</button>
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Workspace Bridge</span>
+          <button type="button" class="watch ${st.autoWatch ? 'on' : ''}" id="watch-btn">${st.autoWatch ? 'Auto: ON' : 'Auto: OFF'}</button>
+        </div>
+        <div class="row" style="justify-content:space-between;">
+          <span class="cm-meta" style="font-size:11px;color:var(--text-sec);">Permission mode</span>
+          <select id="mode-sel" class="mode-sel" title="Access mode" style="flex:0 0 110px;">
+            <option value="ask" ${st.accessMode === 'ask' ? 'selected' : ''}>Ask</option>
+            <option value="full" ${st.accessMode === 'full' ? 'selected' : ''}>Full</option>
+            <option value="read" ${st.accessMode === 'read' ? 'selected' : ''}>Read</option>
+          </select>
+        </div>
       </div>
-      <div class="btns">
-        <button type="button" class="btn primary" id="inj-sys-btn" title="Insert protocol into AI Studio System Instructions">Inject System</button>
-        <button type="button" class="btn" id="inj-prompt-btn" title="Insert protocol into prompt box">Inject Prompt</button>
-        <button type="button" class="btn" id="copy-prompt-btn">Copy</button>
-        <button type="button" class="btn" id="copy-schema-btn">Schemas</button>
-        <button type="button" class="btn" id="run-btn" title="Check latest model response for [[TUI_TOOL]] calls">Run Pending</button>
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Protocol &amp; Actions</span>
+        </div>
+        <div class="btns">
+          <button type="button" class="btn primary" id="inj-sys-btn" title="Insert protocol into AI Studio System Instructions">Inject System</button>
+          <button type="button" class="btn accent" id="run-btn" title="Check latest model response for [[TUI_TOOL]] calls">Run Pending</button>
+          <button type="button" class="btn" id="inj-prompt-btn" title="Insert protocol into prompt box">Inject Prompt</button>
+          <button type="button" class="btn" id="copy-prompt-btn">Copy</button>
+          <button type="button" class="btn" id="copy-schema-btn">Schemas</button>
+        </div>
       </div>
       ${approvalHtml}
-      ${logsHtml}`;
+      ${logsHtml ? `<div class="sec-card"><div class="sec-head"><span class="sec-title">Activity Log <span class="sec-count">${st.logs.length}</span></span></div>${logsHtml}</div>` : ''}`;
   }
 
   function wireProjPickerDropdown() {
@@ -2762,6 +2916,13 @@
         <div class="proj-dd-list" id="proj-dd-list"></div>
       </div>` : '';
 
+    const themeSvg = st.theme === 'light'
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
+    const powerSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>`;
+    const minSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>`;
+    const refreshSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+
     container.innerHTML = `
       <div class="${rootCls}">
         <div class="panel">
@@ -2769,9 +2930,9 @@
             <span class="dot ${dotCls}"></span>
             <span class="title">Terminal TUI</span>
             <div class="head-right">
-              <button type="button" class="icon-btn" id="theme-btn" title="${st.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}">${st.theme === 'light' ? '🌙' : '☀'}</button>
-              <button type="button" class="icon-btn power" id="off-btn" title="Turn off widget (re-enable from Chrome toolbar icon)">⏻</button>
-              <button type="button" class="icon-btn" id="min-btn" title="Minimize">–</button>
+              <button type="button" class="icon-btn" id="theme-btn" title="${st.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}" aria-label="Toggle theme">${themeSvg}</button>
+              <button type="button" class="icon-btn power" id="off-btn" title="Turn off widget (re-enable from Chrome toolbar icon)" aria-label="Turn off widget">${powerSvg}</button>
+              <button type="button" class="icon-btn" id="min-btn" title="Minimize" aria-label="Minimize">${minSvg}</button>
             </div>
           </div>
           <div class="tabs">
@@ -2779,19 +2940,23 @@
             <button type="button" class="tab-btn ${st.tab === 'bridge' ? 'active' : ''}" data-tab="bridge">Bridge${st.autoWatch ? '<span class="tab-dot"></span>' : ''}</button>
           </div>
           <div class="body">
-            <div class="row">
-              <div class="proj-wrap" id="proj-wrap">
-                <button type="button" class="proj-btn ${st.projPickerOpen ? 'open' : ''}" id="proj-btn">
-                  <span class="proj-btn-lbl">${projBtnLabel}</span>
-                  <span class="proj-btn-chev">▾</span>
-                </button>
-                ${projDropdownHtml}
+            <div class="sec-card ws-card">
+              <div class="row">
+                <div class="proj-wrap" id="proj-wrap">
+                  <button type="button" class="proj-btn ${st.projPickerOpen ? 'open' : ''}" id="proj-btn">
+                    <span class="proj-btn-lbl">${projBtnLabel}</span>
+                    <span class="proj-btn-chev">▾</span>
+                  </button>
+                  ${projDropdownHtml}
+                </div>
+                <button type="button" class="sync-pill ${st.syncActiveProject ? 'active' : ''}" id="sync-proj-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
+                <button type="button" class="icon-btn" id="ref-btn" title="Refresh workspaces" aria-label="Refresh workspaces">${refreshSvg}</button>
               </div>
-              <button type="button" class="sync-pill ${st.syncActiveProject ? 'active' : ''}" id="sync-proj-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
-              <button type="button" class="icon-btn" id="ref-btn" title="Refresh workspaces">↻</button>
             </div>
             ${st.tab === 'merger' ? renderMergerBodyHtml() : renderBridgeBodyHtml()}
-            <div class="status ${escHtml(st.statusKind)}" id="ais-status-bar" ${st.statusMsg ? '' : 'hidden'}>${escHtml(st.statusMsg)}</div>
+          </div>
+          <div class="panel-foot" id="ais-foot" ${st.statusMsg ? '' : 'hidden'}>
+            <div class="status ${escHtml(st.statusKind)}" id="ais-status-bar">${escHtml(st.statusMsg)}</div>
           </div>
         </div>
       </div>`;

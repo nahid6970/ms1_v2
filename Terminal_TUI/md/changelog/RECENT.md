@@ -1,8 +1,13 @@
 # Recent Development Log
 
+## [2026-12-31] - Refine AI Studio Extension UI, Theming, and File Path Rendering
+- Added `#ais-foot` footer visibility handling in the status indicator when message states change.
+- Split rendered file paths in the Merger inventory into distinct directory and filename spans for targeted styling.
+- Updated base WebKit scrollbar width to 6px and anchored textarea resizer backgrounds to prevent rendering artifacts.
+- Refactored Soft Light and Dark theme variables, panel dimensions, pill spacing, shadow depths, and status indicator dots.
+
+
 ## [2026-12-31] - Support Chat Provider Models for AI Commit Suggestions and Enhance Dropdown Selection
-- Updated `api_git_suggest_commit` to support chat provider models (`pi`, `kiro`, `ollama`, `live`) using `run_oneshot_model_prompt` for commit message generation.
-- Added search filtering and provider grouping to the AI suggestion dropdown in `09_sched_rclone.js` and updated `app.css` styles.
 - Added search filtering and provider grouping to the AI suggestion dropdown in `09_sched_rclone.js` and updated `app.css` styles.
 
 

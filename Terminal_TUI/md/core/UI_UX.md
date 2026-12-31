@@ -111,18 +111,11 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - The composer footer places `#tchat-live-mic-btn` immediately before `#tchat-send-btn`. It toggles Gemini Live dictation, appending recognized speech to the composer and showing a pulsing recording state while active. It connects to Terminal TUI's local Gemini Live bridge on port `18766`. The bridge process starts with the app and waits idle between recordings.
 - Gemini Live is also available as a chat provider in the model controls and Settings → Chat Providers. Selecting a `live:` model streams a coding turn through the local bridge; generated voice chunks can play in the browser, and Live function calls use the shared tool cards and approval flow.
 - Uses the same `.modal-overlay` / `.modal-content` pattern for Tools Manager (`#tchat-tools-modal`) and Usage (`#tchat-usage-modal`).
-- The Live Browser pane includes an AI Studio workspace bridge drawer with project and access-mode selectors, watch/poll controls, protocol injection/copy, schema copy, and a tool result log. Ask mode displays Allow, Allow all for session, and Deny controls before mutating workspace calls execute.
-- In the extension Merger Prep view, project/file/model searches use the shared compact search-field treatment; file filters have an inline clear button, file loading updates its action label, and prompt inject/copy actions are centered. The model picker retains provider tabs and keyboard navigation.
-- The collapsed AI Studio extension pill shows a clickable active workspace picker and compact **Sync**, **Grab**, **Apply**, and expand icon controls. Its picker supports search and keyboard navigation; dragging the pill does not activate controls. Apply displays working, success, or failure status directly in the pill area, and Sync follows the active Terminal TUI workspace until a manual selection.
+- The Live Browser pane includes an AI Studio workspace bridge drawer with project and access-mode selectors, watch/poll controls, protocol injection/copy, schema copy, and a tool result log. Ask mode displays Allow, Allow all for session, and Deny controls before mutating workspace calls execute. Status indicators dynamically manage footer visibility upon state updates.
+- The collapsed AI Studio extension pill shows a clickable active workspace picker and compact **Sync**, **Grab**, **Apply**, and expand icon controls. Its picker supports search and keyboard navigation; dragging the pill does not activate controls. Apply displays working, success, or failure status directly in the pill area, and Sync follows the active Terminal TUI workspace until a manual selection. The component implements refined padding, pill height, shadow depths, and status indicator dots.
 - The extension Run tab's **Grab & Run** action picks `[[TUI_RUN:]] <shell>` blocks from the latest AI Studio reply, executes them sequentially in the selected workspace, and copies combined formatted output; manual command entry remains available.
-- If Merger Apply fails while the AI Studio panel is collapsed, the extension copies available formatted merge errors to the clipboard and indicates the copy in the compact status; top-level failure messages use the same fallback copy behavior.
-
-### Workspace Bar
-- Thin strip above the terminal area showing a chip per running workspace.
-- Auto-hides when only one workspace is running; reappears when a second one starts.
-- Clicking a chip switches to that workspace. Double-clicking kills its session.
-- Dragging chips manually reorders every workspace, including workspaces whose order is locked against automatic changes.
-- Can also be toggled off globally via the "Show Workspace Bar" setting.
+- If Merger Apply fails while the AI Studio panel is collapsed, the extension copies available formatted merge errors to the clipboard and indicates the copy in the compact status; top-level failure messages use the same fallback copy behavior. The Merger inventory splits file paths into directory and filename segments for targeted styling.
+- The extension UI incorporates Soft Light and Slate-Charcoal Dark themes with 6px WebKit scrollbars and anchored textarea resizer backgrounds. Full window panels feature updated dimensions, corner radii, and header spacing.
 
 ---
 
