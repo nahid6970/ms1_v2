@@ -26,6 +26,8 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 
 **Git documentation drift details:** `GET /api/project/<project>/git/docs-status` keeps its default response compact. Passing `details=1` adds the bounded pending commit/file preview data consumed by the documentation badge context menu: at most 25 commits, up to 40 paths per commit, a unique path count, and up to 40 uncommitted non-Markdown paths when code drift is present. The frontend stores the badge's persistent committed/uncommitted click preference in `localStorage` under `tui-docs-badge-mode`; committed mode tracks commits since the last Markdown update, while uncommitted mode tracks current uncommitted code files. The selected scope controls the badge count and left-click catch-up, and an up-to-date scope remains represented by a compact check badge whose menu remains available. The detailed preview and actions refresh when the preference changes.
 
+`static/chat.js` keeps this status current by scheduling refreshes after successful Git commits and supported file mutation routes, observing branch and state changes in the status bar Git summary, and checking again on window focus or tab visibility after a four-second age threshold. Mutation refreshes are debounced, and scheduled work is skipped while a docs status request is busy.
+
 ---
 
 ## Key Features

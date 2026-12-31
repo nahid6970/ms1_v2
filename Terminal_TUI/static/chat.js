@@ -11557,6 +11557,9 @@
     let _docsBusy = false;
     let _docsToastTimer = null;
     let _docsFetchSeq = 0;
+    let _docsLastGitSig = '';
+    let _docsLastFetchedAt = 0;
+    let _docsRefreshTimer = null;
 
     const DOCS_MODEL_KEY = 'tui-docs-model';
 
@@ -12283,14 +12286,36 @@
         applyDocsBadgeAppearance($('git-modal-docs-badge'), _docsStatus, { modal: true });
     }
 
+    function currentMonitorGitSig(projName) {
+        const infoEl = $('monitor-git-info');
+        if (!infoEl) return '';
+        const visible = infoEl.style.display !== 'none' && !infoEl.hidden;
+        const branch = ($('monitor-git-branch')?.textContent || '').trim();
+        const text = ($('monitor-git-text')?.textContent || '').replace(/\s+/g, ' ').trim();
+        return `${projName || ''}|${visible ? 1 : 0}|${branch}|${text}`;
+    }
+
+    function scheduleDocsStatusRefresh(projName, delayMs = 300) {
+        const target = String(projName || activeProjectName() || '').trim();
+        if (!target) return;
+        clearTimeout(_docsRefreshTimer);
+        _docsRefreshTimer = setTimeout(() => {
+            _docsRefreshTimer = null;
+            if (!_docsBusy) refreshDocsStatus(target);
+        }, delayMs);
+    }
+
     async function refreshDocsStatus(projName) {
         const target = String(projName || activeProjectName() || '').trim();
         if (!target) {
             _docsStatus = null;
             _docsStatusProject = '';
+            _docsLastGitSig = '';
             renderDocsDriftBadges();
             return null;
         }
+        _docsLastGitSig = currentMonitorGitSig(target);
+        _docsLastFetchedAt = Date.now();
         const seq = ++_docsFetchSeq;
         try {
             const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-status`, { cache: 'no-store' });
@@ -12435,8 +12460,10 @@
             const origFetch = window.fetch;
             window.fetch = function (resource, init) {
                 const url = typeof resource === 'string' ? resource : (resource?.url || '');
+                const urlStr = String(url);
+                const method = String(init?.method || 'GET').toUpperCase();
                 const p = origFetch.apply(this, arguments);
-                if (String(url).includes('/git/commit') && String(init?.method || 'GET').toUpperCase() === 'POST') {
+                if (urlStr.includes('/git/commit') && method === 'POST') {
                     let reqFiles = null;
                     try {
                         if (typeof init?.body === 'string') {
@@ -12448,7 +12475,7 @@
                         if (!res.ok) return;
                         const data = await res.clone().json().catch(() => null);
                         if (!data?.committed) return;
-                        const m = String(url).match(/\/api\/project\/([^/]+)\/git\/commit/);
+                        const m = urlStr.match(/\/api\/project\/([^/]+)\/git\/commit/);
                         const proj = m ? decodeURIComponent(m[1]) : activeProjectName();
                         if (!proj) return;
                         const touchedMdInCommit = Array.isArray(reqFiles) && reqFiles.length > 0
@@ -12456,10 +12483,51 @@
                             : null;
                         setTimeout(() => onAfterGitCommit(proj, touchedMdInCommit), 250);
                     }).catch(() => {});
+                } else if (
+                    method === 'POST'
+                    && /(?:\/merge-apply|\/file-overwrite|\/file-write|\/file-delete|\/git\/(?:discard|restore|stash|checkout))/.test(urlStr)
+                ) {
+                    p.then((res) => {
+                        if (!res.ok) return;
+                        const m = urlStr.match(/\/api\/project\/([^/?#]+)\//);
+                        const proj = m ? decodeURIComponent(m[1]) : activeProjectName();
+                        if (proj) scheduleDocsStatusRefresh(proj, 300);
+                    }).catch(() => {});
                 }
                 return p;
             };
         }
+
+        // Automatically re-check MD drift whenever the status bar's Git summary changes
+        const gitInfoEl = $('monitor-git-info');
+        if (gitInfoEl && !gitInfoEl.dataset.docsObs && typeof MutationObserver === 'function') {
+            gitInfoEl.dataset.docsObs = '1';
+            const mo = new MutationObserver(() => {
+                const proj = activeProjectName();
+                if (!proj) return;
+                const sig = currentMonitorGitSig(proj);
+                if (sig === _docsLastGitSig) return;
+                _docsLastGitSig = sig;
+                scheduleDocsStatusRefresh(proj, 350);
+            });
+            mo.observe(gitInfoEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
+        }
+
+        // Refresh when returning to the tab/window (throttled so idle focus events stay cheap)
+        if (!document.body.dataset.tuiDocsVisBound) {
+            document.body.dataset.tuiDocsVisBound = '1';
+            const onWake = () => {
+                if (document.hidden || _docsBusy) return;
+                const proj = activeProjectName();
+                if (!proj) return;
+                if ((Date.now() - _docsLastFetchedAt) >= 4000) {
+                    refreshDocsStatus(proj);
+                }
+            };
+            document.addEventListener('visibilitychange', onWake);
+            window.addEventListener('focus', onWake);
+        }
+
         const proj = activeProjectName();
         if (proj) refreshDocsStatus(proj);
     }

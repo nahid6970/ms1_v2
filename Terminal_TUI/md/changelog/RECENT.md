@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Refresh Git Documentation Drift Status Automatically
+- Recheck Markdown drift after successful Git commit and file mutation operations, including merge apply, overwrite/write/delete, discard, restore, stash, and checkout.
+- Watch the status bar Git summary and refresh docs status when its branch or displayed state changes; refresh again when the page becomes visible or focused if the last check is at least four seconds old.
+- Debounce mutation-triggered refreshes and avoid overlapping them while a docs status request is already busy.
+
 ## [2026-12-31] - Improve AI Studio Usage Model Detection and Controls
 - Added a document-start page-world fetch/XHR hook that reports actual AI Studio model IDs even with the model sidebar closed, plus generation HTTP 429 status signals.
 - Added manual tracked-model selection and custom model entry, corrected just-started turn attribution when the network model arrives, and formatted million-scale token totals compactly.
