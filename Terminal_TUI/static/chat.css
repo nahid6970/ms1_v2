@@ -256,6 +256,68 @@
     accent-color: #34d399;
     cursor: pointer;
 }
+.tui-docs-model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 6px 5px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(15, 23, 42, 0.35);
+    color: #cbd5e1;
+    font-size: 0.7rem;
+    font-weight: 500;
+    user-select: none;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.tui-docs-model-row:hover {
+    background: rgba(148, 163, 184, 0.1);
+    border-color: rgba(251, 191, 36, 0.35);
+    color: #f1f5f9;
+}
+.tui-docs-model-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.tui-docs-model-star {
+    color: #fbbf24;
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+}
+.tui-docs-model-star svg {
+    width: 11px;
+    height: 11px;
+}
+.tui-docs-model-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 195px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid #2b364a;
+    background: #070b12;
+    color: #f1f5f9;
+    font-family: inherit;
+    font-size: 0.67rem;
+    font-weight: 500;
+    outline: none;
+    cursor: pointer;
+    color-scheme: dark;
+}
+.tui-docs-model-select:focus {
+    border-color: #fbbf24;
+}
+.tui-docs-model-select option {
+    background: #0b1220;
+    color: #f1f5f9;
+}
 .tui-docs-ctx-menu {
     min-width: 310px;
     max-width: min(440px, calc(100vw - 20px));

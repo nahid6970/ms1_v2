@@ -324,7 +324,11 @@
             const icon = document.getElementById('git-docs-ai-suggest-icon');
             const status = document.getElementById('git-status-msg');
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            const model = document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
+            const savedDocsModel = (() => {
+                try { return (localStorage.getItem('tui-docs-model') || '').trim(); } catch (_) { return ''; }
+            })();
+            const compatibleDocsModel = /^(?:codex:)?[A-Za-z0-9._-]{1,100}$/.test(savedDocsModel) ? savedDocsModel : '';
+            const model = compatibleDocsModel || document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
             const selectedFiles = mode === 'uncommitted' ? getGitSelectedFiles() : null;
 
             button.disabled = true;

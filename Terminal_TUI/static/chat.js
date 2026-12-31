@@ -11296,7 +11296,28 @@
     let _docsToastTimer = null;
     let _docsFetchSeq = 0;
 
+    const DOCS_MODEL_KEY = 'tui-docs-model';
+
+    function getDocsAIModel() {
+        try {
+            return (localStorage.getItem(DOCS_MODEL_KEY) || '').trim();
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function setDocsAIModel(modelId) {
+        const clean = String(modelId || '').trim();
+        try {
+            if (clean) localStorage.setItem(DOCS_MODEL_KEY, clean);
+            else localStorage.removeItem(DOCS_MODEL_KEY);
+        } catch (_) {}
+        return clean;
+    }
+
     function resolveDocsAIModel() {
+        const pinned = getDocsAIModel();
+        if (pinned) return pinned;
         const selVal = $('git-ai-model-select')?.value || '';
         if (selVal) return selVal;
         try {
@@ -11424,6 +11445,53 @@
         const next = Boolean(enabled);
         try { localStorage.setItem(DOCS_AUTO_COMMIT_KEY, next ? '1' : '0'); } catch (_) {}
         return next;
+    }
+
+    function getDocsStarredModelOptions() {
+        let favIds = Array.isArray(state.favModels) && state.favModels.length ? [...state.favModels] : [];
+        if (!favIds.length) {
+            try {
+                const raw = JSON.parse(localStorage.getItem('tui-chat-fav-models') || '[]');
+                if (Array.isArray(raw)) favIds = raw.filter(id => typeof id === 'string' && id.trim());
+            } catch (_) {}
+        }
+        const byId = new Map((state.models || []).map(m => [m.val, m]));
+        const seen = new Set();
+        const opts = [];
+        for (const id of favIds) {
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            const found = byId.get(id);
+            const prov = String(found?.provider || providerForModelId(id) || 'gemini').toLowerCase();
+            if (state.enabledProviders && state.enabledProviders[prov] === false) continue;
+            const provLabel = typeof providerBadgeText === 'function' ? providerBadgeText(prov) : prov;
+            const name = found ? cleanModelDisplayName(found) : shortModelName(id);
+            opts.push({
+                val: id,
+                label: provLabel ? `${name} · ${provLabel}` : name,
+                provider: prov,
+            });
+        }
+        return opts;
+    }
+
+    function renderDocsModelSelectHtml() {
+        const saved = getDocsAIModel();
+        const starred = getDocsStarredModelOptions();
+        const hasSavedInStarred = !saved || starred.some(m => m.val === saved);
+        const options = [`<option value="">Default (auto)</option>`];
+        if (saved && !hasSavedInStarred) {
+            const prov = providerForModelId(saved);
+            const provLabel = typeof providerBadgeText === 'function' ? providerBadgeText(prov) : prov;
+            options.push(`<option value="${escHtml(saved)}" selected>${escHtml(`${shortModelName(saved)} · ${provLabel}`)} (saved)</option>`);
+        }
+        for (const m of starred) {
+            options.push(`<option value="${escHtml(m.val)}"${m.val === saved ? ' selected' : ''}>${escHtml(m.label)}</option>`);
+        }
+        if (!starred.length && !saved) {
+            options.push(`<option value="" disabled>No starred models yet</option>`);
+        }
+        return options.join('');
     }
 
     function positionDocsCtxMenu(menu, anchorX, anchorY) {
@@ -11699,6 +11767,11 @@
             }
         };
 
+        const curDocsModel = getDocsAIModel();
+        const docsModelTitle = curDocsModel
+            ? `Using starred model: ${curDocsModel}`
+            : `Auto model (currently: ${resolveDocsAIModel()})`;
+
         menu.innerHTML = `
             <div class="tchat-ctx-head">Docs drift · ${escHtml(headShort)}</div>
             <div id="tui-docs-mode-switch-wrap">${renderDocsModeSwitchHtml()}</div>
@@ -11706,6 +11779,13 @@
                 <input type="checkbox" id="tui-docs-auto-commit-chk" ${getDocsAutoCommit() ? 'checked' : ''} />
                 <span>Auto-commit after MD update</span>
             </label>
+            <div class="tui-docs-model-row" id="tui-docs-model-row" title="${escHtml(docsModelTitle)}">
+                <label class="tui-docs-model-label" for="tui-docs-model-select">
+                    <span class="tui-docs-model-star" aria-hidden="true">${PROVIDER_ICONS.starFilled || '★'}</span>
+                    <span>MD model</span>
+                </label>
+                <select id="tui-docs-model-select" class="tui-docs-model-select" aria-label="Model used to update .md docs">${renderDocsModelSelectHtml()}</select>
+            </div>
             <div id="tui-docs-ctx-actions">${renderDocsCtxActionsHtml(status, mode)}</div>
             <div class="tui-docs-exts">
                 <div class="tui-docs-exts-head">Ignored extensions (global)</div>
@@ -11728,6 +11808,39 @@
             const on = setDocsAutoCommit(chgEv.target.checked);
             showChatToast(on ? 'Auto-commit after MD update: ON' : 'Auto-commit after MD update: OFF');
         });
+        const docsModelRow = menu.querySelector('#tui-docs-model-row');
+        const docsModelSel = menu.querySelector('#tui-docs-model-select');
+        docsModelRow?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+        docsModelSel?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+        docsModelSel?.addEventListener('mousedown', (mdEv) => {
+            mdEv.stopPropagation();
+        });
+        docsModelSel?.addEventListener('change', (chgEv) => {
+            chgEv.stopPropagation();
+            const chosen = setDocsAIModel(chgEv.target.value);
+            if (docsModelRow) {
+                docsModelRow.title = chosen
+                    ? `Using starred model: ${chosen}`
+                    : `Auto model (currently: ${resolveDocsAIModel()})`;
+            }
+            showChatToast(chosen ? `MD update model: ${shortModelName(chosen)}` : 'MD update model: Default (auto)');
+        });
+        if ((!state.models || !state.models.length) && typeof ensureBootstrapLoaded === 'function') {
+            ensureBootstrapLoaded()
+                .then(() => {
+                    if (seq !== _docsCtxSeq || !menu.classList.contains('show')) return;
+                    const selEl = menu.querySelector('#tui-docs-model-select');
+                    if (selEl) {
+                        selEl.innerHTML = renderDocsModelSelectHtml();
+                        selEl.value = getDocsAIModel();
+                    }
+                })
+                .catch(() => {});
+        }
 
         wireExtChips();
         const extForm = menu.querySelector('#tui-docs-ext-form');

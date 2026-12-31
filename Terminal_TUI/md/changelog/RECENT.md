@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-31] - Persist AI Model Selection for Markdown Documentation Updates
+- Added `tui-docs-model` persistence in browser local storage and a model selection dropdown (`tui-docs-model-select`) in the Docs Drift popover.
+- Integrated the user's pinned documentation model into `triggerGitDocsAiSuggest`, falling back to the UI selection or default when unset.
+
 
 ## [2026-12-31] - Harden Chat Snippet Persistence and Reordering
 - `POST /api/chat/snippets` now normalizes the submitted list and atomically writes it to the tracked `json/snippets.json` file, keeping edits aligned with the source used to load snippets.
