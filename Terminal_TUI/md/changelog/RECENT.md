@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Send Documentation Review Follow-Up from Pending Queue
+- Queue the configured follow-up before the documentation catch-up response runs, so the normal pending-send workflow sends it automatically after a successful, non-stopped response.
+- Remove the queued follow-up when the initial response fails or is stopped; update the Docs Drift feature and UI notes to describe this behavior.
+
 ## [2027-01-01] - Add Optional Documentation Review Follow-Up
 - Added a persistent **Follow-up Message** toggle and editable prompt to the Docs Drift context menu; the toggle and custom prompt persist in browser local storage, and an empty prompt uses the built-in review-and-correct message.
 - After a successful, non-stopped documentation update response, the configured follow-up is added to the composer queue as a draft in the same catch-up chat for review or manual sending; failed or stopped responses do not queue it.
