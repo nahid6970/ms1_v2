@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Enhance AI Studio Interactions API and Turn Footer Token Tracking
+- Added support for `CreateInteraction` and `GetInteractionStream` network requests in the AI Studio extension network hook, along with active interaction tracking and streaming generation lifecycle management.
+- Implemented turn footer token parsing (`detectLatestTurnFooterTokens`, `parseHumanTokenCount`) in `content.js` to extract precise IN/OUT/THINK token counts from model turn footers and clean token badges from text extraction.
+- Added extension context invalidation handling to gracefully stop background timers and prompt for a refresh when the extension context is invalidated.
+
 ## [2026-12-31] - Stabilize AI Studio Usage Turn and Model Tracking
 - Extract usage replies from outer model turns, remove thought/reasoning and UI chrome from the measured text, and ignore thought-only turns.
 - Wait for reply text to remain stable across consecutive checks before finalizing estimates; this handles delayed rendering and streaming without prematurely closing a turn.

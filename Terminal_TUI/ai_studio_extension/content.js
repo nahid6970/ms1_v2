@@ -488,7 +488,10 @@
         'ms-thought-chunk, .thought-chunk, .thinking-container, [class*="thought-accordion"], [aria-label*="Thought" i], ' +
         'button, mat-icon, .material-symbols-outlined, .material-icons, .turn-footer, [class*="turn-footer"], .author-label'
       ).forEach((n) => n.remove());
-      return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+      return (clone.textContent || '')
+        .replace(/\bTokens:\s*[\d.kM]+\s*IN\s*\|\s*[\d.kM]+\s*OUT(?:\s*\|\s*[\d.kM]+\s*THINK)?/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
     };
     const isThoughtOnlyText = (txt) => (
       !txt
@@ -512,6 +515,52 @@
     }
     if (!modelTurns.length) return { index: 0, text: '' };
     return { index: modelTurns.length, text: modelTurns[modelTurns.length - 1] };
+  }
+
+  function getLatestModelTurnEl() {
+    const outerTurns = [...document.querySelectorAll('ms-chat-turn')];
+    const allTurns = outerTurns.length
+      ? outerTurns
+      : [...document.querySelectorAll('.chat-turn-container')];
+    for (let i = allTurns.length - 1; i >= 0; i--) {
+      const t = allTurns[i];
+      const role = (t.getAttribute('data-turn-role') || '').toLowerCase();
+      if (role === 'user') continue;
+      const isModel = role === 'model'
+        || Boolean(t.querySelector('[data-turn-role="Model"], .model-prompt-container, .turn-content.model'));
+      if (!isModel && t.querySelector('[data-turn-role="User"], .user-prompt-container')) continue;
+      if (isModel || t.querySelector('ms-cmark-node, .model-response-text, .turn-token-label')) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  function parseHumanTokenCount(numStr, suffix) {
+    const n = Number(String(numStr || '').replace(/,/g, ''));
+    if (!Number.isFinite(n) || n < 0) return 0;
+    const s = String(suffix || '').toLowerCase();
+    if (s === 'm') return Math.round(n * 1000000);
+    if (s === 'k') return Math.round(n * 1000);
+    return Math.round(n);
+  }
+
+  function detectLatestTurnFooterTokens(prevFooterEl = null) {
+    const turnEl = getLatestModelTurnEl();
+    if (!turnEl) return null;
+    const labelEl = turnEl.querySelector('.turn-token-label');
+    if (!labelEl || (prevFooterEl && labelEl === prevFooterEl)) return null;
+    const txt = (labelEl.textContent || '').trim();
+    if (!txt) return null;
+    const mIn = txt.match(/([\d.,]+)\s*([kKmM]?)\s*IN\b/i);
+    const mOut = txt.match(/([\d.,]+)\s*([kKmM]?)\s*OUT\b/i);
+    const mThink = txt.match(/([\d.,]+)\s*([kKmM]?)\s*THINK\b/i);
+    if (!mIn && !mOut) return null;
+    return {
+      inTokens: mIn ? parseHumanTokenCount(mIn[1], mIn[2]) : 0,
+      outTokens: mOut ? parseHumanTokenCount(mOut[1], mOut[2]) : 0,
+      thinkTokens: mThink ? parseHumanTokenCount(mThink[1], mThink[2]) : 0,
+    };
   }
 
   // ---- AI Studio Per-Account / Per-Model Daily Usage Tracker ----
@@ -964,6 +1013,36 @@
         });
       }
     }
+    if (!live) {
+      const footer = detectLatestTurnFooterTokens(p.prevTurnFooterEl);
+      if (footer) {
+        if (!p.inTokens && footer.inTokens > 0) {
+          p.inTokens = footer.inTokens;
+          recordUsageDelta({
+            account: p.account,
+            modelId: p.modelId,
+            modelLabel: p.modelLabel,
+            deltaReqs: 0,
+            inTokens: footer.inTokens,
+          });
+        }
+        if (footer.outTokens > 0) {
+          const deltaOut = footer.outTokens - (p.outTokensRecorded || 0);
+          if (deltaOut !== 0) {
+            p.outTokensRecorded = footer.outTokens;
+            p.lastOutSyncAt = Date.now();
+            recordUsageDelta({
+              account: p.account,
+              modelId: p.modelId,
+              modelLabel: p.modelLabel,
+              deltaReqs: 0,
+              outTokens: deltaOut,
+            });
+          }
+          return;
+        }
+      }
+    }
     if (curLen > 0) {
       const addedChars = curTurn.index > p.prevTurnCount
         ? curLen
@@ -1237,9 +1316,11 @@
         modelId,
         modelLabel,
         inTokens,
+        outTokensRecorded: 0,
         prevExhausted: Boolean(prevEntry.exhausted),
         prevTurnCount: aisTracker.lastTurnCount,
         prevTurnTextLen: (latestTurn.text || '').length,
+        prevTurnFooterEl: getLatestModelTurnEl()?.querySelector('.turn-token-label') || null,
         startedAt: now,
       };
       aisTracker.lastCountedAt = now;
@@ -1356,6 +1437,7 @@
                 prevExhausted: Boolean(prevEntry.exhausted),
                 prevTurnCount: latestTurn.index || 0,
                 prevTurnTextLen: (latestTurn.text || '').length,
+                prevTurnFooterEl: getLatestModelTurnEl()?.querySelector('.turn-token-label') || null,
                 startedAt: now,
                 reqId,
                 finalized: false,
@@ -1417,6 +1499,7 @@
     }
     aisTracker.pollTimer = setInterval(() => {
       if (isExtensionContextAlive()) checkAiStudioPageActivity();
+      else handleExtensionInvalidated();
     }, 1000);
     aisTracker.countdownTimer = setInterval(() => {
       if (!isExtensionContextAlive()) return;

@@ -4,9 +4,11 @@
   window.__tuiAisNetHooked = true;
 
   const MODEL_PATH_RE = /models\/((?:gemini|gemma|learnlm|imagen|veo|hydrogen|helium)[a-z0-9._-]{0,64})/i;
-  const GEN_URL_RE = /(?:StreamGenerateContent|GenerateContent|generateContent|streamGenerateContent)/i;
-  const TRACK_URL_RE = /(?:StreamGenerateContent|GenerateContent|CountTokens|generateContent|streamGenerateContent|countTokens)/i;
+  const GEN_URL_RE = /(?:StreamGenerateContent|GenerateContent|CreateInteraction|generateContent|streamGenerateContent|createInteraction)/i;
+  const INTERACTION_STREAM_RE = /(?:GetInteractionStream|getInteractionStream)/i;
+  const TRACK_URL_RE = /(?:StreamGenerateContent|GenerateContent|CreateInteraction|GetInteractionStream|CountTokens|generateContent|streamGenerateContent|createInteraction|getInteractionStream|countTokens)/i;
   let reqSeq = 0;
+  let activeInteraction = null;
 
   // Ring buffer of recent page errors/warnings for 1-click diagnostics
   const recentErrors = [];
@@ -277,6 +279,8 @@
       let url = '';
       let isTracked = false;
       let isGenerate = false;
+      let isCreateInteraction = false;
+      let isInteractionStream = false;
       let modelId = '';
       let reqId = '';
       try {
@@ -285,12 +289,21 @@
         url = typeof input === 'string' ? input : (input && input.url ? String(input.url) : '');
         isTracked = TRACK_URL_RE.test(url);
         isGenerate = GEN_URL_RE.test(url);
+        isCreateInteraction = /CreateInteraction/i.test(url);
+        isInteractionStream = INTERACTION_STREAM_RE.test(url);
         if (isTracked) {
           modelId = extractModelFromText(url) || extractModelFromBody(init.body);
           if (modelId) emitModel(modelId, isGenerate, url);
         }
         if (isGenerate) {
           reqId = `ng_${Date.now().toString(36)}_${++reqSeq}`;
+          if (isCreateInteraction) {
+            activeInteraction = {
+              reqId,
+              modelId: modelId || document.documentElement.dataset.tuiAisModel || '',
+              at: Date.now(),
+            };
+          }
           emitGenerateStart(reqId, modelId, url);
         }
       } catch (_) {}
@@ -300,12 +313,29 @@
         promise.then(
           (res) => {
             try {
-              emitGenerateEnd(reqId, modelId, res ? res.status : 0);
+              const status = res ? res.status : 0;
+              if (!isCreateInteraction || status === 429 || status >= 400 || status === 0) {
+                emitGenerateEnd(reqId, modelId, status);
+              }
             } catch (_) {}
           },
           () => {
             try {
               emitGenerateEnd(reqId, modelId, 0);
+            } catch (_) {}
+          }
+        );
+      } else if (isInteractionStream) {
+        const streamGen = activeInteraction && (Date.now() - activeInteraction.at) < 300000 ? activeInteraction : null;
+        promise.then(
+          (res) => {
+            try {
+              if (streamGen) emitGenerateEnd(streamGen.reqId, modelId || streamGen.modelId, res ? res.status : 0);
+            } catch (_) {}
+          },
+          () => {
+            try {
+              if (streamGen) emitGenerateEnd(streamGen.reqId, modelId || streamGen.modelId, 0);
             } catch (_) {}
           }
         );
@@ -330,16 +360,41 @@
         const meta = xhrMeta.get(this);
         if (meta && TRACK_URL_RE.test(meta.url)) {
           const isGenerate = GEN_URL_RE.test(meta.url);
+          const isCreateInteraction = /CreateInteraction/i.test(meta.url);
+          const isInteractionStream = INTERACTION_STREAM_RE.test(meta.url);
           const modelId = extractModelFromText(meta.url) || extractModelFromBody(body);
           if (modelId) emitModel(modelId, isGenerate, meta.url);
           if (isGenerate) {
             const reqId = `ng_${Date.now().toString(36)}_${++reqSeq}`;
+            if (isCreateInteraction) {
+              activeInteraction = {
+                reqId,
+                modelId: modelId || document.documentElement.dataset.tuiAisModel || '',
+                at: Date.now(),
+              };
+            }
             emitGenerateStart(reqId, modelId, meta.url);
             this.addEventListener(
               'loadend',
               () => {
                 try {
-                  emitGenerateEnd(reqId, modelId, this.status || 0);
+                  const status = this.status || 0;
+                  if (!isCreateInteraction || status === 429 || status >= 400 || status === 0) {
+                    emitGenerateEnd(reqId, modelId, status);
+                  }
+                } catch (_) {}
+              },
+              { once: true }
+            );
+          } else if (isInteractionStream) {
+            const streamGen = activeInteraction && (Date.now() - activeInteraction.at) < 300000 ? activeInteraction : null;
+            this.addEventListener(
+              'loadend',
+              () => {
+                try {
+                  if (streamGen) {
+                    emitGenerateEnd(streamGen.reqId, modelId || streamGen.modelId, this.status || 0);
+                  }
                 } catch (_) {}
               },
               { once: true }
