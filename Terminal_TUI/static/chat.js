@@ -10832,76 +10832,103 @@
                 }
             });
 
-            pop.querySelectorAll('.tchat-snp-item').forEach((row) => {
-                // Drag and drop handlers
-                row.addEventListener('dragstart', (e) => {
+            const snpList = pop.querySelector('.tchat-snp-list');
+            if (snpList) {
+                const syncRowIndices = () => {
+                    snpList.querySelectorAll('.tchat-snp-item').forEach((el, idx) => {
+                        el.dataset.snpIdx = String(idx);
+                    });
+                };
+
+                const setKbRow = (idx) => {
+                    kbIdx = idx;
+                    snpList.querySelectorAll('.tchat-snp-item').forEach((n, i) => n.classList.toggle('kb', i === kbIdx));
+                };
+
+                snpList.addEventListener('click', (e) => {
+                    const row = e.target.closest('.tchat-snp-item');
+                    if (!row || e.target.closest('.tchat-snp-item-acts')) return;
+                    const idx = [...snpList.querySelectorAll('.tchat-snp-item')].indexOf(row);
+                    const item = filteredSnippets()[idx];
+                    if (item) applySnippetToComposer(item, Boolean(e.shiftKey));
+                });
+
+                snpList.addEventListener('mousemove', (e) => {
+                    if (snpList.querySelector('.dragging')) return;
+                    const row = e.target.closest('.tchat-snp-item');
+                    if (!row) return;
+                    const idx = [...snpList.querySelectorAll('.tchat-snp-item')].indexOf(row);
+                    if (idx >= 0 && idx !== kbIdx) setKbRow(idx);
+                });
+
+                snpList.addEventListener('dragstart', (e) => {
+                    const row = e.target.closest('.tchat-snp-item');
+                    if (!row || search.trim()) {
+                        e.preventDefault();
+                        return;
+                    }
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', row.dataset.snpId);
                     row.classList.add('dragging');
+                    setKbRow(-1);
                 });
 
-                row.addEventListener('dragend', () => {
-                    row.classList.remove('dragging');
+                snpList.addEventListener('dragend', (e) => {
+                    const row = e.target.closest('.tchat-snp-item');
+                    if (row) row.classList.remove('dragging');
                 });
 
-                row.addEventListener('dragover', (e) => {
+                snpList.addEventListener('dragover', (e) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
-                    const afterElement = getDragAfterSnippet(pop.querySelector('.tchat-snp-list'), e.clientY);
-                    const dragging = pop.querySelector('.dragging');
-                    if (dragging && dragging !== row) {
-                        const container = pop.querySelector('.tchat-snp-list');
+                    const afterElement = getDragAfterSnippet(snpList, e.clientY);
+                    const dragging = snpList.querySelector('.dragging');
+                    if (dragging) {
                         if (afterElement == null) {
-                            container.appendChild(dragging);
+                            snpList.appendChild(dragging);
                         } else {
-                            container.insertBefore(dragging, afterElement);
+                            snpList.insertBefore(dragging, afterElement);
                         }
                     }
                 });
 
-                row.addEventListener('drop', async (e) => {
+                snpList.addEventListener('drop', async (e) => {
                     e.preventDefault();
-                    const fromId = e.dataTransfer.getData('text/plain');
-                    const toId = row.dataset.snpId;
+                    const dragging = snpList.querySelector('.dragging');
+                    if (!dragging) return;
 
-                    if (fromId && toId && fromId !== toId) {
-                        const all = state.snippets || [];
-                        const fromIdx = all.findIndex(s => s.id === fromId);
-                        const toIdx = all.findIndex(s => s.id === toId);
+                    dragging.classList.remove('dragging');
+                    syncRowIndices();
 
-                        if (fromIdx >= 0 && toIdx >= 0) {
-                            const newSnippets = [...all];
-                            const [movedSnippet] = newSnippets.splice(fromIdx, 1);
-                            newSnippets.splice(toIdx, 0, movedSnippet);
+                    const droppedIdx = [...snpList.querySelectorAll('.tchat-snp-item')].indexOf(dragging);
+                    setKbRow(droppedIdx);
 
-                            try {
-                                const res = await fetch('/api/chat/snippets/reorder', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ snippets: newSnippets })
-                                });
-                                if (res.ok) {
-                                    state.snippets = newSnippets;
-                                    paint();
-                                }
-                            } catch (err) {
-                                console.error('Failed to reorder snippets:', err);
+                    const newOrder = [...snpList.querySelectorAll('.tchat-snp-item')].map(el => el.dataset.snpId);
+                    const all = state.snippets || [];
+                    const newSnippets = newOrder.map(id => all.find(s => s.id === id)).filter(Boolean);
+
+                    if (newSnippets.length === all.length) {
+                        try {
+                            const res = await fetch('/api/chat/snippets/reorder', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ snippets: newSnippets })
+                            });
+                            if (res.ok) {
+                                state.snippets = newSnippets;
+                                showChatToast('Snippet order saved');
+                            } else {
+                                showChatToast('Failed to save snippet order');
+                                paint();
                             }
+                        } catch (err) {
+                            console.error('Failed to reorder snippets:', err);
+                            showChatToast('Failed to save snippet order');
+                            paint();
                         }
                     }
                 });
-
-                // Click to insert
-                row.addEventListener('click', (e) => {
-                    if (e.target.closest('.tchat-snp-item-acts')) return;
-                    const item = filteredSnippets()[Number(row.dataset.snpIdx)];
-                    if (item) applySnippetToComposer(item, Boolean(e.shiftKey));
-                });
-                row.addEventListener('mouseenter', () => {
-                    kbIdx = Number(row.dataset.snpIdx);
-                    pop.querySelectorAll('.tchat-snp-item').forEach((n, idx) => n.classList.toggle('kb', idx === kbIdx));
-                });
-            });
+            }
 
             pop.querySelectorAll('[data-snp-send]').forEach((btn) => {
                 btn.addEventListener('click', (e) => {

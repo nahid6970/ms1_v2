@@ -6193,8 +6193,10 @@ def api_chat_snippets():
         raw_snippets = data.get("snippets") if isinstance(data, dict) else None
         if not isinstance(raw_snippets, list):
             return jsonify({"error": "Expected a list of snippets"}), 400
-        cfg = _save_chat_config({"chat_snippets": raw_snippets})
-        return jsonify({"ok": True, "snippets": cfg.get("chat_snippets") or []})
+        cleaned = _normalize_chat_snippets(raw_snippets)
+        SNIPPETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_json(SNIPPETS_FILE, cleaned)
+        return jsonify({"ok": True, "snippets": cleaned})
     cfg = _load_chat_config()
     return jsonify({"snippets": _normalize_chat_snippets(cfg.get("chat_snippets"))})
 

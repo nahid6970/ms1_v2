@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Harden Chat Snippet Persistence and Reordering
+- `POST /api/chat/snippets` now normalizes the submitted list and atomically writes it to the tracked `json/snippets.json` file, keeping edits aligned with the source used to load snippets.
+- The snippet popover uses delegated list handlers for insertion, hover selection, and drag-and-drop; dragging is disabled while filtering, and successful reorder saves confirm with a toast.
+
+
 ## [2026-12-31] - Reorder Chat Prompt Snippets by Dragging
 - Added drag-and-drop ordering to the integrated-chat snippet popover, with a visible drag handle and cursor/drag feedback.
 - Persisted the reordered full snippet list through `POST /api/chat/snippets/reorder`, which atomically writes `json/snippets.json` and reports invalid input or write failures.
