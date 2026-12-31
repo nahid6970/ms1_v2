@@ -2267,49 +2267,111 @@
   }
 
   function cmRunBrowserJs(code, timeoutMs = 15000) {
+    const trimmed = String(code || '').trim();
+    const buildResult = (ok, ms, stdoutRaw, stderrRaw, timedOut = false) => {
+      const stdout = String(stdoutRaw || '').trim();
+      const stderr = String(stderrRaw || '').trim();
+      const parts = [`Browser JS | ${ok ? 'ok' : 'error'} | ${ms}ms`];
+      if (stdout) parts.push(`STDOUT:\n\`\`\`\n${stdout}\n\`\`\``);
+      if (stderr) parts.push(`STDERR:\n\`\`\`\n${stderr}\n\`\`\``);
+      if (!stdout && !stderr) parts.push('(no output)');
+      return {
+        ok,
+        exit_code: timedOut ? -1 : (ok ? 0 : 1),
+        duration_ms: ms,
+        timed_out: timedOut,
+        stdout,
+        stderr,
+        formatted_output: parts.join('\n\n'),
+      };
+    };
+
+    if (!trimmed) {
+      return Promise.resolve(buildResult(true, 0, '', ''));
+    }
+
+    if (trimmed === '@diag' || trimmed === 'diag') {
+      return new Promise((resolve) => {
+        const execId = `js_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        let settled = false;
+        let timer = null;
+        const onMsg = (e) => {
+          if (e.source !== window || !e.data || e.data.source !== 'tui-ais-js-res' || e.data.execId !== execId) return;
+          settled = true;
+          clearTimeout(timer);
+          window.removeEventListener('message', onMsg);
+          resolve(buildResult(Boolean(e.data.ok), Number(e.data.duration_ms) || 0, e.data.stdout, e.data.stderr));
+        };
+        window.addEventListener('message', onMsg);
+        timer = setTimeout(() => {
+          if (settled) return;
+          window.removeEventListener('message', onMsg);
+          const msg = 'Timed out waiting for browser JS hook (press F5 to refresh AI Studio if you just reloaded the extension)';
+          resolve({ ...buildResult(false, timeoutMs, '', msg, true), formatted_output: msg });
+        }, timeoutMs);
+        window.postMessage({ source: 'tui-ais-js-exec', execId, code: trimmed }, '*');
+      });
+    }
+
     return new Promise((resolve) => {
+      if (!isExtensionContextAlive()) {
+        const msg = 'Extension was reloaded — press F5 to refresh AI Studio';
+        resolve({ ...buildResult(false, 0, '', msg), formatted_output: msg });
+        return;
+      }
       const execId = `js_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       let settled = false;
       let timer = null;
-      const onMsg = (e) => {
-        if (e.source !== window || !e.data || e.data.source !== 'tui-ais-js-res' || e.data.execId !== execId) return;
-        settled = true;
+      const cleanup = () => {
         clearTimeout(timer);
         window.removeEventListener('message', onMsg);
-        const ok = Boolean(e.data.ok);
-        const ms = Number(e.data.duration_ms) || 0;
-        const stdout = String(e.data.stdout || '').trim();
-        const stderr = String(e.data.stderr || '').trim();
-        const parts = [`Browser JS | ${ok ? 'ok' : 'error'} | ${ms}ms`];
-        if (stdout) parts.push(`STDOUT:\n\`\`\`\n${stdout}\n\`\`\``);
-        if (stderr) parts.push(`STDERR:\n\`\`\`\n${stderr}\n\`\`\``);
-        if (!stdout && !stderr) parts.push('(no output)');
-        resolve({
-          ok,
-          exit_code: ok ? 0 : 1,
-          duration_ms: ms,
-          timed_out: false,
-          stdout,
-          stderr,
-          formatted_output: parts.join('\n\n'),
-        });
+      };
+      const onMsg = (e) => {
+        if (e.source !== window || !e.data || e.data.source !== 'tui-ais-js-res' || e.data.execId !== execId) return;
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(buildResult(Boolean(e.data.ok), Number(e.data.duration_ms) || 0, e.data.stdout, e.data.stderr));
       };
       window.addEventListener('message', onMsg);
       timer = setTimeout(() => {
         if (settled) return;
-        window.removeEventListener('message', onMsg);
-        const msg = 'Timed out waiting for browser JS hook (press F5 to refresh AI Studio if you just reloaded the extension)';
-        resolve({
-          ok: false,
-          exit_code: -1,
-          duration_ms: timeoutMs,
-          timed_out: true,
-          stdout: '',
-          stderr: msg,
-          formatted_output: msg,
-        });
+        settled = true;
+        cleanup();
+        const msg = 'Timed out waiting for browser JS execution';
+        resolve({ ...buildResult(false, timeoutMs, '', msg, true), formatted_output: msg });
       }, timeoutMs);
-      window.postMessage({ source: 'tui-ais-js-exec', execId, code: String(code || '') }, '*');
+      try {
+        chrome.runtime.sendMessage({ type: 'exec_page_js', code: trimmed, execId }, (resp) => {
+          if (settled) return;
+          if (chrome.runtime.lastError) {
+            settled = true;
+            cleanup();
+            const errMsg = chrome.runtime.lastError.message || 'Could not execute browser JS';
+            if (isExtInvalidatedError(errMsg)) handleExtensionInvalidated();
+            resolve(buildResult(false, 0, '', errMsg));
+            return;
+          }
+          if (!resp || !resp.ok) {
+            settled = true;
+            cleanup();
+            resolve(buildResult(false, 0, '', resp?.error || 'Could not execute browser JS'));
+            return;
+          }
+          if (!resp.data?.dispatched) {
+            settled = true;
+            cleanup();
+            const d = resp.data || {};
+            resolve(buildResult(Boolean(d.ok), Number(d.duration_ms) || 0, d.stdout, d.stderr));
+          }
+        });
+      } catch (err) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (isExtInvalidatedError(err)) handleExtensionInvalidated();
+        resolve(buildResult(false, 0, '', err?.message || String(err)));
+      }
     });
   }
 

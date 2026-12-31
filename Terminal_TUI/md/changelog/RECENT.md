@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-31] - Route AI Studio Browser JavaScript Through User Scripts
+- Run-tab and Grab & Run browser JavaScript now execute through `chrome.userScripts.execute` in the AI Studio page's main world, allowing execution under the page's Trusted Types policy while retaining correlated output and console capture.
+- Documented the required **Allow User Scripts** extension setting for Chrome 138+ and the need to refresh AI Studio after reloading the extension.
+
 ## [2026-12-31] - Remove AI Studio Starter Template Copy Controls
 - Removed **Tpl** from the compact AI Studio extension pill and **Copy Tpl** from the expanded Merger preparation view. The extension keeps the existing prompt injection and copy actions.
 

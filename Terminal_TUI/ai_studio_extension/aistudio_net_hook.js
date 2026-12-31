@@ -178,35 +178,26 @@
     };
   }
 
-  async function executePageJs(rawCode) {
-    const trimmed = String(rawCode || '').trim();
-    if (!trimmed) return { ok: true, stdout: '', stderr: '' };
-    if (trimmed === '@diag' || trimmed === 'diag') {
-      return { ok: true, stdout: safeSerialize(builtInDiag()), stderr: '' };
-    }
-
+  async function runWithConsoleCapture(fn) {
+    const prevLog = console.log;
+    const prevInfo = console.info;
+    const prevWarn = console.warn;
+    const prevError = console.error;
     const logLines = [];
     const errLines = [];
-    const tap = (bucket, orig) => (...args) => {
+    const tap = (bucket, next) => (...args) => {
       try {
         bucket.push(args.map((a) => (typeof a === 'string' ? a : safeSerialize(a))).join(' '));
       } catch (_) {}
-      return orig(...args);
+      return next.apply(console, args);
     };
 
-    console.log = tap(logLines, origConsoleLog);
-    console.info = tap(logLines, origConsoleInfo);
-    console.warn = tap(errLines, origConsoleWarn);
-    console.error = tap(errLines, origConsoleError);
+    console.log = tap(logLines, prevLog);
+    console.info = tap(logLines, prevInfo);
+    console.warn = tap(errLines, prevWarn);
+    console.error = tap(errLines, prevError);
 
     try {
-      let fn = null;
-      try {
-        fn = new Function(`return (async () => (\n${trimmed}\n))();`);
-      } catch (syntaxErr) {
-        if (!(syntaxErr instanceof SyntaxError)) throw syntaxErr;
-        fn = new Function(`return (async () => {\n${trimmed}\n})();`);
-      }
       const res = await fn();
       const resStr = res !== undefined ? safeSerialize(res) : '';
       const outParts = [];
@@ -224,11 +215,26 @@
         stderr: safeSerialize(err).slice(0, 8000),
       };
     } finally {
-      console.log = origConsoleLog;
-      console.info = origConsoleInfo;
-      console.warn = origConsoleWarn;
-      console.error = origConsoleError;
+      console.log = prevLog;
+      console.info = prevInfo;
+      console.warn = prevWarn;
+      console.error = prevError;
     }
+  }
+
+  window.__tuiAisExecFn = runWithConsoleCapture;
+
+  async function executePageJs(rawCode) {
+    const trimmed = String(rawCode || '').trim();
+    if (!trimmed) return { ok: true, stdout: '', stderr: '' };
+    if (trimmed === '@diag' || trimmed === 'diag') {
+      return { ok: true, stdout: safeSerialize(builtInDiag()), stderr: '' };
+    }
+    return {
+      ok: false,
+      stdout: '',
+      stderr: 'Arbitrary JS must run via chrome.userScripts.execute (AI Studio enforces Trusted Types). Reload the extension and enable "Allow User Scripts".',
+    };
   }
 
   window.addEventListener('message', (e) => {
