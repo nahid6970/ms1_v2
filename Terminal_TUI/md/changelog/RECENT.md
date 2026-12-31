@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2026-12-31] - Improve AI Studio Usage Tracking During Streaming
+- Select only outer AI Studio turn elements to avoid duplicate or nested reply text, and choose the largest matching token-count value before visible accessibility-label fallbacks.
+- Sync estimated output tokens incrementally while replies grow, then finalize pending turns after generation settles so delayed rendering and HTTP 429 responses are handled consistently.
+- Reverse both request and token estimates for failed turns with no reply, allow signed token deltas through the usage API, and keep learned daily caps from decreasing.
+- Updated the AI Studio extension guide, feature specification, UI notes, and architecture notes for the revised usage accounting.
+
 ## [2026-12-31] - Compact GitHub Project Tool Row
 - Centered the GitHub project tool controls, tightened their spacing and button sizing, and allowed the toolbar to wrap when needed.
 

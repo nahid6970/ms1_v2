@@ -435,7 +435,10 @@
   }
 
   function getLatestModelTurn({ preserveCodeRaw = false } = {}) {
-    const allTurns = [...document.querySelectorAll('ms-chat-turn, .chat-turn-container')];
+    const outerTurns = [...document.querySelectorAll('ms-chat-turn')];
+    const allTurns = outerTurns.length
+      ? outerTurns
+      : [...document.querySelectorAll('.chat-turn-container')];
     const modelTurns = allTurns.filter((t) => {
       const role = (t.getAttribute('data-turn-role') || '').toLowerCase();
       if (role === 'user') return false;
@@ -771,27 +774,23 @@
   }
 
   function detectAiStudioContextTokens() {
-    const primary = document.querySelectorAll('ms-token-count, [class*="token-count" i]');
-    for (const el of primary) {
-      if (el === host || host.contains(el)) continue;
-      const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
-      const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
-      if (m) {
-        const val = Number(m[1].replace(/,/g, ''));
-        if (Number.isFinite(val) && val >= 0) return val;
+    const parseMaxFrom = (nodes, requireVisible = false) => {
+      let best = 0;
+      for (const el of nodes) {
+        if (el === host || host.contains(el)) continue;
+        if (requireVisible && !isVisible(el)) continue;
+        const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
+        const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
+        if (m) {
+          const val = Number(m[1].replace(/,/g, ''));
+          if (Number.isFinite(val) && val > best) best = val;
+        }
       }
-    }
-    const fallback = document.querySelectorAll('[aria-label*="token" i]');
-    for (const el of fallback) {
-      if (!isVisible(el) || el === host || host.contains(el)) continue;
-      const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
-      const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
-      if (m) {
-        const val = Number(m[1].replace(/,/g, ''));
-        if (Number.isFinite(val) && val >= 0) return val;
-      }
-    }
-    return 0;
+      return best;
+    };
+    const primary = parseMaxFrom(document.querySelectorAll('ms-token-count, [class*="token-count" i]'), false);
+    if (primary > 0) return primary;
+    return parseMaxFrom(document.querySelectorAll('[aria-label*="token" i]'), true);
   }
 
   function getEstimatedCapInfo(modelId) {
@@ -877,14 +876,16 @@
 
   function recordUsageDelta({ account, modelId, modelLabel, deltaReqs = 1, inTokens = 0, outTokens = 0 }) {
     if (!modelId) return;
+    const dIn = Math.round(inTokens || 0);
+    const dOut = Math.round(outTokens || 0);
     const entry = ensureLocalUsageEntry(account, modelId, modelLabel);
     entry.today_reqs = Math.max(0, Number(entry.today_reqs || 0) + deltaReqs);
     if (deltaReqs > 0) {
       entry.total_reqs = Math.max(0, Number(entry.total_reqs || 0) + deltaReqs);
       entry.exhausted = false;
     }
-    entry.today_in_tokens = Math.max(0, Number(entry.today_in_tokens || 0) + Math.max(0, Math.round(inTokens || 0)));
-    entry.today_out_tokens = Math.max(0, Number(entry.today_out_tokens || 0) + Math.max(0, Math.round(outTokens || 0)));
+    entry.today_in_tokens = Math.max(0, Number(entry.today_in_tokens || 0) + dIn);
+    entry.today_out_tokens = Math.max(0, Number(entry.today_out_tokens || 0) + dOut);
     entry.last_used_at = Math.floor(Date.now() / 1000);
     saveUsageLocal();
     refreshUsageUi();
@@ -894,9 +895,126 @@
       model_id: modelId,
       model_label: modelLabel,
       delta_reqs: deltaReqs,
-      in_tokens: Math.max(0, Math.round(inTokens || 0)),
-      out_tokens: Math.max(0, Math.round(outTokens || 0)),
+      in_tokens: dIn,
+      out_tokens: dOut,
     });
+  }
+
+  function flushPendingTurnTokens(p, { live = false } = {}) {
+    if (!p || p.finalized) return;
+    const curTurn = getLatestModelTurn();
+    const curLen = (curTurn.text || '').length;
+    if (!p.inTokens) {
+      const lateIn = detectAiStudioContextTokens();
+      if (lateIn > 0) {
+        p.inTokens = lateIn;
+        recordUsageDelta({
+          account: p.account,
+          modelId: p.modelId,
+          modelLabel: p.modelLabel,
+          deltaReqs: 0,
+          inTokens: lateIn,
+        });
+      }
+    }
+    if (curLen > 0) {
+      const addedChars = curTurn.index > p.prevTurnCount
+        ? curLen
+        : Math.max(0, curLen - (p.prevTurnTextLen || 0));
+      const totalOutTok = Math.round(addedChars / 4);
+      const deltaOut = Math.max(0, totalOutTok - (p.outTokensRecorded || 0));
+      if (deltaOut > 0) {
+        const now = Date.now();
+        p.lastGrowthAt = now;
+        if (live && deltaOut < 50 && (now - (p.lastOutSyncAt || 0)) < 2000) {
+          return;
+        }
+        p.outTokensRecorded = totalOutTok;
+        p.lastOutSyncAt = now;
+        recordUsageDelta({
+          account: p.account,
+          modelId: p.modelId,
+          modelLabel: p.modelLabel,
+          deltaReqs: 0,
+          outTokens: deltaOut,
+        });
+      }
+    }
+  }
+
+  function schedulePendingTurnFinalize(p, delayMs = 800, opts = {}) {
+    if (!p || p.finalized || aisTracker.pendingTurn !== p) return;
+    if (p.finalizeTimer) {
+      clearTimeout(p.finalizeTimer);
+      p.finalizeTimer = null;
+    }
+    if (opts.status === 429) p.saw429 = true;
+    p.finalizeTimer = setTimeout(() => {
+      p.finalizeTimer = null;
+      if (!isExtensionContextAlive() || p.finalized || aisTracker.pendingTurn !== p) return;
+      if (!opts.forceError && isGenerating()) {
+        return;
+      }
+      const curTurn = getLatestModelTurn();
+      const curLen = (curTurn.text || '').length;
+      const err = detectVisibleQuotaError();
+      const noReplyAdded = curTurn.index <= p.prevTurnCount && curLen <= (p.prevTurnTextLen || 0) + 40;
+
+      // If no error yet and text is still arriving (or hasn't started rendering after fetch headers),
+      // wait briefly for the response to settle before finalizing.
+      if (!opts.forceError && !(err && noReplyAdded) && !p.saw429) {
+        const retries = Number(p.settleRetries || 0);
+        if (p.lastObservedLen !== undefined && curLen !== p.lastObservedLen && retries < 8) {
+          p.lastObservedLen = curLen;
+          p.settleRetries = retries + 1;
+          flushPendingTurnTokens(p, { live: true });
+          schedulePendingTurnFinalize(p, 750);
+          return;
+        }
+        if (p.lastObservedLen === undefined && noReplyAdded && retries < 5) {
+          p.lastObservedLen = curLen;
+          p.settleRetries = retries + 1;
+          schedulePendingTurnFinalize(p, 900);
+          return;
+        }
+        p.lastObservedLen = curLen;
+      }
+
+      p.finalized = true;
+      aisTracker.pendingTurn = null;
+      aisTracker.lastFinishedAt = Date.now();
+
+      if ((p.saw429 || err) && noReplyAdded) {
+        if (err && err.kind === 'daily') {
+          recordUsageLimitHit({
+            account: p.account,
+            modelId: p.modelId,
+            modelLabel: p.modelLabel,
+            undoLast: true,
+            undoInTokens: p.inTokens,
+          });
+        } else {
+          recordUsageDelta({
+            account: p.account,
+            modelId: p.modelId,
+            modelLabel: p.modelLabel,
+            deltaReqs: -1,
+            inTokens: -p.inTokens,
+            outTokens: -(p.outTokensRecorded || 0),
+          });
+          if (p.saw429 || (err && err.kind === 'temp')) {
+            setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
+          }
+        }
+        if (err) {
+          aisTracker.lastErrorSig = simpleHash(err.text);
+          aisTracker.lastErrorAt = Date.now();
+        }
+        return;
+      }
+
+      flushPendingTurnTokens(p);
+    }, delayMs);
   }
 
   function recordUsageLimitHit({ account, modelId, modelLabel, undoLast = true, undoInTokens = 0 }) {
@@ -1067,50 +1185,10 @@
       aisTracker.lastCountedAt = now;
       recordUsageDelta({ account: aisTracker.pendingTurn.account, modelId, modelLabel, deltaReqs: 1, inTokens });
     } else if (aisTracker.wasGenerating && !generating) {
-      const finished = aisTracker.pendingTurn;
-      aisTracker.pendingTurn = null;
       aisTracker.lastFinishedAt = now;
-      setTimeout(() => {
-        const err = detectVisibleQuotaError();
-        const curTurn = getLatestModelTurn();
-        const noReplyAdded = curTurn.index <= finished?.prevTurnCount && (curTurn.text || '').length <= (finished?.prevTurnTextLen || 0) + 40;
-        if (err && finished && noReplyAdded) {
-          if (err.kind === 'daily') {
-            recordUsageLimitHit({
-              account: finished.account,
-              modelId: finished.modelId,
-              modelLabel: finished.modelLabel,
-              undoLast: true,
-              undoInTokens: finished.inTokens,
-            });
-          } else {
-            recordUsageDelta({
-              account: finished.account,
-              modelId: finished.modelId,
-              modelLabel: finished.modelLabel,
-              deltaReqs: -1,
-              inTokens: -finished.inTokens,
-            });
-            setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
-          }
-          aisTracker.lastErrorSig = simpleHash(err.text);
-          aisTracker.lastErrorAt = Date.now();
-        } else if (finished && curTurn.text) {
-          const addedChars = curTurn.index > finished.prevTurnCount
-            ? curTurn.text.length
-            : Math.max(0, curTurn.text.length - (finished.prevTurnTextLen || 0));
-          const outTok = Math.round(addedChars / 4);
-          if (outTok > 0) {
-            recordUsageDelta({
-              account: finished.account,
-              modelId: finished.modelId,
-              modelLabel: finished.modelLabel,
-              deltaReqs: 0,
-              outTokens: outTok,
-            });
-          }
-        }
-      }, 550);
+      if (aisTracker.pendingTurn) {
+        schedulePendingTurnFinalize(aisTracker.pendingTurn, 650);
+      }
     } else if (
       !generating
       && !aisTracker.pendingTurn
@@ -1153,6 +1231,19 @@
       }
     }
 
+    if (aisTracker.pendingTurn && !aisTracker.pendingTurn.finalized) {
+      const activePending = aisTracker.pendingTurn;
+      flushPendingTurnTokens(activePending, { live: true });
+      if (
+        !generating
+        && !activePending.finalizeTimer
+        && activePending.lastGrowthAt
+        && (now - activePending.lastGrowthAt) >= 2500
+      ) {
+        schedulePendingTurnFinalize(activePending, 350);
+      }
+    }
+
     aisTracker.wasGenerating = generating;
     aisTracker.lastTurnCount = turnCount;
     if (changedMeta) refreshUsageUi();
@@ -1187,6 +1278,11 @@
             if (reqId) aisTracker.lastNetReqId = reqId;
             aisTracker.lastNetCountedAt = now;
             if ((now - aisTracker.lastCountedAt) > 2500 || !aisTracker.pendingTurn || (now - aisTracker.pendingTurn.startedAt) > 15000) {
+              if (aisTracker.pendingTurn && !aisTracker.pendingTurn.finalized) {
+                if (aisTracker.pendingTurn.finalizeTimer) clearTimeout(aisTracker.pendingTurn.finalizeTimer);
+                flushPendingTurnTokens(aisTracker.pendingTurn);
+                aisTracker.pendingTurn.finalized = true;
+              }
               const latestTurn = getLatestModelTurn();
               const inTokens = detectAiStudioContextTokens();
               const account = usageState.detectedAccount || 'default';
@@ -1196,11 +1292,14 @@
                 modelId: mid,
                 modelLabel: label,
                 inTokens,
+                outTokensRecorded: 0,
                 prevExhausted: Boolean(prevEntry.exhausted),
                 prevTurnCount: latestTurn.index || 0,
                 prevTurnTextLen: (latestTurn.text || '').length,
                 startedAt: now,
                 reqId,
+                finalized: false,
+                finalizeTimer: null,
               };
               aisTracker.lastCountedAt = now;
               recordUsageDelta({ account, modelId: mid, modelLabel: label, deltaReqs: 1, inTokens });
@@ -1212,55 +1311,12 @@
           const reqId = String(e.data.reqId || '');
           const status = Number(e.data.status) || 0;
           const p = aisTracker.pendingTurn;
-          // fetch() resolves as soon as streaming headers arrive; wait for Stop button to clear if still streaming!
-          if (status !== 429 && isGenerating()) {
-            return;
-          }
-          if (p && reqId && p.reqId === reqId) {
-            aisTracker.pendingTurn = null;
-            aisTracker.lastFinishedAt = Date.now();
-            setTimeout(() => {
-              if (!isExtensionContextAlive()) return;
-              const err = detectVisibleQuotaError();
-              const curTurn = getLatestModelTurn();
-              const noReplyAdded = curTurn.index <= p.prevTurnCount && (curTurn.text || '').length <= (p.prevTurnTextLen || 0) + 40;
-              if ((status === 429 || err) && noReplyAdded) {
-                if (err && err.kind === 'daily') {
-                  recordUsageLimitHit({
-                    account: p.account,
-                    modelId: p.modelId,
-                    modelLabel: p.modelLabel,
-                    undoLast: true,
-                    undoInTokens: p.inTokens,
-                  });
-                } else {
-                  recordUsageDelta({
-                    account: p.account,
-                    modelId: p.modelId,
-                    modelLabel: p.modelLabel,
-                    deltaReqs: -1,
-                    inTokens: -p.inTokens,
-                  });
-                  if (status === 429 || (err && err.kind === 'temp')) {
-                    setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
-                  }
-                }
-              } else if (curTurn.text) {
-                const addedChars = curTurn.index > p.prevTurnCount
-                  ? curTurn.text.length
-                  : Math.max(0, curTurn.text.length - (p.prevTurnTextLen || 0));
-                const outTok = Math.round(addedChars / 4);
-                if (outTok > 0) {
-                  recordUsageDelta({
-                    account: p.account,
-                    modelId: p.modelId,
-                    modelLabel: p.modelLabel,
-                    deltaReqs: 0,
-                    outTokens: outTok,
-                  });
-                }
-              }
-            }, 600);
+          if (p && (!p.reqId || p.reqId === reqId)) {
+            if (status === 429) {
+              schedulePendingTurnFinalize(p, 400, { status: 429, forceError: true });
+            } else if (!isGenerating()) {
+              schedulePendingTurnFinalize(p, 900);
+            }
           }
         } else if (e.data.type === 'net_status' && e.data.status === 429 && e.data.isGenerate) {
           const mid = String(e.data.modelId || usageState.detectedModelId || '').trim().toLowerCase();

@@ -2263,11 +2263,11 @@ def api_browser_aistudio_usage():
                 except (TypeError, ValueError):
                     delta_reqs = 1
                 try:
-                    in_tok = max(0, int(data.get("in_tokens") or 0))
+                    in_tok = int(data.get("in_tokens") or 0)
                 except (TypeError, ValueError):
                     in_tok = 0
                 try:
-                    out_tok = max(0, int(data.get("out_tokens") or 0))
+                    out_tok = int(data.get("out_tokens") or 0)
                 except (TypeError, ValueError):
                     out_tok = 0
                 entry["today_reqs"] = max(0, int(entry.get("today_reqs") or 0) + delta_reqs)
@@ -2313,7 +2313,8 @@ def api_browser_aistudio_usage():
                 entry["exhausted"] = True
                 entry["last_used_at"] = int(time.time())
                 if learn_cap and int(entry.get("today_reqs") or 0) > 0:
-                    store["learned_caps"][mid] = int(entry["today_reqs"])
+                    prev_learned = int(store["learned_caps"].get(mid) or 0)
+                    store["learned_caps"][mid] = max(prev_learned, int(entry["today_reqs"]))
                 _save_aistudio_usage_store(store)
             elif action == "clear_exhausted":
                 entry["exhausted"] = False
