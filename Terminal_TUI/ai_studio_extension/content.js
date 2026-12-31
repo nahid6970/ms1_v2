@@ -495,11 +495,24 @@
     if (data.caps && typeof data.caps === 'object') usageState.caps = data.caps;
     const learned = data.learned_caps || data.learnedCaps;
     if (learned && typeof learned === 'object') usageState.learnedCaps = learned;
-    if (!usageState.detectedModelId && data.lastModelId) {
+    if (!usageState.detectedModelId && data.lastModelId && String(data.lastModelId).toLowerCase() !== 'unknown') {
       usageState.detectedModelId = String(data.lastModelId);
       usageState.detectedModelLabel = String(data.lastModelLabel || data.lastModelId);
     }
     rollUsageDateIfNeeded();
+    if (!usageState.detectedModelId) {
+      const accKey = String(usageState.detectedAccount || 'default').toLowerCase() || 'default';
+      const modelsMap = usageState.accounts?.[accKey]?.models;
+      if (modelsMap && typeof modelsMap === 'object') {
+        const best = Object.entries(modelsMap)
+          .filter(([mid]) => mid && mid !== 'unknown')
+          .sort((a, b) => Number(b[1]?.last_used_at || 0) - Number(a[1]?.last_used_at || 0))[0];
+        if (best) {
+          usageState.detectedModelId = best[0];
+          usageState.detectedModelLabel = String(best[1]?.label || best[0]);
+        }
+      }
+    }
     if (!skipSaveLocal) saveUsageLocal();
   }
 
@@ -556,18 +569,30 @@
       'ms-run-settings ms-model-selector-v3',
       'ms-run-settings button[aria-label*="model" i]',
     ];
+    const modelNameRe = /(gemini|hydrogen|helium|gemma|learnlm|imagen|veo)/i;
+    // 1. Visible selectors (right sidebar open)
     for (const sel of directSelectors) {
       const nodes = [...document.querySelectorAll(sel)].filter(isVisible);
       for (const el of nodes) {
         const cand = normalizeAiStudioModel(el.innerText || el.textContent || el.getAttribute('aria-label') || '');
-        if (cand) return cand;
+        if (cand && modelNameRe.test(cand.label)) return cand;
       }
     }
-    const settingsBtns = [...document.querySelectorAll('ms-run-settings button, ms-run-settings mat-select, header button')]
-      .filter(isVisible);
-    for (const btn of settingsBtns) {
+    // 2. Hidden/collapsed sidebar selectors kept mounted in DOM
+    for (const sel of directSelectors) {
+      const nodes = [...document.querySelectorAll(sel)];
+      for (const el of nodes) {
+        if (el === host || host.contains(el)) continue;
+        const cand = normalizeAiStudioModel(el.textContent || el.getAttribute('aria-label') || '');
+        if (cand && modelNameRe.test(cand.label)) return cand;
+      }
+    }
+    // 3. Fallback: visible button/header outside chat turns
+    const fallbackEls = [...document.querySelectorAll('ms-run-settings button, ms-run-settings mat-select, header button, nav button')]
+      .filter((el) => isVisible(el) && el !== host && !host.contains(el) && !el.closest('ms-chat-turn, .chat-turn-container'));
+    for (const btn of fallbackEls) {
       const txt = (btn.innerText || btn.textContent || '').trim();
-      if (/(gemini|hydrogen|helium|gemma|learnlm)/i.test(txt)) {
+      if (txt.length <= 60 && modelNameRe.test(txt)) {
         const cand = normalizeAiStudioModel(txt);
         if (cand) return cand;
       }
@@ -820,6 +845,7 @@
     if (mdl && mdl.id !== usageState.detectedModelId) {
       usageState.detectedModelId = mdl.id;
       usageState.detectedModelLabel = mdl.label;
+      saveUsageLocal();
       changedMeta = true;
     }
     if (rollUsageDateIfNeeded()) changedMeta = true;
@@ -3192,6 +3218,16 @@
     .usage-row-val {
       font-family: var(--mono-font, Consolas, monospace); font-size: 10.5px; color: var(--text-sec); flex-shrink: 0;
     }
+    .usage-row-del {
+      width: 18px; height: 18px; padding: 0; border-radius: 5px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-muted); font-size: 12px; line-height: 1;
+      cursor: pointer; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .usage-row-del:hover {
+      background: var(--red-soft); border-color: var(--red-border); color: var(--red-text);
+    }
     .usage-note {
       font-size: 10px; line-height: 1.4; color: var(--text-muted);
     }
@@ -3606,6 +3642,7 @@
           <div class="usage-row-top">
             <span class="usage-row-name" title="${escHtml(mid)}">${escHtml(mInfo.label)}</span>
             <span class="usage-row-val">${mInfo.used}/${mPref}${mInfo.cap}${mInfo.exhausted ? ' · LIMIT' : tokStr}</span>
+            <button type="button" class="usage-row-del" data-usage-del-model="${escHtml(mid)}" title="Remove ${escHtml(mInfo.label)} entry" aria-label="Remove ${escHtml(mInfo.label)} entry">×</button>
           </div>
           <div class="usage-bar-track"><div class="usage-bar-fill ${mLvl}" style="width:${mInfo.exhausted ? 100 : mPct}%"></div></div>
         </div>`;
@@ -4516,6 +4553,23 @@
       container.querySelector('#usage-acc-sel')?.addEventListener('change', (e) => {
         usageState.viewAccount = e.target.value;
         render();
+      });
+      container.querySelectorAll('[data-usage-del-model]').forEach((btn) => {
+        btn.onclick = () => {
+          const mid = btn.dataset.usageDelModel;
+          if (!mid) return;
+          const accModels = usageState.accounts?.[activeAcc]?.models;
+          if (accModels && mid in accModels) {
+            delete accModels[mid];
+          }
+          if (usageState.detectedModelId === mid) {
+            usageState.detectedModelId = '';
+            usageState.detectedModelLabel = '';
+          }
+          saveUsageLocal();
+          render();
+          syncUsageBackend({ action: 'delete_model', account: activeAcc, model_id: mid });
+        };
       });
       const saveCap = () => {
         if (!activeMid) return;

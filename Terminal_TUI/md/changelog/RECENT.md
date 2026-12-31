@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Improve AI Studio Usage Model Detection and Cleanup
+- Ignore an `unknown` saved model and recover the detected model from the account's most recently used known model history when current detection is empty.
+- Check visible model selectors, mounted selectors in collapsed settings, and short visible model-labelled controls outside chat turns; save detected model changes locally.
+- Added a remove control to each Usage model row and backend `delete_model` handling to remove the selected account's model history entry.
+
 ## [2026-12-31] - Track AI Studio Playground Daily Usage
 - Added a Usage tab and compact pill that track estimated turns and input/output tokens by detected Google account and model, show a daily reset countdown and model history, and flag detected daily quota exhaustion.
 - Added manual count adjustments, per-model custom caps, learned caps from daily-limit errors, and local/backend synchronization with daily rollover at midnight Pacific Time.

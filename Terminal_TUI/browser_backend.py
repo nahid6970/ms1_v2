@@ -2318,6 +2318,14 @@ def api_browser_aistudio_usage():
             elif action == "clear_exhausted":
                 entry["exhausted"] = False
                 _save_aistudio_usage_store(store)
+            elif action == "delete_model":
+                acc_key = (str(account or "").strip().lower() or "default")[:120]
+                acc_obj = store["accounts"].get(acc_key)
+                if isinstance(acc_obj, dict) and isinstance(acc_obj.get("models"), dict):
+                    raw_mid = str(model_id or "").strip().lower()
+                    norm_mid = re.sub(r"[^a-z0-9._-]+", "-", raw_mid).strip("-")
+                    if acc_obj["models"].pop(raw_mid, None) is not None or acc_obj["models"].pop(norm_mid, None) is not None:
+                        _save_aistudio_usage_store(store)
         elif dirty:
             _save_aistudio_usage_store(store)
 
