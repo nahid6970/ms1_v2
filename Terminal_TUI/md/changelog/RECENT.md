@@ -1,4 +1,7 @@
 # Recent Development Log
+## [2026-12-31] - Document AI Studio Browser JavaScript Run Mode
+- Expanded the extension guide and feature specification with the `js` run label, page-context execution behavior, async and return-value support, console stream mapping, automatic output copying, and the `@diag` shortcut.
+
 ## [2026-12-31] - Add Compact AI Studio Merge Prompt Copy
 - Added a compact pill button to copy the merge prompt for the selected Merger files.
 - The action loads the workspace file inventory on demand, requires a selected workspace, blocks duplicate builds while busy, and uses the safe clipboard helper with a clear failure status.
