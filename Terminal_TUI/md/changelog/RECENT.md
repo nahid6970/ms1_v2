@@ -1,4 +1,11 @@
 # Recent Development Log
+
+## [2026-12-31] - Support Chat Provider Models for AI Commit Suggestions and Enhance Dropdown Selection
+- Updated `api_git_suggest_commit` to support chat provider models (`pi`, `kiro`, `ollama`, `live`) using `run_oneshot_model_prompt` for commit message generation.
+- Added search filtering and provider grouping to the AI suggestion dropdown in `09_sched_rclone.js` and updated `app.css` styles.
+- Added search filtering and provider grouping to the AI suggestion dropdown in `09_sched_rclone.js` and updated `app.css` styles.
+
+
 ## [2026-12-31] - Persist AI Model Selection for Markdown Documentation Updates
 - Added `tui-docs-model` persistence in browser local storage and a model selection dropdown (`tui-docs-model-select`) in the Docs Drift popover.
 - Integrated the user's pinned documentation model into `triggerGitDocsAiSuggest`, falling back to the UI selection or default when unset.

@@ -9262,10 +9262,15 @@ def api_git_suggest_commit(project):
     model = req_data.get("model", "gemini-2.0-flash").strip()
     files = req_data.get("files", [])  # optional list of specific file paths to diff
 
-    if not _has_ai_proxy_or_key(api_key):
-        return jsonify({"error": "No Gemini proxy key or AI API key provided. Start the Gemini_CLI proxy or set a key in AI Copilot settings."}), 400
-    if not _is_valid_ai_model_name(model):
-        return jsonify({"error": "Invalid model name."}), 400
+    is_chat_provider_model = bool(re.match(r'^(?:pi|kiro|ollama|live):', model, re.IGNORECASE))
+    if is_chat_provider_model:
+        if not re.fullmatch(r'(?:pi|kiro|ollama|live):[A-Za-z0-9._:/-]{1,180}', model):
+            return jsonify({"error": "Invalid model name."}), 400
+    else:
+        if not _has_ai_proxy_or_key(api_key):
+            return jsonify({"error": "No Gemini proxy key or AI API key provided. Start the Gemini_CLI proxy or set a key in AI Copilot settings."}), 400
+        if not _is_valid_ai_model_name(model):
+            return jsonify({"error": "Invalid model name."}), 400
 
     proj = runtime_project_details(project)
     if not proj:
@@ -9337,6 +9342,27 @@ def api_git_suggest_commit(project):
             "- Output ONLY the commit message text, nothing else — no explanation, no markdown code block, no quotes\n\n"
             f"Git diff:\n{diff_text}"
         )
+
+        if is_chat_provider_model:
+            from chat_backend import run_oneshot_model_prompt
+
+            suggestion = run_oneshot_model_prompt(
+                project_name=project,
+                model=model,
+                prompt=prompt,
+                system_instruction=(
+                    "Write a concise conventional commit message strictly from the provided git diff. "
+                    "Do not call tools or inspect files. Output ONLY the commit message text."
+                ),
+                cwd=path,
+                timeout=120,
+            ).strip()
+            if suggestion.startswith("```"):
+                lines = suggestion.splitlines()
+                suggestion = "\n".join(l for l in lines if not l.startswith("```")).strip()
+            if not suggestion:
+                return jsonify({"error": "AI returned an empty commit message."}), 500
+            return jsonify({"suggestion": suggestion})
 
         import requests as _requests
         gemini_url, _use_proxy = _build_gemini_generate_url(model, api_key)

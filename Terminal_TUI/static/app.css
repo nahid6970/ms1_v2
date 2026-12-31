@@ -169,7 +169,7 @@
             display: none;
             position: fixed;
             min-width: 220px;
-            max-width: 300px;
+            max-width: 320px;
             max-height: min(460px, calc(100vh - 24px));
             overflow-y: auto;
             background: #0b1120;
@@ -179,6 +179,43 @@
             padding: 4px;
             z-index: 20000;
             box-sizing: border-box;
+            color-scheme: dark;
+        }
+        .ai-suggest-dd-search-wrap {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #0b1120;
+            padding: 2px 2px 5px;
+            margin-bottom: 2px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .ai-suggest-dd-search {
+            width: 100%;
+            height: 26px;
+            box-sizing: border-box;
+            padding: 0 8px;
+            border-radius: 5px;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            background: #070b12;
+            color: #f1f5f9;
+            font-size: 0.72rem;
+            font-family: inherit;
+            outline: none;
+            color-scheme: dark;
+        }
+        .ai-suggest-dd-search:focus {
+            border-color: #a855f7;
+        }
+        .ai-suggest-dd-list {
+            display: flex;
+            flex-direction: column;
+        }
+        .ai-suggest-dd-empty {
+            padding: 10px 8px;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            text-align: center;
         }
         .ai-suggest-dd-group {
             padding: 6px 8px 3px;
@@ -188,8 +225,23 @@
             text-transform: uppercase;
             color: #c084fc;
         }
+        .ai-suggest-dd-group.fav {
+            color: #fbbf24;
+        }
         .ai-suggest-dd-group.codex {
             color: #38bdf8;
+        }
+        .ai-suggest-dd-group.pi {
+            color: #34d399;
+        }
+        .ai-suggest-dd-group.kiro {
+            color: #a78bfa;
+        }
+        .ai-suggest-dd-group.ollama {
+            color: #fb923c;
+        }
+        .ai-suggest-dd-group.live {
+            color: #f472b6;
         }
         .ai-suggest-dd-opt {
             padding: 6px 8px;

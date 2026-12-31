@@ -774,10 +774,15 @@
                     const isOpen = menu.style.display === 'block';
                     _closeAllCustomSuggestDropdowns();
                     if (isOpen) return;
+                    const searchEl = menu.querySelector('.ai-suggest-dd-search');
+                    if (searchEl) {
+                        searchEl.value = '';
+                        searchEl.dispatchEvent(new Event('input'));
+                    }
                     const rect = trigger.getBoundingClientRect();
                     menu.style.display = 'block';
                     trigger.classList.add('open');
-                    const menuW = Math.max(rect.width, 220);
+                    const menuW = Math.max(rect.width, searchEl ? 260 : 220);
                     menu.style.width = `${menuW}px`;
                     const left = Math.min(rect.left, window.innerWidth - menuW - 8);
                     menu.style.left = `${Math.max(8, left)}px`;
@@ -788,6 +793,7 @@
                     } else {
                         menu.style.top = `${Math.max(8, rect.top - menuH - 4)}px`;
                     }
+                    if (searchEl) setTimeout(() => searchEl.focus(), 0);
                 });
 
                 if (!window._aiSuggestDdGlobalBound) {
@@ -806,11 +812,66 @@
             labelSpan.textContent = selectedOpt ? selectedOpt.textContent : 'Select model…';
             menu.innerHTML = '';
 
-            const addOptionRow = (opt) => {
+            const optGroups = Array.from(sel.children).filter(c => c.tagName === 'OPTGROUP');
+            const totalOpts = Array.from(sel.options).filter(o => o.value).length;
+            const showSearch = optGroups.length > 1 || totalOpts > 10;
+
+            const listEl = document.createElement('div');
+            listEl.className = 'ai-suggest-dd-list';
+
+            let emptyEl = null;
+            if (showSearch) {
+                const sWrap = document.createElement('div');
+                sWrap.className = 'ai-suggest-dd-search-wrap';
+                sWrap.addEventListener('click', (e) => e.stopPropagation());
+                const sInput = document.createElement('input');
+                sInput.type = 'text';
+                sInput.className = 'ai-suggest-dd-search';
+                sInput.placeholder = 'Search models or providers…';
+                sInput.autocomplete = 'off';
+                sInput.addEventListener('click', (e) => e.stopPropagation());
+                sInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        _closeAllCustomSuggestDropdowns();
+                    }
+                });
+                sInput.addEventListener('input', () => {
+                    const q = sInput.value.trim().toLowerCase();
+                    let anyVisible = false;
+                    listEl.querySelectorAll('.ai-suggest-dd-opt').forEach(row => {
+                        const match = !q || (row.dataset.searchText || '').includes(q);
+                        row.style.display = match ? '' : 'none';
+                        if (match) anyVisible = true;
+                    });
+                    listEl.querySelectorAll('.ai-suggest-dd-group').forEach(grp => {
+                        let next = grp.nextElementSibling;
+                        let hasVis = false;
+                        while (next && !next.classList.contains('ai-suggest-dd-group')) {
+                            if (next.classList.contains('ai-suggest-dd-opt') && next.style.display !== 'none') {
+                                hasVis = true;
+                                break;
+                            }
+                            next = next.nextElementSibling;
+                        }
+                        grp.style.display = hasVis ? '' : 'none';
+                    });
+                    if (emptyEl) emptyEl.style.display = anyVisible ? 'none' : 'block';
+                });
+                sWrap.appendChild(sInput);
+                menu.appendChild(sWrap);
+                emptyEl = document.createElement('div');
+                emptyEl.className = 'ai-suggest-dd-empty';
+                emptyEl.textContent = 'No matching models';
+                emptyEl.style.display = 'none';
+            }
+
+            const addOptionRow = (opt, groupLabel = '') => {
                 const row = document.createElement('div');
                 row.className = 'ai-suggest-dd-opt' + (opt.value === sel.value ? ' selected' : '');
                 row.textContent = opt.textContent;
-                row.title = opt.textContent;
+                row.title = opt.value ? `${opt.textContent} (${opt.value})` : opt.textContent;
+                row.dataset.searchText = `${opt.textContent} ${opt.value} ${groupLabel}`.toLowerCase();
                 row.addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (!opt.value) return;
@@ -819,42 +880,54 @@
                     else sel.dispatchEvent(new Event('change'));
                     _closeAllCustomSuggestDropdowns();
                 });
-                menu.appendChild(row);
+                listEl.appendChild(row);
             };
 
             Array.from(sel.children).forEach(child => {
                 if (child.tagName === 'OPTGROUP') {
+                    const grpLabel = child.label || '';
                     const grp = document.createElement('div');
-                    const isCodexGroup = /codex/i.test(child.label || '');
-                    grp.className = 'ai-suggest-dd-group' + (isCodexGroup ? ' codex' : '');
-                    grp.textContent = child.label || '';
-                    menu.appendChild(grp);
-                    Array.from(child.children).forEach(addOptionRow);
+                    let grpCls = '';
+                    if (/starred|favorite/i.test(grpLabel)) grpCls = ' fav';
+                    else if (/codex/i.test(grpLabel)) grpCls = ' codex';
+                    else if (/^pi\b/i.test(grpLabel)) grpCls = ' pi';
+                    else if (/kiro/i.test(grpLabel)) grpCls = ' kiro';
+                    else if (/ollama/i.test(grpLabel)) grpCls = ' ollama';
+                    else if (/live/i.test(grpLabel)) grpCls = ' live';
+                    grp.className = 'ai-suggest-dd-group' + grpCls;
+                    grp.textContent = grpLabel;
+                    listEl.appendChild(grp);
+                    Array.from(child.children).forEach(opt => addOptionRow(opt, grpLabel));
                 } else if (child.tagName === 'OPTION') {
                     addOptionRow(child);
                 }
             });
+            if (emptyEl) listEl.appendChild(emptyEl);
+            menu.appendChild(listEl);
         }
 
-        function _populateAISuggestModelSelect(sel, storageKey, shouldRefreshFn) {
+        function _populateAISuggestModelSelect(sel, storageKey, shouldRefreshFn, opts = {}) {
             if (!sel) return;
+            const includeAllProviders = Boolean(opts && opts.includeAllProviders);
             const fallback = [
                 { val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'gemini' },
                 { val: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', provider: 'gemini' },
                 { val: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'gemini' }
             ];
-            function _fillSelect(models) {
+            function _fillSelect(models, groupedOverride = null) {
                 const prev = sel.value;
                 const hidden = (typeof getHiddenModels === 'function') ? (getHiddenModels().gemini || []) : [];
-                const visible = (models || []).filter(m => m && m.val && !hidden.includes(m.val));
+                const isGeminiHidden = (m) => {
+                    const p = String(m?.provider || '').toLowerCase();
+                    const v = String(m?.val || '');
+                    return (!p || p === 'gemini') && !v.includes(':') && hidden.includes(v);
+                };
+                const visible = (models || []).filter(m => m && m.val && !isGeminiHidden(m));
                 const list = visible.length ? visible : fallback;
                 const saved = localStorage.getItem(storageKey);
                 const preferred = saved || localStorage.getItem('ai-model-gemini') || 'gemini-2.5-flash';
 
                 sel.innerHTML = '';
-                const codexModels = list.filter(m => String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:'));
-                const geminiModels = list.filter(m => !(String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:')));
-
                 const appendOptions = (parent, items) => {
                     items.forEach(model => {
                         const opt = document.createElement('option');
@@ -864,18 +937,30 @@
                     });
                 };
 
-                if (codexModels.length && geminiModels.length) {
-                    const gGroup = document.createElement('optgroup');
-                    gGroup.label = 'Gemini (Failover)';
-                    appendOptions(gGroup, geminiModels);
-                    sel.appendChild(gGroup);
-
-                    const cGroup = document.createElement('optgroup');
-                    cGroup.label = 'Codex CLI';
-                    appendOptions(cGroup, codexModels);
-                    sel.appendChild(cGroup);
+                if (groupedOverride && Array.isArray(groupedOverride) && groupedOverride.length) {
+                    groupedOverride.forEach(g => {
+                        if (!g || !Array.isArray(g.items) || !g.items.length) return;
+                        const og = document.createElement('optgroup');
+                        og.label = g.label;
+                        appendOptions(og, g.items);
+                        sel.appendChild(og);
+                    });
                 } else {
-                    appendOptions(sel, list);
+                    const codexModels = list.filter(m => String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:'));
+                    const geminiModels = list.filter(m => !(String(m.provider || '').toLowerCase() === 'codex' || String(m.val).toLowerCase().startsWith('codex:')));
+                    if (codexModels.length && geminiModels.length) {
+                        const gGroup = document.createElement('optgroup');
+                        gGroup.label = 'Gemini (Failover)';
+                        appendOptions(gGroup, geminiModels);
+                        sel.appendChild(gGroup);
+
+                        const cGroup = document.createElement('optgroup');
+                        cGroup.label = 'Codex CLI';
+                        appendOptions(cGroup, codexModels);
+                        sel.appendChild(cGroup);
+                    } else {
+                        appendOptions(sel, list);
+                    }
                 }
 
                 if (list.some(m => m.val === preferred)) sel.value = preferred;
@@ -893,7 +978,7 @@
             sel.innerHTML = '<option value="">Loading models…</option>';
             _syncCustomSuggestDropdown(sel);
 
-            fetch('/api/ai/models', { cache: 'no-store' })
+            const _loadProxyModels = () => fetch('/api/ai/models', { cache: 'no-store' })
                 .then(r => r.ok ? r.json() : null)
                 .then(data => {
                     const fetched = Array.isArray(data?.models) ? data.models : [];
@@ -914,6 +999,49 @@
                         ? DYNAMIC_AI_MODELS.gemini : fallback;
                     _fillSelect(cached);
                 });
+
+            if (includeAllProviders) {
+                fetch('/api/chat/models', { cache: 'no-store' })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.models) || !data.models.length) {
+                            return _loadProxyModels();
+                        }
+                        const hidden = (typeof getHiddenModels === 'function') ? (getHiddenModels().gemini || []) : [];
+                        const enabled = data.enabled_providers || {};
+                        const gem = (Array.isArray(data.gemini) ? data.gemini : []).filter(m => m && m.val && !hidden.includes(m.val));
+                        const codex = Array.isArray(data.codex) ? data.codex : [];
+                        const pi = Array.isArray(data.pi) ? data.pi : [];
+                        const kiro = Array.isArray(data.kiro) ? data.kiro : [];
+                        const ollama = Array.isArray(data.ollama) ? data.ollama : [];
+                        const live = Array.isArray(data.live) ? data.live : [];
+                        const all = [...gem, ...codex, ...pi, ...kiro, ...ollama, ...live];
+                        const byId = new Map(all.map(m => [m.val, m]));
+
+                        let favIds = [];
+                        try {
+                            const raw = JSON.parse(localStorage.getItem('tui-chat-fav-models') || '[]');
+                            if (Array.isArray(raw)) favIds = raw.filter(id => typeof id === 'string' && byId.has(id));
+                        } catch (_) {}
+                        const favItems = favIds.map(id => byId.get(id)).filter(Boolean);
+
+                        const groups = [];
+                        if (favItems.length) groups.push({ label: '★ Starred', items: favItems });
+                        if (enabled.gemini !== false && gem.length) groups.push({ label: 'Gemini (Failover)', items: gem });
+                        if (enabled.codex !== false && codex.length) groups.push({ label: 'Codex CLI', items: codex });
+                        if (enabled.pi !== false && pi.length) groups.push({ label: 'Pi AI Agent', items: pi });
+                        if (enabled.kiro !== false && kiro.length) groups.push({ label: 'Kiro CLI', items: kiro });
+                        if (enabled.ollama !== false && ollama.length) groups.push({ label: 'Ollama (Local)', items: ollama });
+                        if (enabled.live !== false && live.length) groups.push({ label: 'Gemini Live', items: live });
+
+                        if (!all.length) return _loadProxyModels();
+                        _fillSelect(all, groups);
+                    })
+                    .catch(() => _loadProxyModels());
+                return;
+            }
+
+            _loadProxyModels();
         }
 
         function populateRcloneAIModelDropdown() {

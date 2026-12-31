@@ -95,6 +95,11 @@
             document.body.appendChild(overlay);
         }
 
+        function _getCompatibleGitProxyModel() {
+            const raw = (document.getElementById('git-ai-model-select')?.value || localStorage.getItem('git-ai-commit-model') || '').trim();
+            return /^(?:codex:)?[A-Za-z0-9._-]{1,100}$/.test(raw) ? raw : 'gemini-2.5-flash';
+        }
+
         function populateGitAIModelDropdown() {
             const sel = document.getElementById('git-ai-model-select');
             _populateAISuggestModelSelect(sel, 'git-ai-commit-model', () => {
@@ -102,7 +107,7 @@
                 const gitModal = document.getElementById('git-modal');
                 return (commitModal && commitModal.classList.contains('show'))
                     || (gitModal && gitModal.classList.contains('show'));
-            });
+            }, { includeAllProviders: true });
         }
 
         async function suggestGitCommitMessage() {
@@ -182,7 +187,7 @@
                 statusEl.style.display = msg ? '' : 'none';
             };
 
-            const model = document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
+            const model = _getCompatibleGitProxyModel();
             button.disabled = true;
             icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
             showStatus('Scanning workspace…', 'var(--text-secondary)');
@@ -223,7 +228,7 @@
             const icon = document.getElementById('gitignore-ai-suggest-icon');
             const status = document.getElementById('git-status-msg');
             const apiKey = localStorage.getItem('gemini-api-key') || '';
-            const model = document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
+            const model = _getCompatibleGitProxyModel();
             button.disabled = true;
             icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 0.8s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
             status.style.color = 'var(--text-secondary)';
@@ -328,7 +333,7 @@
                 try { return (localStorage.getItem('tui-docs-model') || '').trim(); } catch (_) { return ''; }
             })();
             const compatibleDocsModel = /^(?:codex:)?[A-Za-z0-9._-]{1,100}$/.test(savedDocsModel) ? savedDocsModel : '';
-            const model = compatibleDocsModel || document.getElementById('git-ai-model-select')?.value || 'gemini-2.5-flash';
+            const model = compatibleDocsModel || _getCompatibleGitProxyModel();
             const selectedFiles = mode === 'uncommitted' ? getGitSelectedFiles() : null;
 
             button.disabled = true;
