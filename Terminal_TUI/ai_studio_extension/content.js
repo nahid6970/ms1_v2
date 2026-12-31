@@ -3830,9 +3830,10 @@
             <button type="button" class="btn accent" id="cm-suggest-btn" ${cm.suggesting ? 'disabled' : ''} style="padding:0 10px;height:28px;flex-shrink:0;">${cm.suggesting ? '…' : 'Suggest'}</button>
           </div>
         </div>
-        <div class="cm-prep-actions">
+        <div class="cm-prep-actions" style="grid-template-columns:1fr 1fr 1fr;">
           <button type="button" class="btn primary" id="cm-inject-btn" ${cm.building ? 'disabled' : ''}>${cm.building ? 'Building…' : 'Inject Prompt'}</button>
           <button type="button" class="btn" id="cm-copy-btn" ${cm.building ? 'disabled' : ''}>Copy Prompt</button>
+          <button type="button" class="btn accent" id="cm-copy-minimal-tpl-btn" title="Copy minimal project starter template (@@FILE, @@MODE, @@RUN) to clipboard">Copy Tpl</button>
         </div>`;
     }
 
@@ -4434,6 +4435,7 @@
               <button type="button" class="pill-act icon grab" id="mini-grab-btn" aria-label="Grab latest AI Studio reply" title="Grab latest AI Studio reply">${grabIconSvg}</button>
               <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
               <button type="button" class="pill-act icon run ${miniRunCls}" id="mini-run-btn" ${cm.runRunning ? 'disabled' : ''} aria-label="Grab and run command from latest reply" title="${escHtml(miniRunTitle)}">${cm.runRunning ? '…' : runIconSvg}</button>
+              <button type="button" class="pill-act icon tpl" id="mini-tpl-btn" aria-label="Copy minimal project starter template" title="Copy minimal project starter template (@@FILE, @@MODE, @@RUN)">Tpl</button>
               <button type="button" class="pill-act expand" id="mini-expand-btn" title="Expand panel" aria-label="Expand panel">${expandIconSvg}</button>
             </div>
             ${miniProjDropdownHtml}
@@ -4523,6 +4525,44 @@
         e.stopPropagation();
         st.projPickerOpen = false;
         cmGrabAndRun();
+      });
+      container.querySelector('#mini-tpl-btn')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        st.projPickerOpen = false;
+        try {
+          const qs = new URLSearchParams({ project: st.project || '', access_mode: st.accessMode || 'ask' });
+          const data = await tuiApi(`/api/browser/aistudio/protocol?${qs.toString()}`);
+          if (data && data.prompt) {
+            await navigator.clipboard.writeText(data.prompt);
+            setStatus('Copied full protocol & format rules to clipboard', 'ok');
+            return;
+          }
+        } catch (_) {}
+
+        // Fallback to minimal template if TUI offline
+        const tplText = [
+          `## PROJECT: ${st.project || 'my_project'}`,
+          '',
+          `\`\`\`${CM_FILE} path/to/file.py`,
+          `${CM_MODE} replace_block`,
+          `${CM_FROM}`,
+          `# old code here`,
+          `${CM_TO}`,
+          `# new code here`,
+          `${CM_END}`,
+          '```',
+          '',
+          `\`\`\`${CM_RUN} powershell`,
+          `# test or diagnostic command here`,
+          `${CM_RUN_END}`,
+          '```',
+        ].join('\n');
+        try {
+          await navigator.clipboard.writeText(tplText);
+          setStatus('Copied minimal template to clipboard', 'ok');
+        } catch (_) {
+          setStatus('Copy failed', 'err');
+        }
       });
       container.querySelector('#mini-expand-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4825,6 +4865,31 @@
         container.querySelector('#cm-suggest-btn').onclick = () => cmSuggestFiles();
         container.querySelector('#cm-inject-btn').onclick = () => cmInjectPrompt();
         container.querySelector('#cm-copy-btn').onclick = () => cmCopyPrompt();
+        container.querySelector('#cm-copy-minimal-tpl-btn')?.addEventListener('click', async () => {
+          const tplText = [
+            `## PROJECT: ${st.project || 'my_project'}`,
+            '',
+            `\`\`\`${CM_FILE} path/to/file.py`,
+            `${CM_MODE} replace_block`,
+            `${CM_FROM}`,
+            `# old code here`,
+            `${CM_TO}`,
+            `# new code here`,
+            `${CM_END}`,
+            '```',
+            '',
+            `\`\`\`${CM_RUN} powershell`,
+            `# test or diagnostic command here`,
+            `${CM_RUN_END}`,
+            '```',
+          ].join('\n');
+          try {
+            await navigator.clipboard.writeText(tplText);
+            setStatus('Copied minimal template to clipboard', 'ok');
+          } catch (_) {
+            setStatus('Copy failed', 'err');
+          }
+        });
       } else if (cm.subTab === 'run') {
         container.querySelector('#cm-run-shell').onchange = (e) => { cm.runShell = e.target.value; };
         const shellEl = container.querySelector('#cm-run-shell');

@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-31] - Add AI Studio Starter Template Copy Controls
+- Added a **Tpl** control to the collapsed AI Studio extension pill. It copies the full protocol and format rules from Terminal TUI, with a minimal `@@FILE` / `@@MODE` / `@@RUN` starter template fallback when Terminal TUI is unavailable.
+- Added **Copy Tpl** to the expanded Merger preparation actions to copy the minimal starter template, including replace-block and PowerShell run examples.
+
 ## [2026-12-31] - Add AI Studio Page JavaScript Diagnostics and Request-Level Usage Tracking
 - Added a Run-tab **browser js** mode that evaluates JavaScript in the AI Studio page, captures console output and errors, and returns bounded results; `@diag` reports hook state, current model, generation count, token UI text, chat-turn count, widget presence, and recent page warnings/errors.
 - Added a **Page Diag** one-click action that runs the built-in report and copies its formatted output. Manual commands and `[[TUI_RUN:]] js` / `[[TUI_RUN:]] browser_js` blocks can run page JavaScript without selecting a workspace.
