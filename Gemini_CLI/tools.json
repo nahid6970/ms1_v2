@@ -128,7 +128,7 @@
 
     "rating": "Best for multi-file changes (Resilient)",
 
-    "description": "Apply a unified diff patch with fuzzy matching. If exact line numbers drift, it searches ±50 lines around the expected position for the context. Also tries normalized matching (strips trailing whitespace, normalizes CRLF/LF). Supports multi-file patches, new file creation, and file deletion. Most resilient patch tool."
+    "description": "Apply a unified diff patch with nearest-match ±50 line fuzzy search, drift tracking across hunks, trailing-whitespace fallback, blank-context handling, and exact CRLF/LF & trailing-newline preservation. Shows nearby actual lines on mismatch. Supports multi-file patches, creation, and deletion."
 
   },
 
@@ -140,7 +140,7 @@
 
     "rating": "Best for targeted edits (High accuracy)",
 
-    "description": "Find-and-replace a text block in a file with 3-tier matching: (1) exact string match, (2) normalized line endings (CRLF vs LF), (3) trailing whitespace stripped per line. Supports occurrence param for nth match. Best for single-file targeted replacements where you know the old text."
+    "description": "Find-and-replace a text block with 3-tier matching (exact, normalized line endings, trailing whitespace ignored), exact CRLF/LF & trailing-newline preservation, ambiguity detection with line numbers, optional occurrence (1-based), and replace_all=true."
 
   },
 

@@ -4004,6 +4004,22 @@ def apply_unified_patch(patch_text: str, cwd: Path) -> str:
     return "Applied patch:\n" + "\n".join(str(path) for path in touched)
 
 
+def _detect_line_ending(text: str) -> str:
+    crlf = text.count("\r\n")
+    lf_only = text.count("\n") - crlf
+    return "\r\n" if crlf > 0 and crlf >= lf_only else "\n"
+
+
+def _read_text_preserve_eol(path: Path) -> str:
+    with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        return fh.read()
+
+
+def _write_text_preserve_eol(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+
 def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
     if not patch_text.strip():
         return "Error: patch is required."
@@ -4057,7 +4073,7 @@ def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
         return "Error: no unified diff file patches found."
 
     updates: Dict[Path, Optional[str]] = {}
-    touched: List[Path] = []
+    touched: List[str] = []
     for file_patch in file_patches:
         target_path = file_patch["new_path"] or file_patch["old_path"]
         if target_path is None:
@@ -4071,6 +4087,8 @@ def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
         if is_new_file:
             if target_path.exists():
                 return f"Error: target file already exists: {target_path}"
+            eol = "\n"
+            had_trailing_nl = True
             original_lines: List[str] = []
         else:
             if not target_path.exists():
@@ -4078,22 +4096,42 @@ def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
             if target_path.is_dir():
                 return f"Error: {target_path} is a directory."
             try:
-                original_lines = target_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                raw_text = _read_text_preserve_eol(target_path)
+                eol = _detect_line_ending(raw_text)
+                had_trailing_nl = raw_text.endswith(("\r\n", "\n"))
+                original_lines = raw_text.splitlines()
             except Exception as exc:
                 return f"Error reading {target_path}: {exc}"
 
         result_lines = list(original_lines)
         offset = 0
+        hunk_notes: List[str] = []
         for hunk in file_patch["hunks"]:
             parsed = _parse_hunk_header(hunk[0])
             if parsed is None:
                 return f"Error: malformed hunk header: {hunk[0]}"
-            old_start, _old_count, _new_start, _new_count = parsed
-            pos = max(old_start - 1 + offset, 0)
+            old_start, old_count, _new_start, new_count = parsed
+            expected_pos = max(old_start - 1 + offset, 0)
+            pos = expected_pos
+
+            # Drop only phantom trailing empty lines beyond the header counts
+            hunk_body = list(hunk[1:])
+            while hunk_body and hunk_body[-1] == "":
+                old_c = sum(1 for hl in hunk_body if hl == "" or hl[:1] in {" ", "-"})
+                new_c = sum(1 for hl in hunk_body if hl == "" or hl[:1] in {" ", "+"})
+                if old_c > old_count or new_c > new_count:
+                    hunk_body.pop()
+                else:
+                    break
 
             old_segment: List[str] = []
             new_segment: List[str] = []
-            for hunk_line in hunk[1:]:
+            for hunk_line in hunk_body:
+                if hunk_line == "":
+                    # Treat missing leading space on blank context lines as context
+                    old_segment.append("")
+                    new_segment.append("")
+                    continue
                 marker = hunk_line[:1]
                 text = hunk_line[1:]
                 if marker == " ":
@@ -4104,44 +4142,70 @@ def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
                 elif marker == "+":
                     new_segment.append(text)
 
-            current_segment = result_lines[pos:pos + len(old_segment)]
-            if current_segment != old_segment:
-                # Fuzzy window search (search +- 50 lines around pos)
-                found_pos = -1
-                search_radius = 50
-                min_idx = max(0, pos - search_radius)
-                max_idx = min(len(result_lines) - len(old_segment), pos + search_radius)
-                
-                # Check exact match within window
-                for candidate in range(min_idx, max_idx + 1):
-                    if result_lines[candidate:candidate + len(old_segment)] == old_segment:
-                        found_pos = candidate
-                        break
-                
-                # If exact match failed in window, check normalized line (ignore trailing space / CRLF)
-                if found_pos == -1:
-                    norm_old = [l.rstrip() for l in old_segment]
-                    for candidate in range(min_idx, max_idx + 1):
-                        cand_segment = [l.rstrip() for l in result_lines[candidate:candidate + len(old_segment)]]
-                        if cand_segment == norm_old:
-                            found_pos = candidate
-                            break
-                            
-                if found_pos != -1:
-                    pos = found_pos
-                else:
-                    return f"Error: patch context did not match {target_path} near line {old_start}."
+            match_note = ""
+            if old_segment:
+                current_segment = result_lines[pos:pos + len(old_segment)]
+                norm_old = [l.rstrip() for l in old_segment]
+                if current_segment != old_segment:
+                    # Try trailing-whitespace-ignored match right at expected position first
+                    if len(current_segment) == len(old_segment) and [l.rstrip() for l in current_segment] == norm_old:
+                        match_note = "ws-normalized"
+                    else:
+                        # Fuzzy window search (±50 lines around expected pos)
+                        found_pos = -1
+                        search_radius = 50
+                        min_idx = max(0, pos - search_radius)
+                        max_idx = min(len(result_lines) - len(old_segment), pos + search_radius)
+
+                        # Pass 1: exact match within window (nearest to expected pos)
+                        exact_hits = [
+                            cand for cand in range(min_idx, max_idx + 1)
+                            if result_lines[cand:cand + len(old_segment)] == old_segment
+                        ]
+                        if exact_hits:
+                            found_pos = min(exact_hits, key=lambda c: abs(c - pos))
+                            match_note = f"shifted {found_pos - pos:+d} line(s)"
+                        else:
+                            # Pass 2: trailing-whitespace-ignored match within window
+                            ws_hits = [
+                                cand for cand in range(min_idx, max_idx + 1)
+                                if [l.rstrip() for l in result_lines[cand:cand + len(old_segment)]] == norm_old
+                            ]
+                            if ws_hits:
+                                found_pos = min(ws_hits, key=lambda c: abs(c - pos))
+                                match_note = f"shifted {found_pos - pos:+d} line(s), ws-normalized"
+
+                        if found_pos != -1:
+                            pos = found_pos
+                        else:
+                            ctx_start = max(0, expected_pos - 2)
+                            ctx_end = min(len(result_lines), expected_pos + len(old_segment) + 2)
+                            snippet = "\n".join(
+                                f"  {ln + 1}: {result_lines[ln]}"
+                                for ln in range(ctx_start, ctx_end)
+                            )
+                            return (
+                                f"Error: patch context did not match {target_path} near line {old_start} "
+                                f"(searched ±50 lines).\nActual lines near {expected_pos + 1}:\n{snippet}"
+                            )
 
             result_lines[pos:pos + len(old_segment)] = new_segment
-            offset += len(new_segment) - len(old_segment)
+            # Track actual drift so subsequent hunks stay aligned even after a shifted match
+            offset = (pos + len(new_segment)) - (max(old_start - 1, 0) + len(old_segment))
+            if match_note:
+                hunk_notes.append(f"L{pos + 1} ({match_note})")
 
         if is_delete:
             if result_lines:
                 return f"Error: delete patch did not remove all content from {target_path}."
             updates[target_path] = None
         else:
-            updates[target_path] = "\n".join(result_lines) + ("\n" if result_lines else "")
-        touched.append(target_path)
+            joined = eol.join(result_lines)
+            if result_lines and had_trailing_nl:
+                joined += eol
+            updates[target_path] = joined
+        note_suffix = f" [{', '.join(hunk_notes)}]" if hunk_notes else ""
+        touched.append(f"{target_path}{note_suffix}")
 
     try:
         for path, content in updates.items():
@@ -4150,11 +4214,11 @@ def apply_fuzzy_unified_patch(patch_text: str, cwd: Path) -> str:
             else:
                 if path.parent:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(content, encoding="utf-8")
+                _write_text_preserve_eol(path, content)
     except Exception as exc:
         return f"Error applying patch: {exc}"
 
-    return "Applied patch:\n" + "\n".join(str(path) for path in touched)
+    return "Applied patch:\n" + "\n".join(touched)
 
 
 def replace_lines_in_file(path: Path, start_line: int, end_line: int, new_text: str) -> str:
@@ -4183,43 +4247,130 @@ def replace_lines_in_file(path: Path, start_line: int, end_line: int, new_text: 
         return f"Error replacing lines: {exc}"
 
 
-def smart_replace_block_in_file(path: Path, old_text: str, new_text: str, occurrence: int = 1) -> str:
+def _find_all_occurrences(text: str, sub: str) -> List[int]:
+    if not sub:
+        return []
+    hits: List[int] = []
+    start = 0
+    while True:
+        idx = text.find(sub, start)
+        if idx < 0:
+            break
+        hits.append(idx)
+        start = idx + len(sub)
+    return hits
+
+
+def smart_replace_block_in_file(
+    path: Path,
+    old_text: str,
+    new_text: str,
+    occurrence: Optional[int] = None,
+    replace_all: bool = False,
+) -> str:
     if not path.exists():
         return f"Error: path not found: {path}"
+    if path.is_dir():
+        return f"Error: {path} is a directory."
+    if not old_text:
+        return "Error: old_text is required."
     # Prevent infinite loop when AI attempts no-op replacement where old_text == new_text
     if old_text == new_text:
         return f"Error: old_text and new_text are identical. No changes made to {path}."
+    norm_old = old_text.replace("\r\n", "\n").replace("\r", "\n")
+    norm_new = new_text.replace("\r\n", "\n").replace("\r", "\n")
+    if norm_old == norm_new:
+        return f"Error: old_text and new_text are identical after line-ending normalization. No changes made to {path}."
+    if occurrence is not None and occurrence < 1:
+        return "Error: occurrence must be >= 1."
+
     try:
-        content = path.read_text(encoding="utf-8", errors="replace")
-        updated, found = _replace_nth(content, old_text, new_text, occurrence=occurrence)
-        if found:
-            path.write_text(updated, encoding="utf-8")
-            return f"Replaced block in {path}"
-            
-        # Fallback 1: Normalized line endings (\r\n vs \n)
-        norm_content = content.replace("\r\n", "\n")
-        norm_old = old_text.replace("\r\n", "\n")
-        norm_new = new_text.replace("\r\n", "\n")
-        updated, found = _replace_nth(norm_content, norm_old, norm_new, occurrence=occurrence)
-        if found:
-            path.write_text(updated, encoding="utf-8")
-            return f"Replaced block in {path} (matched normalized line endings)"
-            
-        # Fallback 2: Strip trailing whitespace on each line
+        raw_content = _read_text_preserve_eol(path)
+        eol = _detect_line_ending(raw_content)
+
+        # Helper to format ambiguous-match errors with exact 1-based line numbers
+        def _ambiguous_msg(line_nums: List[int], label: str = "") -> str:
+            preview = ", ".join(str(ln) for ln in line_nums[:10])
+            more = f" (+{len(line_nums) - 10} more)" if len(line_nums) > 10 else ""
+            tier = f" ({label})" if label else ""
+            return (
+                f"Error: old_text matched {len(line_nums)} locations in {path}{tier} "
+                f"at line(s): {preview}{more}. Add more surrounding context to make it unique, "
+                "specify occurrence (1-based), or set replace_all=true."
+            )
+
+        # Tier 1: Exact raw match (preserves everything verbatim)
+        exact_hits = _find_all_occurrences(raw_content, old_text)
+        if exact_hits:
+            if replace_all:
+                updated = raw_content.replace(old_text, new_text)
+                _write_text_preserve_eol(path, updated)
+                return f"Replaced {len(exact_hits)} occurrence(s) in {path}"
+            if occurrence is None and len(exact_hits) > 1:
+                line_nums = [raw_content[:idx].count("\n") + 1 for idx in exact_hits]
+                return _ambiguous_msg(line_nums)
+            target_occ = occurrence if occurrence is not None else 1
+            if target_occ > len(exact_hits):
+                return f"Error: requested occurrence {target_occ}, but old_text matched only {len(exact_hits)} time(s) in {path}."
+            hit_idx = exact_hits[target_occ - 1]
+            hit_line = raw_content[:hit_idx].count("\n") + 1
+            updated = raw_content[:hit_idx] + new_text + raw_content[hit_idx + len(old_text):]
+            _write_text_preserve_eol(path, updated)
+            return f"Replaced block in {path} (line {hit_line})"
+
+        # Tier 2: Normalized line endings (\r\n vs \n), restoring original file EOL on write
+        norm_content = raw_content.replace("\r\n", "\n").replace("\r", "\n")
+        norm_hits = _find_all_occurrences(norm_content, norm_old)
+        if norm_hits:
+            if replace_all:
+                updated_norm = norm_content.replace(norm_old, norm_new)
+                _write_text_preserve_eol(path, updated_norm.replace("\n", eol))
+                return f"Replaced {len(norm_hits)} occurrence(s) in {path} (matched normalized line endings)"
+            if occurrence is None and len(norm_hits) > 1:
+                line_nums = [norm_content[:idx].count("\n") + 1 for idx in norm_hits]
+                return _ambiguous_msg(line_nums, "normalized line endings")
+            target_occ = occurrence if occurrence is not None else 1
+            if target_occ > len(norm_hits):
+                return f"Error: requested occurrence {target_occ}, but old_text matched only {len(norm_hits)} time(s) in {path}."
+            hit_idx = norm_hits[target_occ - 1]
+            hit_line = norm_content[:hit_idx].count("\n") + 1
+            updated_norm = norm_content[:hit_idx] + norm_new + norm_content[hit_idx + len(norm_old):]
+            _write_text_preserve_eol(path, updated_norm.replace("\n", eol))
+            return f"Replaced block in {path} (line {hit_line}, matched normalized line endings)"
+
+        # Tier 3: Trailing whitespace ignored per line, preserving original EOL and trailing newline
         content_lines = norm_content.split("\n")
         old_lines = norm_old.split("\n")
         new_lines = norm_new.split("\n")
-        
         target_norm_old = [l.rstrip() for l in old_lines]
-        match_count = 0
-        for i in range(len(content_lines) - len(old_lines) + 1):
-            if [l.rstrip() for l in content_lines[i:i + len(old_lines)]] == target_norm_old:
-                match_count += 1
-                if match_count == occurrence:
-                    content_lines[i:i + len(old_lines)] = new_lines
-                    path.write_text("\n".join(content_lines) + "\n", encoding="utf-8")
-                    return f"Replaced block in {path} (matched with trailing whitespace ignored)"
-                    
+
+        ws_hits: List[int] = []
+        scan_idx = 0
+        limit = len(content_lines) - len(old_lines)
+        while scan_idx <= limit:
+            if [l.rstrip() for l in content_lines[scan_idx:scan_idx + len(old_lines)]] == target_norm_old:
+                ws_hits.append(scan_idx)
+                scan_idx += max(1, len(old_lines))
+            else:
+                scan_idx += 1
+
+        if ws_hits:
+            if replace_all:
+                for start_idx in reversed(ws_hits):
+                    content_lines[start_idx:start_idx + len(old_lines)] = new_lines
+                _write_text_preserve_eol(path, eol.join(content_lines))
+                return f"Replaced {len(ws_hits)} occurrence(s) in {path} (matched with trailing whitespace ignored)"
+            if occurrence is None and len(ws_hits) > 1:
+                line_nums = [idx + 1 for idx in ws_hits]
+                return _ambiguous_msg(line_nums, "trailing whitespace ignored")
+            target_occ = occurrence if occurrence is not None else 1
+            if target_occ > len(ws_hits):
+                return f"Error: requested occurrence {target_occ}, but old_text matched only {len(ws_hits)} time(s) in {path}."
+            start_idx = ws_hits[target_occ - 1]
+            content_lines[start_idx:start_idx + len(old_lines)] = new_lines
+            _write_text_preserve_eol(path, eol.join(content_lines))
+            return f"Replaced block in {path} (line {start_idx + 1}, matched with trailing whitespace ignored)"
+
         return f"Error: block not found in {path}"
     except Exception as exc:
         return f"Error replacing smart block: {exc}"
@@ -4598,7 +4749,7 @@ FUNCTIONS = {
     },
     "fuzzy_apply_patch": {
         "name": "fuzzy_apply_patch",
-        "description": "Apply a unified diff patch with +-50 line sliding window and line-ending/whitespace fallback.",
+        "description": "Apply a unified diff patch with +-50 line sliding window, whitespace fallback, blank-context handling, and exact CRLF/LF and trailing-newline preservation.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -4660,14 +4811,15 @@ FUNCTIONS = {
     },
     "smart_replace_block": {
         "name": "smart_replace_block",
-        "description": "Replace a block of text in a file with fuzzy fallback matching for line-endings and trailing whitespace.",
+        "description": "Replace a block of text in a file with 3-tier matching (exact, normalized line endings, trailing whitespace ignored), ambiguity detection, and exact CRLF/LF & trailing-newline preservation.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "filepath": {"type": "STRING"},
                 "old_text": {"type": "STRING"},
                 "new_text": {"type": "STRING"},
-                "occurrence": {"type": "INTEGER"},
+                "occurrence": {"type": "INTEGER", "description": "Optional 1-based match index when old_text appears multiple times."},
+                "replace_all": {"type": "BOOLEAN", "description": "Replace all occurrences of old_text instead of requiring a unique match (default: false)."},
             },
             "required": ["filepath", "old_text", "new_text"],
         },
@@ -5164,8 +5316,16 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         filepath = resolve_path(args.get("filepath", ""), cwd)
         old_text = str(args.get("old_text", ""))
         new_text = str(args.get("new_text", ""))
-        occurrence = int(args.get("occurrence", 1) or 1)
-        return smart_replace_block_in_file(filepath, old_text, new_text, occurrence=occurrence)
+        raw_occ = args.get("occurrence")
+        occurrence = int(raw_occ) if raw_occ not in (None, "", 0) else None
+        replace_all = bool(args.get("replace_all", False))
+        return smart_replace_block_in_file(
+            filepath,
+            old_text,
+            new_text,
+            occurrence=occurrence,
+            replace_all=replace_all,
+        )
     if name == "verify_file_content":
         filepath = resolve_path(args.get("filepath", ""), cwd)
         expected_text = args.get("expected_text")

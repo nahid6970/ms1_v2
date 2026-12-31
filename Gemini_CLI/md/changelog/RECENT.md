@@ -1,5 +1,12 @@
 # Recent Development History
 
+## [2027-01-01] - Make block replacement and fuzzy patches safer across line endings
+- Updated `smart_replace_block` to match in three tiers: exact text, normalized line endings, then trailing whitespace ignored. Multiple matches now return their line numbers unless a 1-based `occurrence` or `replace_all=true` is provided.
+- Preserved each file's detected CRLF/LF style and trailing-newline state when smart replacements or fuzzy patches write changes.
+- Improved fuzzy patch handling for blank context lines, nearest-match selection within the ±50-line window, hunk drift tracking, shifted-match reporting, and context failure snippets.
+- Updated the current feature inventory and standalone AI context.
+**Files Modified:** `gemini_cli.py`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/changelog/RECENT.md`.
+
 Chronological project changes copied from the retained `md/recent.md` source. Entries are historical reports; current behavior belongs in `../core/`. Original notes remain untouched.
 
 ---
