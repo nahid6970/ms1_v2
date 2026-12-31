@@ -5,9 +5,13 @@
 
 ---
 
-## 1. Current Remaining Issue ("Still Same" — UI Only Updates After Refresh)
+## 1. Current Remaining Issues
 
-Even after the fixes below, the user still observes that **token/turn counts in the Usage UI do not update automatically right after a reply finishes—they appear only after refreshing the AI Studio page (sometimes requiring 2 refreshes)**.
+1. **Delayed / Missing Live UI Updates ("Only updates after refreshing, sometimes 2 refreshes"):**
+   - Even after the fixes below, token/turn counts in the Usage UI often do not appear right after a reply finishes until refreshing the AI Studio page (sometimes twice).
+2. **Intermittent Turn Skipping:**
+   - Observed directly: **2 consecutive turns were skipped completely (neither request count nor tokens incremented), and then the very next turn was counted**.
+   - This points to an intermittent gating/race bug in either network-hook matching (`CreateInteraction` / `GetInteractionStream` vs. other RPCs on follow-up turns) or the `pendingTurn` / DOM-fallback guards in `content.js`.
 
 ### What IS confirmed working on disk
 - Data **is** being saved to `Project_data/_aistudio_web_usage.json` and served accurately by `GET /api/browser/aistudio/usage`:
@@ -24,8 +28,14 @@ Even after the fixes below, the user still observes that **token/turn counts in 
 2. **Timing of `.turn-token-label` (`Tokens: 188k IN | 536 OUT | 1.6k THINK`):**
    - AI Studio renders `<span class="turn-token-label">Tokens: ... IN | ... OUT | ... THINK</span>` inside `.author-label` after generation completes.
    - If `.turn-token-label` is inserted slightly *after* `GetInteractionStream` `loadend` + `850ms` stability settle, `detectLatestTurnFooterTokens()` returns `null` at finalize time and only catches up later (or on next turn). Adding a short delayed re-check (e.g. 1.5s–2.5s after finalize) or MutationObserver check for `.turn-token-label` on the finalized turn could catch late footer badges.
-3. **Zone.js wrapping `XMLHttpRequest.prototype.send`:**
-   - `aistudio_net_hook.js` runs at `document_start` in `world: "MAIN"`. Angular/Zone.js wraps `XMLHttpRequest.prototype.send` afterward (so `XMLHttpRequest.prototype.send.toString()` does not show our hook text even though our wrapper still sits underneath). Confirm `CreateInteraction` and `GetInteractionStream` consistently fire `emitGenerateStart` and `emitGenerateEnd` on every consecutive prompt without requiring page reloads.
+3. **Zone.js wrapping `XMLHttpRequest.prototype.send` & follow-up RPC names:**
+   - `aistudio_net_hook.js` runs at `document_start` in `world: "MAIN"`. Angular/Zone.js wraps `XMLHttpRequest.prototype.send` afterward (so `XMLHttpRequest.prototype.send.toString()` does not show our hook text even though our wrapper still sits underneath).
+   - Need to verify via `performance.getEntriesByType('resource')` whether skipped turns use a different RPC name (e.g. `UpdateInteraction`, `ResumeInteraction`, `GetInteractionStream` without `CreateInteraction`) or fail `extractModelFromBody` (e.g. `modelId` missing or `body` is a `ReadableStream`/unhandled type).
+4. **Strict `pendingTurn` & DOM-fallback gating causing skipped turns (`content.js`):**
+   - In `net_generate_start` (`content.js:1340`): `(now - aisTracker.lastCountedAt) > 2500 || !aisTracker.pendingTurn || (now - aisTracker.pendingTurn.startedAt) > 15000` can **skip** counting a new `net_generate_start` if the previous `pendingTurn` hasn't finalized yet and is `< 15s` old (e.g. `GetInteractionStream` `loadend` missed or delayed, or quick back-to-back prompts within 2.5s–15s).
+   - In `checkAiStudioPageActivity()` DOM fallback (`content.js:1252-1259`):
+     - `turnCount === aisTracker.lastTurnCount + 1` requires an exact `+1` jump. If `turnCount` ever advances by `>= 2` (or a Thought/multi-part render happens), `turnCount === lastTurnCount + 1` fails forever and `aisTracker.lastTurnCount` is not caught up in that branch.
+     - `inPostGenCooldown` (`(now - aisTracker.lastFinishedAt) < 6000`) and `!aisTracker.pendingTurn` also suppress fallback counting for 6s after any finished turn.
 
 ---
 
@@ -86,5 +96,7 @@ Run these two checks in the next chat (wrap in `@@RUN: js` and `@@RUN: python` b
    - Check `document.documentElement.dataset` (`tuiAisModel`, `tuiAisGenCount`, `tuiAisModelGenAt`).
    - Check `#tui-ais-bridge-host` Shadow DOM: is `.usage-hero` showing stale text compared to `GET /api/browser/aistudio/usage`?
    - Check whether `<span class="turn-token-label">` is already present on the latest `ms-chat-turn` vs when `GetInteractionStream` completed.
+   - Check `performance.getEntriesByType('resource')` right after a **skipped** turn to see the exact RPC URL(s) fired on that turn.
+   - Log/inspect `aisTracker` (`pendingTurn`, `lastCountedAt`, `lastNetCountedAt`, `lastTurnCount`, `lastFinishedAt`) when a turn skips.
 2. **In Python (`browser_backend.py` / disk):**
    - Compare `Project_data/_aistudio_web_usage.json` (`last_used_at`, `today_reqs`, `today_in_tokens`, `today_out_tokens`) against `now_epoch` immediately after a turn finishes *before* refreshing the page—this immediately isolates whether the lag is in **network/DOM capture (`content.js`)** vs **UI re-rendering (`refreshUsageUi()` / `render()`)**.
