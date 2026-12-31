@@ -6,7 +6,7 @@ This inventory describes implemented code paths rather than proposals. For exact
 |---|---|---|
 | Interactive and one-shot chat | Gemini or Codex-backed request, terminal output, `/` commands, prompt completion/history where supported | `gemini_cli.py:main()`, `GeminiClient`, `CodexExecClient` |
 | Tool calling | JSON-schema-like catalog filtered by settings; tool calls run locally in a bounded turn loop | `FUNCTIONS`, `execute_tool()`, `tools.json` |
-| File and code editing tools | Read/write/search/list, bounded `read_file_lines`, block/line replacements, strict/fuzzy patching and verification | `gemini_cli.py` local file and patch helper groups |
+| File and code editing tools | Read/write/list, bounded `read_file_lines`, configurable text/regex file search, block/line replacements, strict/fuzzy patching and verification | `gemini_cli.py` local file and patch helper groups |
 | Shell execution | Host shell and PowerShell tools with timeout/output handling; direct agent-browser shell calls are redirected to browser tools | `run_shell_command()`, `run_powershell_command()` |
 | Browser automation | Open, inspect accessibility snapshot/form, click, type, select, wait and read text via external `agent-browser`; selectors can use CSS or snapshot `@ref`s | `browser_*()` functions in `gemini_cli.py` |
 | Desktop automation and screenshots | Screenshot with detected/cached element IDs; mouse, keyboard, windows, clipboard and wait operations | `os_take_screenshot()`, `os_mouse_*()`, `os_keyboard_*()` and related functions |
@@ -27,6 +27,7 @@ This inventory describes implemented code paths rather than proposals. For exact
 
 ## Current limitations and prerequisites
 
+- `search_file` caps results at 200 (default 20), clips long matching lines, and skips binary or oversized files. It uses `rg` when available and otherwise falls back to Python; recursive fallback skips common generated/cache directories. Search supports optional regex, case-sensitive matching, and comma-separated filename/path globs.
 - The repository has no automated test suite or dependency manifest. Main-module startup can try to install missing `prompt_toolkit`; GUI mode can do likewise for PyQt6.
 - Codex, agent-browser, OCR, Tesseract and PyQt6 require their external/local prerequisites.
 - OCR and screen painting are desktop-oriented; not all features work in headless environments.

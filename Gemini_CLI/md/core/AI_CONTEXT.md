@@ -64,7 +64,7 @@ There are no HTTP routes in a web framework. The proxy's supported route pattern
 | Model preferences, aliases, disabled tools | `gemini_cli.py`, `model_prefs.json` | `default_model_prefs()`, `load_model_prefs()`, `save_model_prefs()`; local file is ignored by Git |
 | Available/working model catalog | `gemini_cli.py`, `working_models.json` | `/test`, `write_working_models()`, `load_working_models()`; consumers include proxy/integrations |
 | Usage tracking and `/usage` UI | `gemini_cli.py`, `account_usage.json`, `model_prefs.json` | `record_account_model_usage()`, `show_usage_interactive()`, `record_model_usage()`; exact preference counts also in `model_prefs.json` |
-| File/search/patch/shell tools | `gemini_cli.py` | file helpers around 1796–1901, patch helpers around 3592–4040, shell helpers around 4100–4230 |
+| File/search/patch/shell tools | `gemini_cli.py` | `search_file()` supports literal or regex matching, case sensitivity, comma-separated file globs, and a 1–200 result cap; uses `rg` when available with a bounded Python fallback. File helpers around 1796–2090, patch helpers around 3592–4040, shell helpers around 4100–4230 |
 | Browser automation | `gemini_cli.py`, `md/BROWSER_AUTOMATION_GUIDE.md` and related guides | `browser_open/click/type/select/get_text/wait/snapshot/inspect_form()` call external `agent-browser` |
 | Screenshot, desktop input, OCR | `gemini_cli.py` | `os_take_screenshot()`, UI cache, `os_mouse_*`, `os_keyboard_*`, `os_click_input_field()`; OCR requires optional tools |
 | Paint overlay and IPC | `gemini_cli.py`, `screen_paint.py`, `screenshots/` | launch/draw/control functions; overlay command queue `.paint_commands.jsonl` |
@@ -159,6 +159,7 @@ Gemini_CLI/
 - `gemini_cli.py` is intentionally monolithic, and `run_turn()` plus portions of REPL flow are nested in `main()`; use `rg` and line anchors rather than assuming separate modules.
 - Importing the main module can attempt dependency installation for `prompt_toolkit`; GUI mode can attempt PyQt6 installation. Prefer source inspection or AST parsing in controlled environments.
 - `working_models.json` can be absent; the proxy falls back to usage counts in `model_prefs.json` and appends discovered Codex models.
+- `search_file` skips common binary extensions, NUL-containing files, and files over 2 MiB. `rg` uses its normal ignore behavior; the Python fallback skips common generated/cache directories during recursive scans. File globs are comma-separated and apply to directory searches.
 - `model_prefs.json`, `working_models.json`, `account_usage.json`, and `prompt_history.txt` are ignored local files. Their presence/content varies by machine.
 - Browser tools rely on external `agent-browser`, not Playwright. `@ref` values come from a current `browser_snapshot()` and may become stale after navigation or rerender.
 - OCR requires both Python `pytesseract` and a working Tesseract executable. OCR boxes use screenshot/image coordinates and click paths account for DPI/virtual-screen coordinates.

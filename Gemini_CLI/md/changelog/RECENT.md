@@ -4,6 +4,12 @@ Chronological project changes copied from the retained `md/recent.md` source. En
 
 ---
 # Recent Development Log
+## [2027-01-01] - Expand local file search options and bound output
+- Extended `search_file` with regex and case-sensitive matching, comma-separated filename/path glob filters, and a clamped 1–200 result limit (default 20).
+- Added an `rg` fast path when ripgrep is installed and a Python fallback that skips common generated/cache directories during recursive scans; both avoid binary/oversized files and clip long result lines.
+- Documented the search behavior and limits in the current feature inventory and standalone AI context.
+**Files Modified:** `gemini_cli.py`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Match multi-word OCR form labels and align physical screen clicks
 - Updated `click_input_field()` to reject empty label queries and match multi-word label phrases across contiguous OCR words on the same line, with a line-level fallback for split text.
 - Made OCR screenshot bounds and mouse clicks use DPI-aware physical virtual-screen coordinates, including the virtual desktop origin for multi-monitor layouts; debug overlays use image-space drawing while displaying the physical click position.

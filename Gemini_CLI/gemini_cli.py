@@ -1866,36 +1866,224 @@ def delete_path(path: Path) -> str:
         return f"Error deleting path: {exc}"
 
 
-def search_file(path: Path, query: str, recursive: bool = False, max_results: int = 20) -> str:
+_SEARCH_IGNORE_DIRS = {
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".next",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+}
+_SEARCH_BINARY_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svgz",
+    ".pdf", ".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar",
+    ".exe", ".dll", ".pyd", ".so", ".dylib", ".bin", ".obj", ".pyc", ".pyo",
+    ".sqlite", ".sqlite3", ".db", ".woff", ".woff2", ".ttf", ".otf",
+    ".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".webm",
+}
+_SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024
+_SEARCH_MAX_LINE_CHARS = 300
+
+
+def _clip_search_line(line: str, max_chars: int = _SEARCH_MAX_LINE_CHARS) -> str:
+    clean = line.rstrip("\r\n")
+    if len(clean) > max_chars:
+        return clean[:max_chars] + "..."
+    return clean
+
+
+def _parse_file_globs(file_glob: str) -> List[str]:
+    return [part.strip() for part in str(file_glob or "").split(",") if part.strip()]
+
+
+def _is_probably_binary(file_path: Path) -> bool:
+    if file_path.suffix.lower() in _SEARCH_BINARY_EXTS:
+        return True
+    try:
+        if file_path.stat().st_size > _SEARCH_MAX_FILE_BYTES:
+            return True
+        with file_path.open("rb") as fh:
+            return b"\x00" in fh.read(4096)
+    except Exception:
+        return True
+
+
+def _format_search_results(results: List[str], max_results: int, truncated: bool) -> str:
+    if not results:
+        return "No matches."
+    output = "\n".join(results)
+    if truncated:
+        output += f"\n... (truncated at max_results={max_results}; refine query, set file_glob, or raise max_results)"
+    return output
+
+
+def search_file(
+    path: Path,
+    query: str,
+    recursive: bool = False,
+    max_results: int = 20,
+    regex: bool = False,
+    case_sensitive: bool = False,
+    file_glob: str = "",
+) -> str:
+    import fnmatch
+    import shutil
+
     if not query.strip():
         return "Error: query is required."
     if not path.exists():
         return f"Error: path not found: {path}"
 
-    results: List[str] = []
-    query_lower = query.lower()
+    max_results = max(1, min(int(max_results or 20), 200))
+    globs = _parse_file_globs(file_glob) if path.is_dir() else []
+
+    compiled_re: Optional[re.Pattern[str]] = None
+    if regex:
+        try:
+            compiled_re = re.compile(query, 0 if case_sensitive else re.IGNORECASE)
+        except re.error as exc:
+            return f"Error: invalid regex pattern '{query}': {exc}"
+
+    # 1. Fast path: use ripgrep (rg) when available (respects .gitignore, skips binaries)
+    rg_exe = shutil.which("rg")
+    if rg_exe:
+        cmd: List[str] = [
+            rg_exe,
+            "--line-number",
+            "--no-heading",
+            "--with-filename",
+            "--color=never",
+            "--max-filesize", "2M",
+            "--max-count", str(max_results + 1),
+            "--glob", "!.git",
+        ]
+        if not regex:
+            cmd.append("--fixed-strings")
+        cmd.append("--case-sensitive" if case_sensitive else "--ignore-case")
+        if path.is_dir() and not recursive:
+            cmd.extend(["--max-depth", "1"])
+        for pattern in globs:
+            cmd.extend(["--glob", pattern])
+        cmd.extend(["--", query, str(path)])
+
+        proc: Optional[subprocess.Popen[str]] = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            results: List[str] = []
+            truncated = False
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                if len(results) >= max_results:
+                    truncated = True
+                    break
+                results.append(_clip_search_line(raw_line))
+
+            if truncated:
+                proc.stdout.close()
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+                return _format_search_results(results, max_results, True)
+
+            stderr_text = ""
+            if proc.stderr is not None:
+                try:
+                    stderr_text = proc.stderr.read().strip()
+                except Exception:
+                    stderr_text = ""
+            rc = proc.wait(timeout=15)
+            # rc==2 can happen for regex features rg doesn't support without -P (e.g., lookarounds)
+            if rc != 2 or results:
+                return _format_search_results(results, max_results, False)
+            if not regex and stderr_text:
+                return f"Error searching with rg: {stderr_text}"
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                proc.kill()
+            return "Error: search timed out."
+        except Exception:
+            if proc is not None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            # Fall through to pure-Python fallback
+
+    # 2. Fallback: pure-Python search with ignored dirs, binary skipping, and glob/regex support
+    results = []
+    truncated = False
+    needle = query if case_sensitive else query.lower()
+
+    def matches_glob(file_path: Path) -> bool:
+        if not globs:
+            return True
+        name = file_path.name
+        rel = name
+        if path.is_dir():
+            try:
+                rel = file_path.relative_to(path).as_posix()
+            except ValueError:
+                rel = name
+        return any(
+            fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(rel, pat)
+            for pat in globs
+        )
 
     def scan_file(file_path: Path) -> None:
+        nonlocal truncated
+        if _is_probably_binary(file_path):
+            return
         try:
             text = file_path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             return
         for lineno, line in enumerate(text.splitlines(), start=1):
-            if query_lower in line.lower():
-                results.append(f"{file_path}:{lineno}: {line}")
+            if compiled_re is not None:
+                hit = bool(compiled_re.search(line))
+            elif case_sensitive:
+                hit = needle in line
+            else:
+                hit = needle in line.lower()
+            if hit:
                 if len(results) >= max_results:
+                    truncated = True
                     return
+                results.append(f"{file_path}:{lineno}: {_clip_search_line(line)}")
 
     if path.is_file():
         scan_file(path)
     else:
-        for file_path in sorted(path.rglob("*")) if recursive else sorted(path.iterdir()):
-            if len(results) >= max_results:
+        for root, dirnames, filenames in os.walk(path):
+            if truncated:
                 break
-            if file_path.is_file():
+            if recursive:
+                dirnames[:] = sorted(d for d in dirnames if d not in _SEARCH_IGNORE_DIRS)
+            else:
+                dirnames[:] = []
+            for filename in sorted(filenames):
+                if truncated:
+                    break
+                file_path = Path(root) / filename
+                if not matches_glob(file_path):
+                    continue
                 scan_file(file_path)
 
-    return "\n".join(results) if results else "No matches."
+    return _format_search_results(results, max_results, truncated)
 
 
 def search_web(query: str, max_results: int = 5) -> str:
@@ -4303,14 +4491,17 @@ FUNCTIONS = {
     },
     "search_file": {
         "name": "search_file",
-        "description": "Search text within a file or directory and return matching lines.",
+        "description": "Search text or regex within a file or directory and return matching file:line results. Uses ripgrep (rg) when installed (respecting .gitignore) with a Python fallback that skips ignored/binary files.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "path": {"type": "STRING"},
                 "query": {"type": "STRING"},
                 "recursive": {"type": "BOOLEAN"},
-                "max_results": {"type": "INTEGER"},
+                "max_results": {"type": "INTEGER", "description": "Maximum matches to return (1-200, default 20)."},
+                "regex": {"type": "BOOLEAN", "description": "Treat query as a regular expression (default: false)."},
+                "case_sensitive": {"type": "BOOLEAN", "description": "Perform case-sensitive matching (default: false)."},
+                "file_glob": {"type": "STRING", "description": "Optional filename/path glob filter(s), comma-separated (e.g. '*.py' or '*.ts,*.tsx')."},
             },
             "required": ["path", "query"],
         },
@@ -4939,7 +5130,18 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         query = str(args.get("query", ""))
         recursive = bool(args.get("recursive", False))
         max_results = int(args.get("max_results", 20) or 20)
-        return search_file(path, query, recursive=recursive, max_results=max_results)
+        regex = bool(args.get("regex", False))
+        case_sensitive = bool(args.get("case_sensitive", False))
+        file_glob = str(args.get("file_glob", "") or "")
+        return search_file(
+            path,
+            query,
+            recursive=recursive,
+            max_results=max_results,
+            regex=regex,
+            case_sensitive=case_sensitive,
+            file_glob=file_glob,
+        )
     if name == "search_web":
         return search_web(str(args.get("query", "")), max_results=int(args.get("max_results", 5) or 5))
     if name == "search_tavily":

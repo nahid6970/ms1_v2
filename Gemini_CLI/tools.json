@@ -80,7 +80,7 @@
 
     "rating": "Best (Safe)",
 
-    "description": "Case-insensitive text search within a file or directory. Returns matching lines with file:line format. Supports recursive search and max_results limit (default 20). Read-only."
+    "description": "Search text or regex within a file or directory (file:line format). Uses ripgrep (rg) when available (respecting .gitignore) with a Python fallback that skips ignored dirs (.git, node_modules, __pycache__, etc.) and binary/oversized files. Supports recursive, max_results (1-200, default 20), regex, case_sensitive, and comma-separated file_glob filters. Read-only."
 
   },
 
