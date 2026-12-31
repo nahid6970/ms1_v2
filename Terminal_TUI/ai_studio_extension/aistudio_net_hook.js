@@ -5,7 +5,7 @@
 
   const MODEL_PATH_RE = /models\/((?:gemini|gemma|learnlm|imagen|veo|hydrogen|helium)[a-z0-9._-]{0,64})/i;
   const GEN_URL_RE = /(?:StreamGenerateContent|GenerateContent|generateContent|streamGenerateContent)/i;
-  const TRACK_URL_RE = /(?:StreamGenerateContent|GenerateContent|CountTokens|generateContent|streamGenerateContent|countTokens|MakerSuiteService)/i;
+  const TRACK_URL_RE = /(?:StreamGenerateContent|GenerateContent|CountTokens|generateContent|streamGenerateContent|countTokens)/i;
   let reqSeq = 0;
 
   // Ring buffer of recent page errors/warnings for 1-click diagnostics

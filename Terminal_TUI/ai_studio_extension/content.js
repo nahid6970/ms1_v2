@@ -477,6 +477,43 @@
     };
   }
 
+  function getUsageModelTurn() {
+    const outerTurns = [...document.querySelectorAll('ms-chat-turn')];
+    const allTurns = outerTurns.length
+      ? outerTurns
+      : [...document.querySelectorAll('.chat-turn-container')];
+    const cleanCloneText = (t) => {
+      const clone = t.cloneNode(true);
+      clone.querySelectorAll(
+        'ms-thought-chunk, .thought-chunk, .thinking-container, [class*="thought-accordion"], [aria-label*="Thought" i], ' +
+        'button, mat-icon, .material-symbols-outlined, .material-icons, .turn-footer, [class*="turn-footer"], .author-label'
+      ).forEach((n) => n.remove());
+      return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    };
+    const isThoughtOnlyText = (txt) => (
+      !txt
+      || /^\s*[\d.]+s\s*$/.test(txt)
+      || (/^Model\b[\s\S]{0,40}\bThought\b/i.test(txt) && !tHasSubstantialContent(txt))
+    );
+    const tHasSubstantialContent = (txt) => txt.length > 320;
+
+    const modelTurns = [];
+    for (const t of allTurns) {
+      const role = (t.getAttribute('data-turn-role') || '').toLowerCase();
+      if (role === 'user') continue;
+      const isModel = role === 'model'
+        || Boolean(t.querySelector('[data-turn-role="Model"], .model-prompt-container, .turn-content.model'));
+      const isUser = !isModel && Boolean(t.querySelector('[data-turn-role="User"], .user-prompt-container'));
+      if (isUser) continue;
+      if (!isModel && !t.querySelector('ms-cmark-node, .model-response-text')) continue;
+      const txt = cleanCloneText(t);
+      if (isThoughtOnlyText(txt)) continue;
+      modelTurns.push(txt);
+    }
+    if (!modelTurns.length) return { index: 0, text: '' };
+    return { index: modelTurns.length, text: modelTurns[modelTurns.length - 1] };
+  }
+
   // ---- AI Studio Per-Account / Per-Model Daily Usage Tracker ----
   function getPtDateString() {
     try {
@@ -652,8 +689,8 @@
   }
 
   function detectAiStudioModel() {
-    // 1. Ground-truth model ID captured from AI Studio's outgoing fetch/XHR hook (works with sidebar collapsed)
-    const netMid = (aisTracker.lastNetModelId || document.documentElement?.dataset?.tuiAisModel || '').trim().toLowerCase();
+    // 1. Ground-truth model ID captured from AI Studio's outgoing fetch/XHR hook (prefer latest dataset over stale lastNetModelId)
+    const netMid = (document.documentElement?.dataset?.tuiAisModel || aisTracker.lastNetModelId || '').trim().toLowerCase();
     if (netMid && netMid !== 'unknown') {
       return { id: netMid, label: formatModelIdLabel(netMid), source: 'net' };
     }
@@ -701,11 +738,21 @@
   function applyDetectedModel(modelId, modelLabel, { fromNetGenerate = false } = {}) {
     const cleanId = String(modelId || '').trim().toLowerCase();
     if (!cleanId || cleanId === 'unknown') return;
+    const now = Date.now();
+    if (
+      !fromNetGenerate
+      && aisTracker.lastNetModelId
+      && cleanId !== aisTracker.lastNetModelId
+      && (now - (aisTracker.lastNetModelAt || 0)) < 6000
+    ) {
+      return;
+    }
     const cleanLabel = String(modelLabel || formatModelIdLabel(cleanId)).trim();
 
+    usageState.manualPinModelId = '';
+    aisTracker.lastNetModelId = cleanId;
     if (fromNetGenerate) {
-      aisTracker.lastNetModelId = cleanId;
-      aisTracker.lastNetModelAt = Date.now();
+      aisTracker.lastNetModelAt = now;
     }
 
     // Re-attribute an in-flight turn if it started milliseconds before the real network model arrived
@@ -902,7 +949,7 @@
 
   function flushPendingTurnTokens(p, { live = false } = {}) {
     if (!p || p.finalized) return;
-    const curTurn = getLatestModelTurn();
+    const curTurn = getUsageModelTurn();
     const curLen = (curTurn.text || '').length;
     if (!p.inTokens) {
       const lateIn = detectAiStudioContextTokens();
@@ -955,29 +1002,42 @@
       if (!opts.forceError && isGenerating()) {
         return;
       }
-      const curTurn = getLatestModelTurn();
+      const curTurn = getUsageModelTurn();
       const curLen = (curTurn.text || '').length;
       const err = detectVisibleQuotaError();
       const noReplyAdded = curTurn.index <= p.prevTurnCount && curLen <= (p.prevTurnTextLen || 0) + 40;
 
-      // If no error yet and text is still arriving (or hasn't started rendering after fetch headers),
-      // wait briefly for the response to settle before finalizing.
+      // Wait until reply text finishes arriving and stays stable across consecutive checks
+      // (p.lastObservedLen starts undefined on the first check, so always baseline & re-check).
       if (!opts.forceError && !(err && noReplyAdded) && !p.saw429) {
         const retries = Number(p.settleRetries || 0);
-        if (p.lastObservedLen !== undefined && curLen !== p.lastObservedLen && retries < 8) {
+        if (p.lastObservedLen === undefined) {
           p.lastObservedLen = curLen;
-          p.settleRetries = retries + 1;
-          flushPendingTurnTokens(p, { live: true });
-          schedulePendingTurnFinalize(p, 750);
-          return;
-        }
-        if (p.lastObservedLen === undefined && noReplyAdded && retries < 5) {
-          p.lastObservedLen = curLen;
+          p.stableCount = 0;
           p.settleRetries = retries + 1;
           schedulePendingTurnFinalize(p, 900);
           return;
         }
-        p.lastObservedLen = curLen;
+        if (curLen !== p.lastObservedLen && retries < 60) {
+          p.lastObservedLen = curLen;
+          p.stableCount = 0;
+          p.settleRetries = retries + 1;
+          flushPendingTurnTokens(p, { live: true });
+          schedulePendingTurnFinalize(p, 850);
+          return;
+        }
+        if (noReplyAdded && (p.stableCount || 0) < 3 && retries < 60) {
+          p.stableCount = (p.stableCount || 0) + 1;
+          p.settleRetries = retries + 1;
+          schedulePendingTurnFinalize(p, 900);
+          return;
+        }
+        if ((p.stableCount || 0) < 1 && retries < 60) {
+          p.stableCount = (p.stableCount || 0) + 1;
+          p.settleRetries = retries + 1;
+          schedulePendingTurnFinalize(p, 850);
+          return;
+        }
       }
 
       p.finalized = true;
@@ -1128,7 +1188,7 @@
       changedMeta = true;
     }
     const mdl = detectAiStudioModel();
-    if (mdl && mdl.id !== usageState.detectedModelId) {
+    if (mdl && mdl.id !== usageState.detectedModelId && !usageState.manualPinModelId) {
       usageState.detectedModelId = mdl.id;
       usageState.detectedModelLabel = mdl.label;
       saveUsageLocal();
@@ -1139,7 +1199,7 @@
     const now = Date.now();
     const curUrl = location.href;
     const generating = isGenerating();
-    const latestTurn = getLatestModelTurn();
+    const latestTurn = getUsageModelTurn();
     const turnCount = latestTurn.index || 0;
 
     // Reset baseline when switching chats/URLs so hydrating an existing thread isn't counted
@@ -1283,7 +1343,7 @@
                 flushPendingTurnTokens(aisTracker.pendingTurn);
                 aisTracker.pendingTurn.finalized = true;
               }
-              const latestTurn = getLatestModelTurn();
+              const latestTurn = getUsageModelTurn();
               const inTokens = detectAiStudioContextTokens();
               const account = usageState.detectedAccount || 'default';
               const prevEntry = ensureLocalUsageEntry(account, mid, label);
@@ -5142,6 +5202,9 @@
           }
           const cleanName = name.trim();
           const cand = normalizeAiStudioModel(cleanName) || { id: cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, '-'), label: cleanName };
+          usageState.manualPinModelId = cand.id;
+          aisTracker.lastNetModelId = cand.id;
+          try { document.documentElement.dataset.tuiAisModel = cand.id; } catch (_) {}
           usageState.detectedModelId = cand.id;
           usageState.detectedModelLabel = cand.label;
           ensureLocalUsageEntry(activeAcc, cand.id, cand.label);
@@ -5151,6 +5214,9 @@
         } else {
           const mInf = getModelUsageEntry(activeAcc, val);
           const cleanLabel = mInf.label || formatModelIdLabel(val);
+          usageState.manualPinModelId = val;
+          aisTracker.lastNetModelId = val;
+          try { document.documentElement.dataset.tuiAisModel = val; } catch (_) {}
           usageState.detectedModelId = val;
           usageState.detectedModelLabel = cleanLabel;
           ensureLocalUsageEntry(activeAcc, val, cleanLabel);

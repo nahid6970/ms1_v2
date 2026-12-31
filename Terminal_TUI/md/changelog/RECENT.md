@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Stabilize AI Studio Usage Turn and Model Tracking
+- Extract usage replies from outer model turns, remove thought/reasoning and UI chrome from the measured text, and ignore thought-only turns.
+- Wait for reply text to remain stable across consecutive checks before finalizing estimates; this handles delayed rendering and streaming without prematurely closing a turn.
+- Prefer the latest network model identity, keep manually selected/custom models pinned against polling updates, and ignore unrelated `MakerSuiteService` requests in the network tracker.
+
 ## [2026-12-31] - Improve AI Studio Usage Tracking During Streaming
 - Select only outer AI Studio turn elements to avoid duplicate or nested reply text, and choose the largest matching token-count value before visible accessibility-label fallbacks.
 - Sync estimated output tokens incrementally while replies grow, then finalize pending turns after generation settles so delayed rendering and HTTP 429 responses are handled consistently.
