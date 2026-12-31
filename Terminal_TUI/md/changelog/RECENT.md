@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Keep AI Studio Extension Status Visible Around the Panel
+- Moved the extension's status message into a floating panel footer so it no longer changes the panel's layout.
+- The status appears below the panel when space permits and flips above it when the panel is near the bottom of the viewport; its position updates on resize and while dragging.
+- Repositioned the footer whenever a non-empty status is set and after the panel is rendered.
+
 ## [2026-12-31] - Refine AI File Picker Layout and Scrolling
 - Moved the **+ MD** control onto the provider/model row and increased its height and text size for clearer access.
 - Tightened the provider/model row and aligned the model dropdown to the right within its available width.

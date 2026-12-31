@@ -277,6 +277,7 @@
       statusEl.className = `status ${kind}`;
       statusEl.hidden = !msg;
       if (footEl) footEl.hidden = !msg;
+      if (msg) positionPanelFoot();
     } else {
       const miniEl = container.querySelector('#mini-status-bar');
       if (miniEl) {
@@ -2036,12 +2037,34 @@
     }
     .sec-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 
+    .panel-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+    }
     .panel-foot {
-      flex-shrink: 0; padding: 8px 10px 9px;
-      background: var(--bg-head); border-top: 1px solid var(--border-soft);
-      display: flex; flex-direction: column; gap: 6px;
+      position: absolute;
+      left: 0; right: 0;
+      top: calc(100% + 6px);
+      z-index: 45;
+      padding: 0;
+      background: var(--bg-head);
+      border-radius: 9px;
+      box-shadow: var(--dd-shadow);
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-foot.flip-top {
+      top: auto;
+      bottom: calc(100% + 6px);
     }
     .panel-foot[hidden] { display: none !important; }
+    .panel-foot .status {
+      padding: 5px 10px;
+      border-radius: 9px;
+      word-break: break-word;
+    }
 
     select, input[type="text"], textarea {
       background: var(--bg-surface); border: 1px solid var(--border);
@@ -2521,8 +2544,19 @@
     host.style.top = Math.max(6, Math.min(window.innerHeight - 40, st.pos.top)) + 'px';
   }
 
+  function positionPanelFoot() {
+    const footEl = container.querySelector('#ais-foot');
+    const panelEl = container.querySelector('.panel');
+    if (!footEl || !panelEl || footEl.hidden) return;
+    const rect = panelEl.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    footEl.classList.toggle('flip-top', spaceBelow < 46 && spaceAbove > spaceBelow);
+  }
+
   window.addEventListener('resize', () => {
     if (st.pos) applyHostPos();
+    positionPanelFoot();
   });
 
   function bindDrag(el, { allowButtons = false, onClick = null } = {}) {
@@ -2545,6 +2579,7 @@
           top: Math.max(6, Math.min(window.innerHeight - 40, mv.clientY - oy)),
         };
         applyHostPos();
+        positionPanelFoot();
       };
       const onUp = (upEv) => {
         el.classList.remove('dragging');
@@ -3279,6 +3314,7 @@
 
     container.innerHTML = `
       <div class="${rootCls}" style="${escHtml(rootInlineCssVars())}">
+        <div class="panel-wrap">
         <div class="panel">
           <div class="head" id="drag-head">
             <span class="dot ${dotCls}"></span>
@@ -3311,12 +3347,14 @@
             </div>` : ''}
             ${bodyHtml}
           </div>
-          <div class="panel-foot" id="ais-foot" ${st.statusMsg ? '' : 'hidden'}>
-            <div class="status ${escHtml(st.statusKind)}" id="ais-status-bar">${escHtml(st.statusMsg)}</div>
-          </div>
+        </div>
+        <div class="panel-foot" id="ais-foot" ${st.statusMsg ? '' : 'hidden'}>
+          <div class="status ${escHtml(st.statusKind)}" id="ais-status-bar">${escHtml(st.statusMsg)}</div>
+        </div>
         </div>
       </div>`;
 
+    positionPanelFoot();
     bindDrag(container.querySelector('#drag-head'));
     container.querySelector('#theme-btn').onclick = () => {
       st.theme = st.theme === 'light' ? 'dark' : 'light';
