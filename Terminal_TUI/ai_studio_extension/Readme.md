@@ -28,6 +28,7 @@
    - Pastes `[Workspace Tool Results]` back into AI Studio and clicks **Run** automatically.
 
 **Quick notes:**
+- In **Settings**, **Font rendering** switches between **ClearType** (default; browser-native rendering) and **Smooth** (antialiased text). The choice is saved with the extension preferences. The UI and monospace font selectors also control their respective extension text, with common Windows system fonts prioritized in the fallback list.
 - **Schemas** copies the raw JSON tool declarations if you ever want to paste them into AI Studio's native **Function calling** dialog.
 - The compact pill has **Grab** (apply the latest reply's `@@FILE` patch blocks) and **Apply** actions, plus an icon-only Sync toggle and expand control. Dragging the pill does not accidentally open its workspace picker or trigger a control.
 - **Grab & Run** in the Run tab finds command blocks in the latest AI Studio reply, runs them in order in the selected workspace, and copies the combined formatted output. A command block must be its own fenced code block, for example:

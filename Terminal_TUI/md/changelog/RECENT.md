@@ -5,6 +5,9 @@
 - Split rendered file paths in the Merger inventory into distinct directory and filename spans for targeted styling.
 - Updated base WebKit scrollbar width to 6px and anchored textarea resizer backgrounds to prevent rendering artifacts.
 - Refactored Soft Light and Dark theme variables, panel dimensions, pill spacing, shadow depths, and status indicator dots.
+- Added a persistent Font rendering setting with ClearType (`auto`) and Smooth (`antialiased`) modes; the default is ClearType, and Reset restores it.
+- Updated the extension's fallback font order, isolated its host typography from AI Studio page styles, and routed its UI and monospace text through the selected font preferences.
+- Reduced default UI font weights and adjusted dark-theme text and status colors for a softer, more balanced appearance.
 
 
 ## [2026-12-31] - Support Chat Provider Models for AI Commit Suggestions and Enhance Dropdown Selection
