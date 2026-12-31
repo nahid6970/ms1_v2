@@ -1,38 +1,44 @@
 [
   {
-    "auto_send": false,
     "id": "snp_docs_init",
     "label": "Init / organize docs (TUI layout)",
-    "prompt": "Inspect this project and initialize or reorganize its markdown documentation using the Terminal_TUI layout: README.md, md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. Separate current truth (md/core/) from history (md/changelog/, md/incidents/). Verify everything from real code, preserve all existing history, and edit ONLY .md files."
+    "prompt": "Inspect this project and initialize or reorganize its markdown documentation using the Terminal_TUI layout: README.md, md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. Separate current truth (md/core/) from history (md/changelog/, md/incidents/). Verify everything from real code, preserve all existing history, and edit ONLY .md files.",
+    "auto_send": false
   },
   {
-    "auto_send": false,
     "id": "snp_myb44t60",
     "label": "Init / organize docs (WEB + TUI layout)",
-    "prompt": "Inspect this project and initialize or reorganize its markdown documentation: README.md, md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. Separate current truth (md/core/) from history (md/changelog/, md/incidents/). \n\nCRITICAL: AI_CONTEXT.md must be a SINGLE comprehensive file that web-based AI agents can upload to understand the ENTIRE project without reading anything else. It must contain:\n- Feature→File mapping tables (what files implement each feature)\n- Diagnostic Commands (what CLI commands to run to understand each subsystem)\n- Entry Points (where each major flow starts: routes, handlers, initialization)\n- Tech Stack table (languages, frameworks, key libraries)\n- Project Structure tree (directory layout with file purposes)\n- 'Where Is?' quick reference lookup (common questions about file locations)\n- Critical Invariants (rules that must never be violated)\n- Common Gotchas (things that commonly break or confuse)\n\nThe goal: a web-based AI agent uploads ONLY this ONE file and immediately knows the full architecture, where every feature lives, what commands to run for investigation, and how the system works. Verify everything from real code, preserve all existing history, and edit ONLY .md files."
+    "prompt": "Inspect this project and initialize or reorganize its markdown documentation: README.md, md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. Separate current truth (md/core/) from history (md/changelog/, md/incidents/). \n\nCRITICAL: AI_CONTEXT.md must be a SINGLE comprehensive file that web-based AI agents can upload to understand the ENTIRE project without reading anything else. It must contain:\n- Feature→File mapping tables (what files implement each feature)\n- Diagnostic Commands (what CLI commands to run to understand each subsystem)\n- Entry Points (where each major flow starts: routes, handlers, initialization)\n- Tech Stack table (languages, frameworks, key libraries)\n- Project Structure tree (directory layout with file purposes)\n- 'Where Is?' quick reference lookup (common questions about file locations)\n- Critical Invariants (rules that must never be violated)\n- Common Gotchas (things that commonly break or confuse)\n\nThe goal: a web-based AI agent uploads ONLY this ONE file and immediately knows the full architecture, where every feature lives, what commands to run for investigation, and how the system works. Verify everything from real code, preserve all existing history, and edit ONLY .md files.",
+    "auto_send": false
   },
   {
-    "auto_send": false,
+    "id": "snp_mybpf60h",
+    "label": "UI UX Modifier",
+    "prompt": "StyleAgent is ALREADY running at http://127.0.0.1:43210 and connected to Chrome.\nDo NOT create any new scripts or servers.\n\nNote: I am chatting with you from localhost:5577, so first run:\n  curl -s http://127.0.0.1:43210/api/tabs\nFind the target website's tabId (not localhost:5577) and pass ?tabId=<id> (for GET) or \"tabId\": <id> (for POST) on all StyleAgent calls:\n- GET /api/page/info?tabId=<id>\n- GET \"/api/page/dom?tabId=<id>&mode=simplified&maxDepth=6&maxLength=40000\"\n- POST /api/page/styles with {\"tabId\": <id>, \"selector\": \"...\"}\n- GET /api/css?tabId=<id>\n- POST /api/css/preview with {\"tabId\": <id>, \"css\": \"...\"}\n- POST /api/css with {\"tabId\": <id>, \"css\": \"...\", \"mode\": \"append\"}\n\nTask: Disable the dim shadow overlay that shows over the video on that tab.",
+    "auto_send": false
+  },
+  {
     "id": "snp_myabjopb",
     "label": "Update .gitignore",
-    "prompt": "update .gitignore based on filelist"
+    "prompt": "update .gitignore based on filelist",
+    "auto_send": false
   },
   {
-    "auto_send": true,
     "id": "snp_review_diff",
     "label": "Review uncommitted changes",
-    "prompt": "Review my current uncommitted git changes for bugs, edge cases, and regressions. List only real issues."
+    "prompt": "Review my current uncommitted git changes for bugs, edge cases, and regressions. List only real issues.",
+    "auto_send": true
   },
   {
-    "auto_send": false,
     "id": "snp_root_cause",
     "label": "Find root cause",
-    "prompt": "Inspect the relevant files and find the root cause first. Explain what is happening and why before making any edits."
+    "prompt": "Inspect the relevant files and find the root cause first. Explain what is happening and why before making any edits.",
+    "auto_send": false
   },
   {
-    "auto_send": false,
     "id": "snp_check_ui",
     "label": "Check browser & fix errors",
-    "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors."
+    "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
+    "auto_send": false
   }
 ]
