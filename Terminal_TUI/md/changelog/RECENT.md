@@ -1,4 +1,7 @@
 # Recent Development Log
+## [2026-12-31] - Compact GitHub Project Tool Row
+- Centered the GitHub project tool controls, tightened their spacing and button sizing, and allowed the toolbar to wrap when needed.
+
 ## [2026-12-31] - Allow AI Studio Merge Prompts Without Selected Files
 - Removed the requirement to select at least one Merger file before building, injecting, or copying a merge prompt.
 - Empty workspaces now receive an explicit empty-project note with guidance to create files using `replace_file`; workspaces with files but no selected files receive a “No files attached yet” note.

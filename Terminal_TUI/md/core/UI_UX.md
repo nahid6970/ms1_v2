@@ -46,6 +46,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 
 ### Git Modal
 - The AI Suggest action is paired with an AI Suggest and Commit button. The combined button shows a busy spinner while generating, then submits through the existing Commit button when a message is available.
+- GitHub project tool controls use a centered, wrapping toolbar with tighter spacing and smaller button labels to keep the action row compact.
 
 ### Account Login Controls
 - The most recently used Kiro login and AI Studio buttons are highlighted consistently across both account modals. Tooltips mark the last-opened action, including while profile details are still loading.

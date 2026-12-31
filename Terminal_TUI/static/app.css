@@ -2356,8 +2356,9 @@
             display: flex;
             flex-wrap: wrap;
             align-items: center;
-            gap: 8px;
-            padding: 12px 20px;
+            justify-content: center;
+            gap: 5px;
+            padding: 10px 16px;
             background: var(--bg-sidebar);
             border-bottom: 1px solid var(--border-color);
             flex-shrink: 0;
@@ -2366,13 +2367,13 @@
         .git-hub-tool-btn {
             display: inline-flex;
             align-items: center;
-            gap: 7px;
-            padding: 7px 12px;
-            border-radius: 8px;
+            gap: 5px;
+            padding: 5px 9px;
+            border-radius: 7px;
             border: 1px solid var(--border-color);
             background: var(--bg-main);
             color: var(--text-primary);
-            font-size: 0.76rem;
+            font-size: 0.72rem;
             font-weight: 600;
             font-family: inherit;
             cursor: pointer;
