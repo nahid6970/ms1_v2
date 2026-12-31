@@ -1,5 +1,10 @@
 # Problems & Fixes Log
 
+## [2027-01-01] - Improve OCR form-label matching and screen coordinate alignment
+**Problem:** `click_input_field()` matched labels word by word, which made multi-word labels unreliable, and its screenshot-relative coordinates could diverge from physical mouse coordinates on DPI-scaled or multi-monitor desktops.
+**Solution:** Normalize and validate the label query, match multi-word phrases across contiguous OCR words on the same line (with a line-level fallback), and convert image-space results to physical virtual-screen coordinates using the virtual-screen origin. Debug overlays remain in screenshot coordinates and show the actual physical click target.
+**Files Modified:** `gemini_cli.py`, `md/WEB_FORM_SOLUTION.md`, `md/DEBUG_INSTRUCTIONS.md`, `md/PROBLEMS_AND_FIXES.md`, `md/recent.md`
+
 ## [2026-12-25] - Codex Proxy Requests Failed for Shared Profile Folders
 **Problem:** Codex requests routed through the Gemini_CLI proxy could fail when Codex tried to create its daemon state directory under a profile shared with other Windows users.
 **Root Cause:** `CodexExecClient` launched `codex exec` with the selected `CODEX_HOME`, whose inherited ACLs were not private to the current user.

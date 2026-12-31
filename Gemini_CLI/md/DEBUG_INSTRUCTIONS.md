@@ -22,6 +22,8 @@ The AI should return detailed debug information like:
    Blue box = found label, Red crosshair = click target
 ```
 
+The reported label and click positions are physical virtual-screen coordinates. On multi-monitor desktops, the virtual-screen origin is included, so the coordinates can be negative when a monitor is positioned to the left or above the primary display. The debug image draws OCR boxes and the click crosshair in screenshot-image coordinates, and labels the crosshair with the physical screen coordinate that will be clicked.
+
 ## Check the Debug Image
 
 1. Look at the saved debug image (path shown in response)
@@ -40,6 +42,8 @@ Then download Tesseract-OCR from: https://github.com/UB-Mannheim/tesseract/wiki
 
 ### Issue 2: "Text 'Applicant' not found"
 - Try partial text: `click_input_field(label_text="Name")`
+- Multi-word searches such as `label_text="Father's Name"` are matched as a contiguous phrase on one OCR line.
+- Make sure the search text is not empty; an empty label returns `Error: label_text is required.`
 - Or check exact text with: `find_text_on_screen(search_text="Applicant")`
 
 ### Issue 3: Clicking wrong position (coordinates are off)

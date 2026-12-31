@@ -25,9 +25,9 @@ click_input_field(label_text="Name", offset_x=100)
 ```
 
 **How it works:**
-1. Finds the label text using OCR (e.g., "Applicant's Name")
+1. Finds the label text using OCR (e.g., "Applicant's Name"); searches can contain multiple words and match a contiguous phrase on one OCR line
 2. Calculates where the input field is (50px to the right by default)
-3. Clicks at that position
+3. Clicks at that position using physical virtual-screen coordinates, including the desktop origin on multi-monitor layouts
 
 **Default:** 50px offset - perfect for web forms!
 
@@ -107,7 +107,9 @@ find_text_on_screen(search_text="Applicant")
 
 The tool uses:
 - **OCR (pytesseract)** to find label text
+- **Same-line phrase matching** for multi-word labels such as `Father's Name`; empty label searches return a clear error
 - **Offset calculation** to find the input field
+- **DPI-aware physical screen coordinates** so OCR image positions and mouse clicks stay aligned across scaled and multi-monitor desktops
 - **50px default** optimized for web browser forms
 
 For desktop application forms (not browsers), you might need:

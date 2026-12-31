@@ -1,4 +1,10 @@
 # Recent Development Log
+## [2027-01-01] - Match multi-word OCR form labels and align physical screen clicks
+- Updated `click_input_field()` to reject empty label queries and match multi-word label phrases across contiguous OCR words on the same line, with a line-level fallback for split text.
+- Made OCR screenshot bounds and mouse clicks use DPI-aware physical virtual-screen coordinates, including the virtual desktop origin for multi-monitor layouts; debug overlays use image-space drawing while displaying the physical click position.
+- Updated the web-form and debugging guides with phrase matching and coordinate behavior.
+**Files Modified:** `gemini_cli.py`, `md/WEB_FORM_SOLUTION.md`, `md/DEBUG_INSTRUCTIONS.md`, `md/PROBLEMS_AND_FIXES.md`, `md/recent.md`.
+
 ## [2026-12-27] - Add Bounded File Line Reading Tool
 - Registered `read_file_lines` for one-based, line-numbered file ranges, defaulting to lines 1–200 and capped at 500 lines per call.
 - Routed tool calls through the existing workspace-relative path resolver.

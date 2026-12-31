@@ -2541,12 +2541,16 @@ def os_find_text_on_screen(search_text: str) -> str:
 
 def os_click_input_field(label_text: str, offset_x: int = 50) -> str:
     """Find label text via OCR and click input field next to it.
-    
+
     Args:
-        label_text: Partial label text (e.g., "Name", "Father", "Mobile")
+        label_text: Partial or multi-word label text (e.g., "Name", "Father's Name", "Mobile")
         offset_x: Pixels right from label (default: 50px for web forms)
     """
     try:
+        search = str(label_text or "").strip().lower()
+        if not search:
+            return "Error: label_text is required."
+
         # First check if pytesseract is available
         try:
             import pytesseract
@@ -2554,75 +2558,135 @@ def os_click_input_field(label_text: str, offset_x: int = 50) -> str:
             import time
         except ImportError:
             return "Error: pytesseract not installed. Install with: pip install pytesseract\nOR use manual click: mouse_click(x, y)"
-        
-        # Take screenshot
+
+        # Match screenshot, OCR bounds, and mouse coords in physical screen pixels
+        _ensure_dpi_awareness()
+        origin_x, origin_y = _get_virtual_screen_origin()
         img = ImageGrab.grab(all_screens=True)
-        
+
         # Try OCR
         try:
             data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
         except Exception as e:
             return f"Error: Tesseract-OCR not installed or not configured properly.\nError: {str(e)}\n\nINSTALL GUIDE:\n1. Download from: https://github.com/UB-Mannheim/tesseract/wiki\n2. Install Tesseract-OCR\n3. Add to PATH or set pytesseract.pytesseract.tesseract_cmd\n\nFallback: Use manual coordinates with mouse_click(x, y)"
-        
-        # Find matching text
-        search = label_text.lower()
-        matches = []
-        n = len(data['text'])
-        
+
+        def _safe_conf(raw_conf: Any) -> float:
+            try:
+                return float(raw_conf)
+            except (TypeError, ValueError):
+                return -1.0
+
+        # Collect valid OCR words (image-space coordinates)
+        n = len(data.get('text', []))
+        words: List[Dict[str, Any]] = []
+        lines: Dict[Tuple[int, int, int], List[Dict[str, Any]]] = {}
+        search_norm = " ".join(search.split())
+        search_tokens = search_norm.split()
+
         for i in range(n):
-            txt = data['text'][i].strip()
-            if txt and search in txt.lower():
-                conf = int(data['conf'][i])
-                if conf > 30:  # Confidence threshold
-                    x = int(data['left'][i])
-                    y = int(data['top'][i])
-                    w = int(data['width'][i])
-                    h = int(data['height'][i])
-                    matches.append({
-                        'text': txt,
-                        'x': x, 'y': y, 'w': w, 'h': h,
-                        'conf': conf
-                    })
-        
+            txt = str(data['text'][i] or "").strip()
+            conf = _safe_conf(data['conf'][i])
+            if not txt or conf <= 30:
+                continue
+            word = {
+                'text': txt,
+                'x': int(data['left'][i]),
+                'y': int(data['top'][i]),
+                'w': int(data['width'][i]),
+                'h': int(data['height'][i]),
+                'conf': int(round(conf)),
+            }
+            words.append(word)
+            line_key = (
+                int(data.get('block_num', [0] * n)[i]),
+                int(data.get('par_num', [0] * n)[i]),
+                int(data.get('line_num', [0] * n)[i]),
+            )
+            lines.setdefault(line_key, []).append(word)
+
+        # Match single words or contiguous multi-word label phrases on the same OCR line
+        matches: List[Dict[str, Any]] = []
+        if len(search_tokens) == 1:
+            for word in words:
+                if search_norm in word['text'].lower():
+                    matches.append(word)
+        else:
+            for line_words in lines.values():
+                if len(line_words) < len(search_tokens):
+                    continue
+                for start in range(len(line_words) - len(search_tokens) + 1):
+                    window = line_words[start:start + len(search_tokens)]
+                    joined = " ".join(w['text'] for w in window)
+                    if search_norm in joined.lower():
+                        min_x = min(w['x'] for w in window)
+                        min_y = min(w['y'] for w in window)
+                        max_x = max(w['x'] + w['w'] for w in window)
+                        max_y = max(w['y'] + w['h'] for w in window)
+                        avg_conf = int(round(sum(w['conf'] for w in window) / len(window)))
+                        matches.append({
+                            'text': joined,
+                            'x': min_x,
+                            'y': min_y,
+                            'w': max_x - min_x,
+                            'h': max_y - min_y,
+                            'conf': avg_conf,
+                        })
+                # Fallback: substring match across the entire line (handles split punctuation/words)
+                if not matches:
+                    full_line = " ".join(w['text'] for w in line_words)
+                    if search_norm in full_line.lower():
+                        min_x = min(w['x'] for w in line_words)
+                        min_y = min(w['y'] for w in line_words)
+                        max_x = max(w['x'] + w['w'] for w in line_words)
+                        max_y = max(w['y'] + w['h'] for w in line_words)
+                        avg_conf = int(round(sum(w['conf'] for w in line_words) / len(line_words)))
+                        matches.append({
+                            'text': full_line,
+                            'x': min_x,
+                            'y': min_y,
+                            'w': max_x - min_x,
+                            'h': max_y - min_y,
+                            'conf': avg_conf,
+                        })
+
         if not matches:
-            # Try find_text_on_screen to show available text
-            all_text = []
-            for i in range(min(n, 100)):
-                txt = data['text'][i].strip()
-                if txt and int(data['conf'][i]) > 40:
-                    all_text.append(txt)
-            
-            return f"Text '{label_text}' not found via OCR.\n\nTop text found on screen:\n" + "\n".join(all_text[:15]) + "\n\nTry:\n1. Use exact visible text\n2. Use find_text_on_screen() to verify\n3. Use manual mouse_click(x, y) with coordinates from screenshot"
-        
-        # Use best match (highest confidence)
-        best = max(matches, key=lambda m: m['conf'])
+            all_text = [w['text'] for w in words if w['conf'] > 40][:15]
+            return f"Text '{label_text}' not found via OCR.\n\nTop text found on screen:\n" + "\n".join(all_text) + "\n\nTry:\n1. Use exact visible text\n2. Use find_text_on_screen() to verify\n3. Use manual mouse_click(x, y) with coordinates from screenshot"
+
+        # Use best match (highest confidence, preferring tighter matches on tie)
+        best = max(matches, key=lambda m: (m['conf'], -len(m['text'])))
         x, y, w, h = best['x'], best['y'], best['w'], best['h']
-        
-        # Calculate click position
-        click_x = x + w + offset_x
-        click_y = y + (h // 2)
-        
-        # Create debug visualization
+
+        # Calculate image-space click position (for debug overlay) and real screen-space coordinates
+        img_click_x = x + w + int(offset_x)
+        img_click_y = y + (h // 2)
+        screen_x = origin_x + x
+        screen_y = origin_y + y
+        screen_click_x = origin_x + img_click_x
+        screen_click_y = origin_y + img_click_y
+
+        # Create debug visualization using image-space coordinates
         try:
             debug_img = img.copy()
             draw = ImageDraw.Draw(debug_img)
-            
+
             # Draw all matches in yellow
             for m in matches:
-                draw.rectangle([m['x'], m['y'], m['x']+m['w'], m['y']+m['h']], 
-                             outline='yellow', width=2)
-            
-            # Draw best match in blue  
-            draw.rectangle([x, y, x+w, y+h], outline='blue', width=4)
-            draw.text((x, y-25), f"Label: '{best['text']}' ({best['conf']}%)", fill='blue')
-            
+                draw.rectangle([m['x'], m['y'], m['x'] + m['w'], m['y'] + m['h']],
+                               outline='yellow', width=2)
+
+            # Draw best match in blue
+            draw.rectangle([x, y, x + w, y + h], outline='blue', width=4)
+            draw.text((x, max(0, y - 25)), f"Label: '{best['text']}' ({best['conf']}%)", fill='blue')
+
             # Draw click target in RED with large crosshair
             size = 40
-            draw.line([click_x-size, click_y, click_x+size, click_y], fill='red', width=5)
-            draw.line([click_x, click_y-size, click_x, click_y+size], fill='red', width=5)
-            draw.ellipse([click_x-10, click_y-10, click_x+10, click_y+10], outline='red', width=4)
-            draw.text((click_x+20, click_y-30), f"CLICK HERE ({click_x},{click_y})", fill='red')
-            
+            draw.line([img_click_x - size, img_click_y, img_click_x + size, img_click_y], fill='red', width=5)
+            draw.line([img_click_x, img_click_y - size, img_click_x, img_click_y + size], fill='red', width=5)
+            draw.ellipse([img_click_x - 10, img_click_y - 10, img_click_x + 10, img_click_y + 10], outline='red', width=4)
+            draw.text((min(img.width - 180, img_click_x + 20), max(0, img_click_y - 30)),
+                      f"CLICK HERE ({screen_click_x},{screen_click_y})", fill='red')
+
             # Save debug image
             SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
             debug_path = SCREENSHOTS_DIR / f"click_debug_{time.strftime('%H%M%S')}.png"
@@ -2630,15 +2694,15 @@ def os_click_input_field(label_text: str, offset_x: int = 50) -> str:
             debug_note = f"\n\n📸 Debug image saved: {debug_path}\n   Blue box = found label, Red crosshair = click target"
         except Exception:
             debug_note = ""
-        
-        # Execute click
-        result = os_mouse_click(click_x, click_y)
-        
-        return (f"✓ Found '{best['text']}' (conf {best['conf']}%) at screen position ({x},{y})\n"
+
+        # Execute click at physical virtual-screen coordinates
+        result = os_mouse_click(screen_click_x, screen_click_y)
+
+        return (f"✓ Found '{best['text']}' (conf {best['conf']}%) at screen position ({screen_x},{screen_y})\n"
                 f"✓ Label size: {w}x{h}px\n"
-                f"✓ Calculated click position: ({click_x},{click_y}) [+{offset_x}px offset]\n"
+                f"✓ Calculated click position: ({screen_click_x},{screen_click_y}) [+{offset_x}px offset]\n"
                 f"✓ {result}{debug_note}")
-        
+
     except Exception as exc:
         import traceback
         return f"ERROR in click_input_field:\n{exc}\n\nStack trace:\n{traceback.format_exc()}\n\nFallback: Use mouse_click(x, y) with manual coordinates."
