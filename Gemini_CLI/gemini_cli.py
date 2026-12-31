@@ -4091,37 +4091,103 @@ def get_system_info(cwd: Path) -> str:
     return "\n".join(lines)
 
 
-def run_shell_command(command: str, cwd: Path) -> str:
+_AGENT_BROWSER_CMD_RE = re.compile(
+    r'(?:^|[;&|\n])\s*(?:&\s*)?(?:["\']?(?:[^\s"\';&|]*[/\\])?)agent-browser(?:\.(?:exe|cmd|bat|ps1))?["\']?(?=\s|$)([^\n;&|]*)',
+    re.IGNORECASE,
+)
+
+
+def _is_agent_browser_invocation(command: str) -> bool:
+    """Return True when agent-browser is invoked directly (not inspected or echoed)."""
+    for match in _AGENT_BROWSER_CMD_RE.finditer(command):
+        tail = (match.group(1) or "").strip().lower()
+        if tail in {"--version", "-v", "--help", "-h"}:
+            continue
+        return True
+    return False
+
+
+def _decode_partial_output(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
+def _format_subprocess_output(
+    stdout: Any,
+    stderr: Any,
+    returncode: int,
+    max_chars: int = MAX_TEXT_CHARS,
+) -> str:
+    stdout_text = _decode_partial_output(stdout).strip()
+    stderr_text = _decode_partial_output(stderr).strip()
+    if stdout_text and stderr_text:
+        combined = f"{stdout_text}\n[stderr]\n{stderr_text}"
+    else:
+        combined = stdout_text or stderr_text
+
+    if len(combined) > max_chars:
+        omitted = len(combined) - max_chars
+        head_len = int(max_chars * 0.65)
+        tail_len = max_chars - head_len
+        combined = (
+            f"{combined[:head_len]}\n\n"
+            f"... ({omitted:,} chars truncated) ...\n\n"
+            f"{combined[-tail_len:]}"
+        )
+
+    if not combined:
+        return f"Done (exit code {returncode})"
+    if returncode != 0:
+        return f"[exit code: {returncode}]\n{combined}"
+    return combined
+
+
+def _agent_browser_redirect_message(shell_label: str) -> str:
+    return (
+        f"[REDIRECT] Do NOT run agent-browser as a {shell_label} command! "
+        "Use browser automation tools instead:\n"
+        "1. check_agent_browser() - check if available\n"
+        "2. browser_open(url) - open URL\n"
+        "3. browser_inspect_form() / browser_snapshot() - inspect fields or @refs\n"
+        "4. browser_type(selector, text) - fill input field\n"
+        "5. browser_click(selector) - click element\n"
+        "6. browser_select(selector, value) - select dropdown option\n"
+        "These tools provide better error handling and DOM access than raw shell commands."
+    )
+
+
+def run_shell_command(command: str, cwd: Path, timeout_seconds: int = 60) -> str:
     if not command.strip():
         return "Error: no command provided."
-    
-    # Intercept agent-browser commands and redirect to proper tools
-    cmd_lower = command.strip().lower()
-    if cmd_lower.startswith("agent-browser"):
-        return ("[REDIRECT] Do NOT run agent-browser as shell command! "
-                "Use browser automation tools instead:\n"
-                "1. check_agent_browser() - check if available\n"
-                "2. browser_open(url) - open URL\n"
-                "3. browser_snapshot() - inspect page HTML\n"
-                "4. browser_type(selector, text) - fill input field\n"
-                "5. browser_click(selector) - click element\n"
-                "6. browser_select(selector, value) - select dropdown option\n"
-                "These tools provide better error handling and DOM access than raw shell commands.")
-    
+
+    if _is_agent_browser_invocation(command):
+        return _agent_browser_redirect_message("shell")
+
+    if not cwd.exists() or not cwd.is_dir():
+        return f"Error: working directory not found: {cwd}"
+
+    timeout_seconds = max(1, min(int(timeout_seconds or 60), 300))
     try:
         result = subprocess.run(
             command,
             shell=True,
             cwd=str(cwd),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=60,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_seconds,
         )
-        output = (result.stdout or "") + (result.stderr or "")
-        output = output.strip()
-        return output if output else f"Done (exit code {result.returncode})"
-    except subprocess.TimeoutExpired:
-        return "Error: command timed out."
+        return _format_subprocess_output(result.stdout, result.stderr, result.returncode)
+    except subprocess.TimeoutExpired as exc:
+        partial = _format_subprocess_output(exc.stdout, exc.stderr, -1)
+        if partial == "Done (exit code -1)":
+            return f"Error: command timed out after {timeout_seconds}s."
+        return f"Error: command timed out after {timeout_seconds}s.\n{partial}"
     except Exception as exc:
         return f"Error running shell command: {exc}"
 
@@ -4129,20 +4195,13 @@ def run_shell_command(command: str, cwd: Path) -> str:
 def run_powershell_command(command: str, cwd: Path, timeout_seconds: int = 60) -> str:
     if not command.strip():
         return "Error: no command provided."
-    
-    # Intercept agent-browser commands and redirect to proper tools
-    cmd_lower = command.strip().lower()
-    if "agent-browser" in cmd_lower:
-        return ("[REDIRECT] Do NOT run agent-browser as PowerShell command! "
-                "Use browser automation tools instead:\n"
-                "1. check_agent_browser() - check if available\n"
-                "2. browser_open(url) - open URL\n"
-                "3. browser_snapshot() - inspect page HTML\n"
-                "4. browser_type(selector, text) - fill input field\n"
-                "5. browser_click(selector) - click element\n"
-                "6. browser_select(selector, value) - select dropdown option\n"
-                "These tools provide better error handling and DOM access.")
-    
+
+    if _is_agent_browser_invocation(command):
+        return _agent_browser_redirect_message("PowerShell")
+
+    if not cwd.exists() or not cwd.is_dir():
+        return f"Error: working directory not found: {cwd}"
+
     timeout_seconds = max(1, min(int(timeout_seconds or 60), 300))
     try:
         result = subprocess.run(
@@ -4155,15 +4214,19 @@ def run_powershell_command(command: str, cwd: Path, timeout_seconds: int = 60) -
                 command,
             ],
             cwd=str(cwd),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_seconds,
         )
-        output = (result.stdout or "") + (result.stderr or "")
-        output = output.strip()
-        return output if output else f"Done (exit code {result.returncode})"
-    except subprocess.TimeoutExpired:
-        return "Error: PowerShell command timed out."
+        return _format_subprocess_output(result.stdout, result.stderr, result.returncode)
+    except subprocess.TimeoutExpired as exc:
+        partial = _format_subprocess_output(exc.stdout, exc.stderr, -1)
+        if partial == "Done (exit code -1)":
+            return f"Error: PowerShell command timed out after {timeout_seconds}s."
+        return f"Error: PowerShell command timed out after {timeout_seconds}s.\n{partial}"
     except Exception as exc:
         return f"Error running PowerShell command: {exc}"
 
@@ -4358,21 +4421,26 @@ FUNCTIONS = {
     },
     "run_shell_command": {
         "name": "run_shell_command",
-        "description": "Run a command through the host platform shell. On Android Termux, use POSIX sh syntax by default; invoke `bash -lc '…'` for Bash-only syntax only when Bash is installed.",
+        "description": "Run a command through the host platform shell. On Android Termux, use POSIX sh syntax by default; invoke `bash -lc '…'` for Bash-only syntax only when Bash is installed. Truncates very large output and reports non-zero exit codes.",
         "parameters": {
             "type": "OBJECT",
-            "properties": {"command": {"type": "STRING"}},
+            "properties": {
+                "command": {"type": "STRING"},
+                "cwd": {"type": "STRING", "description": "Optional working directory (defaults to project root)."},
+                "timeout_seconds": {"type": "INTEGER", "description": "Optional timeout in seconds (1-300, default 60)."},
+            },
             "required": ["command"],
         },
     },
     "run_powershell": {
         "name": "run_powershell",
-        "description": "Run a PowerShell command on hosts where powershell.exe is installed (usually Windows). Do not use on Android Termux unless PowerShell availability is confirmed.",
+        "description": "Run a PowerShell command on hosts where powershell.exe is installed (usually Windows). Do not use on Android Termux unless PowerShell availability is confirmed. Truncates very large output and reports non-zero exit codes.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "command": {"type": "STRING"},
-                "timeout_seconds": {"type": "INTEGER"},
+                "cwd": {"type": "STRING", "description": "Optional working directory (defaults to project root)."},
+                "timeout_seconds": {"type": "INTEGER", "description": "Optional timeout in seconds (1-300, default 60)."},
             },
             "required": ["command"],
         },
@@ -5071,11 +5139,17 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
     if name == "fuzzy_apply_patch":
         return apply_fuzzy_unified_patch(str(args.get("patch", "")), cwd)
     if name == "run_shell_command":
-        return run_shell_command(str(args.get("command", "")), cwd)
+        target_cwd = resolve_path(str(args["cwd"]), cwd) if args.get("cwd") else cwd
+        return run_shell_command(
+            str(args.get("command", "")),
+            target_cwd,
+            timeout_seconds=int(args.get("timeout_seconds", 60) or 60),
+        )
     if name == "run_powershell":
+        target_cwd = resolve_path(str(args["cwd"]), cwd) if args.get("cwd") else cwd
         return run_powershell_command(
             str(args.get("command", "")),
-            cwd,
+            target_cwd,
             timeout_seconds=int(args.get("timeout_seconds", 60) or 60),
         )
     if name == "request_follow_up":

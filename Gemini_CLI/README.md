@@ -185,8 +185,10 @@ The `/tool` menu loads categories dynamically from `tools.json`. Adding a new ca
 **Enhanced Screenshot Workflow**: The new `take_screenshot` automatically detects clickable UI elements and labels them with numbers. Use `mouse_click_element(element_id=1)` to click element [1], or `mouse_click_element(search_text="OK")` to search and click by text. This eliminates the need to manually specify pixel coordinates. See `screenshot_feature.md` for details.
 
 **Execution & Shell**:
-- `run_shell_command` — run commands through the host platform shell (POSIX commands on Termux/Linux/macOS)
-- `run_powershell` — run PowerShell commands on hosts where `powershell.exe` is installed, usually Windows
+- `run_shell_command` — run commands through the host platform shell (POSIX commands on Termux/Linux/macOS). Accepts optional `cwd` and `timeout_seconds` (default 60; clamped to 1–300 seconds); validates the working directory, closes stdin, decodes output as UTF-8 with replacement for invalid bytes, and reports non-zero exit codes. Large combined stdout/stderr output is truncated to a head and tail within the text limit.
+- `run_powershell` — run PowerShell commands on hosts where `powershell.exe` is installed, usually Windows. Accepts the same optional `cwd` and `timeout_seconds` settings and applies the same working-directory validation, output formatting, truncation, and timeout behavior.
+
+Both shell tools intercept direct `agent-browser` invocations (including executable paths and common Windows extensions) and redirect them to the browser automation tools. Version/help queries are allowed through. Commands that time out report the configured timeout and include any output captured before the timeout.
 
 For PC commands and file work, use SSH through `run_shell_command`, for example `ssh -i ~/.ssh/id_ed25519_windows_pc -o WarnWeakCrypto=no-pq-kex -p 22 nahid@192.168.0.101 "<command>"`. This includes requests that mention port 7777; use SSH instead of the Flask app. SSH starts in the PC user's home folder when no directory is named and uses the remote server's configured shell. Never ask for or store the SSH password. Never use remote command execution to download/install packages or build packages; provide those commands for the user to run.
 
