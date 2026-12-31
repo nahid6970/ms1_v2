@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2026-12-31] - Improve AI Studio Usage Model Detection and Controls
+- Added a document-start page-world fetch/XHR hook that reports actual AI Studio model IDs even with the model sidebar closed, plus generation HTTP 429 status signals.
+- Added manual tracked-model selection and custom model entry, corrected just-started turn attribution when the network model arrives, and formatted million-scale token totals compactly.
+- Restricted quota detection to visible AI Studio alert/error surfaces and stopped tracking cleanly when Chrome invalidates the extension context, with a refresh prompt.
 ## [2026-12-31] - Refine AI Studio Usage Tracking
 - Keep account/model usage tracking active when the floating widget is disabled or hidden.
 - Reset the turn baseline on URL changes and suppress thread hydration, post-generation updates, and brief Stop-button flicker to avoid duplicate or historical counts; retain a fallback for fast replies missed between polls.

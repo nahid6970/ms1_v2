@@ -136,11 +136,71 @@
     pendingTurn: null,
     lastErrorSig: '',
     lastErrorAt: 0,
+    lastNetModelId: '',
+    lastNetModelAt: 0,
+    extInvalidated: false,
     observer: null,
     checkTimer: null,
     pollTimer: null,
     countdownTimer: null,
+    netListener: null,
   };
+
+  function isExtInvalidatedError(err) {
+    return /extension context invalidated/i.test(String(err?.message || err || ''));
+  }
+
+  function isExtensionContextAlive() {
+    if (aisTracker.extInvalidated) return false;
+    try {
+      if (!chrome?.runtime?.id) {
+        handleExtensionInvalidated();
+        return false;
+      }
+      return true;
+    } catch (_) {
+      handleExtensionInvalidated();
+      return false;
+    }
+  }
+
+  function stopAiStudioTracker() {
+    if (aisTracker.observer) {
+      try { aisTracker.observer.disconnect(); } catch (_) {}
+      aisTracker.observer = null;
+    }
+    if (aisTracker.checkTimer) { clearTimeout(aisTracker.checkTimer); aisTracker.checkTimer = null; }
+    if (aisTracker.pollTimer) { clearInterval(aisTracker.pollTimer); aisTracker.pollTimer = null; }
+    if (aisTracker.countdownTimer) { clearInterval(aisTracker.countdownTimer); aisTracker.countdownTimer = null; }
+    if (aisTracker.netListener) {
+      try { window.removeEventListener('message', aisTracker.netListener); } catch (_) {}
+      aisTracker.netListener = null;
+    }
+  }
+
+  function handleExtensionInvalidated() {
+    if (aisTracker.extInvalidated) return;
+    aisTracker.extInvalidated = true;
+    stopAiStudioTracker();
+    try { clearTimeout(st.pollTimer); } catch (_) {}
+    try { setStatus('Extension was reloaded — press F5 to refresh AI Studio', 'err'); } catch (_) {}
+  }
+
+  function fmtUsageTok(tok) {
+    const n = Number(tok) || 0;
+    if (n >= 1000000) return `${(n / 1000000).toFixed(n >= 10000000 ? 1 : 2)}M`;
+    return fmtTokens(n);
+  }
+
+  function formatModelIdLabel(modelId) {
+    const clean = String(modelId || '').replace(/^models\//i, '').trim();
+    if (!clean) return 'No model';
+    return clean
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((part) => (/^\d/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()))
+      .join(' ');
+  }
 
   function escHtml(str) {
     return String(str ?? '')
@@ -161,10 +221,20 @@
 
   function tuiApi(path, method = 'GET', body = undefined) {
     return new Promise((resolve, reject) => {
+      if (!isExtensionContextAlive()) {
+        reject(new Error('Extension was reloaded — press F5 to refresh AI Studio'));
+        return;
+      }
       try {
         chrome.runtime.sendMessage({ type: 'tui_api', baseUrl: BASE_URL, path, method, body }, (resp) => {
           if (chrome.runtime.lastError) {
-            reject(new Error(chrome.runtime.lastError.message));
+            const msg = chrome.runtime.lastError.message || '';
+            if (isExtInvalidatedError(msg)) {
+              handleExtensionInvalidated();
+              reject(new Error('Extension was reloaded — press F5 to refresh AI Studio'));
+              return;
+            }
+            reject(new Error(msg));
             return;
           }
           if (!resp || !resp.ok) {
@@ -174,6 +244,11 @@
           resolve(resp.data);
         });
       } catch (err) {
+        if (isExtInvalidatedError(err)) {
+          handleExtensionInvalidated();
+          reject(new Error('Extension was reloaded — press F5 to refresh AI Studio'));
+          return;
+        }
         reject(err);
       }
     });
@@ -444,6 +519,7 @@
   }
 
   function saveUsageLocal() {
+    if (!isExtensionContextAlive()) return;
     try {
       chrome.storage.local.set({
         tui_ais_web_usage: {
@@ -456,7 +532,9 @@
           lastModelLabel: usageState.detectedModelLabel,
         },
       });
-    } catch (_) {}
+    } catch (err) {
+      if (isExtInvalidatedError(err)) handleExtensionInvalidated();
+    }
   }
 
   function rollUsageDateIfNeeded() {
@@ -554,6 +632,11 @@
       .replace(/\s+/g, ' ')
       .trim();
     if (!label || label.length > 80) return null;
+    if (!/(gemini|hydrogen|helium|gemma|learnlm|imagen|veo|flash|pro|nano)/i.test(label)) {
+      if (/3\.5|1\.5|2\.0|ultra/i.test(label) && !/^gemini/i.test(label)) {
+        label = `Gemini ${label}`;
+      }
+    }
     const id = label
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, '-')
@@ -564,6 +647,23 @@
   }
 
   function detectAiStudioModel() {
+    // 1. Ground-truth model ID captured from AI Studio's outgoing fetch/XHR hook (works with sidebar collapsed)
+    const netMid = (aisTracker.lastNetModelId || document.documentElement?.dataset?.tuiAisModel || '').trim().toLowerCase();
+    if (netMid && netMid !== 'unknown') {
+      return { id: netMid, label: formatModelIdLabel(netMid), source: 'net' };
+    }
+
+    // 2. URL parameter if present
+    try {
+      const u = new URL(location.href);
+      const mParam = u.searchParams.get('model') || u.searchParams.get('modelId');
+      if (mParam) {
+        const cand = normalizeAiStudioModel(mParam.replace(/[-_]/g, ' '));
+        if (cand) return cand;
+      }
+    } catch (_) {}
+
+    // 3. Dedicated model-selector DOM nodes only (avoid generic header/account buttons like "Nahid Flash")
     const directSelectors = [
       'ms-model-selector-v3 button',
       'ms-model-selector button',
@@ -571,18 +671,17 @@
       '[data-testid*="model-selector" i]',
       '.model-selector-card',
       'ms-run-settings ms-model-selector-v3',
-      'ms-run-settings button[aria-label*="model" i]',
     ];
     const modelNameRe = /(gemini|hydrogen|helium|gemma|learnlm|imagen|veo)/i;
-    // 1. Visible selectors (right sidebar open)
+
     for (const sel of directSelectors) {
       const nodes = [...document.querySelectorAll(sel)].filter(isVisible);
       for (const el of nodes) {
+        if (el === host || host.contains(el)) continue;
         const cand = normalizeAiStudioModel(el.innerText || el.textContent || el.getAttribute('aria-label') || '');
         if (cand && modelNameRe.test(cand.label)) return cand;
       }
     }
-    // 2. Hidden/collapsed sidebar selectors kept mounted in DOM
     for (const sel of directSelectors) {
       const nodes = [...document.querySelectorAll(sel)];
       for (const el of nodes) {
@@ -591,17 +690,68 @@
         if (cand && modelNameRe.test(cand.label)) return cand;
       }
     }
-    // 3. Fallback: visible button/header outside chat turns
-    const fallbackEls = [...document.querySelectorAll('ms-run-settings button, ms-run-settings mat-select, header button, nav button')]
-      .filter((el) => isVisible(el) && el !== host && !host.contains(el) && !el.closest('ms-chat-turn, .chat-turn-container'));
-    for (const btn of fallbackEls) {
-      const txt = (btn.innerText || btn.textContent || '').trim();
-      if (txt.length <= 60 && modelNameRe.test(txt)) {
-        const cand = normalizeAiStudioModel(txt);
-        if (cand) return cand;
-      }
-    }
     return null;
+  }
+
+  function applyDetectedModel(modelId, modelLabel, { fromNetGenerate = false } = {}) {
+    const cleanId = String(modelId || '').trim().toLowerCase();
+    if (!cleanId || cleanId === 'unknown') return;
+    const cleanLabel = String(modelLabel || formatModelIdLabel(cleanId)).trim();
+
+    if (fromNetGenerate) {
+      aisTracker.lastNetModelId = cleanId;
+      aisTracker.lastNetModelAt = Date.now();
+    }
+
+    // Re-attribute an in-flight turn if it started milliseconds before the real network model arrived
+    const p = aisTracker.pendingTurn;
+    if (fromNetGenerate && p && (Date.now() - p.startedAt) < 10000 && p.modelId !== cleanId) {
+      const oldId = p.modelId;
+      const oldLabel = p.modelLabel;
+      const oldEntry = ensureLocalUsageEntry(p.account, oldId, oldLabel);
+      const undoTok = Math.max(0, Math.round(p.inTokens || 0));
+      oldEntry.today_reqs = Math.max(0, Number(oldEntry.today_reqs || 0) - 1);
+      oldEntry.total_reqs = Math.max(0, Number(oldEntry.total_reqs || 0) - 1);
+      oldEntry.today_in_tokens = Math.max(0, Number(oldEntry.today_in_tokens || 0) - undoTok);
+      if (p.prevExhausted) oldEntry.exhausted = true;
+      syncUsageBackend({
+        action: 'record',
+        account: p.account,
+        model_id: oldId,
+        model_label: oldLabel,
+        delta_reqs: -1,
+        in_tokens: -undoTok,
+        out_tokens: 0,
+      });
+
+      const newEntry = ensureLocalUsageEntry(p.account, cleanId, cleanLabel);
+      p.prevExhausted = Boolean(newEntry.exhausted);
+      newEntry.today_reqs = Number(newEntry.today_reqs || 0) + 1;
+      newEntry.total_reqs = Number(newEntry.total_reqs || 0) + 1;
+      newEntry.today_in_tokens = Number(newEntry.today_in_tokens || 0) + undoTok;
+      newEntry.exhausted = false;
+      newEntry.last_used_at = Math.floor(Date.now() / 1000);
+      syncUsageBackend({
+        action: 'record',
+        account: p.account,
+        model_id: cleanId,
+        model_label: cleanLabel,
+        delta_reqs: 1,
+        in_tokens: undoTok,
+        out_tokens: 0,
+      });
+
+      p.modelId = cleanId;
+      p.modelLabel = cleanLabel;
+    }
+
+    if (cleanId !== usageState.detectedModelId || cleanLabel !== usageState.detectedModelLabel) {
+      usageState.detectedModelId = cleanId;
+      usageState.detectedModelLabel = cleanLabel;
+      ensureLocalUsageEntry(usageState.detectedAccount || 'default', cleanId, cleanLabel);
+      saveUsageLocal();
+      refreshUsageUi();
+    }
   }
 
   function detectAiStudioAccount() {
@@ -657,10 +807,12 @@
     const used = Number(entry?.today_reqs || 0);
     const exhausted = Boolean(entry?.exhausted);
     const left = exhausted ? 0 : Math.max(0, capInfo.cap - used);
+    const isDetected = Boolean(mid && mid === String(usageState.detectedModelId || '').toLowerCase());
+    const fallbackLabel = mid ? formatModelIdLabel(mid) : 'No model';
     return {
       account: accKey,
       modelId: mid,
-      label: String(entry?.label || usageState.detectedModelLabel || mid || 'No model'),
+      label: String(entry?.label || (isDetected && usageState.detectedModelLabel ? usageState.detectedModelLabel : fallbackLabel)),
       used,
       inTokens: Number(entry?.today_in_tokens || 0),
       outTokens: Number(entry?.today_out_tokens || 0),
@@ -761,32 +913,30 @@
   }
 
   function detectVisibleQuotaError() {
+    // Only inspect real AI Studio alert/snackbar/error banners — never assistant reply text.
     const selectors = [
       'mat-snack-bar-container',
       'simple-snack-bar',
       '.cdk-overlay-container [role="alert"]',
-      '[role="alert"]',
-      '.error-message',
-      '.model-error',
-      '[class*="error-banner" i]',
+      'ms-chat-turn .error-message',
+      'ms-chat-turn .model-error',
+      'ms-chat-turn [class*="error-banner" i]',
+      '[data-test-id*="error" i]',
     ];
     const texts = [];
     for (const sel of selectors) {
       document.querySelectorAll(sel).forEach((el) => {
         if (!isVisible(el) || el === host || host.contains(el)) return;
+        if (el.closest('ms-cmark-node, .model-response-text, pre, code')) return;
         const t = (el.innerText || el.textContent || '').trim();
-        if (t && t.length < 800) texts.push(t);
+        if (t && t.length < 500) texts.push(t);
       });
-    }
-    const latestTurn = getLatestModelTurn();
-    if (latestTurn.text && latestTurn.text.length < 400) {
-      texts.push(latestTurn.text);
     }
     const combined = texts.join('\n');
     if (!combined) return null;
 
-    const dailyRe = /out of free generations|daily limit|daily quota|free quota.*reached|reached.*limit.*today|quota exceeded.*(?:per day|today)|exhausted.*today/i;
-    const tempRe = /too many requests|rate limit|tokens per minute|requests per minute|resource has been exhausted|high demand|temporarily unavailable|\b429\b/i;
+    const dailyRe = /you(?:'ve| have)?\s+(?:reached|hit|exceeded|used\s+up)\s+(?:your\s+)?(?:daily|free)\s+(?:limit|quota|generation)|out of free generations|daily quota exceeded|quota exceeded for (?:the day|today|free tier)|try again tomorrow/i;
+    const tempRe = /too many requests|tokens per minute|requests per minute|rate limit exceeded|resource has been exhausted|high demand|temporarily unavailable|\bhttp\s*429\b|\bstatus\s*429\b/i;
 
     if (dailyRe.test(combined)) return { kind: 'daily', text: combined.slice(0, 240) };
     if (tempRe.test(combined)) return { kind: 'temp', text: combined.slice(0, 240) };
@@ -885,11 +1035,13 @@
       const modelId = usageState.detectedModelId || 'unknown';
       const modelLabel = usageState.detectedModelLabel || modelId;
       const inTokens = detectAiStudioContextTokens();
+      const prevEntry = ensureLocalUsageEntry(usageState.detectedAccount || 'default', modelId, modelLabel);
       aisTracker.pendingTurn = {
         account: usageState.detectedAccount || 'default',
         modelId,
         modelLabel,
         inTokens,
+        prevExhausted: Boolean(prevEntry.exhausted),
         prevTurnCount: aisTracker.lastTurnCount,
         prevTurnTextLen: (latestTurn.text || '').length,
         startedAt: now,
@@ -989,16 +1141,46 @@
   }
 
   function startAiStudioTracker() {
-    if (aisTracker.observer) return;
+    if (aisTracker.observer || !isExtensionContextAlive()) return;
     aisTracker.lastTurnCount = getLatestModelTurn().index || 0;
     aisTracker.wasGenerating = isGenerating();
+
+    if (!aisTracker.netListener) {
+      aisTracker.netListener = (e) => {
+        if (e.source !== window || !e.data || e.data.source !== 'tui-ais-net') return;
+        if (!isExtensionContextAlive()) return;
+        if (e.data.type === 'net_model' && e.data.modelId) {
+          applyDetectedModel(e.data.modelId, formatModelIdLabel(e.data.modelId), {
+            fromNetGenerate: Boolean(e.data.isGenerate),
+          });
+        } else if (e.data.type === 'net_status' && e.data.status === 429 && e.data.isGenerate) {
+          const mid = String(e.data.modelId || usageState.detectedModelId || '').trim().toLowerCase();
+          if (mid && mid !== 'unknown') {
+            setTimeout(() => {
+              if (!isExtensionContextAlive()) return;
+              const err = detectVisibleQuotaError();
+              if (err && err.kind === 'daily') {
+                recordUsageLimitHit({
+                  account: usageState.detectedAccount || 'default',
+                  modelId: mid,
+                  modelLabel: formatModelIdLabel(mid),
+                  undoLast: false,
+                });
+              }
+            }, 400);
+          }
+        }
+      };
+      window.addEventListener('message', aisTracker.netListener);
+    }
+
     checkAiStudioPageActivity();
 
     const scheduleCheck = () => {
-      if (aisTracker.checkTimer) return;
+      if (aisTracker.checkTimer || !isExtensionContextAlive()) return;
       aisTracker.checkTimer = setTimeout(() => {
         aisTracker.checkTimer = null;
-        checkAiStudioPageActivity();
+        if (isExtensionContextAlive()) checkAiStudioPageActivity();
       }, 180);
     };
     aisTracker.observer = new MutationObserver((mutations) => {
@@ -1008,8 +1190,11 @@
     if (document.body) {
       aisTracker.observer.observe(document.body, { childList: true, subtree: true, characterData: false });
     }
-    aisTracker.pollTimer = setInterval(checkAiStudioPageActivity, 1000);
+    aisTracker.pollTimer = setInterval(() => {
+      if (isExtensionContextAlive()) checkAiStudioPageActivity();
+    }, 1000);
     aisTracker.countdownTimer = setInterval(() => {
+      if (!isExtensionContextAlive()) return;
       if (st.enabled && st.expanded && st.tab === 'usage') refreshUsageUi();
     }, 30000);
   }
@@ -3665,12 +3850,16 @@
       return (Number(b[1]?.today_reqs || 0) - Number(a[1]?.today_reqs || 0)) || String(a[0]).localeCompare(String(b[0]));
     });
 
+    const knownModelIds = Object.keys(modelsMap || {});
+    const commonModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-helium', 'gemini-hydrogen'];
+    const modelSelectionOptions = Array.from(new Set([activeMid, ...knownModelIds, ...commonModels])).filter((m) => m && m !== 'unknown');
+
     const modelRowsHtml = sortedModels.length ? sortedModels.map(([mid, m]) => {
       const mInfo = getModelUsageEntry(activeAcc, mid);
       const mPct = mInfo.cap > 0 ? Math.min(100, Math.round((mInfo.used / mInfo.cap) * 100)) : 0;
       const mLvl = mInfo.exhausted || mInfo.left <= 0 ? 'err' : (mPct >= 75 ? 'warn' : '');
       const mPref = mInfo.capSource === 'custom' ? '' : '~';
-      const tokStr = (mInfo.inTokens + mInfo.outTokens) > 0 ? ` · ~${fmtTokens(mInfo.inTokens + mInfo.outTokens)} tok` : '';
+      const tokStr = (mInfo.inTokens + mInfo.outTokens) > 0 ? ` · ~${fmtUsageTok(mInfo.inTokens + mInfo.outTokens)} tok` : '';
       return `
         <div class="usage-row ${mid === activeMid ? 'active' : ''}">
           <div class="usage-row-top">
@@ -3692,13 +3881,19 @@
       <div class="sec-card">
         <div class="sec-head">
           <span class="sec-title">Current Model Today</span>
-          <span class="sec-hint">PT day · ${escHtml(usageState.date || getPtDateString())}</span>
+          <select id="usage-model-sel" class="mode-sel" style="flex:0 1 185px;max-width:185px;height:24px;font-size:11px;" title="Select active tracked model">
+            ${modelSelectionOptions.map((mId) => {
+              const mInf = getModelUsageEntry(activeAcc, mId);
+              return `<option value="${escHtml(mId)}" ${mId === activeMid ? 'selected' : ''}>${escHtml(mInf.label)}</option>`;
+            }).join('')}
+            <option value="__custom__" ${!modelSelectionOptions.includes(activeMid) ? 'selected' : ''}>+ Add model…</option>
+          </select>
         </div>
         <div class="usage-hero">
           <div class="usage-top">
             <div style="min-width:0;">
               <div class="usage-model-name">${escHtml(info.label || 'Open a chat to detect model')}</div>
-              <div class="usage-acct" title="${escHtml(activeAcc)}">Account: ${escHtml(activeAcc)}</div>
+              <div class="usage-acct" title="${escHtml(activeAcc)}">Account: ${escHtml(activeAcc)} · PT ${escHtml(usageState.date || getPtDateString())}</div>
             </div>
             <span class="usage-left-pill ${lvl}">
               ${!activeMid ? 'No model' : (info.exhausted ? 'Limit reached' : `${prefix}${info.left} left`)}
@@ -3712,7 +3907,7 @@
             <span>Resets in <strong>${escHtml(resetTxt)}</strong></span>
           </div>
           <div class="usage-meta-row">
-            <span>Tokens today: <strong class="usage-mono">~${fmtTokens(info.inTokens)}</strong> in · <strong class="usage-mono">~${fmtTokens(info.outTokens)}</strong> out</span>
+            <span>Tokens today: <strong class="usage-mono">~${fmtUsageTok(info.inTokens)}</strong> in · <strong class="usage-mono">~${fmtUsageTok(info.outTokens)}</strong> out</span>
             <span>All-time: <strong class="usage-mono">${info.totalReqs}</strong></span>
           </div>
           ${activeMid ? `
@@ -3737,7 +3932,7 @@
       </div>
 
       <div class="usage-note">
-        AI Studio does not publish a live remaining-quota API for Playground turns; limits weigh both turn count and context tokens (long chats hit limits faster). Counts persist locally and sync with Terminal TUI, resetting at midnight PT.
+        Auto-detects the active model from AI Studio's network requests (even when the right sidebar is closed) and resets at midnight PT.
       </div>`;
   }
 
@@ -4587,6 +4782,33 @@
       container.querySelector('#usage-acc-sel')?.addEventListener('change', (e) => {
         usageState.viewAccount = e.target.value;
         render();
+      });
+      container.querySelector('#usage-model-sel')?.addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (val === '__custom__') {
+          const name = prompt('Enter model name (e.g. Gemini 3.5 Flash Lite):', 'Gemini 3.5 Flash Lite');
+          if (!name || !name.trim()) {
+            render();
+            return;
+          }
+          const cleanName = name.trim();
+          const cand = normalizeAiStudioModel(cleanName) || { id: cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, '-'), label: cleanName };
+          usageState.detectedModelId = cand.id;
+          usageState.detectedModelLabel = cand.label;
+          ensureLocalUsageEntry(activeAcc, cand.id, cand.label);
+          saveUsageLocal();
+          render();
+          syncUsageBackend({ action: 'record', account: activeAcc, model_id: cand.id, model_label: cand.label, delta_reqs: 0, in_tokens: 0, out_tokens: 0 });
+        } else {
+          const mInf = getModelUsageEntry(activeAcc, val);
+          const cleanLabel = mInf.label || formatModelIdLabel(val);
+          usageState.detectedModelId = val;
+          usageState.detectedModelLabel = cleanLabel;
+          ensureLocalUsageEntry(activeAcc, val, cleanLabel);
+          saveUsageLocal();
+          render();
+          syncUsageBackend({ action: 'record', account: activeAcc, model_id: val, model_label: cleanLabel, delta_reqs: 0, in_tokens: 0, out_tokens: 0 });
+        }
       });
       container.querySelectorAll('[data-usage-del-model]').forEach((btn) => {
         btn.onclick = () => {
