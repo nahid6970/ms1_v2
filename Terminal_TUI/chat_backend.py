@@ -1020,6 +1020,48 @@ def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, An
             break
     model_id = str(data.get("model") or "")
     provider = _provider_for_model(model_id)
+    thread_kind = str(data.get("thread_kind") or "chat").strip().lower()
+    if thread_kind not in ("chat", "compare", "dialogue", "game"):
+        thread_kind = "chat"
+    arena_state = data.get("arena_state") if isinstance(data.get("arena_state"), dict) else None
+    arena_meta: Optional[Dict[str, Any]] = None
+    msg_count = len(msgs)
+    if thread_kind != "chat" and arena_state:
+        model_a = str(arena_state.get("modelA") or model_id)
+        model_b = str(arena_state.get("modelB") or "")
+        providers = [_provider_for_model(m) for m in (model_a, model_b) if m]
+        if thread_kind == "compare":
+            slots = arena_state.get("slots") if isinstance(arena_state.get("slots"), dict) else {}
+            ma = (slots.get("a") or {}).get("messages") or []
+            mb = (slots.get("b") or {}).get("messages") or []
+            msg_count = max(sum(1 for x in ma if x.get("role") == "user"), sum(1 for x in mb if x.get("role") == "user"), msg_count)
+            arena_meta = {
+                "mode": str(arena_state.get("mode") or "read"),
+                "winner": str(arena_state.get("winner") or ""),
+                "models": [model_a, model_b],
+                "providers": providers,
+            }
+        elif thread_kind == "dialogue":
+            dmsgs = arena_state.get("messages") or []
+            msg_count = len(dmsgs) or msg_count
+            if not last_preview and arena_state.get("topic"):
+                last_preview = str(arena_state["topic"]).replace("\n", " ")[:120]
+            arena_meta = {
+                "topic": str(arena_state.get("topic") or "")[:120],
+                "targetMet": bool(arena_state.get("targetMet")),
+                "models": [model_a, model_b],
+                "providers": providers,
+            }
+        elif thread_kind == "game":
+            gmoves = arena_state.get("moves") or []
+            msg_count = len(gmoves) or msg_count
+            arena_meta = {
+                "gameId": str(arena_state.get("gameId") or "tictactoe"),
+                "winner": str(arena_state.get("winner") or ""),
+                "draw": bool(arena_state.get("draw")),
+                "models": [model_a, model_b],
+                "providers": providers,
+            }
     raw_fork = data.get("forked_from")
     forked_from = (
         {
@@ -1034,6 +1076,8 @@ def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, An
         "id": str(data["id"]),
         "project": project_name,
         "title": str(data.get("title") or "New chat"),
+        "thread_kind": thread_kind,
+        "arena_meta": arena_meta,
         "model": model_id,
         "provider": provider,
         "effort": str(data.get("effort") or "medium"),
@@ -1044,7 +1088,7 @@ def _build_chat_summary(project_name: str, data: Dict[str, Any]) -> Dict[str, An
         "forked_from": forked_from,
         "created_at": str(data.get("created_at") or ""),
         "updated_at": str(data.get("updated_at") or data.get("created_at") or ""),
-        "message_count": len(msgs),
+        "message_count": msg_count,
         "context_tokens": int(data.get("context_tokens") or 0),
         "codex_thread_id": str(data.get("codex_thread_id") or ""),
         "kiro_session_id": str(data.get("kiro_session_id") or ""),
@@ -1187,11 +1231,17 @@ def _remove_chat_from_order(project_name: str, chat_id: str) -> None:
 def _chat_matches_query(data: Dict[str, Any], query_low: str, preview: str, model_id: str, provider: str) -> bool:
     if not query_low:
         return True
+    arena_state = data.get("arena_state") if isinstance(data.get("arena_state"), dict) else {}
     haystacks = (
         str(data.get("title") or ""),
         preview,
         model_id,
         provider,
+        str(data.get("thread_kind") or ""),
+        str(arena_state.get("modelA") or ""),
+        str(arena_state.get("modelB") or ""),
+        str(arena_state.get("topic") or ""),
+        str(arena_state.get("gameId") or ""),
         str(data.get("summary") or ""),
     )
     if any(query_low in h.lower() for h in haystacks):
@@ -1236,7 +1286,7 @@ def _list_chats(project_name: str, query: str = "") -> List[Dict[str, Any]]:
                     sig = [st.st_mtime_ns, st.st_size]
                     cached = index_entries.get(entry.name)
                     data: Optional[Dict[str, Any]] = None
-                    if cached and cached.get("sig") == sig and "is_fork" in cached.get("summary", {}):
+                    if cached and cached.get("sig") == sig and "is_fork" in cached.get("summary", {}) and "thread_kind" in cached.get("summary", {}):
                         summary = dict(cached["summary"])
                     else:
                         data = _read_json(Path(entry.path))
@@ -7337,6 +7387,93 @@ def api_chat_threads(project: str):
         "settled_count": _settled_count(proj["name"]),
         "trash_count": _trash_count(proj["name"]),
     })
+
+
+def _sanitize_arena_payload(value: Any, depth: int = 0) -> Any:
+    """Recursively strip inline base64 image payloads before persisting Arena threads."""
+    if depth > 10:
+        return None
+    if isinstance(value, dict):
+        out: Dict[str, Any] = {}
+        has_url = bool(value.get("url") or value.get("path"))
+        for k, v in value.items():
+            if k == "data" and has_url and isinstance(v, str) and len(v) > 200:
+                continue
+            out[k] = _sanitize_arena_payload(v, depth + 1)
+        return out
+    if isinstance(value, list):
+        return [_sanitize_arena_payload(item, depth + 1) for item in value]
+    return value
+
+
+@chat_bp.route("/api/chat/projects/<project>/arena-threads", methods=["POST"])
+def api_chat_save_arena_thread(project: str):
+    """Create or update a unified sidebar thread for Compare, Agent Chat, or Game Arena."""
+    proj = _find_project(project)
+    if not proj:
+        return jsonify({"error": "Project not found"}), 404
+    data = request.get_json(silent=True) or {}
+    thread_kind = str(data.get("thread_kind") or "").strip().lower()
+    if thread_kind not in ("compare", "dialogue", "game"):
+        return jsonify({"error": "Invalid arena thread_kind."}), 400
+    arena_state = data.get("arena_state")
+    if not isinstance(arena_state, dict):
+        return jsonify({"error": "arena_state must be an object."}), 400
+
+    requested_id = str(data.get("chat_id") or "").strip()
+    existing_chat: Optional[Dict[str, Any]] = None
+    if requested_id:
+        loaded = _load_chat(proj["name"], requested_id)
+        if isinstance(loaded, dict) and not loaded.get("trashed"):
+            existing_chat = loaded
+
+    now = _now_iso()
+    clean_arena = _sanitize_arena_payload(arena_state)
+    raw_messages = data.get("messages") if isinstance(data.get("messages"), list) else []
+    clean_messages = _sanitize_arena_payload(raw_messages[:200])
+    primary_model = str(data.get("model") or clean_arena.get("modelA") or "").strip()
+    proposed_title = str(data.get("title") or "").strip()[:120]
+
+    if existing_chat is not None:
+        chat = existing_chat
+        chat["thread_kind"] = thread_kind
+        if primary_model:
+            chat["model"] = primary_model
+        if proposed_title and chat.get("title") in ("", "New chat"):
+            chat["title"] = proposed_title
+        elif proposed_title and not chat.get("_custom_title"):
+            chat["title"] = proposed_title
+        chat["arena_state"] = clean_arena
+        chat["messages"] = clean_messages
+        _save_chat(chat, merge_external_meta=True, persist_index=True)
+    else:
+        cfg = _load_chat_config()
+        chat_id = f"c_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+        chat = {
+            "id": chat_id,
+            "project": proj["name"],
+            "title": proposed_title or f"{thread_kind.title()} thread",
+            "thread_kind": thread_kind,
+            "model": primary_model or cfg["default_model"],
+            "effort": str(clean_arena.get("effort") or cfg["default_effort"]),
+            "access_mode": str(clean_arena.get("accessMode") or cfg["default_access_mode"]),
+            "enabled_tools": [],
+            "order_locked": False,
+            "needs_debug": False,
+            "codex_thread_id": "",
+            "pi_session_id": "",
+            "kiro_session_id": "",
+            "summary": "",
+            "arena_state": clean_arena,
+            "created_at": now,
+            "updated_at": now,
+            "context_tokens": 0,
+            "messages": clean_messages,
+        }
+        _save_chat(chat, persist_index=True)
+        _register_new_chat_in_order(proj["name"], chat_id)
+
+    return jsonify({"ok": True, "chat": chat, "summary": _build_chat_summary(proj["name"], chat)})
 
 
 @chat_bp.route("/api/chat/threads/recent", methods=["GET"])

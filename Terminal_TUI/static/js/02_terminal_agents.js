@@ -1344,11 +1344,96 @@
             const selectAllLabel = document.getElementById('agent-session-select-all-label');
             const selectionCount = document.getElementById('agent-session-selection-count');
             const deleteButton = document.getElementById('agent-session-delete-selected');
+            const cleanupButton = document.getElementById('agent-session-storage-cleanup-btn');
             if (toggle) toggle.textContent = agentSessionSelectionMode ? 'Done' : 'Select';
             if (selectAllLabel) selectAllLabel.style.display = agentSessionSelectionMode ? 'flex' : 'none';
             if (selectionCount) selectionCount.style.display = agentSessionSelectionMode ? 'inline' : 'none';
             if (deleteButton) deleteButton.style.display = agentSessionSelectionMode ? 'inline-block' : 'none';
+            if (cleanupButton) cleanupButton.style.display = agentSessionSelectionMode ? 'none' : 'inline-flex';
             filterAgentSessions();
+        }
+
+        function _formatStorageBytes(bytes) {
+            const n = Number(bytes) || 0;
+            if (n < 1024) return `${n} B`;
+            if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+            if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+            return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        }
+
+        async function cleanAgentSessionStorage() {
+            const btn = document.getElementById('agent-session-storage-cleanup-btn');
+            const origText = btn ? btn.textContent : 'Clean storage';
+            if (btn) { btn.disabled = true; btn.textContent = 'Scanning…'; }
+            try {
+                const scanRes = await fetch('/api/agent/storage-cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ dry_run: true }),
+                });
+                const scan = await scanRes.json();
+                if (!scanRes.ok) throw new Error(scan.error || 'Could not scan storage.');
+                const items = scan.items || [];
+                if (!items.length) {
+                    if (typeof showAgentSessionErrorModal === 'function') {
+                        showAgentSessionErrorModal({
+                            title: 'Storage is already clean',
+                            summary: 'No empty Kiro folders, stale cache entries, inactive Compare sandboxes, unused Pi transcripts, or uncompacted Antigravity DB space found.',
+                            note: (scan.warnings && scan.warnings.length) ? scan.warnings.join(' · ') : '',
+                            failures: [],
+                        });
+                    } else {
+                        alert('Storage is already clean.');
+                    }
+                    return;
+                }
+                const summaryLines = items.map(it =>
+                    `• ${it.label}: ${it.count} item${it.count === 1 ? '' : 's'}${it.bytes ? ` (${_formatStorageBytes(it.bytes)})` : ''}`
+                );
+                const msg = `Clean up ${scan.total_count} unused item${scan.total_count === 1 ? '' : 's'} (~${_formatStorageBytes(scan.bytes_freed)})?\n\n${summaryLines.join('\n')}\n\nActive & saved conversations are not touched.`;
+                const confirmed = (typeof showConfirmDialog === 'function')
+                    ? await showConfirmDialog('Clean Agent & Chat Storage', msg, 'Clean now', 'Cancel')
+                    : confirm(msg);
+                if (!confirmed) return;
+
+                if (btn) btn.textContent = 'Cleaning…';
+                const cleanRes = await fetch('/api/agent/storage-cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ dry_run: false }),
+                });
+                const cleaned = await cleanRes.json();
+                if (!cleanRes.ok) throw new Error(cleaned.error || 'Storage cleanup failed.');
+                const cleanedItems = (cleaned.items || []).map(it => ({
+                    agent: it.category,
+                    title: `${it.label} (${it.count})`,
+                    message: it.bytes ? `Reclaimed ${_formatStorageBytes(it.bytes)}` : 'Removed empty folders',
+                }));
+                if (typeof showAgentSessionErrorModal === 'function') {
+                    showAgentSessionErrorModal({
+                        title: `Storage cleaned (${_formatStorageBytes(cleaned.bytes_freed)} freed)`,
+                        summary: `Cleaned ${cleaned.total_count} item${cleaned.total_count === 1 ? '' : 's'}.`,
+                        note: (cleaned.warnings && cleaned.warnings.length) ? cleaned.warnings.join(' · ') : '',
+                        failures: cleanedItems,
+                        agentNames: { kiro: 'Kiro', cache: 'Cache', antigravity: 'Antigravity', compare: 'Compare', pi: 'Pi' },
+                    });
+                } else {
+                    alert(`Storage cleaned: ${cleaned.total_count} items (${_formatStorageBytes(cleaned.bytes_freed)} freed).`);
+                }
+            } catch (error) {
+                const msg = String(error.message || error);
+                if (typeof showAgentSessionErrorModal === 'function') {
+                    showAgentSessionErrorModal({
+                        title: 'Storage cleanup failed',
+                        failures: [{ agent: 'cache', title: 'Storage Cleanup', message: msg }],
+                        agentNames: { cache: 'System' },
+                    });
+                } else {
+                    alert(msg);
+                }
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = origText; }
+            }
         }
 
         function agentSessionSelectionKey(session) {

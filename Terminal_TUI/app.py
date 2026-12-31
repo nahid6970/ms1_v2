@@ -6979,6 +6979,244 @@ def api_agent_session_delete():
         set_runtime_state_val('agent_handoff_conversations', updated_conversations)
     return jsonify({'success': True, 'agent': agent, 'sessionId': session_id, 'deletedFiles': len(files_to_delete)})
 
+@app.route('/api/agent/storage-cleanup', methods=['POST'])
+def api_agent_storage_cleanup():
+    """Safely prune empty Kiro v3 dirs, stale session cache, inactive Compare sandboxes, orphaned Pi RPC logs, and VACUUM Antigravity DB."""
+    from contextlib import closing
+    import sqlite3
+
+    data = request.get_json(silent=True) or {}
+    dry_run = bool(data.get('dry_run', False))
+
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    project_data_root = os.path.join(app_dir, 'Project_data')
+    profile_home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
+
+    results = []
+    warnings = []
+    total_count = 0
+    total_bytes = 0
+
+    def _retry_readonly(function, path, _exc_info):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+        except OSError:
+            pass
+
+    def _dir_size(path):
+        size = 0
+        for root_p, _dirs, files in os.walk(path):
+            for fn in files:
+                try:
+                    size += os.path.getsize(os.path.join(root_p, fn))
+                except OSError:
+                    pass
+        return size
+
+    # 1. Empty Kiro v3 session directories
+    empty_kiro_dirs = []
+    seen_kiro_roots = set()
+    for profile in _kiro_profile_entries(profile_home):
+        sroot = os.path.abspath(os.path.join(profile['home'], 'sessions'))
+        norm_sroot = os.path.normcase(os.path.realpath(sroot))
+        if norm_sroot in seen_kiro_roots or not os.path.isdir(sroot):
+            continue
+        seen_kiro_roots.add(norm_sroot)
+        for dirpath, dirnames, filenames in os.walk(sroot, topdown=False):
+            if os.path.normcase(os.path.abspath(dirpath)) == os.path.normcase(sroot):
+                continue
+            try:
+                if not os.listdir(dirpath):
+                    empty_kiro_dirs.append(dirpath)
+            except OSError:
+                continue
+    kiro_removed = 0
+    if dry_run:
+        kiro_removed = len(empty_kiro_dirs)
+    else:
+        for dp in empty_kiro_dirs:
+            try:
+                if os.path.isdir(dp) and not os.listdir(dp):
+                    os.rmdir(dp)
+                    kiro_removed += 1
+            except OSError:
+                continue
+    if kiro_removed:
+        total_count += kiro_removed
+        results.append({'category': 'kiro', 'label': 'Empty Kiro v3 folders', 'count': kiro_removed, 'bytes': 0})
+
+    # 2. Stale entries in agent_session_index_cache.json
+    stale_keys = []
+    cache_bytes_before = os.path.getsize(_AGENT_SESSION_INDEX_FILE) if os.path.isfile(_AGENT_SESSION_INDEX_FILE) else 0
+    cache_bytes_freed = 0
+    with _AGENT_SESSION_INDEX_LOCK:
+        index_cache = _get_agent_session_index_cache()
+        for key in list(index_cache.keys()):
+            _agent_part, sep, cached_path = str(key).partition(':')
+            if sep and cached_path and not os.path.exists(cached_path):
+                stale_keys.append(key)
+        if not dry_run and stale_keys:
+            for key in stale_keys:
+                index_cache.pop(key, None)
+            _save_agent_session_index_cache(index_cache)
+            cache_bytes_after = os.path.getsize(_AGENT_SESSION_INDEX_FILE) if os.path.isfile(_AGENT_SESSION_INDEX_FILE) else 0
+            cache_bytes_freed = max(0, cache_bytes_before - cache_bytes_after)
+        elif dry_run and stale_keys and len(index_cache) > 0:
+            cache_bytes_freed = int(cache_bytes_before * (len(stale_keys) / max(1, len(index_cache))))
+    if stale_keys:
+        total_count += len(stale_keys)
+        total_bytes += cache_bytes_freed
+        results.append({'category': 'cache', 'label': 'Stale session index entries', 'count': len(stale_keys), 'bytes': cache_bytes_freed})
+
+    # 3. Antigravity conversation_summaries.db VACUUM
+    gemini_home = os.path.abspath(os.path.expandvars(os.path.expanduser(
+        os.environ.get('GEMINI_HOME') or os.environ.get('GEMINI_CLI_HOME') or os.path.join(profile_home, '.gemini')
+    )))
+    summary_db = os.path.join(gemini_home, 'antigravity-cli', 'conversation_summaries.db')
+    if os.path.isfile(summary_db):
+        try:
+            if dry_run:
+                ro_uri = 'file:' + summary_db.replace('\\', '/') + '?mode=ro'
+                with closing(sqlite3.connect(ro_uri, uri=True, timeout=1)) as db:
+                    page_size = int((db.execute('PRAGMA page_size').fetchone() or [4096])[0])
+                    freelist = int((db.execute('PRAGMA freelist_count').fetchone() or [0])[0])
+                reclaimable = max(0, page_size * freelist)
+                if reclaimable > 0:
+                    total_count += 1
+                    total_bytes += reclaimable
+                    results.append({'category': 'antigravity', 'label': 'Antigravity SQLite VACUUM', 'count': 1, 'bytes': reclaimable})
+            else:
+                size_before = os.path.getsize(summary_db)
+                with closing(sqlite3.connect(summary_db, timeout=2)) as db:
+                    freelist = int((db.execute('PRAGMA freelist_count').fetchone() or [0])[0])
+                    if freelist > 0:
+                        db.execute('VACUUM')
+                size_after = os.path.getsize(summary_db)
+                reclaimed = max(0, size_before - size_after)
+                if freelist > 0 or reclaimed > 0:
+                    total_count += 1
+                    total_bytes += reclaimed
+                    results.append({'category': 'antigravity', 'label': 'Antigravity SQLite VACUUM', 'count': 1, 'bytes': reclaimed})
+        except sqlite3.Error as exc:
+            warnings.append(f'Antigravity DB busy/locked: {exc}')
+
+    # 4. Inactive Compare sandboxes (Project_data/*/chats/arena/*)
+    active_compare_ids = set()
+    try:
+        from chat_backend import _COMPARE_SESSIONS, _COMPARE_LOCK
+        with _COMPARE_LOCK:
+            active_compare_ids = {str(k) for k in _COMPARE_SESSIONS.keys()}
+    except Exception:
+        pass
+    arena_count = 0
+    arena_bytes = 0
+    if os.path.isdir(project_data_root):
+        try:
+            for pentry in os.scandir(project_data_root):
+                if not pentry.is_dir(follow_symlinks=False):
+                    continue
+                arena_dir = os.path.join(pentry.path, 'chats', 'arena')
+                if not os.path.isdir(arena_dir):
+                    continue
+                for sbox in os.scandir(arena_dir):
+                    if not sbox.is_dir(follow_symlinks=False) or sbox.name in active_compare_ids:
+                        continue
+                    sz = _dir_size(sbox.path)
+                    if dry_run:
+                        arena_count += 1
+                        arena_bytes += sz
+                    else:
+                        try:
+                            shutil.rmtree(sbox.path, onerror=_retry_readonly)
+                            arena_count += 1
+                            arena_bytes += sz
+                        except OSError as exc:
+                            warnings.append(f'Sandbox {sbox.name}: {exc}')
+        except OSError:
+            pass
+    if arena_count:
+        total_count += arena_count
+        total_bytes += arena_bytes
+        results.append({'category': 'compare', 'label': 'Inactive Compare sandboxes', 'count': arena_count, 'bytes': arena_bytes})
+
+    # 5. Orphaned Pi RPC session files in Project_data/*/chats/pi_sessions/
+    pi_count = 0
+    pi_bytes = 0
+    now_ts = time.time()
+    if os.path.isdir(project_data_root):
+        try:
+            for pentry in os.scandir(project_data_root):
+                if not pentry.is_dir(follow_symlinks=False):
+                    continue
+                chats_dir = os.path.join(pentry.path, 'chats')
+                pi_dir = os.path.join(chats_dir, 'pi_sessions')
+                if not os.path.isdir(pi_dir):
+                    continue
+                referenced_ids = set()
+                for sub in (chats_dir, os.path.join(chats_dir, 'settled'), os.path.join(chats_dir, 'trash')):
+                    if not os.path.isdir(sub):
+                        continue
+                    try:
+                        for fentry in os.scandir(sub):
+                            if not fentry.is_file(follow_symlinks=False) or not fentry.name.endswith('.json') or fentry.name.startswith('_'):
+                                continue
+                            try:
+                                with open(fentry.path, 'r', encoding='utf-8', errors='replace') as cf:
+                                    cdata = json.load(cf)
+                                if isinstance(cdata, dict) and cdata.get('pi_session_id'):
+                                    referenced_ids.add(str(cdata['pi_session_id']).strip())
+                            except (OSError, ValueError, TypeError):
+                                continue
+                    except OSError:
+                        continue
+                try:
+                    for pfile in os.scandir(pi_dir):
+                        if not pfile.is_file(follow_symlinks=False) or not pfile.name.endswith('.jsonl'):
+                            continue
+                        try:
+                            st = pfile.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if now_ts - st.st_mtime < 300:
+                            continue
+                        if any(rid and rid in pfile.name for rid in referenced_ids):
+                            continue
+                        try:
+                            with open(pfile.path, 'r', encoding='utf-8', errors='replace') as pf:
+                                head = json.loads(pf.readline() or '{}')
+                            if str(head.get('id') or '') in referenced_ids:
+                                continue
+                        except (OSError, ValueError, TypeError):
+                            pass
+                        if dry_run:
+                            pi_count += 1
+                            pi_bytes += st.st_size
+                        else:
+                            try:
+                                os.remove(pfile.path)
+                                pi_count += 1
+                                pi_bytes += st.st_size
+                            except OSError as exc:
+                                warnings.append(f'{pfile.name}: {exc}')
+                except OSError:
+                    continue
+        except OSError:
+            pass
+    if pi_count:
+        total_count += pi_count
+        total_bytes += pi_bytes
+        results.append({'category': 'pi', 'label': 'Orphaned chat Pi transcripts', 'count': pi_count, 'bytes': pi_bytes})
+
+    return jsonify({
+        'ok': True,
+        'dry_run': dry_run,
+        'items': results,
+        'total_count': total_count,
+        'bytes_freed': total_bytes,
+        'warnings': warnings,
+    })
+
 @app.route('/api/agent/session/open-location', methods=['POST'])
 def api_agent_session_open_location():
     data = request.get_json(silent=True) or {}

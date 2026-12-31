@@ -18,6 +18,7 @@
         chatsPageSize: 25,
         activeChat: null,
         threadSearch: '',
+        threadKindFilter: 'all',
         threadSearchTimer: null,
         threadDragSuppressClickUntil: 0,
         settledCount: 0,
@@ -947,6 +948,11 @@
         if (!res.ok || seq !== state.openChatSeq) return;
         const data = await res.json();
         if (seq !== state.openChatSeq) return;
+        state.compareOpen = false;
+        state.dialogueOpen = false;
+        state.gameOpen = false;
+        document.querySelector('.tchat-main')?.classList.remove('compare-mode', 'dialogue-mode', 'game-mode');
+        syncArenaSplitUI();
         state.activeChat = data.chat;
         if (!preserveComposer) {
             state.orchestrateEnabled = false;
@@ -1136,6 +1142,19 @@
         if (!res.ok || seq !== state.openChatSeq || state.project !== targetProject) return;
         const data = await res.json();
         if (seq !== state.openChatSeq || state.project !== targetProject) return;
+        const kind = data.chat?.thread_kind || 'chat';
+        if (kind !== 'chat' && data.chat?.arena_state) {
+            state.activeChat = data.chat;
+            try { localStorage.setItem('tui-chat-last-' + targetProject, chatId); } catch (_) {}
+            await restoreArenaThread(data.chat);
+            renderThreadList();
+            return;
+        }
+        state.compareOpen = false;
+        state.dialogueOpen = false;
+        state.gameOpen = false;
+        document.querySelector('.tchat-main')?.classList.remove('compare-mode', 'dialogue-mode', 'game-mode');
+        syncArenaSplitUI();
         if (data.chat) mergeLiveRunIntoChat(targetProject, data.chat);
         state.activeChat = data.chat;
         state.orchestrateEnabled = !!data.chat?.orchestrate_enabled;
@@ -2147,13 +2166,19 @@
                 if (el.querySelector('.tchat-thread-item.dragging')) e.preventDefault();
             });
         }
+        ensureThreadKindFilterBar();
         const clearBtn = $('tchat-thread-search-clear');
         if (clearBtn) clearBtn.hidden = !state.threadSearch;
-        const canReorder = !state.threadSearch.trim();
-        if (!state.chats.length) {
-            el.innerHTML = state.threadSearch.trim()
-                ? `<div class="tchat-thread-empty">No matching chats</div>`
+        const kindFilter = state.threadKindFilter || 'all';
+        const canReorder = !state.threadSearch.trim() && kindFilter === 'all';
+        const visibleChats = kindFilter === 'all'
+            ? state.chats
+            : state.chats.filter(c => (c.thread_kind || 'chat') === kindFilter);
+        if (!visibleChats.length) {
+            el.innerHTML = (state.threadSearch.trim() || kindFilter !== 'all')
+                ? `<div class="tchat-thread-empty">No matching threads</div>`
                 : '';
+            renderSettledDock();
             return;
         }
         const currentProjKey = String(state.project || '').toLowerCase();
@@ -2170,7 +2195,9 @@
                 recentByChatId.set(r.chat_id, r);
             }
         });
-        el.innerHTML = state.chats.map(c => {
+        el.innerHTML = visibleChats.map(c => {
+            const kind = c.thread_kind || 'chat';
+            const isArena = kind === 'compare' || kind === 'dialogue' || kind === 'game';
             const active = state.activeChat && state.activeChat.id === c.id ? 'active' : '';
             const locked = Boolean(c.order_locked);
             const needsDebug = Boolean(c.needs_debug);
@@ -2184,6 +2211,19 @@
             const recentStatus = recentInfo ? (recentInfo.status === 'error' ? 'error' : (recentInfo.status === 'stopped' ? 'stopped' : 'completed')) : '';
             const badgeCls = c.provider || 'gemini';
             const badgeIcon = providerIconHtml(c.provider);
+            let metaBadgeHtml = `<span class="tchat-badge ${badgeCls}">${badgeIcon}</span>`;
+            let countLabel = `${c.message_count || 0} msgs`;
+            if (isArena) {
+                const kindLabelMap = { compare: 'Compare', dialogue: 'A↔B', game: 'Game' };
+                const kindIconMap = { compare: COMPARE_ICON_SVG, dialogue: DIALOGUE_ICON_SVG, game: GAME_ICON_SVG };
+                const provs = c.arena_meta?.providers || [];
+                const pairIcons = provs.length
+                    ? `<span class="tchat-arena-pair-icons">${provs.slice(0, 2).map(p => `<span class="tchat-badge ${escHtml(p)}">${providerIconHtml(p)}</span>`).join('')}</span>`
+                    : metaBadgeHtml;
+                metaBadgeHtml = `<span class="tchat-kind-badge ${kind}" title="${escHtml(kindLabelMap[kind] || kind)}">${kindIconMap[kind] || ''}${kindLabelMap[kind] || kind}</span>${pairIcons}`;
+                if (kind === 'compare') countLabel = `${c.message_count || 0}r`;
+                else if (kind === 'game') countLabel = `${c.message_count || 0}m`;
+            }
             const forkTitle = c.forked_from?.title
                 ? `Forked from ${c.forked_from.title}`
                 : 'Forked conversation';
@@ -2204,19 +2244,19 @@
                     ? `<button type="button" class="tchat-thread-running-icon ${recentStatus}" data-ack-run-id="${escHtml(recentInfo.run_id)}" title="${escHtml(recentInfo.status_text || 'Completed')} — click checkmark to dismiss" aria-label="Dismiss ${escHtml(recentInfo.status_text || 'completed')}">${recentStatus === 'error' ? toolStatusIconSvg('error') : CHECK_ICON_SVG}</button>`
                     : '');
             return `
-                <div class="tchat-thread-item ${active} ${isFork ? 'is-forked' : ''} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''} ${recentStatus === 'completed' ? 'is-completed' : ''} ${recentStatus === 'error' ? 'is-error' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
+                <div class="tchat-thread-item kind-${kind} ${active} ${isFork ? 'is-forked' : ''} ${locked ? 'order-locked' : ''} ${needsDebug ? 'needs-debug' : ''} ${isRunning ? 'is-running' : ''} ${isWaitingApproval ? 'needs-approval' : ''} ${recentStatus === 'completed' ? 'is-completed' : ''} ${recentStatus === 'error' ? 'is-error' : ''}" data-testid="chat-thread-card" data-chat-id="${escHtml(c.id)}" data-thread-kind="${kind}" ${canReorder ? 'draggable="true" title="Drag to reorder · click to open"' : ''}>
                     <div class="tchat-thread-name" title="${escHtml(c.title)}">${forkBadge}<span class="tchat-thread-name-text">${escHtml(c.title)}</span>${debugBadge}${lockBadge}${runningBadge}</div>
                     <div class="tchat-thread-meta">
-                        <span class="tchat-badge ${badgeCls}">${badgeIcon}</span>
-                        <span class="tchat-thread-meta-info">${c.message_count || 0} msgs</span>
+                        ${metaBadgeHtml}
+                        <span class="tchat-thread-meta-info">${countLabel}</span>
                         <span class="tchat-thread-meta-time">${escHtml(formatTime(c.updated_at))}</span>
                         <div class="tchat-thread-actions">
                             <button class="tchat-thread-act-btn settle" type="button" title="Settle thread (move to archive)" aria-label="Settle thread" data-settle-id="${escHtml(c.id)}">${SETTLE_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn ${locked ? 'locked' : ''}" type="button" title="${locked ? 'Unlock position' : 'Lock position'}" aria-label="${locked ? 'Unlock position' : 'Lock position'}" data-lock-id="${escHtml(c.id)}">${LOCK_ICON_SVG}</button>
                             <button class="tchat-thread-act-btn ${needsDebug ? 'debug-flagged' : ''}" type="button" title="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" aria-label="${needsDebug ? 'Clear bug fixing flag' : 'Mark for bug fixing'}" data-debug-id="${escHtml(c.id)}">${DEBUG_ICON_SVG}</button>
-                            <button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>
+                            ${!isArena ? `<button class="tchat-thread-act-btn" type="button" title="Fork chat" aria-label="Fork chat" data-fork-id="${escHtml(c.id)}">${FORK_ICON_SVG}</button>` : ''}
                             <button class="tchat-thread-act-btn" type="button" title="Rename chat" aria-label="Rename chat" data-ren-id="${escHtml(c.id)}">${EDIT_ICON_SVG}</button>
-                            <button class="tchat-thread-act-btn" type="button" title="Regenerate chat title" aria-label="Regenerate chat title" data-title-id="${escHtml(c.id)}">${RETRY_ICON_SVG}</button>
+                            ${!isArena ? `<button class="tchat-thread-act-btn" type="button" title="Regenerate chat title" aria-label="Regenerate chat title" data-title-id="${escHtml(c.id)}">${RETRY_ICON_SVG}</button>` : ''}
                             <button class="tchat-thread-act-btn del" type="button" title="Delete chat" aria-label="Delete chat" data-del-id="${escHtml(c.id)}">${TRASH_ICON_SVG}</button>
                         </div>
                     </div>
@@ -16168,6 +16208,7 @@
     // ------------------------------------------------------------------
 
     const cmp = {
+        chatId: '',
         compareId: '',
         mode: 'read', // 'read' | 'sandbox'
         effort: 'medium',
@@ -16231,6 +16272,7 @@
 # Output: {"valid":true,"state":"...","turn":"b","legal_moves":[...],"done":false,"winner":"","draw":false}`;
 
     const dlg = {
+        chatId: '',
         modelA: (() => { try { return localStorage.getItem('tui-chat-dlg-a') || ''; } catch (_) { return ''; } })(),
         modelB: (() => { try { return localStorage.getItem('tui-chat-dlg-b') || ''; } catch (_) { return ''; } })(),
         nameA: 'Agent A',
@@ -16262,6 +16304,7 @@
     };
 
     const game = {
+        chatId: '',
         modelA: (() => { try { return localStorage.getItem('tui-chat-game-a') || ''; } catch (_) { return ''; } })(),
         modelB: (() => { try { return localStorage.getItem('tui-chat-game-b') || ''; } catch (_) { return ''; } })(),
         nameA: 'Player A',
@@ -16375,6 +16418,10 @@
         if (next) {
             await ensureBootstrapLoaded();
             ensureDualModelDefaults(dlg, 'tui-chat-dlg-a', 'tui-chat-dlg-b');
+            if (dlg.chatId) {
+                const matched = state.chats.find(c => c.id === dlg.chatId);
+                if (matched) $('tchat-active-title') && ($('tchat-active-title').textContent = matched.title);
+            }
             renderDialogueAll();
             setTimeout(() => $('tdlg-topic-input')?.focus(), 40);
         }
@@ -16441,10 +16488,12 @@
         tb.querySelector('#tdlg-cont-btn')?.addEventListener('click', () => startDialogueRun(true));
         tb.querySelector('#tdlg-clear-btn')?.addEventListener('click', async () => {
             if (dlg.running) await stopDialogueRun();
+            dlg.chatId = '';
             dlg.messages = [];
             dlg.activeTurn = null;
             dlg.targetMet = false;
             dlg.setupOpen = true;
+            renderThreadList();
             renderDialogueAll();
         });
     }
@@ -16635,6 +16684,7 @@
             return;
         }
         if (!isContinue) {
+            dlg.chatId = '';
             dlg.messages = [];
             dlg.targetMet = false;
         }
@@ -16778,6 +16828,7 @@
             dlg.paused = false;
             dlg.activeTurn = null;
             renderDialogueAll();
+            if (dlg.messages.length) saveArenaThread('dialogue');
         }
     }
 
@@ -16988,6 +17039,7 @@
             renderGameAll();
         });
         tb.querySelector('#tgame-select')?.addEventListener('change', (e) => {
+            game.chatId = '';
             game.gameId = e.target.value;
             game.boardState = null;
             game.moves = [];
@@ -17382,6 +17434,7 @@
             game.paused = false;
             game.activePlayer = '';
             renderGameAll();
+            if (game.moves.length || game.winner || game.draw) saveArenaThread('game');
         }
     }
 
@@ -17664,6 +17717,9 @@
         if (dlg.running) stopDialogueRun();
         if (game.running) stopGameRun();
         cleanupCompareBackendSession();
+        cmp.chatId = '';
+        dlg.chatId = '';
+        game.chatId = '';
         cmp.compareId = '';
         cmp.winner = '';
         cmp.appliedSlot = '';
@@ -17689,12 +17745,14 @@
     async function resetCompareRound() {
         if (cmp.running) await stopCompareRun();
         cleanupCompareBackendSession();
+        cmp.chatId = '';
         cmp.compareId = '';
         cmp.winner = '';
         cmp.appliedSlot = '';
         cmp.canUndoApply = false;
         cmp.slots.a = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
         cmp.slots.b = { status: 'idle', statusText: '', elapsedMs: 0, startedAtMs: 0, messages: [], diff: null };
+        renderThreadList();
         renderCompareAll();
     }
 
@@ -17767,6 +17825,7 @@
         tb.querySelector('#tcmp-reset-btn')?.addEventListener('click', resetCompareRound);
         renderCompareSlotHead('a');
         renderCompareSlotHead('b');
+        if (cmp.slots.a.messages.length || cmp.slots.b.messages.length) saveArenaThread('compare');
     }
 
     function renderCompareSlotHead(slot) {
@@ -18168,7 +18227,297 @@
                 if (last && last.role === 'assistant' && last.in_progress) last.in_progress = false;
             }
             renderCompareAll();
+            if (cmp.slots.a.messages.length || cmp.slots.b.messages.length) saveArenaThread('compare');
         }
+    }
+
+    function ensureThreadKindFilterBar() {
+        const aside = $('tchat-threads');
+        const searchWrap = aside?.querySelector('.tchat-thread-search-wrap');
+        if (!aside || !searchWrap || $('tchat-thread-filter-bar')) return;
+        const bar = document.createElement('div');
+        bar.id = 'tchat-thread-filter-bar';
+        bar.className = 'tchat-thread-filter-bar';
+        bar.setAttribute('role', 'tablist');
+        bar.setAttribute('aria-label', 'Filter thread types');
+        const opts = [
+            ['all', 'All'],
+            ['chat', 'Chat'],
+            ['compare', 'Compare'],
+            ['dialogue', 'A↔B'],
+            ['game', 'Game'],
+        ];
+        bar.innerHTML = opts.map(([k, lbl]) =>
+            `<button type="button" class="tchat-thread-filter-pill ${(state.threadKindFilter || 'all') === k ? 'active' : ''}" data-kind-filter="${k}" role="tab" aria-selected="${(state.threadKindFilter || 'all') === k}">${lbl}</button>`
+        ).join('');
+        bar.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-kind-filter]');
+            if (!btn) return;
+            state.threadKindFilter = btn.dataset.kindFilter || 'all';
+            bar.querySelectorAll('[data-kind-filter]').forEach(b => {
+                const isAct = b.dataset.kindFilter === state.threadKindFilter;
+                b.classList.toggle('active', isAct);
+                b.setAttribute('aria-selected', String(isAct));
+            });
+            renderThreadList();
+        });
+        searchWrap.insertAdjacentElement('afterend', bar);
+    }
+
+    const _arenaSaveQueue = { compare: Promise.resolve(), dialogue: Promise.resolve(), game: Promise.resolve() };
+
+    function saveArenaThread(kind) {
+        _arenaSaveQueue[kind] = _arenaSaveQueue[kind]
+            .then(() => _doSaveArenaThread(kind))
+            .catch(() => null);
+        return _arenaSaveQueue[kind];
+    }
+
+    async function _doSaveArenaThread(kind) {
+        if (!state.project) return null;
+        const targetProject = state.project;
+        let payload = null;
+        if (kind === 'compare') {
+            const firstUser = (cmp.slots.a.messages || []).find(m => m.role === 'user')?.content || '';
+            const shortPrompt = String(firstUser).replace(/\s+/g, ' ').trim();
+            const title = shortPrompt
+                ? `Compare: ${shortPrompt.slice(0, 42)}${shortPrompt.length > 42 ? '…' : ''}`
+                : `Compare: ${shortModelName(cmp.modelA)} vs ${shortModelName(cmp.modelB)}`;
+            const readable = [];
+            const ma = cmp.slots.a.messages || [];
+            const mb = cmp.slots.b.messages || [];
+            const maxLen = Math.max(ma.length, mb.length);
+            for (let i = 0; i < maxLen; i++) {
+                const ua = ma[i];
+                const ub = mb[i];
+                if (ua && ua.role === 'user') {
+                    readable.push({ id: ua.id, role: 'user', content: ua.content || '' });
+                } else {
+                    const parts = [];
+                    if (ua?.content) parts.push(`**Model A (${cmp.modelA}):**\n${ua.content}`);
+                    if (ub?.content) parts.push(`**Model B (${cmp.modelB}):**\n${ub.content}`);
+                    if (parts.length) {
+                        readable.push({
+                            id: `cmp_${i}`,
+                            role: 'assistant',
+                            content: parts.join('\n\n---\n\n'),
+                            model: cmp.modelA,
+                            provider: providerForModelId(cmp.modelA),
+                        });
+                    }
+                }
+            }
+            payload = {
+                chat_id: cmp.chatId || '',
+                thread_kind: 'compare',
+                title,
+                model: cmp.modelA,
+                arena_state: {
+                    compareId: cmp.compareId,
+                    mode: cmp.mode,
+                    effort: cmp.effort,
+                    modelA: cmp.modelA,
+                    modelB: cmp.modelB,
+                    winner: cmp.winner,
+                    appliedSlot: cmp.appliedSlot,
+                    canUndoApply: cmp.canUndoApply,
+                    slots: {
+                        a: { status: cmp.slots.a.status, elapsedMs: cmp.slots.a.elapsedMs, messages: ma, diff: cmp.slots.a.diff },
+                        b: { status: cmp.slots.b.status, elapsedMs: cmp.slots.b.elapsedMs, messages: mb, diff: cmp.slots.b.diff },
+                    },
+                },
+                messages: readable,
+            };
+        } else if (kind === 'dialogue') {
+            const topicClean = String(dlg.topic || '').replace(/\s+/g, ' ').trim();
+            const title = `A↔B: ${(topicClean || 'Agent Discussion').slice(0, 64)}`;
+            const readable = (dlg.messages || []).map((m, idx) => ({
+                id: m.id || `dlg_${idx}`,
+                role: m.speaker === 'mod' ? 'user' : 'assistant',
+                content: m.speaker === 'mod' ? `[Moderator]: ${m.text || ''}` : `**${m.name || m.speaker}:**\n\n${m.text || ''}`,
+                tool_calls: m.toolCalls || [],
+                model: m.speaker === 'a' ? dlg.modelA : (m.speaker === 'b' ? dlg.modelB : ''),
+                provider: m.speaker === 'a' ? providerForModelId(dlg.modelA) : (m.speaker === 'b' ? providerForModelId(dlg.modelB) : 'gemini'),
+                elapsed_ms: Number(m.elapsedMs || 0),
+            }));
+            payload = {
+                chat_id: dlg.chatId || '',
+                thread_kind: 'dialogue',
+                title,
+                model: dlg.modelA,
+                arena_state: {
+                    modelA: dlg.modelA,
+                    modelB: dlg.modelB,
+                    nameA: dlg.nameA,
+                    nameB: dlg.nameB,
+                    personaA: dlg.personaA,
+                    personaB: dlg.personaB,
+                    topic: dlg.topic,
+                    firstSpeaker: dlg.firstSpeaker,
+                    mode: dlg.mode,
+                    maxTurns: dlg.maxTurns,
+                    targetGoal: dlg.targetGoal,
+                    effort: dlg.effort,
+                    accessMode: dlg.accessMode,
+                    delayMs: dlg.delayMs,
+                    targetMet: dlg.targetMet,
+                    messages: dlg.messages || [],
+                },
+                messages: readable,
+            };
+        } else if (kind === 'game') {
+            const gameNames = {
+                tictactoe: 'Tic-Tac-Toe',
+                connect4: 'Connect 4',
+                gomoku: 'Gomoku 9×9',
+                rps: 'RPS',
+                custom_rules: 'Custom Rules',
+                custom_cli: 'Custom CLI',
+            };
+            const title = `Game: ${gameNames[game.gameId] || game.gameId} (${game.nameA} vs ${game.nameB})`;
+            const readable = (game.moves || []).map((mv, idx) => ({
+                id: `gm_${idx}`,
+                role: 'assistant',
+                content: mv.invalid
+                    ? `Invalid move (${mv.player}): ${mv.move} — ${mv.error || ''}`
+                    : `${mv.turn ? `${mv.turn}. ` : ''}${mv.player === 'a' ? game.nameA : (mv.player === 'b' ? game.nameB : mv.player)}: **${mv.move}**${mv.comment ? ` — _${mv.comment}_` : ''}`,
+                model: mv.player === 'b' ? game.modelB : game.modelA,
+                provider: providerForModelId(mv.player === 'b' ? game.modelB : game.modelA),
+            }));
+            payload = {
+                chat_id: game.chatId || '',
+                thread_kind: 'game',
+                title,
+                model: game.modelA,
+                arena_state: {
+                    modelA: game.modelA,
+                    modelB: game.modelB,
+                    nameA: game.nameA,
+                    nameB: game.nameB,
+                    personaA: game.personaA,
+                    personaB: game.personaB,
+                    gameId: game.gameId,
+                    firstPlayer: game.firstPlayer,
+                    effort: game.effort,
+                    delayMs: game.delayMs,
+                    maxTurns: game.maxTurns,
+                    rpsTarget: game.rpsTarget,
+                    customRules: game.customRules,
+                    customInitState: game.customInitState,
+                    customCliCmd: game.customCliCmd,
+                    scores: game.scores,
+                    boardState: game.boardState,
+                    moves: game.moves || [],
+                    winner: game.winner,
+                    draw: game.draw,
+                    reason: game.reason,
+                },
+                messages: readable,
+            };
+        }
+        if (!payload) return null;
+
+        const res = await fetch(`/api/chat/projects/${encodeURIComponent(targetProject)}/arena-threads`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        if (!res.ok || state.project !== targetProject) return null;
+        const data = await res.json();
+        if (!data.chat) return null;
+        if (kind === 'compare') cmp.chatId = data.chat.id;
+        else if (kind === 'dialogue') dlg.chatId = data.chat.id;
+        else if (kind === 'game') game.chatId = data.chat.id;
+
+        state.activeChat = data.chat;
+        try { localStorage.setItem('tui-chat-last-' + targetProject, data.chat.id); } catch (_) {}
+        const titleEl = $('tchat-active-title');
+        if (titleEl && (state.compareOpen || state.dialogueOpen || state.gameOpen)) {
+            titleEl.textContent = data.chat.title || titleEl.textContent;
+        }
+        if (data.summary) {
+            const idx = state.chats.findIndex(c => c.id === data.summary.id);
+            if (idx >= 0) state.chats[idx] = data.summary;
+            else {
+                state.chats.unshift(data.summary);
+                state.chatsTotal = Math.max(state.chatsTotal + 1, state.chats.length);
+            }
+            renderThreadList();
+        }
+        return data.chat;
+    }
+
+    async function restoreArenaThread(chat) {
+        const kind = chat?.thread_kind;
+        const st = chat?.arena_state || {};
+        if (kind === 'compare') {
+            if (cmp.running) await stopCompareRun();
+            cmp.chatId = chat.id || '';
+            cmp.compareId = st.compareId || '';
+            cmp.mode = st.mode === 'sandbox' ? 'sandbox' : 'read';
+            cmp.effort = st.effort || 'medium';
+            if (st.modelA) cmp.modelA = st.modelA;
+            if (st.modelB) cmp.modelB = st.modelB;
+            cmp.winner = st.winner || '';
+            cmp.appliedSlot = st.appliedSlot || '';
+            cmp.canUndoApply = Boolean(st.canUndoApply);
+            const sa = st.slots?.a || {};
+            const sb = st.slots?.b || {};
+            cmp.slots.a = { status: sa.status || 'done', statusText: '', elapsedMs: Number(sa.elapsedMs || 0), startedAtMs: 0, messages: Array.isArray(sa.messages) ? sa.messages : [], diff: sa.diff || null };
+            cmp.slots.b = { status: sb.status || 'done', statusText: '', elapsedMs: Number(sb.elapsedMs || 0), startedAtMs: 0, messages: Array.isArray(sb.messages) ? sb.messages : [], diff: sb.diff || null };
+            await toggleCompareMode(true);
+        } else if (kind === 'dialogue') {
+            if (dlg.running) await stopDialogueRun();
+            dlg.chatId = chat.id || '';
+            if (st.modelA) dlg.modelA = st.modelA;
+            if (st.modelB) dlg.modelB = st.modelB;
+            dlg.nameA = st.nameA || 'Agent A';
+            dlg.nameB = st.nameB || 'Agent B';
+            dlg.personaA = st.personaA || '';
+            dlg.personaB = st.personaB || '';
+            dlg.topic = st.topic || '';
+            dlg.firstSpeaker = st.firstSpeaker || 'a';
+            dlg.mode = st.mode || 'turns';
+            dlg.maxTurns = Number(st.maxTurns || 8);
+            dlg.targetGoal = st.targetGoal || '';
+            dlg.effort = st.effort || 'medium';
+            dlg.accessMode = st.accessMode || 'off';
+            dlg.allowTools = dlg.accessMode !== 'off';
+            dlg.delayMs = Number(st.delayMs ?? 600);
+            dlg.targetMet = Boolean(st.targetMet);
+            dlg.messages = Array.isArray(st.messages) ? st.messages : [];
+            dlg.activeTurn = null;
+            dlg.setupOpen = !dlg.messages.length;
+            await toggleDialogueMode(true);
+        } else if (kind === 'game') {
+            if (game.running) await stopGameRun();
+            game.chatId = chat.id || '';
+            if (st.modelA) game.modelA = st.modelA;
+            if (st.modelB) game.modelB = st.modelB;
+            game.nameA = st.nameA || 'Player A';
+            game.nameB = st.nameB || 'Player B';
+            game.personaA = st.personaA || '';
+            game.personaB = st.personaB || '';
+            game.gameId = st.gameId || 'tictactoe';
+            game.firstPlayer = st.firstPlayer || 'a';
+            game.effort = st.effort || 'low';
+            game.delayMs = Number(st.delayMs ?? 450);
+            game.maxTurns = Number(st.maxTurns || 30);
+            game.rpsTarget = Number(st.rpsTarget || 3);
+            game.customRules = st.customRules || '';
+            game.customInitState = st.customInitState || '';
+            game.customCliCmd = st.customCliCmd || '';
+            game.scores = st.scores || { a: 0, b: 0, draw: 0 };
+            game.boardState = st.boardState || null;
+            game.moves = Array.isArray(st.moves) ? st.moves : [];
+            game.winner = st.winner || '';
+            game.draw = Boolean(st.draw);
+            game.reason = st.reason || '';
+            game.setupOpen = !(game.moves.length || game.boardState);
+            await toggleGameMode(true);
+        }
+        const titleEl = $('tchat-active-title');
+        if (titleEl && chat?.title) titleEl.textContent = chat.title;
     }
 
     function handleCompareStreamEvent(evt, data) {

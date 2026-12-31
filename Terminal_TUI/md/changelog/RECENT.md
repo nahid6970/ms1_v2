@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Add Agent Storage Cleanup and Arena-Aware Thread Summaries
+- Added `POST /api/agent/storage-cleanup` with dry-run reporting and cleanup for empty Kiro v3 folders, stale session-index entries, inactive Compare sandboxes, orphaned Pi RPC transcripts, and reclaimable Antigravity SQLite pages.
+- Cleanup results include category counts and byte totals, with warnings for busy databases and failed file operations.
+- Chat thread summaries now normalize chat/compare/dialogue/game kinds and derive non-chat counts and summary metadata from saved Arena state, including model/provider details and mode-specific fields.
+
 ## [2026-12-31] - Improve Saved Agent Session Deletion Feedback and Reliability
 - Saved agent session deletion now retries transient Windows file locks and read-only file failures, removes stale session-index cache entries after successful deletion, and uses cached workspace metadata to validate deletion after a workspace has been renamed or moved.
 - Antigravity summary and conversation SQLite connections are explicitly closed; summary deletion commits within the connection transaction.
