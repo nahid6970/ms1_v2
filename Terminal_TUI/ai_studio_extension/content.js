@@ -1780,23 +1780,23 @@
       * { scrollbar-width: thin; scrollbar-color: var(--sb-thumb) transparent; }
     }
 
-    /* Soft, low-glare Light theme (no blinding pure white) */
+    /* Soft, low-glare Light theme (muted cool-gray surfaces, easy on the eyes) */
     .root {
       color-scheme: light;
-      --bg-panel: #eaedf2;
-      --bg-head: #f2f4f8;
-      --bg-card: #f6f7fa;
-      --bg-tabs: #dfe4ec;
-      --bg-surface: #fafbfc;
-      --bg-subtle: #e6eaf0;
-      --bg-hover: #dce1ea;
-      --bg-active: rgba(37, 99, 235, 0.09);
-      --border: #c5ccd8;
-      --border-soft: #d6dce6;
+      --bg-panel: #cfd5df;
+      --bg-head: #d6dce5;
+      --bg-card: #dde2ea;
+      --bg-tabs: #c4cbd6;
+      --bg-surface: #e4e8ef;
+      --bg-subtle: #d1d7e1;
+      --bg-hover: #c5ccd8;
+      --bg-active: rgba(37, 99, 235, 0.12);
+      --border: #adb6c5;
+      --border-soft: #c0c8d6;
       --text: #1c2432;
-      --text-sec: #434f63;
-      --text-muted: #5f6c80;
-      --text-ph: #8491a4;
+      --text-sec: #384457;
+      --text-muted: #505d72;
+      --text-ph: #707d92;
       --accent: #2563eb;
       --accent-soft: rgba(37, 99, 235, 0.11);
       --accent-border: rgba(37, 99, 235, 0.34);
@@ -2002,8 +2002,8 @@
     .icon-btn.power:hover { background: var(--red-soft); color: var(--red-text); }
 
     .body {
-      padding: 10px; display: flex; flex-direction: column; gap: 9px;
-      flex: 1 1 auto; overflow-y: auto; min-height: 0;
+      padding: 10px 4px 10px 10px; display: flex; flex-direction: column; gap: 9px;
+      flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; min-height: 0;
     }
     .row { display: flex; align-items: center; gap: 6px; position: relative; }
 
@@ -2121,7 +2121,7 @@
       border-radius: 10px; padding: 5px; box-shadow: var(--dd-shadow);
       display: flex; flex-direction: column; gap: 4px;
     }
-    .proj-dd-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .proj-dd-list { max-height: 195px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 1px; }
     .proj-dd-item {
       width: 100%; border: none; border-radius: 6px; background: transparent;
       color: var(--text-sec); font-size: 11.5px; font-weight: 400; padding: 6px 8px;
@@ -2180,7 +2180,7 @@
       transition: all .12s ease;
     }
     .sync-pill { padding: 0 9px; height: 29px; }
-    .md-pill { padding: 0 7px; height: 20px; font-size: 9.5px; border-radius: 5px; letter-spacing: .04em; }
+    .md-pill { padding: 0 8px; height: 28px; font-size: 10px; border-radius: 7px; letter-spacing: .04em; }
     .star-pill { padding: 0 8px; font-size: 11.5px; line-height: 1; }
     .sync-pill:hover, .md-pill:hover { border-color: var(--accent-border); color: var(--text); }
     .sync-pill.active { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-border); }
@@ -2249,14 +2249,14 @@
 
     /* Clean, crisp flat file list (zero faux-bold glow) */
     .cm-files {
-      max-height: var(--files-max-h, 196px); overflow-y: auto;
+      max-height: var(--files-max-h, 196px); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable;
       border: 1px solid var(--border-soft); border-radius: 8px;
       background: var(--bg-surface); padding: 2px 0;
       display: flex; flex-direction: column;
     }
     .cm-file-row {
       display: flex; align-items: center; gap: 7px;
-      padding: 5px 9px; cursor: pointer;
+      padding: 5px 4px 5px 9px; cursor: pointer;
       font-family: var(--file-font, var(--ui-font, sans-serif));
       font-size: calc(var(--ui-size, 12px) - 0.5px);
       font-weight: var(--file-weight, 400);
@@ -2334,12 +2334,12 @@
     }
     .font-wrap { position: relative; flex: 1; min-width: 0; max-width: 230px; }
     .font-dd {
-      position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+      position: absolute; left: auto; right: 0; top: calc(100% + 4px); z-index: 40;
       background: var(--bg-card); border: 1px solid var(--border);
       border-radius: 10px; padding: 5px; box-shadow: var(--dd-shadow);
-      display: flex; flex-direction: column; gap: 4px; min-width: 220px;
+      display: flex; flex-direction: column; gap: 4px; min-width: 220px; width: 100%;
     }
-    .font-dd-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .font-dd-list { max-height: 195px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 1px; }
     .set-preview {
       border: 1px solid var(--border-soft); border-radius: 8px;
       background: var(--bg-surface); overflow: hidden;
@@ -2361,7 +2361,7 @@
       padding: 7px; border-radius: 8px; background: var(--bg-surface);
       border: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 6px;
     }
-    .cm-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow-y: auto; }
+    .cm-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
     .cm-tag {
       display: inline-flex; align-items: center; gap: 4px;
       font-family: Consolas, monospace; font-size: 10px; color: var(--text-sec);
@@ -2371,8 +2371,8 @@
     .cm-tag button:hover { color: var(--red-text); }
 
     /* Provider + full-width non-clipping Model dropdown */
-    .cm-suggest-row { position: relative; }
-    .prov-wrap { position: relative; flex: 0 0 98px; }
+    .cm-suggest-row { position: relative; gap: 5px; }
+    .prov-wrap { position: relative; flex: 0 0 92px; }
     .mp-wrap { position: static; flex: 1; min-width: 0; }
     .mp-btn {
       width: 100%; height: 28px; padding: 0 8px; border-radius: 7px;
@@ -2405,7 +2405,7 @@
       border-radius: 10px; padding: 5px 6px 6px; box-shadow: var(--dd-shadow);
       display: flex; flex-direction: column; gap: 5px;
     }
-    .mp-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .mp-list { max-height: 195px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 1px; }
     .mp-item {
       width: 100%; border: none; border-radius: 6px; background: transparent;
       color: var(--text-sec); font-size: 11px; padding: 6px 8px;
@@ -2434,14 +2434,14 @@
     .cm-ok-banner summary::-webkit-details-marker { display: none; }
     .cm-ok-hint { margin-left: auto; font-size: 9.5px; font-weight: 500; opacity: .78; }
     .cm-ok-list {
-      border-top: 1px solid var(--green-border); padding: 6px 8px;
-      display: flex; flex-direction: column; gap: 3px; max-height: 115px; overflow-y: auto;
+      border-top: 1px solid var(--green-border); padding: 6px 2px 6px 8px;
+      display: flex; flex-direction: column; gap: 3px; max-height: 115px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable;
       background: var(--bg-surface);
     }
     .cm-ok-sub { display: flex; align-items: center; gap: 6px; font-family: Consolas, monospace; font-size: 10px; color: var(--text-sec); }
 
     .cm-res-list {
-      max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+      max-height: 150px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 4px;
     }
     .cm-res-row {
       display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; font-size: 10.5px;
@@ -2493,7 +2493,7 @@
     .status.ok { color: var(--green-text); background: var(--green-soft); border-color: var(--green-border); }
     .status.err { color: var(--red-text); background: var(--red-soft); border-color: var(--red-border); }
     .logs {
-      max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
+      max-height: 150px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 3px;
     }
     .log {
       display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px;
@@ -2661,7 +2661,6 @@
         <div class="sec-card">
           <div class="sec-head">
             <span class="sec-title">AI File Picker</span>
-            <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">+ MD</button>
           </div>
           <div class="row cm-suggest-row">
             <div class="prov-wrap" id="cm-prov-wrap">
@@ -2672,6 +2671,7 @@
               </button>
               ${provDdHtml}
             </div>
+            <button type="button" class="md-pill ${cm.includeMd ? 'active' : ''}" id="cm-inc-md" aria-pressed="${cm.includeMd ? 'true' : 'false'}" title="Click to include project .md docs in AI Suggest">+ MD</button>
             <div class="mp-wrap" id="cm-model-wrap">
               <button type="button" class="mp-btn ${cm.modelPickerOpen ? 'open' : ''}" id="cm-model-btn" title="${escHtml(cm.selectedModel || 'Select model')}">
                 <span class="mp-btn-lbl">${escHtml(curModelLabel)}</span>

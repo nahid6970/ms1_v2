@@ -1,5 +1,11 @@
 # Recent Development Log
 
+## [2026-12-31] - Refine AI File Picker Layout and Scrolling
+- Moved the **+ MD** control onto the provider/model row and increased its height and text size for clearer access.
+- Tightened the provider/model row and aligned the model dropdown to the right within its available width.
+- Updated the extension's Soft Light palette to muted cool-gray surfaces with clearer secondary text.
+- Suppressed horizontal overflow and reserved scrollbar space in the extension's scrollable lists and panels to keep content aligned.
+
 ## [2026-12-31] - Refine AI Studio Extension UI, Theming, and File Path Rendering
 - Added `#ais-foot` footer visibility handling in the status indicator when message states change.
 - Split rendered file paths in the Merger inventory into distinct directory and filename spans for targeted styling.
