@@ -1806,6 +1806,42 @@ def api_browser_aistudio_projects():
     return jsonify({"projects": items})
 
 
+def _aistudio_system_fonts() -> List[str]:
+    presets = [
+        "Inter", "Segoe UI", "Roboto", "Outfit", "Consolas",
+        "Cascadia Mono", "Cascadia Code", "Fira Code", "JetBrains Mono",
+        "Source Code Pro", "Hack", "Monaco", "SF Mono", "monospace",
+    ]
+    fonts = set(presets)
+    if os.name == "nt":
+        try:
+            import winreg
+            for hive, subkey in (
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+                (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"),
+            ):
+                try:
+                    with winreg.OpenKey(hive, subkey) as key:
+                        count = winreg.QueryInfoKey(key)[1]
+                        for idx in range(count):
+                            raw_name, _, _ = winreg.EnumValue(key, idx)
+                            clean = str(raw_name).split(" (")[0].strip()
+                            if clean:
+                                fonts.add(clean)
+                except OSError:
+                    continue
+        except ImportError:
+            pass
+    return sorted(fonts, key=lambda s: s.lower())
+
+
+@browser_bp.route("/api/browser/aistudio/fonts", methods=["GET", "OPTIONS"])
+def api_browser_aistudio_fonts():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    return jsonify({"fonts": _aistudio_system_fonts()})
+
+
 _AISTUDIO_ACTIVE_PROJECT: Dict[str, Any] = {"name": "", "updated_at": 0.0}
 
 

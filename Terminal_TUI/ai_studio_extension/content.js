@@ -31,11 +31,29 @@
     'delete_memory',
   ]);
 
+  const FALLBACK_SYSTEM_FONTS = [
+    'Inter', 'Segoe UI', 'Roboto', 'Outfit', 'Arial', 'Calibri',
+    'Consolas', 'Cascadia Mono', 'Cascadia Code', 'Fira Code',
+    'JetBrains Mono', 'Source Code Pro', 'Hack', 'Courier New', 'monospace',
+  ];
+
   const st = {
     enabled: true,
     expanded: false,
-    tab: 'merger', // 'merger' | 'bridge'
+    tab: 'merger', // 'merger' | 'bridge' | 'settings'
     theme: 'light', // 'light' | 'dark'
+    uiFont: '',
+    monoFont: '',
+    fontSize: 12,
+    fileFont: 'sans', // 'sans' | 'mono'
+    fileWeight: '400', // '400' | '500'
+    panelWidth: 420,
+    filesHeight: 196,
+    systemFonts: [...FALLBACK_SYSTEM_FONTS],
+    systemFontsLoaded: false,
+    fontPickerOpen: '', // '' | 'ui' | 'mono'
+    fontSearch: '',
+    fontKbIdx: -1,
     connected: false,
     projects: [],
     project: '',
@@ -64,6 +82,7 @@
     fileSizes: {},
     selected: new Set(),
     search: '',
+    extExpanded: false,
     excludesOpen: false,
     excludePatterns: [...DEFAULT_EXCLUDES],
     excludedCount: 0,
@@ -143,14 +162,24 @@
             'tui_ais_mode', 'tui_ais_pos', 'tui_ais_tab', 'tui_ais_theme',
             'tui_ais_cm_provider', 'tui_ais_cm_model', 'tui_ais_cm_excludes',
             'tui_ais_skip_giant', 'tui_ais_max_tok_k',
+            'tui_ais_ui_font', 'tui_ais_mono_font', 'tui_ais_font_size',
+            'tui_ais_file_font', 'tui_ais_file_weight', 'tui_ais_panel_width',
+            'tui_ais_files_height',
           ],
           (res) => {
             st.enabled = res?.tui_ais_enabled !== false;
             st.syncActiveProject = Boolean(res?.tui_ais_sync_proj);
             if (res?.tui_ais_theme === 'dark' || res?.tui_ais_theme === 'light') st.theme = res.tui_ais_theme;
+            if (typeof res?.tui_ais_ui_font === 'string') st.uiFont = res.tui_ais_ui_font;
+            if (typeof res?.tui_ais_mono_font === 'string') st.monoFont = res.tui_ais_mono_font;
+            if (Number(res?.tui_ais_font_size) >= 10 && Number(res?.tui_ais_font_size) <= 16) st.fontSize = Number(res.tui_ais_font_size);
+            if (res?.tui_ais_file_font === 'sans' || res?.tui_ais_file_font === 'mono') st.fileFont = res.tui_ais_file_font;
+            if (res?.tui_ais_file_weight === '400' || res?.tui_ais_file_weight === '500') st.fileWeight = res.tui_ais_file_weight;
+            if (Number(res?.tui_ais_panel_width) >= 340 && Number(res?.tui_ais_panel_width) <= 620) st.panelWidth = Number(res.tui_ais_panel_width);
+            if (Number(res?.tui_ais_files_height) >= 120 && Number(res?.tui_ais_files_height) <= 420) st.filesHeight = Number(res.tui_ais_files_height);
             if (res?.tui_ais_project) st.project = String(res.tui_ais_project);
             if (res?.tui_ais_mode && ['ask', 'full', 'read'].includes(res.tui_ais_mode)) st.accessMode = res.tui_ais_mode;
-            if (res?.tui_ais_tab && ['merger', 'bridge'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
+            if (res?.tui_ais_tab && ['merger', 'bridge', 'settings'].includes(res.tui_ais_tab)) st.tab = res.tui_ais_tab;
             if (res?.tui_ais_cm_provider) cm.selectedProvider = String(res.tui_ais_cm_provider);
             if (res?.tui_ais_cm_model) cm.selectedModel = String(res.tui_ais_cm_model);
             if (Array.isArray(res?.tui_ais_cm_excludes)) cm.excludePatterns = res.tui_ais_cm_excludes.map(String);
@@ -173,6 +202,13 @@
       chrome.storage.local.set({
         tui_ais_enabled: st.enabled,
         tui_ais_theme: st.theme,
+        tui_ais_ui_font: st.uiFont,
+        tui_ais_mono_font: st.monoFont,
+        tui_ais_font_size: st.fontSize,
+        tui_ais_file_font: st.fileFont,
+        tui_ais_file_weight: st.fileWeight,
+        tui_ais_panel_width: st.panelWidth,
+        tui_ais_files_height: st.filesHeight,
         tui_ais_project: st.project,
         tui_ais_sync_proj: st.syncActiveProject,
         tui_ais_mode: st.accessMode,
@@ -869,9 +905,18 @@
       stripEl.innerHTML = '';
       return;
     }
-    const prevScroll = stripEl.scrollTop;
     const stats = cmGetExtensionStats();
-    stripEl.innerHTML = stats.map((g) => {
+    const collapsedLimit = 4;
+    const needToggle = stats.length > collapsedLimit;
+    let shown = stats;
+    if (needToggle && !cm.extExpanded) {
+      const active = stats.filter((g) => g.selected > 0);
+      const rest = stats.filter((g) => g.selected === 0);
+      shown = [...active, ...rest].slice(0, Math.max(collapsedLimit, active.length));
+    }
+    const hiddenCount = Math.max(0, stats.length - shown.length);
+
+    const pillsHtml = shown.map((g) => {
       const denom = g.eligible;
       const isAll = denom > 0 && g.selected === denom;
       const isPartial = g.selected > 0 && g.selected < denom;
@@ -886,9 +931,22 @@
       const tip = `${g.ext} — ${g.selected}/${denom} selected${skipStr}${tokStr} · ${actionHint}`;
       return `<button type="button" class="cm-ext-pill ${cls}" data-cm-ext="${escHtml(g.ext)}" ${denom === 0 ? 'disabled' : ''} title="${escHtml(tip)}"><span>${escHtml(g.ext)}</span><span class="cm-ext-cnt">${escHtml(countTxt)}</span></button>`;
     }).join('');
-    stripEl.scrollTop = prevScroll;
+
+    const toggleHtml = needToggle
+      ? (cm.extExpanded
+        ? `<button type="button" class="cm-ext-pill cm-ext-more" id="cm-ext-more-btn" title="Collapse extra extensions">Less ▴</button>`
+        : (hiddenCount > 0
+          ? `<button type="button" class="cm-ext-pill cm-ext-more" id="cm-ext-more-btn" title="Show all ${stats.length} file extensions">+${hiddenCount} ▾</button>`
+          : ''))
+      : '';
+
+    stripEl.innerHTML = pillsHtml + toggleHtml;
     stripEl.querySelectorAll('[data-cm-ext]').forEach((btn) => {
       btn.onclick = () => cmToggleExtension(btn.dataset.cmExt);
+    });
+    stripEl.querySelector('#cm-ext-more-btn')?.addEventListener('click', () => {
+      cm.extExpanded = !cm.extExpanded;
+      cmUpdateExtStripDom();
     });
   }
 
@@ -955,7 +1013,7 @@
       const sz = hasAnySize ? (Number(cm.fileSizes[f]) || 0) : -1;
       const tok = sz >= 0 ? estTokens(sz) : 0;
       const tokBadge = sz >= 0
-        ? `<span class="cm-file-tok${isGiant || tok >= 15000 ? ' high' : (tok >= 5000 ? ' mid' : '')}" title="${escHtml(`${fmtBytes(sz)} · ~${tok.toLocaleString()} tokens`)}">~${escHtml(fmtTokens(tok))}</span>`
+        ? `<span class="cm-file-tok${isGiant || tok >= 80000 ? ' high' : (tok >= 25000 ? ' mid' : '')}" title="${escHtml(`${fmtBytes(sz)} · ~${tok.toLocaleString()} tokens`)}">~${escHtml(fmtTokens(tok))}</span>`
         : '';
       const skipBadge = isSkipped ? `<span class="cm-skip-tag" title="Exceeds ${escHtml(cm.maxFileTokensK)}k max token limit">SKIP</span>` : '';
       return `
@@ -1679,7 +1737,12 @@
 
   const styleEl = document.createElement('style');
   styleEl.textContent = `
-    * { box-sizing: border-box; font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
+    * {
+      box-sizing: border-box;
+      font-family: var(--ui-font, Inter, 'Segoe UI', system-ui, sans-serif);
+      -webkit-font-smoothing: antialiased;
+      text-shadow: none;
+    }
     *::-webkit-scrollbar { width: 6px; height: 6px; }
     *::-webkit-scrollbar-track { background: transparent; }
     *::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 999px; }
@@ -1729,7 +1792,7 @@
       --sb-thumb-hover: rgba(37, 99, 235, 0.55);
     }
 
-    /* Soft slate-charcoal Dark theme (no pitch-black void, no neon glare) */
+    /* Soft slate-charcoal Dark theme (no pitch-black void, no neon glare, crisp text) */
     .root.dark {
       color-scheme: dark;
       --bg-panel: #1a1e26;
@@ -1739,13 +1802,13 @@
       --bg-surface: #1b202a;
       --bg-subtle: #29303e;
       --bg-hover: #323a4a;
-      --bg-active: rgba(96, 165, 250, 0.14);
+      --bg-active: rgba(148, 163, 184, 0.11);
       --border: rgba(203, 213, 225, 0.15);
       --border-soft: rgba(203, 213, 225, 0.09);
-      --text: #e6ebf2;
-      --text-sec: #b8c2d1;
-      --text-muted: #8a95a8;
-      --text-ph: #657084;
+      --text: #dce2ec;
+      --text-sec: #b4becd;
+      --text-muted: #8490a3;
+      --text-ph: #626d80;
       --accent: #5b9ef7;
       --accent-soft: rgba(91, 158, 247, 0.15);
       --accent-border: rgba(91, 158, 247, 0.38);
@@ -1865,10 +1928,10 @@
 
     /* ── Full Window Panel ── */
     .panel {
-      width: 416px; max-width: calc(100vw - 24px); max-height: calc(100vh - 76px);
+      width: var(--panel-width, 420px); max-width: calc(100vw - 24px); max-height: calc(100vh - 76px);
       display: flex; flex-direction: column;
       background: var(--bg-panel); border: 1px solid var(--border);
-      border-radius: 14px; color: var(--text); font-size: 12px;
+      border-radius: 14px; color: var(--text); font-size: var(--ui-size, 12px);
       box-shadow: var(--shadow); overflow: hidden;
     }
     .head {
@@ -1877,10 +1940,10 @@
       border-bottom: 1px solid var(--border-soft);
       cursor: move; user-select: none; flex-shrink: 0; touch-action: none;
     }
-    .title { font-weight: 700; color: var(--text); font-size: 12.5px; letter-spacing: -0.01em; }
+    .title { font-weight: 600; color: var(--text); font-size: calc(var(--ui-size, 12px) + 0.5px); letter-spacing: -0.01em; }
     .head-right { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
     .tabs {
-      display: grid; grid-template-columns: 1fr 1fr;
+      display: grid; grid-template-columns: 1fr 1fr 1fr;
       background: var(--bg-head); border-bottom: 1px solid var(--border-soft);
       padding: 0 8px; gap: 4px; flex-shrink: 0;
     }
@@ -1965,9 +2028,13 @@
     input[type="text"] { flex: 1; min-width: 0; height: 28px; padding: 0 8px; }
     textarea {
       width: 100%; padding: 7px 9px; resize: vertical;
-      font-family: 'Fira Code', Consolas, monospace; font-size: 11px; line-height: 1.45;
+      font-family: var(--mono-font, 'Cascadia Mono', Consolas, monospace);
+      font-size: calc(var(--ui-size, 12px) - 0.5px); line-height: 1.45;
     }
-    textarea.task-ta { font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 11.5px; min-height: 46px; }
+    textarea.task-ta {
+      font-family: var(--ui-font, Inter, 'Segoe UI', system-ui, sans-serif);
+      font-size: calc(var(--ui-size, 12px) - 0.5px); min-height: 46px;
+    }
     textarea::placeholder, input::placeholder { color: var(--text-ph); }
 
     .search-wrap {
@@ -2106,26 +2173,30 @@
     .cm-tok-pill.mid { color: var(--amber-text); background: var(--amber-soft); border: 1px solid var(--amber-border); }
     .cm-tok-pill.high { color: var(--red-text); background: var(--red-soft); border: 1px solid var(--red-border); }
 
-    .cm-ext-row { gap: 6px; min-width: 0; align-items: center; padding-top: 1px; }
+    .cm-ext-row { gap: 6px; min-width: 0; align-items: flex-start; padding-top: 1px; }
     .cm-ext-row[hidden] { display: none; }
     .cm-ext-strip {
-      flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 4px;
-      overflow-x: auto; overflow-y: hidden; padding-bottom: 2px;
-      scrollbar-width: thin;
+      flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+      overflow: visible;
     }
     .cm-ext-pill {
       display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
       height: 21px; padding: 0 7px; border-radius: 6px;
       border: 1px solid var(--border-soft); background: var(--bg-surface);
-      color: var(--text-sec); font-family: Consolas, monospace; font-size: 10px; font-weight: 600;
+      color: var(--text-sec); font-family: var(--mono-font, Consolas, monospace); font-size: 10px; font-weight: 500;
       cursor: pointer; white-space: nowrap; user-select: none;
       transition: all .12s ease;
     }
     .cm-ext-pill:hover:not(:disabled) { border-color: var(--border); color: var(--text); background: var(--bg-subtle); }
     .cm-ext-pill.all { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .cm-ext-pill.partial { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber-text); }
+    .cm-ext-pill.cm-ext-more {
+      border-style: dashed; border-color: var(--border); background: transparent;
+      color: var(--text-muted); font-family: var(--ui-font, sans-serif); font-weight: 600;
+    }
+    .cm-ext-pill.cm-ext-more:hover { color: var(--text); border-color: var(--accent-border); background: var(--accent-soft); }
     .cm-ext-pill:disabled { opacity: .45; cursor: not-allowed; }
-    .cm-ext-cnt { font-size: 9px; opacity: .78; font-variant-numeric: tabular-nums; }
+    .cm-ext-cnt { font-size: 9px; opacity: .75; font-variant-numeric: tabular-nums; }
 
     .cm-giant-wrap {
       display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
@@ -2150,17 +2221,20 @@
     }
     .cm-giant-skipped { color: var(--amber-text); font-weight: 600; font-size: 10px; }
 
-    /* Clean flat file list (no loud bordered boxes per row) */
+    /* Clean, crisp flat file list (zero faux-bold glow) */
     .cm-files {
-      max-height: 196px; overflow-y: auto;
+      max-height: var(--files-max-h, 196px); overflow-y: auto;
       border: 1px solid var(--border-soft); border-radius: 8px;
-      background: var(--bg-surface); padding: 3px 0;
+      background: var(--bg-surface); padding: 2px 0;
       display: flex; flex-direction: column;
     }
     .cm-file-row {
       display: flex; align-items: center; gap: 7px;
       padding: 5px 9px; cursor: pointer;
-      font-family: 'Fira Code', Consolas, monospace; font-size: 10.5px; color: var(--text-sec);
+      font-family: var(--file-font, var(--ui-font, sans-serif));
+      font-size: calc(var(--ui-size, 12px) - 0.5px);
+      font-weight: var(--file-weight, 400);
+      line-height: 1.35; color: var(--text-sec);
       border-bottom: 1px solid var(--border-soft);
       transition: background .1s ease;
     }
@@ -2177,22 +2251,78 @@
     }
     .cm-file-path {
       flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      letter-spacing: 0;
     }
     .cm-file-dir { color: var(--text-muted); font-weight: 400; }
-    .cm-file-name { color: var(--text); font-weight: 500; }
-    .cm-file-row.checked .cm-file-name { font-weight: 600; }
+    .cm-file-name { color: var(--text); font-weight: var(--file-weight, 400); }
     .cm-file-tok {
-      min-width: 38px; text-align: right; font-size: 9.5px; color: var(--text-muted);
+      min-width: 38px; text-align: right;
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: 10px; font-weight: 400; color: var(--text-muted);
       flex-shrink: 0; font-variant-numeric: tabular-nums; white-space: nowrap;
     }
     .cm-file-tok.mid { color: var(--amber-text); }
     .cm-file-tok.high { color: var(--red-text); }
     .cm-file-ext {
-      min-width: 30px; text-align: center; font-size: 9px; font-weight: 600;
+      min-width: 30px; text-align: center;
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: 9.5px; font-weight: 500;
       color: var(--text-muted); background: var(--bg-subtle);
       padding: 1px 5px; border-radius: 4px;
       flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       text-transform: lowercase;
+    }
+
+    /* Settings tab controls */
+    .set-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; min-height: 28px; position: relative;
+    }
+    .set-lbl {
+      font-size: 11px; color: var(--text-sec); font-weight: 500;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .set-seg {
+      display: inline-flex; padding: 2px; border-radius: 7px;
+      background: var(--bg-tabs); border: 1px solid var(--border-soft); gap: 2px;
+    }
+    .set-seg-btn {
+      height: 22px; padding: 0 8px; border: none; border-radius: 5px;
+      background: transparent; color: var(--text-muted);
+      font-size: 10.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .set-seg-btn:hover { color: var(--text); }
+    .set-seg-btn.active {
+      background: var(--bg-card); color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    .set-range-wrap {
+      display: inline-flex; align-items: center; gap: 7px; flex: 1; justify-content: flex-end; min-width: 0;
+    }
+    .set-range {
+      flex: 1; max-width: 150px; height: 4px; accent-color: var(--accent); cursor: pointer;
+    }
+    .set-val {
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: 10.5px; color: var(--text-sec); min-width: 38px; text-align: right;
+    }
+    .font-wrap { position: relative; flex: 1; min-width: 0; max-width: 230px; }
+    .font-dd {
+      position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 5px; box-shadow: var(--dd-shadow);
+      display: flex; flex-direction: column; gap: 4px; min-width: 220px;
+    }
+    .font-dd-list { max-height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+    .set-preview {
+      border: 1px solid var(--border-soft); border-radius: 8px;
+      background: var(--bg-surface); overflow: hidden;
+    }
+    .set-preview-code {
+      padding: 6px 9px; border-top: 1px solid var(--border-soft);
+      font-family: var(--mono-font, Consolas, monospace);
+      font-size: calc(var(--ui-size, 12px) - 0.5px);
+      color: var(--text-sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .cm-file-ext.empty { background: transparent; padding: 0; min-width: 0; }
     .cm-skip-tag {
@@ -2714,6 +2844,191 @@
       ${logsHtml ? `<div class="sec-card"><div class="sec-head"><span class="sec-title">Activity Log <span class="sec-count">${st.logs.length}</span></span></div>${logsHtml}</div>` : ''}`;
   }
 
+  async function loadSystemFonts() {
+    try {
+      const data = await tuiApi('/api/browser/aistudio/fonts');
+      if (Array.isArray(data?.fonts) && data.fonts.length) {
+        st.systemFonts = data.fonts;
+        st.systemFontsLoaded = true;
+        if (st.tab === 'settings' && st.expanded) render();
+      }
+    } catch (_) {
+      st.systemFontsLoaded = true;
+    }
+  }
+
+  function getFilteredFonts() {
+    const q = (st.fontSearch || '').trim().toLowerCase();
+    const list = st.systemFonts.length ? st.systemFonts : FALLBACK_SYSTEM_FONTS;
+    const all = ['', ...list];
+    if (!q) return all;
+    return all.filter((f) => (f ? f.toLowerCase().includes(q) : 'system default'.includes(q)));
+  }
+
+  function updateFontPickerListDom() {
+    const listEl = container.querySelector('#font-dd-list');
+    if (!listEl || !st.fontPickerOpen) return;
+    const filtered = getFilteredFonts();
+    const current = st.fontPickerOpen === 'mono' ? st.monoFont : st.uiFont;
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="cm-empty">No matching fonts</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.slice(0, 180).map((f, idx) => {
+      const active = f === current;
+      const kb = idx === st.fontKbIdx;
+      const label = f || 'System Default';
+      const fontCss = f ? `"${escHtml(f.replace(/"/g, ''))}", sans-serif` : 'inherit';
+      return `
+        <button type="button" class="proj-dd-item ${active ? 'active' : ''} ${kb ? 'kb' : ''}" data-pick-font="${escHtml(f)}" style="font-family:${fontCss};">
+          <span class="proj-dd-name">${escHtml(label)}</span>
+          ${active ? '<span class="proj-dd-chk">✓</span>' : ''}
+        </button>`;
+    }).join('');
+    listEl.querySelectorAll('[data-pick-font]').forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const val = b.dataset.pickFont || '';
+        if (st.fontPickerOpen === 'mono') st.monoFont = val;
+        else st.uiFont = val;
+        st.fontPickerOpen = '';
+        st.fontSearch = '';
+        savePrefs();
+        render();
+      };
+    });
+    const kbEl = listEl.querySelector('.kb') || listEl.querySelector('.active');
+    if (kbEl && st.fontKbIdx >= 0) kbEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  function renderSettingsBodyHtml() {
+    const searchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
+    const fontDd = (kind) => st.fontPickerOpen === kind ? `
+      <div class="font-dd" id="font-dd">
+        <div class="search-wrap">
+          <span class="search-ico">${searchSvg}</span>
+          <input type="text" id="font-search" value="${escHtml(st.fontSearch)}" placeholder="Search system fonts…" autocomplete="off" />
+        </div>
+        <div class="font-dd-list" id="font-dd-list"></div>
+      </div>` : '';
+
+    return `
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Appearance</span>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Theme</span>
+          <div class="set-seg">
+            <button type="button" class="set-seg-btn ${st.theme === 'light' ? 'active' : ''}" data-set-theme="light">Light</button>
+            <button type="button" class="set-seg-btn ${st.theme === 'dark' ? 'active' : ''}" data-set-theme="dark">Dark</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Panel width</span>
+          <div class="set-range-wrap">
+            <input type="range" class="set-range" id="set-width-range" min="360" max="580" step="10" value="${escHtml(st.panelWidth)}" />
+            <span class="set-val" id="set-width-val">${escHtml(st.panelWidth)}px</span>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">File list height</span>
+          <div class="set-seg">
+            <button type="button" class="set-seg-btn ${st.filesHeight <= 150 ? 'active' : ''}" data-set-fh="140">Compact</button>
+            <button type="button" class="set-seg-btn ${st.filesHeight > 150 && st.filesHeight < 250 ? 'active' : ''}" data-set-fh="196">Normal</button>
+            <button type="button" class="set-seg-btn ${st.filesHeight >= 250 ? 'active' : ''}" data-set-fh="280">Tall</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Typography</span>
+          <span class="sec-hint">${st.systemFontsLoaded ? `${st.systemFonts.length} fonts` : 'loading…'}</span>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">UI font</span>
+          <div class="font-wrap" id="font-wrap-ui">
+            <button type="button" class="proj-btn ${st.fontPickerOpen === 'ui' ? 'open' : ''}" id="font-btn-ui" style="height:27px;font-size:11px;">
+              <span class="proj-btn-lbl">${escHtml(st.uiFont || 'System Default')}</span>
+              <span class="proj-btn-chev">▾</span>
+            </button>
+            ${fontDd('ui')}
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Mono font</span>
+          <div class="font-wrap" id="font-wrap-mono">
+            <button type="button" class="proj-btn ${st.fontPickerOpen === 'mono' ? 'open' : ''}" id="font-btn-mono" style="height:27px;font-size:11px;">
+              <span class="proj-btn-lbl">${escHtml(st.monoFont || 'System Default')}</span>
+              <span class="proj-btn-chev">▾</span>
+            </button>
+            ${fontDd('mono')}
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Text size</span>
+          <div class="set-seg">
+            ${[11, 12, 13, 14].map((sz) => `<button type="button" class="set-seg-btn ${st.fontSize === sz ? 'active' : ''}" data-set-fsize="${sz}">${sz}px</button>`).join('')}
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">File list style</span>
+          <div class="set-seg">
+            <button type="button" class="set-seg-btn ${st.fileFont === 'sans' ? 'active' : ''}" data-set-ffont="sans">Clean Sans</button>
+            <button type="button" class="set-seg-btn ${st.fileFont === 'mono' ? 'active' : ''}" data-set-ffont="mono">Mono</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">File weight</span>
+          <div class="set-seg">
+            <button type="button" class="set-seg-btn ${st.fileWeight === '400' ? 'active' : ''}" data-set-fweight="400">Regular</button>
+            <button type="button" class="set-seg-btn ${st.fileWeight === '500' ? 'active' : ''}" data-set-fweight="500">Medium</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-card">
+        <div class="sec-head">
+          <span class="sec-title">Preview</span>
+          <button type="button" class="btn xs" id="set-reset-btn">Reset Defaults</button>
+        </div>
+        <div class="set-preview">
+          <div class="cm-file-row checked" style="border-bottom:none;">
+            <input type="checkbox" checked tabindex="-1" style="pointer-events:none;" />
+            <span class="cm-file-path"><span class="cm-file-dir">md/core/</span><span class="cm-file-name">FEATURES.md</span></span>
+            <span class="cm-file-tok">~24.3k</span>
+            <span class="cm-file-ext">md</span>
+          </div>
+          <div class="set-preview-code">const model = 'gpt-6-luna'; // 1234567890</div>
+        </div>
+      </div>`;
+  }
+
+  function rootInlineCssVars() {
+    const uiF = st.uiFont
+      ? `"${st.uiFont.replace(/"/g, '')}", Inter, 'Segoe UI', system-ui, sans-serif`
+      : `Inter, 'Segoe UI', system-ui, sans-serif`;
+    const monoF = st.monoFont
+      ? `"${st.monoFont.replace(/"/g, '')}", 'Cascadia Mono', Consolas, monospace`
+      : `'Cascadia Mono', 'Fira Code', Consolas, monospace`;
+    const fileF = st.fileFont === 'mono' ? monoF : uiF;
+    return [
+      `--ui-font:${uiF}`,
+      `--mono-font:${monoF}`,
+      `--file-font:${fileF}`,
+      `--ui-size:${st.fontSize}px`,
+      `--file-weight:${st.fileWeight}`,
+      `--panel-width:${st.panelWidth}px`,
+      `--files-max-h:${st.filesHeight}px`,
+    ].join(';');
+  }
+
+  function applyLiveAppearanceVars() {
+    const rootEl = container.querySelector('.root');
+    if (rootEl) rootEl.style.cssText = rootInlineCssVars();
+  }
+
   function wireProjPickerDropdown() {
     if (!st.projPickerOpen) return;
     updateProjPickerListDom();
@@ -2923,8 +3238,13 @@
     const minSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>`;
     const refreshSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
 
+    const showWsCard = st.tab !== 'settings';
+    const bodyHtml = st.tab === 'merger'
+      ? renderMergerBodyHtml()
+      : (st.tab === 'bridge' ? renderBridgeBodyHtml() : renderSettingsBodyHtml());
+
     container.innerHTML = `
-      <div class="${rootCls}">
+      <div class="${rootCls}" style="${escHtml(rootInlineCssVars())}">
         <div class="panel">
           <div class="head" id="drag-head">
             <span class="dot ${dotCls}"></span>
@@ -2938,8 +3258,10 @@
           <div class="tabs">
             <button type="button" class="tab-btn ${st.tab === 'merger' ? 'active' : ''}" data-tab="merger">Merger</button>
             <button type="button" class="tab-btn ${st.tab === 'bridge' ? 'active' : ''}" data-tab="bridge">Bridge${st.autoWatch ? '<span class="tab-dot"></span>' : ''}</button>
+            <button type="button" class="tab-btn ${st.tab === 'settings' ? 'active' : ''}" data-tab="settings">Settings</button>
           </div>
           <div class="body">
+            ${showWsCard ? `
             <div class="sec-card ws-card">
               <div class="row">
                 <div class="proj-wrap" id="proj-wrap">
@@ -2952,8 +3274,8 @@
                 <button type="button" class="sync-pill ${st.syncActiveProject ? 'active' : ''}" id="sync-proj-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">Sync</button>
                 <button type="button" class="icon-btn" id="ref-btn" title="Refresh workspaces" aria-label="Refresh workspaces">${refreshSvg}</button>
               </div>
-            </div>
-            ${st.tab === 'merger' ? renderMergerBodyHtml() : renderBridgeBodyHtml()}
+            </div>` : ''}
+            ${bodyHtml}
           </div>
           <div class="panel-foot" id="ais-foot" ${st.statusMsg ? '' : 'hidden'}>
             <div class="status ${escHtml(st.statusKind)}" id="ais-status-bar">${escHtml(st.statusMsg)}</div>
@@ -2967,10 +3289,10 @@
       savePrefs();
       render();
     };
-    container.querySelector('#min-btn').onclick = () => { st.projPickerOpen = false; st.expanded = false; render(); };
+    container.querySelector('#min-btn').onclick = () => { st.projPickerOpen = false; st.fontPickerOpen = ''; st.expanded = false; render(); };
     container.querySelector('#off-btn').onclick = () => { setEnabled(false); savePrefs(); };
-    container.querySelector('#ref-btn').onclick = () => loadProjects();
-    container.querySelector('#sync-proj-btn').onclick = () => {
+    container.querySelector('#ref-btn')?.addEventListener('click', () => loadProjects());
+    container.querySelector('#sync-proj-btn')?.addEventListener('click', () => {
       st.syncActiveProject = !st.syncActiveProject;
       savePrefs();
       if (st.syncActiveProject) {
@@ -2981,24 +3303,29 @@
         setStatus('Project sync turned off');
       }
       render();
-    };
-    container.querySelector('#proj-btn').onclick = (e) => {
-      e.stopPropagation();
-      cm.provPickerOpen = false;
-      cm.modelPickerOpen = false;
-      st.projPickerOpen = !st.projPickerOpen;
-      st.projSearch = '';
-      st.projKbIdx = -1;
-      render();
-      if (st.projPickerOpen) {
-        setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
-      }
-    };
+    });
+    const projBtnEl = container.querySelector('#proj-btn');
+    if (projBtnEl) {
+      projBtnEl.onclick = (e) => {
+        e.stopPropagation();
+        cm.provPickerOpen = false;
+        cm.modelPickerOpen = false;
+        st.fontPickerOpen = '';
+        st.projPickerOpen = !st.projPickerOpen;
+        st.projSearch = '';
+        st.projKbIdx = -1;
+        render();
+        if (st.projPickerOpen) {
+          setTimeout(() => container.querySelector('#proj-search')?.focus(), 0);
+        }
+      };
+    }
     wireProjPickerDropdown();
 
     container.querySelectorAll('[data-tab]').forEach((b) => {
       b.onclick = () => {
         st.projPickerOpen = false;
+        st.fontPickerOpen = '';
         cm.provPickerOpen = false;
         cm.modelPickerOpen = false;
         st.tab = b.dataset.tab;
@@ -3007,6 +3334,8 @@
         if (st.tab === 'merger') {
           if (!cm.models.length) cmLoadModels();
           if (st.project && !cm.files.length) cmLoadFiles();
+        } else if (st.tab === 'settings' && !st.systemFontsLoaded) {
+          loadSystemFonts();
         }
       };
     });
@@ -3257,7 +3586,7 @@
           setStatus('Inserted merge error details into prompt box', 'ok');
         });
       }
-    } else {
+    } else if (st.tab === 'bridge') {
       container.querySelector('#mode-sel').onchange = (e) => {
         st.accessMode = e.target.value;
         if (st.accessMode !== 'full') st.allowAllSession = false;
@@ -3277,6 +3606,121 @@
       container.querySelector('#ap-allow')?.addEventListener('click', () => decideApproval('allow'));
       container.querySelector('#ap-all')?.addEventListener('click', () => decideApproval('allow_all'));
       container.querySelector('#ap-deny')?.addEventListener('click', () => decideApproval('deny'));
+    } else {
+      if (!st.systemFontsLoaded) loadSystemFonts();
+      container.querySelectorAll('[data-set-theme]').forEach((b) => {
+        b.onclick = () => {
+          st.theme = b.dataset.setTheme === 'dark' ? 'dark' : 'light';
+          savePrefs();
+          render();
+        };
+      });
+      const widthRange = container.querySelector('#set-width-range');
+      const widthVal = container.querySelector('#set-width-val');
+      if (widthRange) {
+        widthRange.oninput = (e) => {
+          st.panelWidth = Math.max(360, Math.min(580, Number(e.target.value) || 420));
+          if (widthVal) widthVal.textContent = `${st.panelWidth}px`;
+          applyLiveAppearanceVars();
+        };
+        widthRange.onchange = () => savePrefs();
+      }
+      container.querySelectorAll('[data-set-fh]').forEach((b) => {
+        b.onclick = () => {
+          st.filesHeight = Number(b.dataset.setFh) || 196;
+          savePrefs();
+          render();
+        };
+      });
+      container.querySelectorAll('[data-set-fsize]').forEach((b) => {
+        b.onclick = () => {
+          st.fontSize = Number(b.dataset.setFsize) || 12;
+          savePrefs();
+          render();
+        };
+      });
+      container.querySelectorAll('[data-set-ffont]').forEach((b) => {
+        b.onclick = () => {
+          st.fileFont = b.dataset.setFfont === 'mono' ? 'mono' : 'sans';
+          savePrefs();
+          render();
+        };
+      });
+      container.querySelectorAll('[data-set-fweight]').forEach((b) => {
+        b.onclick = () => {
+          st.fileWeight = b.dataset.setFweight === '500' ? '500' : '400';
+          savePrefs();
+          render();
+        };
+      });
+      ['ui', 'mono'].forEach((kind) => {
+        const fBtn = container.querySelector(`#font-btn-${kind}`);
+        if (fBtn) {
+          fBtn.onclick = (e) => {
+            e.stopPropagation();
+            st.projPickerOpen = false;
+            st.fontPickerOpen = st.fontPickerOpen === kind ? '' : kind;
+            st.fontSearch = '';
+            st.fontKbIdx = -1;
+            render();
+            if (st.fontPickerOpen) {
+              setTimeout(() => container.querySelector('#font-search')?.focus(), 0);
+            }
+          };
+        }
+      });
+      if (st.fontPickerOpen) {
+        updateFontPickerListDom();
+        const fSearchEl = container.querySelector('#font-search');
+        if (fSearchEl) {
+          fSearchEl.oninput = (e) => {
+            st.fontSearch = e.target.value;
+            st.fontKbIdx = st.fontSearch.trim() ? 0 : -1;
+            updateFontPickerListDom();
+          };
+          fSearchEl.onkeydown = (e) => {
+            const filtered = getFilteredFonts();
+            if (e.key === 'ArrowDown' && filtered.length) {
+              e.preventDefault();
+              st.fontKbIdx = (st.fontKbIdx + 1) % Math.min(filtered.length, 180);
+              updateFontPickerListDom();
+            } else if (e.key === 'ArrowUp' && filtered.length) {
+              e.preventDefault();
+              const maxLen = Math.min(filtered.length, 180);
+              st.fontKbIdx = st.fontKbIdx <= 0 ? maxLen - 1 : st.fontKbIdx - 1;
+              updateFontPickerListDom();
+            } else if (e.key === 'Enter' && filtered.length) {
+              e.preventDefault();
+              const pick = filtered[st.fontKbIdx >= 0 ? st.fontKbIdx : 0];
+              if (pick !== undefined) {
+                if (st.fontPickerOpen === 'mono') st.monoFont = pick;
+                else st.uiFont = pick;
+                st.fontPickerOpen = '';
+                st.fontSearch = '';
+                savePrefs();
+                render();
+              }
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              st.fontPickerOpen = '';
+              render();
+            }
+          };
+        }
+      }
+      container.querySelector('#set-reset-btn')?.addEventListener('click', () => {
+        st.uiFont = '';
+        st.monoFont = '';
+        st.fontSize = 12;
+        st.fileFont = 'sans';
+        st.fileWeight = '400';
+        st.panelWidth = 420;
+        st.filesHeight = 196;
+        st.fontPickerOpen = '';
+        savePrefs();
+        render();
+        setStatus('Appearance settings reset', 'ok');
+      });
     }
   }
 
@@ -3284,6 +3728,10 @@
     let changed = false;
     if (st.projPickerOpen && !e.target.closest('#proj-wrap, #proj-dd, #mini-proj-btn')) {
       st.projPickerOpen = false;
+      changed = true;
+    }
+    if (st.fontPickerOpen && !e.target.closest('#font-wrap-ui, #font-wrap-mono, #font-dd')) {
+      st.fontPickerOpen = '';
       changed = true;
     }
     if (cm.provPickerOpen && !e.target.closest('#cm-prov-wrap')) {
@@ -3299,8 +3747,9 @@
 
   document.addEventListener('click', (e) => {
     if (e.target === host || e.composedPath?.().includes(host)) return;
-    if (st.projPickerOpen || cm.provPickerOpen || cm.modelPickerOpen) {
+    if (st.projPickerOpen || st.fontPickerOpen || cm.provPickerOpen || cm.modelPickerOpen) {
       st.projPickerOpen = false;
+      st.fontPickerOpen = '';
       cm.provPickerOpen = false;
       cm.modelPickerOpen = false;
       render();
@@ -3324,6 +3773,9 @@
     await loadPrefs();
     applyHostPos();
     render();
-    if (st.enabled) loadProjects();
+    if (st.enabled) {
+      loadProjects();
+      if (st.tab === 'settings') loadSystemFonts();
+    }
   })();
 })();
