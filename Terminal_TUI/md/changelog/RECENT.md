@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Add AI Studio Page JavaScript Diagnostics and Request-Level Usage Tracking
+- Added a Run-tab **browser js** mode that evaluates JavaScript in the AI Studio page, captures console output and errors, and returns bounded results; `@diag` reports hook state, current model, generation count, token UI text, chat-turn count, widget presence, and recent page warnings/errors.
+- Added a **Page Diag** one-click action that runs the built-in report and copies its formatted output. Manual commands and `[[TUI_RUN:]] js` / `[[TUI_RUN:]] browser_js` blocks can run page JavaScript without selecting a workspace.
+- Usage tracking now counts distinct network-observed generation requests at request start, associates their completion status with pending turns, and estimates output from the completed reply. Token-context detection prioritizes AI Studio token-count elements; usage-sync failures are logged for diagnostics.
+
 ## [2026-12-31] - Refresh Git Documentation Drift Status Automatically
 - Recheck Markdown drift after successful Git commit and file mutation operations, including merge apply, overwrite/write/delete, discard, restore, stash, and checkout.
 - Watch the status bar Git summary and refresh docs status when its branch or displayed state changes; refresh again when the page becomes visible or focused if the last check is at least four seconds old.

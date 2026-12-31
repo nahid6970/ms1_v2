@@ -138,6 +138,8 @@
     lastErrorAt: 0,
     lastNetModelId: '',
     lastNetModelAt: 0,
+    lastNetCountedAt: 0,
+    lastNetReqId: '',
     extInvalidated: false,
     observer: null,
     checkTimer: null,
@@ -769,8 +771,18 @@
   }
 
   function detectAiStudioContextTokens() {
-    const els = document.querySelectorAll('ms-token-count, [class*="token-count" i], [aria-label*="token" i]');
-    for (const el of els) {
+    const primary = document.querySelectorAll('ms-token-count, [class*="token-count" i]');
+    for (const el of primary) {
+      if (el === host || host.contains(el)) continue;
+      const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
+      const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
+      if (m) {
+        const val = Number(m[1].replace(/,/g, ''));
+        if (Number.isFinite(val) && val >= 0) return val;
+      }
+    }
+    const fallback = document.querySelectorAll('[aria-label*="token" i]');
+    for (const el of fallback) {
       if (!isVisible(el) || el === host || host.contains(el)) continue;
       const txt = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim();
       const m = txt.match(/([\d,]+)\s*(?:\/\s*[\d,]+\s*)?tokens?/i);
@@ -858,7 +870,9 @@
           refreshUsageUi();
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        try { console.warn('[TUI Usage sync]', err?.message || err); } catch (_) {}
+      });
   }
 
   function recordUsageDelta({ account, modelId, modelLabel, deltaReqs = 1, inTokens = 0, outTokens = 0 }) {
@@ -1025,8 +1039,12 @@
     const inPostGenCooldown = (now - aisTracker.lastFinishedAt) < 6000;
 
     if (!aisTracker.wasGenerating && generating) {
-      // Ignore brief Stop-button flicker (<2.5s after previous gen ended)
-      if ((now - aisTracker.lastFinishedAt) < 2500 && (now - aisTracker.lastCountedAt) < 12000) {
+      // Ignore if the network hook already started/counted this turn, or brief Stop-button flicker
+      if (
+        aisTracker.pendingTurn
+        || (now - aisTracker.lastNetCountedAt) < 4000
+        || ((now - aisTracker.lastFinishedAt) < 2500 && (now - aisTracker.lastCountedAt) < 12000)
+      ) {
         aisTracker.wasGenerating = true;
         aisTracker.lastTurnCount = turnCount;
         if (changedMeta) refreshUsageUi();
@@ -1153,6 +1171,97 @@
           applyDetectedModel(e.data.modelId, formatModelIdLabel(e.data.modelId), {
             fromNetGenerate: Boolean(e.data.isGenerate),
           });
+        } else if (e.data.type === 'net_generate_start') {
+          const acc = detectAiStudioAccount();
+          if (acc && acc !== 'default') usageState.detectedAccount = acc;
+          const mid = String(e.data.modelId || usageState.detectedModelId || 'unknown').trim().toLowerCase();
+          const label = mid === 'unknown' ? 'unknown' : formatModelIdLabel(mid);
+          if (mid !== 'unknown') {
+            applyDetectedModel(mid, label, { fromNetGenerate: true });
+          }
+          const reqId = String(e.data.reqId || '');
+          const now = Date.now();
+          const sameReq = Boolean(reqId && reqId === aisTracker.lastNetReqId);
+          // Count every distinct GenerateContent request (don't let a stale pendingTurn block future turns)
+          if (!sameReq && (now - aisTracker.lastNetCountedAt) > 1500) {
+            if (reqId) aisTracker.lastNetReqId = reqId;
+            aisTracker.lastNetCountedAt = now;
+            if ((now - aisTracker.lastCountedAt) > 2500 || !aisTracker.pendingTurn || (now - aisTracker.pendingTurn.startedAt) > 15000) {
+              const latestTurn = getLatestModelTurn();
+              const inTokens = detectAiStudioContextTokens();
+              const account = usageState.detectedAccount || 'default';
+              const prevEntry = ensureLocalUsageEntry(account, mid, label);
+              aisTracker.pendingTurn = {
+                account,
+                modelId: mid,
+                modelLabel: label,
+                inTokens,
+                prevExhausted: Boolean(prevEntry.exhausted),
+                prevTurnCount: latestTurn.index || 0,
+                prevTurnTextLen: (latestTurn.text || '').length,
+                startedAt: now,
+                reqId,
+              };
+              aisTracker.lastCountedAt = now;
+              recordUsageDelta({ account, modelId: mid, modelLabel: label, deltaReqs: 1, inTokens });
+            } else if (aisTracker.pendingTurn && !aisTracker.pendingTurn.reqId && reqId) {
+              aisTracker.pendingTurn.reqId = reqId;
+            }
+          }
+        } else if (e.data.type === 'net_generate_end') {
+          const reqId = String(e.data.reqId || '');
+          const status = Number(e.data.status) || 0;
+          const p = aisTracker.pendingTurn;
+          // fetch() resolves as soon as streaming headers arrive; wait for Stop button to clear if still streaming!
+          if (status !== 429 && isGenerating()) {
+            return;
+          }
+          if (p && reqId && p.reqId === reqId) {
+            aisTracker.pendingTurn = null;
+            aisTracker.lastFinishedAt = Date.now();
+            setTimeout(() => {
+              if (!isExtensionContextAlive()) return;
+              const err = detectVisibleQuotaError();
+              const curTurn = getLatestModelTurn();
+              const noReplyAdded = curTurn.index <= p.prevTurnCount && (curTurn.text || '').length <= (p.prevTurnTextLen || 0) + 40;
+              if ((status === 429 || err) && noReplyAdded) {
+                if (err && err.kind === 'daily') {
+                  recordUsageLimitHit({
+                    account: p.account,
+                    modelId: p.modelId,
+                    modelLabel: p.modelLabel,
+                    undoLast: true,
+                    undoInTokens: p.inTokens,
+                  });
+                } else {
+                  recordUsageDelta({
+                    account: p.account,
+                    modelId: p.modelId,
+                    modelLabel: p.modelLabel,
+                    deltaReqs: -1,
+                    inTokens: -p.inTokens,
+                  });
+                  if (status === 429 || (err && err.kind === 'temp')) {
+                    setStatus('Rate limit (TPM/RPM) — wait ~1 min', 'err');
+                  }
+                }
+              } else if (curTurn.text) {
+                const addedChars = curTurn.index > p.prevTurnCount
+                  ? curTurn.text.length
+                  : Math.max(0, curTurn.text.length - (p.prevTurnTextLen || 0));
+                const outTok = Math.round(addedChars / 4);
+                if (outTok > 0) {
+                  recordUsageDelta({
+                    account: p.account,
+                    modelId: p.modelId,
+                    modelLabel: p.modelLabel,
+                    deltaReqs: 0,
+                    outTokens: outTok,
+                  });
+                }
+              }
+            }, 600);
+          }
         } else if (e.data.type === 'net_status' && e.data.status === 429 && e.data.isGenerate) {
           const mid = String(e.data.modelId || usageState.detectedModelId || '').trim().toLowerCase();
           if (mid && mid !== 'unknown') {
@@ -2157,26 +2266,99 @@
     return lines.join('\n').trim();
   }
 
+  function cmRunBrowserJs(code, timeoutMs = 15000) {
+    return new Promise((resolve) => {
+      const execId = `js_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      let settled = false;
+      let timer = null;
+      const onMsg = (e) => {
+        if (e.source !== window || !e.data || e.data.source !== 'tui-ais-js-res' || e.data.execId !== execId) return;
+        settled = true;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        const ok = Boolean(e.data.ok);
+        const ms = Number(e.data.duration_ms) || 0;
+        const stdout = String(e.data.stdout || '').trim();
+        const stderr = String(e.data.stderr || '').trim();
+        const parts = [`Browser JS | ${ok ? 'ok' : 'error'} | ${ms}ms`];
+        if (stdout) parts.push(`STDOUT:\n\`\`\`\n${stdout}\n\`\`\``);
+        if (stderr) parts.push(`STDERR:\n\`\`\`\n${stderr}\n\`\`\``);
+        if (!stdout && !stderr) parts.push('(no output)');
+        resolve({
+          ok,
+          exit_code: ok ? 0 : 1,
+          duration_ms: ms,
+          timed_out: false,
+          stdout,
+          stderr,
+          formatted_output: parts.join('\n\n'),
+        });
+      };
+      window.addEventListener('message', onMsg);
+      timer = setTimeout(() => {
+        if (settled) return;
+        window.removeEventListener('message', onMsg);
+        const msg = 'Timed out waiting for browser JS hook (press F5 to refresh AI Studio if you just reloaded the extension)';
+        resolve({
+          ok: false,
+          exit_code: -1,
+          duration_ms: timeoutMs,
+          timed_out: true,
+          stdout: '',
+          stderr: msg,
+          formatted_output: msg,
+        });
+      }, timeoutMs);
+      window.postMessage({ source: 'tui-ais-js-exec', execId, code: String(code || '') }, '*');
+    });
+  }
+
+  async function cmRunPageDiag() {
+    if (cm.runRunning) return;
+    cm.runRunning = true;
+    cm.runShell = 'browser_js';
+    cm.runCommand = '@diag';
+    cm.runResult = null;
+    render();
+    try {
+      const data = await cmRunBrowserJs('@diag');
+      cm.runResult = { ...data, shell: 'browser_js' };
+      const copied = data.formatted_output ? await copyTextSafe(data.formatted_output) : false;
+      setStatus(`Page Diag · ${data.duration_ms}ms${copied ? ' · Copied' : ''}`, data.ok ? 'ok' : 'err');
+    } finally {
+      cm.runRunning = false;
+      render();
+    }
+  }
+
   async function cmRunCommand() {
-    if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
+    const shell = cm.runShell || 'powershell';
     const cmd = cm.runCommand.trim();
     if (!cmd) { setStatus('Enter a command to run', 'err'); return; }
+    if (shell !== 'browser_js' && !st.project) { setStatus('Select a workspace first', 'err'); return; }
     cm.runRunning = true;
     cm.runResult = null;
     render();
     try {
-      const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
-        command: cmd,
-        shell: cm.runShell || 'powershell',
-        timeout: 60,
-      });
-      cm.runResult = data;
-      setStatus(
-        data.timed_out
-          ? `Timed out (${data.duration_ms || 0}ms)`
-          : `exit=${data.exit_code} · ${data.duration_ms || 0}ms`,
-        data.ok ? 'ok' : 'err'
-      );
+      if (shell === 'browser_js') {
+        const data = await cmRunBrowserJs(cmd);
+        cm.runResult = { ...data, shell: 'browser_js' };
+        const copied = data.formatted_output ? await copyTextSafe(data.formatted_output) : false;
+        setStatus(`browser_js · ${data.ok ? 'ok' : 'err'} · ${data.duration_ms}ms${copied ? ' · Copied' : ''}`, data.ok ? 'ok' : 'err');
+      } else {
+        const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
+          command: cmd,
+          shell,
+          timeout: 60,
+        });
+        cm.runResult = data;
+        setStatus(
+          data.timed_out
+            ? `Timed out (${data.duration_ms || 0}ms)`
+            : `exit=${data.exit_code} · ${data.duration_ms || 0}ms`,
+          data.ok ? 'ok' : 'err'
+        );
+      }
     } catch (err) {
       cm.runResult = { ok: false, exit_code: -1, duration_ms: 0, stdout: '', stderr: err.message || 'Command failed', formatted_output: err.message || 'Command failed' };
       setStatus(err.message || 'Command failed', 'err');
@@ -2194,6 +2376,7 @@
     if (['python', 'python3', 'py', 'py3'].includes(s)) return 'python';
     if (['bash', 'git-bash'].includes(s)) return 'bash';
     if (['sh', 'shell', 'zsh'].includes(s)) return 'sh';
+    if (['js', 'javascript', 'browser', 'browser-js', 'browser_js', 'console', 'page-js'].includes(s)) return 'browser_js';
     return '';
   }
 
@@ -2233,7 +2416,6 @@
   }
 
   async function cmGrabAndRun() {
-    if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
     if (cm.runRunning) return;
     const turn = getLatestModelTurn({ preserveCodeRaw: true });
     if (!turn.text) {
@@ -2247,7 +2429,12 @@
     }
     const invalid = blocks.find((b) => !b.shell);
     if (invalid) {
-      setStatus(`Unsupported shell "${invalid.rawShell}" (use powershell, pwsh, cmd, python, bash, sh)`, 'err');
+      setStatus(`Unsupported shell "${invalid.rawShell}" (use powershell, pwsh, cmd, python, bash, sh, js)`, 'err');
+      return;
+    }
+    const needsWorkspace = blocks.some((b) => b.shell !== 'browser_js');
+    if (needsWorkspace && !st.project) {
+      setStatus('Select a workspace first', 'err');
       return;
     }
 
@@ -2275,11 +2462,13 @@
             ? `Running ${i + 1}/${blocks.length} (${blk.shell})…`
             : `Running ${blk.shell}…`
         );
-        const data = await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
-          command: blk.command,
-          shell: blk.shell,
-          timeout: 60,
-        });
+        const data = blk.shell === 'browser_js'
+          ? await cmRunBrowserJs(blk.command)
+          : await tuiApi(`/api/project/${encodeURIComponent(st.project)}/code-merger/run-command`, 'POST', {
+              command: blk.command,
+              shell: blk.shell,
+              timeout: 60,
+            });
         totalMs += Number(data.duration_ms) || 0;
         lastExit = data.exit_code;
         if (!data.ok) allOk = false;
@@ -3673,19 +3862,21 @@
         <div class="sec-card">
           <div class="sec-head">
             <span class="sec-title">Command</span>
-            <select id="cm-run-shell" title="Shell to run command in" style="flex:0 0 112px;height:24px;font-size:11px;">
+            <select id="cm-run-shell" title="Shell or Browser JS to run command in" style="flex:0 0 118px;height:24px;font-size:11px;">
               <option value="powershell" ${cm.runShell === 'powershell' ? 'selected' : ''}>powershell</option>
               <option value="pwsh" ${cm.runShell === 'pwsh' ? 'selected' : ''}>pwsh</option>
               <option value="cmd" ${cm.runShell === 'cmd' ? 'selected' : ''}>cmd</option>
               <option value="python" ${cm.runShell === 'python' ? 'selected' : ''}>python</option>
               <option value="bash" ${cm.runShell === 'bash' ? 'selected' : ''}>bash</option>
+              <option value="browser_js" ${cm.runShell === 'browser_js' ? 'selected' : ''}>browser js</option>
             </select>
           </div>
-          <textarea id="cm-run-cmd" rows="4" placeholder="Paste single-line or multiline diagnostic command… (Ctrl+Enter to run)">${escHtml(cm.runCommand)}</textarea>
+          <textarea id="cm-run-cmd" rows="4" placeholder="Paste workspace command or browser JS (select 'browser js' or type @diag)… Ctrl+Enter to run">${escHtml(cm.runCommand)}</textarea>
           <div class="row" style="justify-content:space-between;">
             ${rr ? `<button type="button" class="btn" id="cm-run-clear-btn">Clear</button>` : '<span></span>'}
             <div class="btns">
-              <button type="button" class="btn accent" id="cm-run-grab-btn" ${cm.runRunning ? 'disabled' : ''} title="Grab ${escHtml(CM_RUN)} command from latest AI Studio reply, run it &amp; auto-copy output">Grab &amp; Run</button>
+              <button type="button" class="btn" id="cm-run-diag-btn" ${cm.runRunning ? 'disabled' : ''} title="Run built-in AI Studio page diagnostics &amp; copy output (no DevTools needed)">Page Diag</button>
+              <button type="button" class="btn accent" id="cm-run-grab-btn" ${cm.runRunning ? 'disabled' : ''} title="Grab ${escHtml(CM_RUN)} command (workspace or js) from latest AI Studio reply, run it &amp; auto-copy output">Grab &amp; Run</button>
               <button type="button" class="btn primary" id="cm-run-btn" ${cm.runRunning ? 'disabled' : ''}>${cm.runRunning ? 'Running…' : '▶ Run'}</button>
             </div>
           </div>
@@ -4636,6 +4827,10 @@
         container.querySelector('#cm-copy-btn').onclick = () => cmCopyPrompt();
       } else if (cm.subTab === 'run') {
         container.querySelector('#cm-run-shell').onchange = (e) => { cm.runShell = e.target.value; };
+        const shellEl = container.querySelector('#cm-run-shell');
+        if (shellEl) {
+          shellEl.onchange = (e) => { cm.runShell = e.target.value; };
+        }
         const cmdEl = container.querySelector('#cm-run-cmd');
         if (cmdEl) {
           cmdEl.oninput = (e) => { cm.runCommand = e.target.value; };
@@ -4647,6 +4842,7 @@
           };
         }
         container.querySelector('#cm-run-btn').onclick = () => cmRunCommand();
+        container.querySelector('#cm-run-diag-btn')?.addEventListener('click', () => cmRunPageDiag());
         container.querySelector('#cm-run-grab-btn')?.addEventListener('click', () => cmGrabAndRun());
         container.querySelector('#cm-run-clear-btn')?.addEventListener('click', () => {
           cm.runResult = null;
@@ -5020,10 +5216,10 @@
     await loadPrefs();
     applyHostPos();
     render();
+    loadAiStudioUsage();
+    startAiStudioTracker();
     if (st.enabled) {
       loadProjects();
-      loadAiStudioUsage();
-      startAiStudioTracker();
       if (st.tab === 'settings') loadSystemFonts();
     }
   })();
