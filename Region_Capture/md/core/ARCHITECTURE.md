@@ -18,7 +18,7 @@
 
 ## Data and external effects
 
-- `setting.json`: action icon SVG strings, `last_capture_mode`, `last_ocr_mode`.
+- `setting.json` and `temp.json`: action icon SVG strings, `last_capture_mode`, `last_ocr_mode`. Layered settings loading merges both files, with `temp.json` shadowing `setting.json`.
 - `folders.json`: list of destination paths (legacy string list also accepted) or folder records with path/color/name metadata.
 - Clipboard publication uses Windows `CF_DIB` and `CF_HDROP` when available; the Qt clipboard is a fallback. Multi-copy uses a `CF_HDROP` list of temporary PNGs, omitting `CF_DIB` so multi-file-aware apps can receive every image. Copy-paths also publishes newline-separated Unicode paths. Single-image copy retains bitmap and file-drop behavior.
 - Saved captures use timestamped PNG names. Bulk folder saves use a shared timestamp and numbered suffixes. Clipboard file-drop operations create durable temporary PNGs under `%TEMP%\screenshot_temp`.

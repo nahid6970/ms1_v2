@@ -10,7 +10,7 @@ Region Capture is a Windows screenshot utility. Its main workflow captures the f
 - UI and event loop: PyQt6. Image capture, processing, and PNG output: Pillow.
 - Core import checks occur before the GUI imports. If required modules are missing, `ensure_dependencies()` invokes `uv pip install` or `python -m pip install` at runtime.
 - OCR engine imports are lazy. OCR executes in a `QThread`.
-- Folder configuration is resolved relative to the script as `folders.json`; preferences and action SVGs are in `setting.json`.
+- Folder configuration is resolved relative to the script as `folders.json`; preferences and action SVGs are in `setting.json` and `temp.json`.
 - Windows-specific behavior includes clipboard formats, screen/window enumeration, launching services, and the Claude paste helper.
 
 ## Preferences and valid values

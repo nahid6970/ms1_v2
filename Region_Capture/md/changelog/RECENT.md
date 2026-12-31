@@ -4,6 +4,7 @@
 
 - Added a selector mode (`6`/`C`) that samples multiple screen colors and unions pixels whose RGB channels each fall within that sample's 0–255 tolerance. The live overlay previews the mask and its bounds; capture uses the full-resolution mask.
 - Added individually adjustable or synchronized tolerances, optional connected flood fill from sample points, mask inversion, and output as either an alpha-masked RGBA cutout or a solid bounding-box crop. The color HUD includes sample swatches and clear/capture controls; Enter/Space captures, `G`/`T`/`I` toggle mask options, `+`/Up and `-`/Down adjust tolerance, and Delete/Backspace or Ctrl+Z removes the active sample.
+- Updated settings persistence to read from both `setting.json` and `temp.json`, merging them, and directing saves to `temp.json`.
 
 ## 2026-12-30 — Color-range capture
 
