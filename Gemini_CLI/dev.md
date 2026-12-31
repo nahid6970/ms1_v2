@@ -1,16 +1,18 @@
 # Developer Guide
 
-## Project
-Gemini CLI is a Python command-line interface for interacting with Gemini models, with integrations for browser automation, Gemini Live, and Pi.
+## Documentation workflow
 
-## Development workflow
-- Read [AI context](md/AI_CONTEXT.md) for the stable project overview.
-- Use [documentation index](md/DOCUMENTATION_INDEX.md) to find feature guides, troubleshooting notes, and history.
-- Record development sessions in [RECENT.md](md/RECENT.md) and bug fixes in [PROBLEMS_AND_FIXES.md](md/PROBLEMS_AND_FIXES.md).
-- Keep feature behavior and implementation notes with the matching topic docs, summarized in [FEATURES.md](md/FEATURES.md).
+- Use [md/core/AI_CONTEXT.md](md/core/AI_CONTEXT.md) as the standalone project map and current code reference.
+- Keep current behavior in `md/core/` and user-facing orientation in `README.md`.
+- Add dated implementation records to [md/changelog/RECENT.md](md/changelog/RECENT.md) and engineering/process notes to [md/changelog/DEV.md](md/changelog/DEV.md).
+- Record historical defects and resolutions in [md/incidents/PROBLEMS_AND_FIXES.md](md/incidents/PROBLEMS_AND_FIXES.md).
+- Preserve existing detailed topic notes under `md/`, `skills/`, and `pi/`; update their navigation links when their location changes.
 
-## Documentation layout
-- `md/`: project documentation, guides, fixes, and logs.
-- `skills/`: prompt and workflow documents consumed as skills; retained in place.
-- `pi/`: Pi integration documentation; retained alongside that integration.
-- `README.md`: user-facing project introduction and usage.
+## Repository layout
+
+- `gemini_cli.py`: main CLI, tool catalog/dispatch, clients, proxy and state handling.
+- `codex_mcp_server.py`: stdio MCP bridge to shared tools.
+- `screen_paint.py`: PyQt6 annotation overlay.
+- `md/core/`: current architecture, feature and UX truth.
+- `md/changelog/` and `md/incidents/`: dated history.
+- `skills/` and `pi/`: runtime skills and Pi integration material.
