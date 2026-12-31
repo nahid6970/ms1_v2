@@ -12463,6 +12463,23 @@
                 await patchActiveChat({ access_mode: 'full' });
             }
 
+            const queueDocsFollowup = getDocsAutoFollowup();
+            let docsFollowupId = '';
+            if (queueDocsFollowup) {
+                if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
+                docsFollowupId = `q_${Date.now().toString(36)}_${++_pendingItemSeq}`;
+                state.queuedSend.push({
+                    id: docsFollowupId,
+                    project: target,
+                    chatId: docsChatId,
+                    manual: false,
+                    text: getDocsAutoFollowupMessage().trim() || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE,
+                    segments: [], attachments: [], referencedFiles: [], skills: [],
+                    referencedAgents: [], referencedThreads: [], referencedElements: [],
+                });
+                syncQueuedSendIndicator();
+            }
+
             await sendMessage({
                 queuedSend: true,
                 orchestrate: false,
@@ -12478,18 +12495,11 @@
                 ? [...state.activeChat.messages].reverse().find(m => m && m.role === 'assistant')
                 : null;
             if (getDocsAutoFollowup() && lastMsg && !lastMsg.error && !lastMsg.stopped && state.activeChat?.id === docsChatId) {
-                if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
-                state.queuedSend.push({
-                    id: `q_${Date.now().toString(36)}_${++_pendingItemSeq}`,
-                    project: target,
-                    chatId: docsChatId,
-                    manual: true,
-                    text: getDocsAutoFollowupMessage().trim() || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE,
-                    segments: [], attachments: [], referencedFiles: [], skills: [],
-                    referencedAgents: [], referencedThreads: [], referencedElements: [],
-                });
+                showChatToast('Follow-up sent from the pending queue.');
+            } else if (docsFollowupId) {
+                const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : [];
+                state.queuedSend = allQueue.filter(item => item?.id !== docsFollowupId);
                 syncQueuedSendIndicator();
-                showChatToast('Follow-up added to drafts — review or send it from the composer queue.');
             }
             shouldAutoCommit = Boolean(
                 getDocsAutoCommit()

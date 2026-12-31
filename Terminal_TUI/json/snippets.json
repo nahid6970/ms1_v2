@@ -40,5 +40,11 @@
     "label": "Check browser & fix errors",
     "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
     "auto_send": false
+  },
+  {
+    "id": "snp_myc0qf2f",
+    "label": "git commit",
+    "prompt": "Commit and push all current working tree changes, including modified and untracked files",
+    "auto_send": false
   }
 ]
