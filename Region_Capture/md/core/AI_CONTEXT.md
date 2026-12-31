@@ -25,6 +25,10 @@ The selector adds a color mode (`6`/`C`) that samples one or more screen colors 
 
 The selector can queue multiple captures during one session. `RegionSelector.select()` returns the queued image list (or `None` on cancel); the chooser previews the active shot and supports copying all shots, copying one, stitching them vertically into one bitmap, copying temporary file paths, saving all, and removing shots from the thumbnail context menu. OCR and single-shot copy operate on the active shot; the Claude action copies the full queue. See [Features](FEATURES.md) and [Architecture](ARCHITECTURE.md) for the flow and clipboard formats.
 
+## Element-selection update
+
+Element mode (`5`/`E`) detects visual rectangular targets from the screenshot inside the hovered window. It combines scored four-edge boundary candidates with local color-component candidates for borderless content, suppresses likely texture noise, clusters overlaps, and returns a compact nested list from smaller target to larger container. The window itself is appended as a fallback when it is not already represented. Detection is image-based and does not inspect DOM or accessibility trees; candidate quality can vary with screenshot content and should be verified on target displays.
+
 ## Documentation rules
 
 Treat `md/core/` as the current code-derived description. Put dated changes in `md/changelog/` and failure investigations or fixes in `md/incidents/`. The source files are authoritative when prose disagrees. Historical documents retain their original claims and may describe superseded behavior; check their context before using them as current instructions.

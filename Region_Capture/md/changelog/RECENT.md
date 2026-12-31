@@ -1,5 +1,11 @@
 # 1. Project DNA (Permanent)
 
+## 2026-12-31 — Element detection refinement
+
+- Reworked element-mode detection to score closed four-side rectangular boundaries using edge coverage and local smoothness, reducing accidental candidates from photo and text texture.
+- Added local, bounded color-component candidates for borderless content such as icons, avatars, and text blocks; overlapping detections are clustered and filtered into a compact child-to-parent hierarchy, with the hovered window retained as a fallback.
+- Added array compatibility in the 1D run-span helper. Element detection remains screenshot-based and does not use browser DOM or accessibility metadata.
+
 ## 2026-12-31 — Color-range selection and capture controls
 
 - Added a selector mode (`6`/`C`) that samples multiple screen colors and unions pixels whose RGB channels each fall within that sample's 0–255 tolerance. The live overlay previews the mask and its bounds; capture uses the full-resolution mask.

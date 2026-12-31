@@ -4,6 +4,7 @@ Current behavior verified in `region_screenshot.py` and `paste_to_claude.py`:
 
 ## Capture
 
+- Element selection (`5`/`E`): hover to detect and highlight a visual target, then click to capture it. Detection combines scored four-sided rectangular boundaries with local color-connected candidates for borderless icons, avatars, and text blocks; likely interior texture noise is filtered, and candidates are clustered into a smaller-to-larger hierarchy. Up/Down (or wheel) moves through nested candidates. The hovered window is available as a fallback candidate. This is screenshot-based detection and does not use DOM or accessibility metadata.
 - Rectangle, window, full-screen, and freeform/lasso selection.
 - Color-range selection: click to sample one or more RGB colors, adjust each sample's per-channel tolerance (0–255), and capture pixels matching any sample. A pixel matches a sample only when each of its RGB channel differences is within tolerance. The live overlay previews the mask and its bounding box; the final mask is computed at full image resolution.
 - Color-range options include contiguous flood fill from sampled points, mask inversion, and either a transparent RGBA cutout or a solid bounding-box crop. Tolerance can be adjusted per sample or synchronized across all samples.

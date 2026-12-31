@@ -10,6 +10,7 @@
 ## Main components
 
 - `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points; color mode computes tolerance masks, optional connected flood masks, and cutout crops), keyboard handling.
+- `ElementDetector`: analyzes the screenshot crop for the hovered window. It scores closed rectangular edge boundaries and local color-connected content, filters likely texture noise, clusters overlapping boxes, and returns nested candidates ordered from smaller to larger; the selector appends the window box as a fallback.
 - `FolderChooser`: preview, quick actions, service actions, destination folder grid, folder management menus, action icon settings entry point.
 - `SettingsDialog`: per-action SVG editing, preview, reset, and invalid-SVG feedback.
 - `CapturePreview`, `HeaderBar`, `CaptureActionTile`, `FolderCardButton`: reusable widgets used by Capture Studio.
@@ -25,6 +26,8 @@
 - Multi-capture state lives in the selector/chooser session. The chooser can copy one shot, copy all shots, vertically stitch all shots into one bitmap, copy their paths, save all remaining shots, or remove a shot. OCR and single-shot actions use the active preview image; Claude copies the full queue before opening its chat URL.
 - Color-range selection state also lives in the selector session. For each sampled RGB color, pixels match when all three channel differences are within that sample's tolerance; sample masks are combined. Optional scanline flood fill keeps matches connected to sampled seed points, and inversion flips the resulting mask. Capture returns the mask's bounding box as either an alpha-masked RGBA cutout or a solid crop. A downscaled preview mask is used for the live overlay while final capture masking uses the full-resolution image.
 - Browser integrations open Chrome/service URLs. Google Lens receives a copied image for manual paste. Claude paste is an attempted keystroke; the helper does not verify service acceptance.
+
+Element selection is screenshot-based: the detector uses edge continuity and smoothness to find rectangular boundaries, plus bounded local color flood fills for borderless content. It scores and deduplicates candidates, then exposes a child-to-parent hierarchy for hover and depth navigation. It does not query browser DOM or desktop accessibility APIs.
 
 ## Error handling
 

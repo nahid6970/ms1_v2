@@ -2,6 +2,8 @@
 
 ## Capture selector
 
+In element mode, hovering highlights the best detected screenshot-based target; Up/Down or the wheel moves through smaller-to-larger nested candidates, and clicking captures the highlighted box. Detection uses visual edges and local color regions, not DOM or accessibility metadata.
+
 The application opens a frameless, topmost overlay over the virtual desktop. A compact capture toolbar exposes rectangle, window, full screen, freeform, element, color-range, and a multi-capture toggle. The selector defaults to the saved mode (`window` in the current settings). Color mode adds a floating HUD with tolerance slider and per-sample swatches, synchronized tolerance, flood-fill, cutout, invert, clear, and capture controls. Clicking samples additional colors; the live overlay marks matching pixels and previews the selection bounds. `+`/Up and `-`/Down adjust tolerance (Shift uses single-unit keyboard steps); wheel adjusts by five, Ctrl+wheel by one, and Shift+wheel synchronizes all samples. `G`, `T`, and `I` toggle flood, cutout, and inversion. In multi-capture mode, queued regions receive numbered dashed outlines, the toolbar badge shows the count, and short toast messages explain capture/undo/finish actions. `M` toggles multi-capture; `Ctrl+Z` undoes the last queued shot (or removes a color sample in color mode); Enter/Space captures a color selection; `Esc` cancels. Mode shortcuts are documented in [Features](FEATURES.md).
 
 ## Capture Studio

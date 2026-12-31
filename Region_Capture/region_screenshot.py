@@ -448,6 +448,8 @@ def _box_iou(a,b):
     return inter/float(aa+ba-inter)
 
 def _run_span_1d(arr,pos,max_gap=2):
+    if hasattr(arr,"tobytes"):
+        arr=arr.tobytes()
     n=len(arr)
     if n==0: return (0,0)
     pos=max(0,min(n-1,pos))
@@ -469,12 +471,21 @@ def _run_span_1d(arr,pos,max_gap=2):
     r-=gap
     return (l,r)
 
+def _box_inter_small_ratio(a,b):
+    ix1=max(a[0],b[0]); iy1=max(a[1],b[1])
+    ix2=min(a[2],b[2]); iy2=min(a[3],b[3])
+    iw=max(0,ix2-ix1); ih=max(0,iy2-iy1)
+    inter=iw*ih
+    if inter==0: return 0.0
+    sa=max(1,min((a[2]-a[0])*(a[3]-a[1]),(b[2]-b[0])*(b[3]-b[1])))
+    return inter/float(sa)
+
 class ElementDetector:
     """Fast screenshot-based visual element detector for web divs, cards, images, buttons, and panels.
 
-    Uses 1:1 straight-edge CSS border/seam detection plus coarse background/foreground flood-fill,
-    returning nested candidate boxes sorted from tightest child to enclosing parent container.
-    Works on every browser and desktop app with zero extensions or accessibility lag.
+    Filters out interior photo/text texture noise using one-sided smoothness & crisp 1D ridge checks,
+    scores closed 4-side rectangular boundaries, and uses local container background sampling for
+    borderless icons, avatars, and text blocks. Returns a clean nested hierarchy (child -> parent).
     """
     def __init__(self,image):
         self.image=image
@@ -489,24 +500,40 @@ class ElementDetector:
     def _get_win_data(self,wbox):
         cached=self._win_cache.get(wbox)
         if cached is not None: return cached
-        x1,y1,x2,y2=wbox
         crop=self.image.crop(wbox).convert("RGB")
         cw,ch=crop.size
-        step=max(2,min(5,max(cw,ch)//360))
+        step=max(2,min(3,max(cw,ch)//560))
         small=crop.resize((max(1,cw//step),max(1,ch//step)),Image.Resampling.BILINEAR)
         sw,sh=small.size
         data={"wbox":wbox,"cw":cw,"ch":ch,"step":step,"sw":sw,"sh":sh}
-        if self._np is not None:
+        if self._np is not None and cw>=4 and ch>=4:
             np=self._np
             arr=np.asarray(crop,dtype=np.int16)
-            gx=np.abs(arr[:,1:,:]-arr[:,:-1,:]).max(axis=2)
-            gy=np.abs(arr[1:,:,:]-arr[:-1,:,:]).max(axis=2)
-            data["v_edge"]=(gx>=10)
-            data["h_edge"]=(gy>=10)
+            dx=np.abs(arr[:,1:,:]-arr[:,:-1,:]).max(axis=2)
+            dy=np.abs(arr[1:,:,:]-arr[:-1,:,:]).max(axis=2)
+            v_edge=(dx>=9)
+            h_edge=(dy>=9)
+            h_band=h_edge.copy()
+            if h_edge.shape[0]>1:
+                h_band[1:]|=h_edge[:-1]
+                h_band[:-1]|=h_edge[1:]
+            v_band=v_edge.copy()
+            if v_edge.shape[1]>1:
+                v_band[:,1:]|=v_edge[:,:-1]
+                v_band[:,:-1]|=v_edge[:,1:]
+            grad_x=np.zeros((ch,cw),dtype=np.int16)
+            grad_x[:,:-1]=dx
+            grad_x[:,1:]=np.maximum(grad_x[:,1:],dx)
+            grad_y=np.zeros((ch,cw),dtype=np.int16)
+            grad_y[:-1,:]=dy
+            grad_y[1:,:]=np.maximum(grad_y[1:,:],dy)
+            data["dx"]=dx; data["dy"]=dy
+            data["v_edge"]=v_edge; data["h_edge"]=h_edge
+            data["v_band"]=v_band; data["h_band"]=h_band
+            data["flat"]=(np.maximum(grad_x,grad_y)<=6)
             data["small"]=np.asarray(small,dtype=np.int16)
         else:
-            data["v_edge"]=None
-            data["h_edge"]=None
+            data["v_edge"]=None; data["h_edge"]=None
             data["small_px"]=small.load()
         if len(self._win_cache)>6:
             self._win_cache.clear()
@@ -517,67 +544,152 @@ class ElementDetector:
         v_edge=data["v_edge"]; h_edge=data["h_edge"]
         if v_edge is None or h_edge is None: return []
         cw,ch=data["cw"],data["ch"]
-        if lx<2 or lx>=cw-2 or ly<2 or ly>=ch-2: return []
+        if cw<20 or ch<16 or lx<2 or lx>=cw-2 or ly<2 or ly>=ch-2: return []
+        np=self._np
+        dx=data["dx"]; dy=data["dy"]
+        h_band=data["h_band"]; v_band=data["v_band"]; flat=data["flat"]
 
-        # Collect continuous horizontal segments spanning over cursor X.
-        tops=[]; bots=[]
-        last_y=None
-        for y in range(ly-4,0,-1):
-            if y<h_edge.shape[0] and h_edge[y,min(lx,h_edge.shape[1]-1)]:
-                s,e=_run_span_1d(h_edge[y],min(lx,h_edge.shape[1]-1),max_gap=2)
-                if e-s>=32 and (last_y is None or last_y-y>=4 or abs(s-tops[-1][1])>16 or abs(e-tops[-1][2])>16):
-                    tops.append((y,s,e)); last_y=y
-                    if len(tops)>=9: break
-        last_y=None
-        for y in range(ly+4,ch-1):
-            if y<h_edge.shape[0] and h_edge[y,min(lx,h_edge.shape[1]-1)]:
-                s,e=_run_span_1d(h_edge[y],min(lx,h_edge.shape[1]-1),max_gap=2)
-                if e-s>=32 and (last_y is None or y-last_y>=4 or abs(s-bots[-1][1])>16 or abs(e-bots[-1][2])>16):
-                    bots.append((y,s,e)); last_y=y
-                    if len(bots)>=9: break
+        def clean_h(y,s,e):
+            if e-s<18: return False
+            f_abv=float(flat[max(0,y-2),s:e+1].mean())
+            f_blw=float(flat[min(ch-1,y+3),s:e+1].mean())
+            if max(f_abv,f_blw)>=0.55: return True
+            if e-s>=44:
+                ec=float(dy[y,s:e+1].mean())
+                ea=0.5*(float(dy[max(0,y-2),s:e+1].mean())+float(dy[min(ch-2,y+2),s:e+1].mean()))
+                if ec>=16.0 and ec>=ea*1.85 and float(h_edge[y,s:e+1].mean())>=0.80:
+                    return True
+            return False
 
-        # Collect continuous vertical segments spanning alongside cursor Y.
-        lefts=[]; rights=[]
-        last_x=None
-        for x in range(lx-4,0,-1):
-            if x<v_edge.shape[1] and v_edge[min(ly,v_edge.shape[0]-1),x]:
-                s,e=_run_span_1d(v_edge[:,x],min(ly,v_edge.shape[0]-1),max_gap=2)
-                if e-s>=24 and (last_x is None or last_x-x>=4 or abs(s-lefts[-1][1])>16 or abs(e-lefts[-1][2])>16):
-                    lefts.append((x,s,e)); last_x=x
-                    if len(lefts)>=9: break
-        last_x=None
-        for x in range(lx+4,cw-1):
-            if x<v_edge.shape[1] and v_edge[min(ly,v_edge.shape[0]-1),x]:
-                s,e=_run_span_1d(v_edge[:,x],min(ly,v_edge.shape[0]-1),max_gap=2)
-                if e-s>=24 and (last_x is None or x-last_x>=4 or abs(s-rights[-1][1])>16 or abs(e-rights[-1][2])>16):
-                    rights.append((x,s,e)); last_x=x
-                    if len(rights)>=9: break
+        def clean_v(x,s,e):
+            if e-s<14: return False
+            f_lft=float(flat[s:e+1,max(0,x-2)].mean())
+            f_rgt=float(flat[s:e+1,min(cw-1,x+3)].mean())
+            if max(f_lft,f_rgt)>=0.55: return True
+            if e-s>=36:
+                ec=float(dx[s:e+1,x].mean())
+                ea=0.5*(float(dx[s:e+1,max(0,x-2)].mean())+float(dx[s:e+1,min(cw-2,x+2)].mean()))
+                if ec>=16.0 and ec>=ea*1.85 and float(v_edge[s:e+1,x].mean())>=0.80:
+                    return True
+            return False
 
-        boxes=[]
+        def h_hits(ys_arr):
+            out=[]; max_w=0
+            for y in ys_arr:
+                y=int(y)
+                px=lx if h_edge[y,lx] else (lx-1 if lx>0 and h_edge[y,lx-1] else lx+1)
+                s,e=_run_span_1d(h_edge[y],px,max_gap=2)
+                if not clean_h(y,s,e): continue
+                if out and abs(out[-1][0]-y)<=3 and abs(s-out[-1][1])<=12 and abs(e-out[-1][2])<=12:
+                    continue
+                if len(out)<10 or (e-s)>=max_w*1.15:
+                    out.append((y,s,e))
+                    if e-s>max_w: max_w=e-s
+                    if len(out)>=16: break
+            return out
+
+        def v_hits(xs_arr):
+            out=[]; max_h=0
+            for x in xs_arr:
+                x=int(x)
+                py=ly if v_edge[ly,x] else (ly-1 if ly>0 and v_edge[ly-1,x] else ly+1)
+                s,e=_run_span_1d(v_edge[:,x],py,max_gap=2)
+                if not clean_v(x,s,e): continue
+                if out and abs(out[-1][0]-x)<=3 and abs(s-out[-1][1])<=12 and abs(e-out[-1][2])<=12:
+                    continue
+                if len(out)<10 or (e-s)>=max_h*1.15:
+                    out.append((x,s,e))
+                    if e-s>max_h: max_h=e-s
+                    if len(out)>=16: break
+            return out
+
+        x_lo,x_hi=max(0,lx-1),min(cw,lx+2)
+        y_lo,y_hi=max(0,ly-1),min(ch,ly+2)
+        ys_up=np.flatnonzero(h_edge[:max(0,ly-1),x_lo:x_hi].any(axis=1))[::-1]
+        ys_dn=np.flatnonzero(h_edge[min(ch-1,ly+1):ch-1,x_lo:x_hi].any(axis=1))+min(ch-1,ly+1)
+        xs_lf=np.flatnonzero(v_edge[y_lo:y_hi,:max(0,lx-1)].any(axis=0))[::-1]
+        xs_rt=np.flatnonzero(v_edge[y_lo:y_hi,min(cw-1,lx+1):cw-1].any(axis=0))+min(cw-1,lx+1)
+
+        # Include outer 1px border when a border has edges on both inner and outer side.
+        tops=[]
+        for y,s,e in h_hits(ys_up):
+            if y>0 and h_edge[y-1,s:e+1].mean()>=0.72 and flat[max(0,y-2),s:e+1].mean()>=0.55:
+                s2,e2=_run_span_1d(h_edge[y-1],min(max(s,lx),e),max_gap=2)
+                if e2-s2>=0.85*(e-s): y,s,e=y-1,s2,e2
+            tops.append((y,s,e))
+        bots=[]
+        for y,s,e in h_hits(ys_dn):
+            if y+1<ch-1 and h_edge[y+1,s:e+1].mean()>=0.72 and flat[min(ch-1,y+3),s:e+1].mean()>=0.55:
+                s2,e2=_run_span_1d(h_edge[y+1],min(max(s,lx),e),max_gap=2)
+                if e2-s2>=0.85*(e-s): y,s,e=y+1,s2,e2
+            bots.append((y,s,e))
+        lefts=[]
+        for x,s,e in v_hits(xs_lf):
+            if x>0 and v_edge[s:e+1,x-1].mean()>=0.72 and flat[s:e+1,max(0,x-2)].mean()>=0.55:
+                s2,e2=_run_span_1d(v_edge[:,x-1],min(max(s,ly),e),max_gap=2)
+                if e2-s2>=0.85*(e-s): x,s,e=x-1,s2,e2
+            lefts.append((x,s,e))
+        rights=[]
+        for x,s,e in v_hits(xs_rt):
+            if x+1<cw-1 and v_edge[s:e+1,x+1].mean()>=0.72 and flat[s:e+1,min(cw-1,x+3)].mean()>=0.55:
+                s2,e2=_run_span_1d(v_edge[:,x+1],min(max(s,ly),e),max_gap=2)
+                if e2-s2>=0.85*(e-s): x,s,e=x+1,s2,e2
+            rights.append((x,s,e))
+
+        scored=[]
         for ty,ts,te in tops:
             for by,bs,be in bots:
                 bh=by-ty
-                if bh<18: continue
-                if min(te,be)-max(ts,bs)<0.55*max(24,min(te-ts,be-bs)): continue
-                for l_x,ls,le in lefts:
-                    if l_x<min(ts,bs)-14 or l_x>lx-3: continue
-                    if min(le,by)-max(ls,ty)<0.68*bh: continue
-                    for r_x,rs,re in rights:
+                if bh<14: continue
+                if min(te,be)-max(ts,bs)<0.50*max(18,min(te-ts,be-bs)): continue
+                v_l=[l for l in lefts if l[0]>=min(ts,bs)-14 and l[0]<lx and min(l[2],by)-max(l[1],ty)>=0.55*bh]
+                v_r=[r for r in rights if r[0]<=max(te,be)+14 and r[0]>lx and min(r[2],by)-max(r[1],ty)>=0.55*bh]
+                for l_x,ls,le in v_l:
+                    for r_x,rs,re in v_r:
                         bw=r_x-l_x
-                        if bw<24 or r_x>max(te,be)+14: continue
-                        if min(re,by)-max(rs,ty)<0.68*bh: continue
-                        if min(te,r_x)-max(ts,l_x)<0.68*bw: continue
-                        if min(be,r_x)-max(bs,l_x)<0.68*bw: continue
-                        boxes.append((max(0,l_x),max(0,ty),min(cw,r_x+2),min(ch,by+2)))
-        return boxes
+                        if bw<18: continue
+                        if min(te,r_x)-max(ts,l_x)<0.60*bw: continue
+                        if min(be,r_x)-max(bs,l_x)<0.60*bw: continue
+                        x1=max(0,l_x+1); y1=max(0,ty+1)
+                        x2=min(cw,r_x+1); y2=min(ch,by+1)
+                        if x2-x1<16 or y2-y1<12: continue
+                        cx=min(8,max(2,(x2-x1)//6)); cy=min(8,max(2,(y2-y1)//6))
+                        hx1,hx2=x1+cx,x2-cx
+                        vy1,vy2=y1+cy,y2-cy
+                        if hx2<=hx1 or vy2<=vy1: continue
+                        top_cov=float(h_band[ty,hx1:hx2].mean())
+                        bot_cov=float(h_band[by,hx1:hx2].mean())
+                        left_cov=float(v_band[vy1:vy2,l_x].mean())
+                        right_cov=float(v_band[vy1:vy2,r_x].mean())
+                        min_cov=min(top_cov,bot_cov,left_cov,right_cov)
+                        avg_cov=0.25*(top_cov+bot_cov+left_cov+right_cov)
+                        if min_cov<0.72 or avg_cov<0.82: continue
 
-    def _fill_candidates(self,data,lx,ly):
+                        ext_t=float(flat[max(0,y1-2),hx1:hx2].mean())
+                        ext_b=float(flat[min(ch-1,y2+1),hx1:hx2].mean())
+                        ext_l=float(flat[vy1:vy2,max(0,x1-2)].mean())
+                        ext_r=float(flat[vy1:vy2,min(cw-1,x2+1)].mean())
+                        ext_clean=0.25*(ext_t+ext_b+ext_l+ext_r)
+                        ext_min=min(ext_t,ext_b,ext_l,ext_r)
+                        sy_step=max(1,(y2-y1)//16); sx_step=max(1,(x2-x1)//16)
+                        int_clean=float(flat[y1+1:max(y1+2,y2-1):sy_step,x1+1:max(x1+2,x2-1):sx_step].mean())
+
+                        # Reject accidental rectangles inside noisy photos/textures unless perimeter is razor sharp.
+                        if ext_min<0.35 and int_clean<0.45 and (min_cov<0.90 or avg_cov<0.94):
+                            continue
+                        score=avg_cov*0.45+min_cov*0.25+max(ext_clean,int_clean)*0.30
+                        if ext_clean>=0.75: score+=0.08
+                        scored.append(((x1,y1,x2,y2),min(1.0,score)))
+        return scored
+
+    def _fill_candidates(self,data,lx,ly,border_boxes):
         step=data["step"]; sw,sh=data["sw"],data["sh"]
         cw,ch=data["cw"],data["ch"]
+        if sw<4 or sh<4: return []
         gx=max(0,min(sw-1,lx//step)); gy=max(0,min(sh-1,ly//step))
         total=sw*sh
 
-        if self._np is not None:
+        if self._np is not None and "small" in data:
             sarr=data["small"]
             def get_px(x,y):
                 v=sarr[y,x]
@@ -588,20 +700,24 @@ class ElementDetector:
                 v=spx[x,y]
                 return (v[0],v[1],v[2])
 
-        def flood(seed_x,seed_y,ref_rgb,tol,invert=False,limit=18000):
+        def flood(seed_x,seed_y,ref_rgb,tol,invert=False,bounds=None,bridge_fg=False,limit=32000):
+            bx1,by1,bx2,by2=bounds if bounds is not None else (0,0,sw-1,sh-1)
+            if not (bx1<=seed_x<=bx2 and by1<=seed_y<=by2): return None
             visited=bytearray(total)
             q=deque([(seed_x,seed_y)])
             visited[seed_y*sw+seed_x]=1
             minx=maxx=seed_x; miny=maxy=seed_y; count=0
             rr,rg,rb=ref_rgb
+            nbrs=((-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(-1,1),(1,1),(-2,0),(2,0)) if bridge_fg else ((-1,0),(1,0),(0,-1),(0,1))
             while q and count<limit:
                 x,y=q.popleft(); count+=1
                 if x<minx: minx=x
                 elif x>maxx: maxx=x
                 if y<miny: miny=y
                 elif y>maxy: maxy=y
-                for nx,ny in ((x-1,y),(x+1,y),(x,y-1),(x,y+1)):
-                    if 0<=nx<sw and 0<=ny<sh:
+                for dx,dy in nbrs:
+                    nx,ny=x+dx,y+dy
+                    if bx1<=nx<=bx2 and by1<=ny<=by2:
                         idx=ny*sw+nx
                         if visited[idx]: continue
                         pr,pg,pb=get_px(nx,ny)
@@ -610,33 +726,75 @@ class ElementDetector:
                         if ok:
                             visited[idx]=1
                             q.append((nx,ny))
-            if count<16 or count>int(total*0.92): return None
-            return (max(0,minx*step),max(0,miny*step),min(cw,(maxx+1)*step),min(ch,(maxy+1)*step))
+            if count<6 or count>int(total*0.92): return None
+            box=(max(0,minx*step),max(0,miny*step),min(cw,(maxx+1)*step),min(ch,(maxy+1)*step))
+            fill_ratio=(count*step*step)/float(max(1,(box[2]-box[0])*(box[3]-box[1])))
+            return (box,fill_ratio)
 
         out=[]
         c0=get_px(gx,gy)
-        b_same=flood(gx,gy,c0,tol=12,invert=False)
-        if b_same and (b_same[2]-b_same[0]>=22 and b_same[3]-b_same[1]>=16):
-            out.append(b_same)
+        same_res=flood(gx,gy,c0,tol=10,invert=False)
+        if same_res:
+            b_same,fr=same_res
+            bw,bh=b_same[2]-b_same[0],b_same[3]-b_same[1]
+            if bw>=18 and bh>=14 and (fr>=0.52 or (bw>=72 and bh>=54 and fr>=0.35)):
+                skip_noisy=False
+                if self._np is not None and "flat" in data and bw<90 and bh<90 and fr<0.65:
+                    flat=data["flat"]
+                    x1,y1,x2,y2=b_same
+                    ext_clean=0.25*(
+                        float(flat[max(0,y1-2),x1:x2].mean())+float(flat[min(ch-1,y2+1),x1:x2].mean())+
+                        float(flat[y1:y2,max(0,x1-2)].mean())+float(flat[y1:y2,min(cw-1,x2+1)].mean())
+                    )
+                    if ext_clean<0.32: skip_noisy=True
+                if not skip_noisy:
+                    out.append((b_same,0.74 if fr>=0.78 else 0.65))
 
-        # If hovering on a textured photo/img/icon, flood non-background pixels vs sampled window bg.
-        if b_same is None or (b_same[2]-b_same[0]<42 and b_same[3]-b_same[1]<42):
+        # Local content component (for borderless icons, avatars, headings inside uniform cards).
+        parent_box=None
+        cands=[(b,sc) for b,sc in border_boxes if sc>=0.72 and (b[2]-b[0])>=40 and (b[3]-b[1])>=30]
+        if same_res:
+            bs,fr=same_res
+            if fr>=0.45 and (bs[2]-bs[0])>=48 and (bs[3]-bs[1])>=36:
+                cands.append((bs,0.68))
+        cands.sort(key=lambda item:(item[0][2]-item[0][0])*(item[0][3]-item[0][1]))
+        if cands:
+            parent_box=cands[0][0]
+            px1=max(0,min(sw-1,parent_box[0]//step+1))
+            py1=max(0,min(sh-1,parent_box[1]//step+1))
+            px2=max(px1,min(sw-1,(parent_box[2]-1)//step-1))
+            py2=max(py1,min(sh-1,(parent_box[3]-1)//step-1))
             samples=[]
-            for sx in range(0,sw,max(1,sw//12)):
-                samples.append(get_px(sx,0)); samples.append(get_px(sx,sh-1))
-            for sy in range(0,sh,max(1,sh//12)):
-                samples.append(get_px(0,sy)); samples.append(get_px(sw-1,sy))
-            if samples:
-                counts={}
-                for p in samples:
-                    q=(p[0]//16,p[1]//16,p[2]//16)
-                    counts[q]=counts.get(q,0)+1
-                dom=max(counts,key=counts.get)
-                bg=(dom[0]*16+8,dom[1]*16+8,dom[2]*16+8)
-                if max(abs(c0[0]-bg[0]),abs(c0[1]-bg[1]),abs(c0[2]-bg[2]))>16:
-                    b_fg=flood(gx,gy,bg,tol=16,invert=True)
-                    if b_fg and (b_fg[2]-b_fg[0]>=22 and b_fg[3]-b_fg[1]>=16):
-                        out.append(b_fg)
+            if px2-px1>=8 and py2-py1>=6:
+                for sx in range(px1,px2+1,max(1,(px2-px1)//14)):
+                    samples.append(get_px(sx,py1)); samples.append(get_px(sx,py2))
+                for sy in range(py1,py2+1,max(1,(py2-py1)//14)):
+                    samples.append(get_px(px1,sy)); samples.append(get_px(px2,sy))
+        else:
+            parent_box=(0,0,cw,ch)
+            px1,py1,px2,py2=0,0,sw-1,sh-1
+            samples=[]
+            for dx,dy in ((-24,0),(24,0),(0,-24),(0,24),(-48,-24),(48,-24),(-48,24),(48,24),(-80,0),(80,0),(0,-80),(0,80)):
+                sx=max(0,min(sw-1,gx+dx//step)); sy=max(0,min(sh-1,gy+dy//step))
+                samples.append(get_px(sx,sy))
+
+        if len(samples)>=6:
+            counts={}
+            for p in samples:
+                q=(p[0]//10,p[1]//10,p[2]//10)
+                counts[q]=counts.get(q,0)+1
+            dom_q,dom_cnt=max(counts.items(),key=lambda kv:kv[1])
+            if dom_cnt>=0.52*len(samples):
+                bg_pts=[p for p in samples if (p[0]//10,p[1]//10,p[2]//10)==dom_q]
+                bg=(sum(p[0] for p in bg_pts)//len(bg_pts),sum(p[1] for p in bg_pts)//len(bg_pts),sum(p[2] for p in bg_pts)//len(bg_pts))
+                if max(abs(c0[0]-bg[0]),abs(c0[1]-bg[1]),abs(c0[2]-bg[2]))>14:
+                    fg_res=flood(gx,gy,bg,tol=12,invert=True,bounds=(px1,py1,px2,py2),bridge_fg=True)
+                    if fg_res:
+                        b_fg,_=fg_res
+                        fw,fh=b_fg[2]-b_fg[0],b_fg[3]-b_fg[1]
+                        pa=(parent_box[2]-parent_box[0])*(parent_box[3]-parent_box[1])
+                        if fw>=14 and fh>=12 and (fw*fh)<0.82*pa:
+                            out.append((b_fg,0.85))
         return out
 
     def detect(self,ix,iy,window_box):
@@ -644,17 +802,34 @@ class ElementDetector:
         lx=max(0,min(wx2-wx1-1,ix-wx1))
         ly=max(0,min(wy2-wy1-1,iy-wy1))
         data=self._get_win_data(window_box)
+        borders=self._border_candidates(data,lx,ly)
+        fills=self._fill_candidates(data,lx,ly,borders)
         raw=[]
-        raw.extend(self._border_candidates(data,lx,ly))
-        raw.extend(self._fill_candidates(data,lx,ly))
-        global_boxes=[(wx1+b[0],wy1+b[1],wx1+b[2],wy1+b[3]) for b in raw if b[2]-b[0]>=22 and b[3]-b[1]>=16]
-        global_boxes.sort(key=lambda b:(b[2]-b[0])*(b[3]-b[1]))
-        dedup=[]
-        for b in global_boxes:
-            if not any(_box_iou(b,k)>0.84 for k in dedup):
-                dedup.append(b)
-                if len(dedup)>=10: break
-        if not any(_box_iou(window_box,k)>0.92 for k in dedup):
+        for b,sc in borders+fills:
+            if b[2]-b[0]>=16 and b[3]-b[1]>=12:
+                gb=(wx1+b[0],wy1+b[1],wx1+b[2],wy1+b[3])
+                if gb[0]-2<=ix<=gb[2]+2 and gb[1]-2<=iy<=gb[3]+2:
+                    raw.append((gb,sc))
+
+        raw.sort(key=lambda item:item[1],reverse=True)
+        clustered=[]
+        for b,sc in raw:
+            if not any(_box_iou(b,k)>0.80 for k,_ in clustered):
+                clustered.append((b,sc))
+
+        nested=[]
+        for b,sc in clustered:
+            ba=(b[2]-b[0])*(b[3]-b[1])
+            if not all(_box_inter_small_ratio(b,k)>=0.85 for k,_ in nested):
+                continue
+            if any(ba<0.85*((k[2]-k[0])*(k[3]-k[1])) for k,_ in nested) and sc<0.68:
+                continue
+            nested.append((b,sc))
+            if len(nested)>=5:
+                break
+
+        dedup=[b for b,_ in sorted(nested,key=lambda item:(item[0][2]-item[0][0])*(item[0][3]-item[0][1]))]
+        if not any(_box_iou(window_box,k)>0.88 for k in dedup):
             dedup.append(window_box)
         return dedup
 

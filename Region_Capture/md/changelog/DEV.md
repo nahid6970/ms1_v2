@@ -1,5 +1,11 @@
 # Development Changelog
 
+## 2026-12-31 — Element detection refinement
+
+- Reworked element mode to score closed rectangular boundaries with edge coverage and surrounding smoothness checks, filtering likely photo/text texture noise.
+- Added bounded local color-component candidates for borderless content, score-based overlap clustering, nested candidate filtering, and the window fallback. Detection continues to operate on screenshots rather than DOM or accessibility data.
+- Made the 1D span helper accept array-like rows by converting objects that expose `tobytes()`.
+
 ## 2026-12-31 — Color-range selection and capture controls
 
 - Added the color mode (`6`/`C`) to the selector. Clicks add sampled RGB colors; each sample matches pixels within its per-channel tolerance, and the combined mask is shown in a live overlay with a bounding box.
