@@ -12143,3 +12143,37 @@ button.tchat-thread-running-icon.error:hover {
     font-size: 0.72rem;
     color: var(--text-muted);
 }
+
+
+/* Snippet drag and drop styles */
+.tchat-snp-item {
+    cursor: grab !important;
+}
+
+.tchat-snp-item:active {
+    cursor: grabbing !important;
+}
+
+.tchat-snp-item.dragging {
+    opacity: 0.5 !important;
+    cursor: grabbing !important;
+}
+
+.tchat-snp-drag-handle {
+    color: var(--text-muted);
+    font-size: 1rem;
+    line-height: 1;
+    flex-shrink: 0;
+    opacity: 0.25;
+    transition: opacity 0.15s;
+    cursor: grab;
+    user-select: none;
+}
+
+.tchat-snp-item:hover .tchat-snp-drag-handle {
+    opacity: 0.6;
+}
+
+.tchat-snp-item.dragging .tchat-snp-drag-handle {
+    cursor: grabbing;
+}

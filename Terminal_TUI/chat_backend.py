@@ -6168,6 +6168,24 @@ def api_chat_config():
     return jsonify({"config": _load_chat_config()})
 
 
+@chat_bp.route("/api/chat/snippets/reorder", methods=["POST"])
+def api_chat_snippets_reorder():
+    """Save reordered snippets to json/snippets.json"""
+    data = request.get_json(silent=True) or {}
+    snippets = data.get("snippets", [])
+    
+    if not isinstance(snippets, list):
+        return jsonify({"error": "snippets must be a list"}), 400
+    
+    try:
+        SNIPPETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_json(SNIPPETS_FILE, snippets)
+        return jsonify({"success": True})
+    except Exception as e:
+        _incident_logger.error(f"Failed to save snippet order: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
 @chat_bp.route("/api/chat/snippets", methods=["GET", "POST"])
 def api_chat_snippets():
     if request.method == "POST":

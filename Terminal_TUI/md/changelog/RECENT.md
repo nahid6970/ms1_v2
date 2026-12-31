@@ -1,5 +1,9 @@
 # Recent Development Log
 
+## [2026-12-31] - Reorder Chat Prompt Snippets by Dragging
+- Added drag-and-drop ordering to the integrated-chat snippet popover, with a visible drag handle and cursor/drag feedback.
+- Persisted the reordered full snippet list through `POST /api/chat/snippets/reorder`, which atomically writes `json/snippets.json` and reports invalid input or write failures.
+
 ## [2026-12-31] - Move Default Chat Snippets to a Tracked JSON File
 - Moved the starter integrated-chat prompt snippets out of `chat_backend.py` defaults into `json/snippets.json`.
 - Chat configuration loading now always uses that file for `chat_snippets`, overriding any list from `chat_config.json`; missing or invalid data falls back to an empty list.

@@ -10718,7 +10718,8 @@
             const listHtml = !formMode ? (
                 items.length
                     ? items.map((s, i) => `
-                        <div class="tchat-snp-item${i === kbIdx ? ' kb' : ''}" data-snp-idx="${i}">
+                        <div class="tchat-snp-item${i === kbIdx ? ' kb' : ''}" data-snp-idx="${i}" data-snp-id="${escHtml(s.id)}" draggable="true">
+                            <span class="tchat-snp-drag-handle" title="Drag to reorder">⠿</span>
                             <div class="tchat-snp-item-main">
                                 <div class="tchat-snp-item-top">
                                     <span class="tchat-snp-item-lbl">${escHtml(s.label)}</span>
@@ -10832,6 +10833,65 @@
             });
 
             pop.querySelectorAll('.tchat-snp-item').forEach((row) => {
+                // Drag and drop handlers
+                row.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', row.dataset.snpId);
+                    row.classList.add('dragging');
+                });
+
+                row.addEventListener('dragend', () => {
+                    row.classList.remove('dragging');
+                });
+
+                row.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    const afterElement = getDragAfterSnippet(pop.querySelector('.tchat-snp-list'), e.clientY);
+                    const dragging = pop.querySelector('.dragging');
+                    if (dragging && dragging !== row) {
+                        const container = pop.querySelector('.tchat-snp-list');
+                        if (afterElement == null) {
+                            container.appendChild(dragging);
+                        } else {
+                            container.insertBefore(dragging, afterElement);
+                        }
+                    }
+                });
+
+                row.addEventListener('drop', async (e) => {
+                    e.preventDefault();
+                    const fromId = e.dataTransfer.getData('text/plain');
+                    const toId = row.dataset.snpId;
+
+                    if (fromId && toId && fromId !== toId) {
+                        const all = state.snippets || [];
+                        const fromIdx = all.findIndex(s => s.id === fromId);
+                        const toIdx = all.findIndex(s => s.id === toId);
+
+                        if (fromIdx >= 0 && toIdx >= 0) {
+                            const newSnippets = [...all];
+                            const [movedSnippet] = newSnippets.splice(fromIdx, 1);
+                            newSnippets.splice(toIdx, 0, movedSnippet);
+
+                            try {
+                                const res = await fetch('/api/chat/snippets/reorder', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ snippets: newSnippets })
+                                });
+                                if (res.ok) {
+                                    state.snippets = newSnippets;
+                                    paint();
+                                }
+                            } catch (err) {
+                                console.error('Failed to reorder snippets:', err);
+                            }
+                        }
+                    }
+                });
+
+                // Click to insert
                 row.addEventListener('click', (e) => {
                     if (e.target.closest('.tchat-snp-item-acts')) return;
                     const item = filteredSnippets()[Number(row.dataset.snpIdx)];
@@ -19606,3 +19666,19 @@
         });
     }
 })();
+
+
+    function getDragAfterSnippet(container, y) {
+        const draggableElements = [...container.querySelectorAll('.tchat-snp-item:not(.dragging)')];
+
+        return draggableElements.reduce((closest, child) => {
+            const box = child.getBoundingClientRect();
+            const offset = y - box.top - box.height / 2;
+
+            if (offset < 0 && offset > closest.offset) {
+                return { offset: offset, element: child };
+            } else {
+                return closest;
+            }
+        }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
