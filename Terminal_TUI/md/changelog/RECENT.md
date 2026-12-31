@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Add Composer Drafts and Manageable Pending Messages
+- Press **Ctrl+Enter** (or **Cmd+Enter** on macOS) to hold the current composer payload as a draft while a chat response is running; ordinary **Enter** still sends immediately or queues the message for automatic send after the response.
+- Show pending items as stacked pills above the composer, with controls to send now, move an item back to the composer for editing, or remove it. Pills distinguish held drafts from auto-send queue items and summarize attached content.
+- Preserve referenced agents when queued messages are sent, include agent-only payloads, and associate pending items with a newly created chat when applicable. Remove pending items when their chat is deleted.
+
 ## [2026-12-31] - Keep AI Studio Extension Status Visible Around the Panel
 - Moved the extension's status message into a floating panel footer so it no longer changes the panel's layout.
 - The status appears below the panel when space permits and flips above it when the panel is near the bottom of the viewport; its position updates on resize and while dragging.

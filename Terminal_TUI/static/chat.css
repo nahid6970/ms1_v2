@@ -1658,6 +1658,158 @@ body.tui-chat-open #terminal-wrapper {
     white-space: pre-wrap;
 }
 
+/* Stacked floating pending pills above the composer */
+.tchat-pending-stack {
+    position: absolute;
+    right: 10px;
+    bottom: calc(100% + 7px);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    max-width: calc(100% - 20px);
+    max-height: min(36vh, 230px);
+    overflow-y: auto;
+    pointer-events: none;
+    padding: 2px;
+}
+
+.tchat-pending-stack[hidden] {
+    display: none !important;
+}
+
+.tchat-pending-stack::-webkit-scrollbar {
+    width: 5px;
+}
+.tchat-pending-stack::-webkit-scrollbar-track {
+    background: transparent;
+}
+.tchat-pending-stack::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.24);
+    border-radius: 999px;
+}
+
+.tchat-pending-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: min(62vw, 520px);
+    padding: 4px 7px 4px 9px;
+    border: 1px solid rgba(96, 165, 250, 0.32);
+    border-radius: 8px;
+    background: #151b25;
+    color: #bfdbfe;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.26);
+    font-size: 0.69rem;
+    line-height: 1.2;
+}
+
+.tchat-pending-pill.is-manual {
+    border-color: rgba(56, 189, 248, 0.45);
+}
+
+.tchat-qpill-icon {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 auto;
+    color: #bfdbfe;
+}
+
+.tchat-pending-pill.is-manual .tchat-qpill-icon {
+    width: 13px;
+    height: 13px;
+    color: #7dd3fc;
+}
+
+.tchat-qpill-count {
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    color: #bfdbfe;
+}
+
+.tchat-qpill-count.draft {
+    color: #7dd3fc;
+}
+
+.tchat-qpill-sep {
+    color: rgba(148, 163, 184, 0.6);
+    flex-shrink: 0;
+}
+
+.tchat-qpill-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #e2e8f0;
+}
+
+.tchat-qpill-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.tchat-qitem-btn {
+    width: 21px;
+    height: 21px;
+    padding: 0;
+    border-radius: 5px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(148, 163, 184, 0.08);
+    color: #cbd5e1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.tchat-qitem-btn svg {
+    width: 12px;
+    height: 12px;
+    display: block;
+    pointer-events: none;
+}
+
+.tchat-qitem-btn.send {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+}
+
+.tchat-qitem-btn.send:hover {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.tchat-qitem-btn.send.is-waiting {
+    background: rgba(37, 99, 235, 0.28);
+    border-color: rgba(96, 165, 250, 0.45);
+    color: #dbeafe;
+}
+
+.tchat-qitem-btn.send.is-waiting:hover {
+    background: rgba(37, 99, 235, 0.48);
+}
+
+.tchat-qitem-btn.edit:hover {
+    background: rgba(148, 163, 184, 0.22);
+    color: #fff;
+}
+
+.tchat-qitem-btn.del:hover {
+    background: rgba(239, 68, 68, 0.2);
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fecaca;
+}
+
 .tchat-msg.assistant .tchat-msg-bubble {
     background: var(--bg-card);
     border: 1px solid var(--border-color);

@@ -977,6 +977,13 @@
             removeComposerDraft(state.project, null);
             setComposerDraftContext(state.project, data.chat?.id);
             if (state.activeChat) state.activeChat.orchestrate_enabled = !!state.orchestrateEnabled;
+            if (Array.isArray(state.queuedSend) && data.chat?.id) {
+                state.queuedSend.forEach(item => {
+                    if (item && item.project === state.project && item.chatId == null) {
+                        item.chatId = data.chat.id;
+                    }
+                });
+            }
         }
         if (data.chat?.model) {
             state.selectedModel = data.chat.model;
@@ -1174,12 +1181,12 @@
         renderActiveChat();
         if (!getActiveRun(targetProject, chatId)) {
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
-            const nextIdx = allQueue.findIndex(item => item.project === targetProject && item.chatId === chatId);
+            const nextIdx = allQueue.findIndex(item => item.project === targetProject && item.chatId === chatId && !item.manual);
             if (nextIdx >= 0) {
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedAgents: queuedSend.referencedAgents, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
             }
         }
     }
@@ -1243,6 +1250,9 @@
             state.activeRuns.delete(runKeyFor(state.project, chatId));
         }
         removeComposerDraft(state.project, chatId);
+        if (Array.isArray(state.queuedSend)) {
+            state.queuedSend = state.queuedSend.filter(item => !(item && item.project === state.project && item.chatId === chatId));
+        }
         if (typeof delData.settled_count === 'number') state.settledCount = delData.settled_count;
         if (typeof delData.trash_count === 'number') state.trashCount = delData.trash_count;
 
@@ -4017,7 +4027,7 @@
         state.streaming = activeStreaming;
         if (sendBtn) {
             sendBtn.classList.toggle('stop', activeStreaming);
-            sendBtn.title = activeStreaming ? 'Stop generation' : 'Send (Enter) · Empty Enter sends "continue"';
+            sendBtn.title = activeStreaming ? 'Stop generation' : 'Send (Enter) · Ctrl+Enter holds as pending draft';
             sendBtn.innerHTML = activeStreaming
                 ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
                 : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
@@ -5754,11 +5764,7 @@
 
         if (!state.activeChat) {
             if (titleEl) titleEl.textContent = state.project ? `${state.project} — Chat` : 'Chat';
-            msgEl.innerHTML = `
-                <div class="tchat-empty">
-                    <h3>${escHtml(state.project || 'Terminal TUI Chat')}</h3>
-                    <p>Start a conversation scoped to this project. Choose <b>Gemini</b>, <b>Codex</b>, <b>Pi</b>, or <b>Kiro</b> from the selector. Pi uses your existing Pi CLI configuration and Kiro runs over its native ACP v3 CLI session.</p>
-                </div>`;
+            msgEl.innerHTML = renderEmptyMessagesHtml();
             updateComposerMeta();
             return;
         }
@@ -5775,12 +5781,8 @@
         refreshOtherChangesIndicator(false);
         const msgs = state.activeChat.messages || [];
         if (isActiveChatStreaming()) ensureLiveElapsedTimer();
-        if (!msgs.length) {
-            msgEl.innerHTML = `
-                <div class="tchat-empty">
-                    <h3>Ready in ${escHtml(state.project)}</h3>
-                    <p>Type <b>@</b> to attach project files, <b>$</b> for Gemini CLI skills, or <b>/</b> for quick commands.</p>
-                </div>`;
+        if (!msgs.length && !summaryHtml) {
+            msgEl.innerHTML = renderEmptyMessagesHtml();
         } else {
             const openToolIds = new Set();
             msgEl.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
@@ -6390,21 +6392,280 @@
         }
     }
 
-    function syncQueuedSendIndicator() {
-        const indicator = $('tchat-queued-send-indicator');
-        if (!indicator) return;
+    let _pendingItemSeq = 0;
+
+    function getPendingQueueItems(proj = state.project, chatId = state.activeChat?.id || null) {
         const queued = state.queuedSend;
         const allQueue = Array.isArray(queued) ? queued : (queued ? [queued] : []);
-        const queue = allQueue.filter(item => item.project === state.project && item.chatId === state.activeChat?.id);
-        const isQueued = queue.length > 0;
-        indicator.hidden = !isQueued;
-        const preview = $('tchat-queued-send-preview');
-        if (preview) {
-            preview.textContent = isQueued ? `${queue.length > 1 ? `${queue.length} queued · ` : ''}${(queue[0].text || '').replace(/\s+/g, ' ').trim()}` : '';
-            preview.title = isQueued ? queue.map((item, i) => `${i + 1}. ${item.text || '(attachment)'}`).join('\n') : 'Queued message';
+        return allQueue.filter(item => item && item.project === proj && (item.chatId || null) === (chatId || null));
+    }
+
+    function renderEmptyMessagesHtml() {
+        if (!state.activeChat) {
+            return `
+                <div class="tchat-empty">
+                    <h3>${escHtml(state.project || 'Terminal TUI Chat')}</h3>
+                    <p>Start a conversation scoped to this project. Choose <b>Gemini</b>, <b>Codex</b>, <b>Pi</b>, or <b>Kiro</b> from the selector. Pi uses your existing Pi CLI configuration and Kiro runs over its native ACP v3 CLI session.</p>
+                </div>`;
         }
-        const list = $('tchat-queue-list');
-        if (list) list.innerHTML = isQueued ? queue.map((item, i) => `<div class="tchat-queue-item"><span>${i + 1}. ${escHtml((item.text || '(attachment)').replace(/\s+/g, ' ').trim())}</span><button type="button" data-queue-remove="${i}" aria-label="Remove queued message ${i + 1}" title="Remove this queued message">×</button></div>`).join('') : '';
+        return `
+            <div class="tchat-empty">
+                <h3>Ready in ${escHtml(state.project)}</h3>
+                <p>Type <b>@</b> to attach project files, <b>$</b> for Gemini CLI skills, or <b>/</b> for quick commands.</p>
+            </div>`;
+    }
+
+    const SEND_ARROW_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+
+    function formatPendingItemPreview(item) {
+        if (!item) return '(attachment)';
+        const textOneLine = String(item.text || '').replace(/\s+/g, ' ').trim();
+        const extraTags = [];
+        const imgCount = (item.attachments || []).filter(a => a && a.type === 'image').length;
+        const fileCount = (item.attachments || []).filter(a => a && a.type !== 'image').length + (item.referencedFiles || []).length;
+        if (imgCount) extraTags.push(`${imgCount} img`);
+        if (fileCount) extraTags.push(`${fileCount} file${fileCount === 1 ? '' : 's'}`);
+        if ((item.referencedThreads || []).length) extraTags.push(`${item.referencedThreads.length} thread`);
+        if ((item.referencedElements || []).length) extraTags.push(`${item.referencedElements.length} el`);
+        if (textOneLine) {
+            return extraTags.length ? `${textOneLine} [${extraTags.join(', ')}]` : textOneLine;
+        }
+        return extraTags.length ? `(${extraTags.join(', ')})` : '(attachment)';
+    }
+
+    function enqueueComposerMessage(manual = false) {
+        const composed = getComposerPayload();
+        const hasContent = Boolean(
+            composed.text.trim() ||
+            composed.attachments.length ||
+            state.referencedFiles.length ||
+            state.referencedSkills.length ||
+            state.referencedAgents.length ||
+            state.referencedThreads.length ||
+            state.referencedElements.length
+        );
+        if (!hasContent) return false;
+        if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
+        state.queuedSend.push({
+            id: `q_${Date.now().toString(36)}_${++_pendingItemSeq}`,
+            project: state.project,
+            chatId: state.activeChat?.id || null,
+            manual: Boolean(manual),
+            text: composed.text,
+            segments: composed.segments,
+            attachments: [...composed.attachments],
+            referencedFiles: [...state.referencedFiles],
+            skills: [...state.referencedSkills],
+            referencedAgents: [...state.referencedAgents],
+            referencedThreads: [...state.referencedThreads],
+            referencedElements: [...state.referencedElements],
+        });
+        clearComposerEditor();
+        resetPromptHistory();
+        state.attachments = [];
+        state.referencedFiles = [];
+        state.referencedSkills = [];
+        state.referencedAgents = [];
+        state.referencedThreads = [];
+        state.referencedElements = [];
+        renderAttachmentChips();
+        autoResizeInput();
+        persistComposerDraft();
+        hideAC();
+        syncQueuedSendIndicator();
+        const stack = $('tchat-pending-stack');
+        if (stack) stack.scrollTop = stack.scrollHeight;
+        return true;
+    }
+
+    async function sendPendingMessage(pendingId) {
+        const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+        const idx = allQueue.findIndex(item => item && item.id === pendingId);
+        if (idx < 0) return;
+        const item = allQueue[idx];
+        if (isActiveChatStreaming()) {
+            if (item.manual) {
+                item.manual = false;
+                syncQueuedSendIndicator();
+                showChatToast('Queued — will send automatically when the current response finishes');
+            } else {
+                showChatToast('Already queued to send when the current response finishes');
+            }
+            return;
+        }
+        allQueue.splice(idx, 1);
+        state.queuedSend = allQueue;
+        syncQueuedSendIndicator();
+        await sendMessage({
+            queuedSend: true,
+            text: item.text,
+            segments: item.segments,
+            attachments: item.attachments,
+            referencedFiles: item.referencedFiles,
+            skills: item.skills,
+            referencedAgents: item.referencedAgents,
+            referencedThreads: item.referencedThreads,
+            referencedElements: item.referencedElements,
+        });
+    }
+
+    async function editPendingMessage(pendingId) {
+        const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+        const idx = allQueue.findIndex(item => item && item.id === pendingId);
+        if (idx < 0) return;
+        const item = allQueue[idx];
+        const currentComposed = getComposerPayload();
+        const hasCurrent = Boolean(
+            currentComposed.text.trim() ||
+            currentComposed.attachments.length ||
+            state.referencedFiles.length ||
+            state.referencedSkills.length ||
+            state.referencedAgents.length ||
+            state.referencedThreads.length ||
+            state.referencedElements.length
+        );
+        if (hasCurrent) {
+            const ok = await showConfirmDialog(
+                'Load Pending Message',
+                'Replace your current composer draft with this pending message?',
+                'Replace',
+                'Cancel'
+            );
+            if (!ok) return;
+        }
+        allQueue.splice(idx, 1);
+        state.queuedSend = allQueue;
+
+        const input = $('tchat-input');
+        clearComposerEditor();
+        resetPromptHistory();
+        const atts = Array.isArray(item.attachments) ? item.attachments : [];
+        const segs = Array.isArray(item.segments) ? item.segments : [];
+        const leftoverAtts = [];
+        if (input) {
+            if (segs.some(s => s && s.type === 'image')) {
+                const usedIdxs = new Set();
+                const frag = document.createDocumentFragment();
+                for (const seg of segs) {
+                    if (!seg) continue;
+                    if (seg.type === 'text' && seg.text) {
+                        frag.appendChild(document.createTextNode(seg.text));
+                    } else if (seg.type === 'image') {
+                        const att = atts[seg.index];
+                        if (att) {
+                            usedIdxs.add(seg.index);
+                            frag.appendChild(createInlineImgChip(att));
+                        }
+                    }
+                }
+                atts.forEach((a, i) => {
+                    if (!usedIdxs.has(i) && a) leftoverAtts.push({ ...a });
+                });
+                input.appendChild(frag);
+            } else {
+                if (item.text) input.appendChild(document.createTextNode(item.text));
+                atts.forEach(a => { if (a) leftoverAtts.push({ ...a }); });
+            }
+        }
+        state.attachments = leftoverAtts;
+        state.referencedFiles = [...(item.referencedFiles || [])];
+        state.referencedSkills = [...(item.skills || [])];
+        state.referencedAgents = [...(item.referencedAgents || [])];
+        state.referencedThreads = [...(item.referencedThreads || [])];
+        state.referencedElements = [...(item.referencedElements || [])];
+        syncQueuedSendIndicator();
+        renderAttachmentChips();
+        autoResizeInput();
+        persistComposerDraft();
+        if (input) {
+            input.focus();
+            placeCaretAtEnd(input);
+        }
+    }
+
+    function removePendingMessage(pendingId) {
+        const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+        state.queuedSend = allQueue.filter(item => item && item.id !== pendingId);
+        syncQueuedSendIndicator();
+    }
+
+    const QUEUE_PILL_ICON_SVG = '<svg class="tchat-qpill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h6"/><circle cx="18" cy="16" r="4"/><path d="M18 14v2l1.3.8"/></svg>';
+    const DRAFT_PILL_ICON_SVG = '<svg class="tchat-qpill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+    const CLOSE_PILL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+
+    function ensurePendingStack() {
+        let stack = $('tchat-pending-stack');
+        if (!stack) {
+            const composer = document.querySelector('.tchat-composer');
+            if (!composer) return null;
+            stack = document.createElement('div');
+            stack.id = 'tchat-pending-stack';
+            stack.className = 'tchat-pending-stack';
+            stack.setAttribute('role', 'status');
+            stack.setAttribute('aria-live', 'polite');
+            stack.hidden = true;
+            composer.insertBefore(stack, composer.firstChild);
+
+            stack.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const sendBtn = e.target.closest('[data-queue-send]');
+                if (sendBtn) {
+                    await sendPendingMessage(sendBtn.dataset.queueSend);
+                    return;
+                }
+                const editBtn = e.target.closest('[data-queue-edit]');
+                if (editBtn) {
+                    await editPendingMessage(editBtn.dataset.queueEdit);
+                    return;
+                }
+                const rmBtn = e.target.closest('[data-queue-remove-id]');
+                if (rmBtn) {
+                    removePendingMessage(rmBtn.dataset.queueRemoveId);
+                }
+            });
+        }
+        return stack;
+    }
+
+    function syncQueuedSendIndicator() {
+        const indicator = $('tchat-queued-send-indicator');
+        if (indicator) indicator.hidden = true;
+
+        const stack = ensurePendingStack();
+        if (!stack) return;
+        const queue = getPendingQueueItems();
+        if (!queue.length) {
+            stack.innerHTML = '';
+            stack.hidden = true;
+            return;
+        }
+
+        const streamingNow = isActiveChatStreaming();
+        let autoOrder = 0;
+        stack.innerHTML = queue.map((item) => {
+            const isManual = Boolean(item.manual);
+            if (!isManual) autoOrder += 1;
+            const iconSvg = isManual ? DRAFT_PILL_ICON_SVG : QUEUE_PILL_ICON_SVG;
+            const labelText = isManual ? 'Draft' : `${autoOrder} queued`;
+            const previewTxt = formatPendingItemPreview(item);
+            const showArrow = isManual || !streamingNow;
+            const sendTip = isManual
+                ? (streamingNow ? 'Queue draft to auto-send after current response' : 'Send draft now')
+                : 'Send message now';
+            return `
+                <div class="tchat-pending-pill ${isManual ? 'is-manual' : 'is-queued'}" data-pending-id="${escHtml(item.id)}">
+                    ${iconSvg}
+                    <span class="tchat-qpill-count ${isManual ? 'draft' : 'queued'}">${escHtml(labelText)}</span>
+                    <span class="tchat-qpill-sep" aria-hidden="true">·</span>
+                    <span class="tchat-qpill-text" title="${escHtml(item.text || previewTxt)}">${escHtml(previewTxt)}</span>
+                    <span class="tchat-qpill-acts">
+                        ${showArrow ? `<button type="button" class="tchat-qitem-btn send${streamingNow ? ' is-waiting' : ''}" data-queue-send="${escHtml(item.id)}" aria-label="${escHtml(sendTip)}" title="${escHtml(sendTip)}">${SEND_ARROW_SVG}</button>` : ''}
+                        <button type="button" class="tchat-qitem-btn edit" data-queue-edit="${escHtml(item.id)}" aria-label="Edit pending message" title="Move back to composer to edit">${EDIT_ICON_SVG}</button>
+                        <button type="button" class="tchat-qitem-btn del" data-queue-remove-id="${escHtml(item.id)}" aria-label="Cancel pending message" title="Remove this pending message">${CLOSE_PILL_SVG}</button>
+                    </span>
+                </div>`;
+        }).join('');
+        stack.hidden = false;
     }
 
     function renderAttachmentChips() {
@@ -7208,9 +7469,10 @@
         const segsToSend = isOverride ? (overrideOpts.segments || []) : (useDirectOpts ? (overrideOpts.segments || []) : composed.segments);
         const filesToSend = useDirectOpts ? (overrideOpts.referencedFiles || []) : state.referencedFiles;
         const skillsToSend = isOverride ? (overrideOpts.skills || []) : (useDirectOpts ? (overrideOpts.skills || []) : state.referencedSkills);
+        const agentsToSend = useDirectOpts ? (overrideOpts.referencedAgents || []) : state.referencedAgents;
         const threadsToSend = useDirectOpts ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
         const elsToSend = useDirectOpts ? (overrideOpts.referencedElements || []) : state.referencedElements;
-        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length) return;
+        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length && !agentsToSend.length) return;
 
         // Slash commands (normal composer sends only)
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
@@ -7299,7 +7561,7 @@
             segments: segsToSend.length ? segsToSend : undefined,
             referenced_files: filesToSend,
             referenced_skills: skillsToSend,
-            referenced_agents: (state.referencedAgents || []).map(a => typeof a === 'string' ? a : a.id),
+            referenced_agents: (agentsToSend || []).map(a => typeof a === 'string' ? a : a.id),
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
             codexAccountId: getSelectedCodexAccount(),
@@ -7377,7 +7639,7 @@
         };
         state.activeChat.messages.push(liveAssistant);
 
-        if (!isOverride && input) {
+        if (!isOverride && !isQueuedSend && input) {
             clearComposerEditor();
             resetPromptHistory();
             persistComposerDraft();
@@ -7524,12 +7786,12 @@
                 setTimeout(() => loadAccountQuotas(false), 1100);
             }
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
-            const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId);
+            const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId && !item.manual);
             if (nextIdx >= 0 && runProject === state.project && runChatId === state.activeChat?.id) {
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedAgents: queuedSend.referencedAgents, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
             } else {
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
@@ -13979,25 +14241,11 @@
         });
         $('tchat-send-btn')?.addEventListener('click', () => sendMessage());
         $('tchat-live-mic-btn')?.addEventListener('click', toggleLiveDictation);
+        ensurePendingStack();
         $('tchat-cancel-queued-send')?.addEventListener('click', () => {
+            const activeId = state.activeChat?.id || null;
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
-            state.queuedSend = allQueue.filter(item => !(item.project === state.project && item.chatId === state.activeChat?.id));
-            syncQueuedSendIndicator();
-        });
-        $('tchat-queue-list')?.addEventListener('click', (e) => {
-            const button = e.target.closest('[data-queue-remove]');
-            if (!button) return;
-            const index = Number(button.dataset.queueRemove);
-            const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
-            let seen = 0;
-            state.queuedSend = allQueue.filter(item => {
-                if (item.project === state.project && item.chatId === state.activeChat?.id) {
-                    const keep = seen !== index;
-                    seen += 1;
-                    return keep;
-                }
-                return true;
-            });
+            state.queuedSend = allQueue.filter(item => !(item && item.project === state.project && (item.chatId || null) === activeId));
             syncQueuedSendIndicator();
         });
         $('tchat-attach-btn')?.addEventListener('click', () => $('tchat-file-input')?.click());
@@ -14686,7 +14934,7 @@
                 if (state.acMode && state.acItems.length) {
                     if (e.key === 'ArrowDown') { e.preventDefault(); state.acIndex = (state.acIndex + 1) % state.acItems.length; renderAC(); return; }
                     if (e.key === 'ArrowUp') { e.preventDefault(); state.acIndex = (state.acIndex - 1 + state.acItems.length) % state.acItems.length; renderAC(); return; }
-                    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyAC(state.acIndex); return; }
+                    if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') { e.preventDefault(); applyAC(state.acIndex); return; }
                     if (e.key === 'Escape') { e.preventDefault(); hideAC(); return; }
                 }
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
@@ -14735,7 +14983,12 @@
                         return;
                     }
                 }
-                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.isComposing) {
+                    e.preventDefault();
+                    enqueueComposerMessage(true);
+                    return;
+                }
+                if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
                     e.preventDefault();
                     const composed = getComposerPayload();
                     const hasContent = Boolean(
@@ -14743,6 +14996,7 @@
                         composed.attachments.length ||
                         state.referencedFiles.length ||
                         state.referencedSkills.length ||
+                        state.referencedAgents.length ||
                         state.referencedThreads.length ||
                         state.referencedElements.length
                     );
@@ -14755,31 +15009,14 @@
                             attachments: [],
                             referencedFiles: [],
                             skills: [],
+                            referencedAgents: [],
                             referencedThreads: [],
                             referencedElements: [],
                         });
                         return;
                     }
                     if (isActiveChatStreaming()) {
-                        if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
-                        state.queuedSend.push({
-                            project: state.project,
-                            chatId: state.activeChat?.id || null,
-                            text: composed.text,
-                            segments: composed.segments,
-                            attachments: [...composed.attachments],
-                            referencedFiles: [...state.referencedFiles],
-                            skills: [...state.referencedSkills],
-                            referencedThreads: [...state.referencedThreads],
-                            referencedElements: [...state.referencedElements],
-                        });
-                        clearComposerEditor();
-                        state.referencedThreads = [];
-                        state.referencedElements = [];
-                        renderAttachmentChips();
-                        autoResizeInput();
-                        persistComposerDraft();
-                        syncQueuedSendIndicator();
+                        enqueueComposerMessage(false);
                         return;
                     }
                     sendMessage();
