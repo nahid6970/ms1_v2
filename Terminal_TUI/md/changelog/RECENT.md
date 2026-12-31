@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2026-12-31] - Add Compact AI Studio Merge Prompt Copy
+- Added a compact pill button to copy the merge prompt for the selected Merger files.
+- The action loads the workspace file inventory on demand, requires a selected workspace, blocks duplicate builds while busy, and uses the safe clipboard helper with a clear failure status.
+- Documented the compact pill workflow in the AI Studio extension guide and feature specification.
+
 ## [2026-12-31] - Route AI Studio Browser JavaScript Through User Scripts
 - Run-tab and Grab & Run browser JavaScript now execute through `chrome.userScripts.execute` in the AI Studio page's main world, allowing execution under the page's Trusted Types policy while retaining correlated output and console capture.
 - Documented the required **Allow User Scripts** extension setting for Chrome 138+ and the need to refresh AI Studio after reloading the extension.

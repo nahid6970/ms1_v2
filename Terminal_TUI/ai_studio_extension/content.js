@@ -2183,12 +2183,18 @@
   }
 
   async function cmCopyPrompt() {
+    if (cm.building) return;
+    if (!st.project) { setStatus('Select a workspace first', 'err'); return; }
     const t0 = performance.now();
     cm.building = true;
     render();
     try {
+      if (!cm.files.length) {
+        await cmLoadFiles();
+      }
       const { text, count } = await cmBuildPromptText();
-      await navigator.clipboard.writeText(text);
+      const copied = await copyTextSafe(text);
+      if (!copied) throw new Error('Clipboard write failed');
       const ms = Math.round(performance.now() - t0);
       setStatus(`Copied ${count} files (${Math.round(text.length / 1000)}k chars · ${ms}ms)`, 'ok');
     } catch (err) {
@@ -4425,6 +4431,7 @@
     const rootCls = `root${st.theme === 'dark' ? ' dark' : ''}`;
     const projSearchSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.3-4.3"/></svg>`;
     const syncIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`;
+    const copyIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
     const grabIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>`;
     const expandIconSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
     const runIconSvg = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
@@ -4493,6 +4500,7 @@
               </span>
               <button type="button" class="pill-act icon sync ${st.syncActiveProject ? 'active' : ''}" id="mini-sync-btn" aria-pressed="${st.syncActiveProject ? 'true' : 'false'}" aria-label="Sync active project from Terminal TUI" title="Sync active project from Terminal TUI (${st.syncActiveProject ? 'ON' : 'OFF'})">${syncIconSvg}</button>
               <span class="pill-sep" aria-hidden="true"></span>
+              <button type="button" class="pill-act icon copy" id="mini-copy-btn" ${cm.building ? 'disabled' : ''} aria-label="Copy merge prompt" title="${cm.building ? 'Building prompt…' : 'Copy merge prompt (selected files)'}">${cm.building ? '…' : copyIconSvg}</button>
               <button type="button" class="pill-act icon grab" id="mini-grab-btn" aria-label="Grab latest AI Studio reply" title="Grab latest AI Studio reply">${grabIconSvg}</button>
               <button type="button" class="pill-act apply ${miniApplyCls}" id="mini-apply-btn" ${cm.applying ? 'disabled' : ''} title="${escHtml(miniApplyTitle)}">${miniApplyLabel}</button>
               <button type="button" class="pill-act icon run ${miniRunCls}" id="mini-run-btn" ${cm.runRunning ? 'disabled' : ''} aria-label="Grab and run command from latest reply" title="${escHtml(miniRunTitle)}">${cm.runRunning ? '…' : runIconSvg}</button>
@@ -4575,6 +4583,11 @@
         e.stopPropagation();
         st.projPickerOpen = false;
         cmGrabLatestReply();
+      });
+      container.querySelector('#mini-copy-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        st.projPickerOpen = false;
+        cmCopyPrompt();
       });
       container.querySelector('#mini-apply-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
