@@ -79,6 +79,13 @@ C:\@delta\msBackups\DataBase\Terminal_Tui_workspace\
         └── todo.json               # Workspace-specific todo list
 ```
 
+### **Tracked Project Data**
+```
+json/
+└── snippets.json                   # Default integrated-chat prompt snippets; loaded by chat_backend.py
+```
+The integrated chat backend reads snippet definitions from `json/snippets.json` at startup. The file is tracked with the project so the starter prompt set is versioned with the code; missing, invalid, or unreadable data falls back to an empty snippet list.
+
 ### **Documentation**
 ```
 md/

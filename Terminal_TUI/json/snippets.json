@@ -1,0 +1,26 @@
+[
+    {
+        "id": "snp_root_cause",
+        "label": "Find root cause",
+        "prompt": "Inspect the relevant files and find the root cause first. Explain what is happening and why before making any edits.",
+        "auto_send": false
+    },
+    {
+        "id": "snp_review_diff",
+        "label": "Review uncommitted changes",
+        "prompt": "Review my current uncommitted git changes for bugs, edge cases, and regressions. List only real issues.",
+        "auto_send": true
+    },
+    {
+        "id": "snp_check_ui",
+        "label": "Check browser & fix errors",
+        "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
+        "auto_send": false
+    },
+    {
+        "id": "snp_docs_init",
+        "label": "Init / organize docs (TUI layout)",
+        "prompt": "Inspect this project and initialize or reorganize its markdown documentation using the Terminal_TUI layout: README.md, md/core/{AI_CONTEXT,ARCHITECTURE,FEATURES,UI_UX}.md, md/changelog/{RECENT,DEV}.md, and md/incidents/PROBLEMS_AND_FIXES.md. Separate current truth (md/core/) from history (md/changelog/, md/incidents/). Verify everything from real code, preserve all existing history, and edit ONLY .md files.",
+        "auto_send": false
+    }
+]

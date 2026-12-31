@@ -45,6 +45,7 @@ PROJECT_DATA_DIR = BASE_DIR / "Project_data"
 CHAT_UPLOADS_DIR = BASE_DIR / "chat_uploads"
 CHAT_CONFIG_FILE = BASE_DIR / "chat_config.json"
 TELEMETRY_FILE = BASE_DIR / "chat_telemetry.json"
+SNIPPETS_FILE = BASE_DIR / "json" / "snippets.json"
 _TELEMETRY_LOCK = threading.RLock()
 _TELEMETRY_MAX_EVENTS = 5000
 _TELEMETRY_MAX_ARENA = 1000
@@ -57,6 +58,20 @@ CUSTOM_AGENTS_FILE = BASE_DIR / "custom_agents.json"
 _AGENTS_LOCK = threading.RLock()
 
 CHAT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _load_snippets() -> List[Dict[str, Any]]:
+    """Load snippets from json/snippets.json with fallback to empty list."""
+    try:
+        if SNIPPETS_FILE.exists():
+            with open(SNIPPETS_FILE, "r", encoding="utf-8") as f:
+                snippets = json.load(f)
+                if isinstance(snippets, list):
+                    return snippets
+    except Exception as e:
+        _incident_logger.warning(f"Failed to load snippets from {SNIPPETS_FILE}: {e}")
+    return []
+
 
 DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "default_model": "gemini-4-hydrogen",
@@ -100,61 +115,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "orchestrate_starred_only": False,
     "orchestrate_attach_browser_errors": False,
     "orchestrate_presets": [],
-    "chat_snippets": [
-        {
-            "id": "snp_root_cause",
-            "label": "Find root cause",
-            "prompt": "Inspect the relevant files and find the root cause first. Explain what is happening and why before making any edits.",
-            "auto_send": False,
-        },
-        {
-            "id": "snp_review_diff",
-            "label": "Review uncommitted changes",
-            "prompt": "Review my current uncommitted git changes for bugs, edge cases, and regressions. List only real issues.",
-            "auto_send": True,
-        },
-        {
-            "id": "snp_check_ui",
-            "label": "Check browser & fix errors",
-            "prompt": "Check the active live browser tab (snapshot, console logs, and network errors) and fix any UI or runtime errors.",
-            "auto_send": False,
-        },
-        {
-            "id": "snp_docs_init",
-            "label": "Init / organize docs (TUI layout)",
-            "prompt": (
-                "Inspect this project and initialize or reorganize its markdown documentation "
-                "using the Terminal_TUI layout. Create comprehensive, AI-agent-friendly documentation.\n\n"
-                "TARGET STRUCTURE:\n"
-                "- README.md (concise overview, quick setup/run, links into md/)\n"
-                "- md/core/AI_CONTEXT.md (single-file reference for web-based AI agents: feature→file mapping, "
-                "diagnostic commands, entry points, tech stack, critical invariants, common gotchas)\n"
-                "- md/core/ARCHITECTURE.md (modules, data flow, storage, API/routes/CLI)\n"
-                "- md/core/FEATURES.md (feature inventory with status ✅/🚧/📋)\n"
-                "- md/core/UI_UX.md (layout, theme, interactions, shortcuts — omit for CLI-only projects)\n"
-                "- md/changelog/RECENT.md (session log, newest entries at top)\n"
-                "- md/changelog/DEV.md (setup, build/test/run commands, debugging, deployment)\n"
-                "- md/incidents/PROBLEMS_AND_FIXES.md (bug log: Symptom, Root Cause, Fix, Files Modified)\n\n"
-                "AI_CONTEXT.md MUST INCLUDE:\n"
-                "1. Feature → File Mapping tables (which files implement which features)\n"
-                "2. Diagnostic Commands section (CLI commands AI agents can run to understand the project)\n"
-                "3. Entry Points (how backend/frontend/services initialize)\n"
-                "4. Tech Stack table\n"
-                "5. Project Structure (directory tree with file purposes)\n"
-                "6. 'Quick Reference: Where Is...?' table for common lookups\n"
-                "7. Critical Invariants & What Not to Break\n"
-                "8. Common Gotchas\n\n"
-                "RULES:\n"
-                "- Read real code first, don't invent features/commands/ports\n"
-                "- Separate current truth (md/core/) from history (md/changelog/, md/incidents/)\n"
-                "- Preserve all existing history when reorganizing\n"
-                "- Edit ONLY .md files, never modify source code\n"
-                "- Make AI_CONTEXT.md comprehensive enough that web-based AI agents can upload ONLY that file "
-                "and understand the full project structure, feature locations, and how to investigate further"
-            ),
-            "auto_send": False,
-        },
-    ],
+    "chat_snippets": [],  # Loaded from json/snippets.json via _load_snippets()
     "system_prompt": (
         "You are the integrated AI coding assistant inside Terminal TUI, working in the user's "
         "active project workspace. Inspect files before editing, make targeted changes, verify "
@@ -589,6 +550,10 @@ def _load_chat_config() -> Dict[str, Any]:
             raw = {}
         merged = dict(DEFAULT_CHAT_CONFIG)
         merged.update(raw)
+        
+        # Always load snippets from json/snippets.json (overrides both DEFAULT and chat_config.json)
+        merged["chat_snippets"] = _load_snippets()
+        
         if not isinstance(merged.get("default_enabled_tools"), list):
             merged["default_enabled_tools"] = list(DEFAULT_CHAT_CONFIG["default_enabled_tools"])
         enabled = merged.get("enabled_providers")

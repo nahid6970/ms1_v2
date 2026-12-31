@@ -28,6 +28,9 @@ chat_config.json
 chat_models_cache.json
 chat_telemetry.json
 
+# Committed snippet storage (json/ folder is tracked)
+!json/
+
 # Temporary/backup files
 *.bak
 *.swp

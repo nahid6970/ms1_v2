@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2026-12-31] - Move Default Chat Snippets to a Tracked JSON File
+- Moved the starter integrated-chat prompt snippets out of `chat_backend.py` defaults into `json/snippets.json`.
+- Chat configuration loading now always uses that file for `chat_snippets`, overriding any list from `chat_config.json`; missing or invalid data falls back to an empty list.
+- Updated architecture and feature documentation to identify the tracked file as the source for default snippets.
+
 ## [2026-12-31] - Expand AI Documentation Initialization Guidance
 - Updated the Git documentation initialization/organization prompt and the default chat snippet to request comprehensive, AI-agent-friendly Markdown documentation, based on inspection of real code and existing docs.
 - Defined `md/core/AI_CONTEXT.md` as a standalone project reference with stack and structure maps, feature-to-file mappings, entry points, diagnostic commands, dependencies, invariants, gotchas, preferred workflow, and a “Where Is...?” lookup.
