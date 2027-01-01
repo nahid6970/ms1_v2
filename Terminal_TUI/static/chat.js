@@ -5560,7 +5560,9 @@
                 bubbleHtml = `<div class="tchat-msg-bubble">${escHtml(m.content)}</div>`;
             }
             const isPinned = Boolean(m.pinned);
-            const actionsHtml = !isActiveChatStreaming() && m.id ? `
+            const isTempMsg = String(m.id || '').startsWith('tmp_');
+            const actionsHtml = m.id && !isTempMsg ? (
+                !isActiveChatStreaming() ? `
                 <div class="tchat-msg-actions">
                     <button type="button" class="tchat-msg-act pin ${isPinned ? 'pinned' : ''}" data-msg-pin="${escHtml(m.id)}" title="${isPinned ? 'Remove from Saved Items' : 'Save / Pin message'}" aria-label="${isPinned ? 'Unpin message' : 'Pin message'}">${isPinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
@@ -5568,7 +5570,15 @@
                     <button type="button" class="tchat-msg-act" data-msg-retry="${escHtml(m.id)}" title="Regenerate from here" aria-label="Regenerate from here">${RETRY_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                     <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete message" aria-label="Delete message">${TRASH_ICON_SVG}</button>
-                </div>` : '';
+                </div>` : `
+                <div class="tchat-msg-actions">
+                    <button type="button" class="tchat-msg-act pin ${isPinned ? 'pinned' : ''}" data-msg-pin="${escHtml(m.id)}" title="${isPinned ? 'Remove from Saved Items' : 'Save / Pin message'}" aria-label="${isPinned ? 'Unpin message' : 'Pin message'}">${isPinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button>
+                    <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
+                </div>`
+            ) : (m.id ? `
+                <div class="tchat-msg-actions">
+                    <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy message" aria-label="Copy message">${COPY_ICON_SVG}</button>
+                </div>` : '');
             const userHistCount = Array.isArray(m.edit_history) ? m.edit_history.length : 0;
             const userHistBtnHtml = userHistCount > 0 && m.id
                 ? `<button type="button" class="tchat-msg-hist-btn" data-msg-history="${escHtml(m.id)}" title="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'} &amp; removed replies" aria-label="View ${userHistCount} prior version${userHistCount === 1 ? '' : 's'}">${HISTORY_ICON_SVG}<span>${userHistCount}</span></button>`
@@ -5619,7 +5629,11 @@
                 <button type="button" class="tchat-msg-act" data-msg-regen="${escHtml(m.id)}" title="Regenerate response" aria-label="Regenerate response">${RETRY_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act" data-msg-fork="${escHtml(m.id)}" title="Fork conversation from here" aria-label="Fork conversation from here">${FORK_ICON_SVG}</button>
                 <button type="button" class="tchat-msg-act del" data-msg-del="${escHtml(m.id)}" title="Delete response" aria-label="Delete response">${TRASH_ICON_SVG}</button>
-            </div>` : '';
+            </div>` : (m.id && !m.in_progress && !String(m.id).startsWith('tmp_') ? `
+            <div class="tchat-msg-actions">
+                <button type="button" class="tchat-msg-act" data-msg-copy="${escHtml(m.id)}" title="Copy response" aria-label="Copy response">${COPY_ICON_SVG}</button>
+                <button type="button" class="tchat-msg-act pin ${isPinned ? 'pinned' : ''}" data-msg-pin="${escHtml(m.id)}" title="${isPinned ? 'Remove from Saved Items' : 'Save / Pin response'}" aria-label="${isPinned ? 'Unpin response' : 'Pin response'}">${isPinned ? PIN_FILLED_SVG : PIN_ICON_SVG}</button>
+            </div>` : '');
         const msgs = state.activeChat?.messages || [];
         const isLastMsg = Boolean(m.id && msgs.length && msgs[msgs.length - 1]?.id === m.id);
         const hasPlanApproval = (m.tool_calls || []).some(tc => tc && tc.name === 'plan_approval');
@@ -7648,6 +7662,12 @@
                     : (a.type === 'image'
                         ? { name: a.name, type: a.type, url: a.url, mime: a.mime, size: a.size }
                         : { name: a.name, type: a.type, url: a.url, mime: a.mime, size: a.size, source: a.source, path: a.path, content: a.content }))),
+                ...filesToSend.map(f => ({
+                    type: 'file',
+                    name: `@${f}`,
+                    path: f,
+                    source: 'workspace',
+                })),
                 ...threadsToSend.map(t => ({
                     type: 'thread',
                     project: t.project,

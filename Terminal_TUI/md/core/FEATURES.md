@@ -370,6 +370,10 @@ pm install before using dictation.
 
 - **Composer drafts and pending messages:** Press **Ctrl+Enter** (or **Cmd+Enter** on macOS) to hold the current prompt and its attachments/references as a manual draft. While a response is active, ordinary **Enter** adds an auto-send item that starts when the response finishes. A stacked list above the composer shows both kinds of pending item with a content preview and actions to send, edit by restoring it to the composer, or remove it. Pending items are scoped to their workspace/chat; an item created before a new chat is assigned to that chat once it exists, and deleting a chat clears its pending items.
 
+- **Workspace file references:** Selected `@` workspace files are sent as file-reference entries with their `@`-prefixed name, workspace-relative path, and `workspace` source, alongside the composer’s other attachments and thread references.
+
+- **Message actions during streaming:** Messages with persistent IDs keep Copy available while a response streams; temporary `tmp_` messages expose Copy only. When streaming is inactive, persistent messages can show their usual pin/save, copy, retry/fork, and delete actions; completed assistant responses also expose Copy and pin/save when other actions are unavailable.
+
 - **Browser element capture:** Inspect elements under the pointer and attach picked page elements to chat messages. Element context includes a selector, page URL and title, visible text, bounds, computed styles, HTML, and recent console errors; an optional screenshot can accompany it. The model receives structured text context, while a compact descriptor remains saved with the message.
 
 - **Per-turn workspace checkpoints:** Chat records bounded, content-addressed workspace snapshots around AI turns and stores file-change summaries with completed assistant messages. Review a turn's unified diff and restore the workspace to its before or after state; binary files are tracked without textual diffs, and scan limits keep checkpointing bounded.

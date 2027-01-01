@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Improve Chat Message Actions and Workspace File References
+- Keep Copy available for messages with IDs during active chat streaming; completed messages retain their available pin/save and copy controls, while other message actions remain hidden during streaming.
+- Show Copy for temporary messages when they have an ID, without exposing persistent-message actions for `tmp_` IDs.
+- Include each selected `@` workspace file in the outgoing chat attachment payload with its workspace path and source metadata, alongside regular attachments and thread references.
+
 ## [2027-01-01] - Refresh Cross-Workspace Conversation Switcher
 - Restyled the F2 conversation switcher to match the F1 Quick Open palette, with a compact search/back header, filter chips, count, grouped results, and keyboard-hint footer.
 - Added all/workspace/hide-documentation filters, matching-text highlights, recency groups, and distinct documentation-update row labels and styling.
