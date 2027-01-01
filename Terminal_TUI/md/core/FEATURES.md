@@ -229,6 +229,7 @@ Right-click the same folder button to open the active project folder in Windows 
 - RAM usage (integer, SVG icon)
 - Active pane count
 - Git branch, modifications count, insertions/deletions
+- The periodic stats monitor skips fetches while the browser tab is hidden and refreshes the active workspace when the tab becomes visible again.
 - Codex quota percentage and reset details from the local Codex CLI
 - Additional named Codex profiles, each mapped to a separate Codex home folder; the selected profile is used for quota reads and newly started terminal sessions
 - Additional named Kiro CLI profiles, each mapped to a separate `KIRO_HOME`; the selected profile is used for Kiro usage checks and newly started terminal sessions

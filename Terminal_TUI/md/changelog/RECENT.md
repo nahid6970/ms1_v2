@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Pause Project and Workspace Stats Polling in Hidden Tabs
+- Skip routine GitHub/Rclone project auto-check status and result fetches while the page is hidden; refresh server state and results when the page becomes visible again.
+- Update project check countdowns only while the Settings modal is open and the page is visible, with an immediate refresh on visibility return when applicable.
+- Skip background workspace stats monitor requests while hidden and refresh the active workspace stats when the page becomes visible.
+
 ## [2027-01-01] - Group Discovered Local Browser Ports
 - Classify discovered listening ports as **Dev & Apps** or **System & Background** using preferred ports, recognized development/application process names, and known system process names; keep system ports collapsed by default.
 - Sort application ports ahead of system ports, show port numbers and process labels in compact chips, and increase the result cap from 24 to 28.
