@@ -897,17 +897,8 @@
             stopStatsMonitoring();
             const generation = statsMonitorGeneration;
             updateStatsMonitor(generation);
-            statsIntervalId = setInterval(() => {
-                if (document.hidden) return;
-                updateStatsMonitor(generation);
-            }, 2000);
+            statsIntervalId = setInterval(() => updateStatsMonitor(generation), 2000);
         }
-
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && activeProject && statsIntervalId) {
-                updateStatsMonitor(statsMonitorGeneration);
-            }
-        });
 
         function stopStatsMonitoring() {
             statsMonitorGeneration++;

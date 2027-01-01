@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Restore Full Chat Message Rendering and Continuous Project Polling
+- Rebuild the integrated chat message stream on each render while preserving which tool cards are open; remove the rendered-chat prefix tracking and append-only/tail-update path.
+- Keep GitHub/Rclone project auto-check state, results, and countdown polling active on their normal intervals regardless of document visibility or Settings modal state.
+- Keep the active workspace stats monitor updating on its interval in hidden tabs and remove the visibility-return refresh handler.
+
 ## [2027-01-01] - Remove Chat Message Content Visibility Hint
 - Removed `content-visibility: auto` and the intrinsic-size estimate from `.tchat-msg`; chat messages now use normal browser rendering and sizing.
 - Kept the incremental message renderer, which updates the tail and appends messages without rebuilding the full stream when possible.

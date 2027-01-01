@@ -90,8 +90,7 @@
             setBadge('rclone-projects-notification', rcloneCount);
         }
 
-        async function refreshProjectAutoCheckResults(force = false) {
-            if (!force && document.hidden) return;
+        async function refreshProjectAutoCheckResults() {
             try {
                 const response = await fetch('/api/project-check-results', {cache:'no-store'});
                 if (!response.ok) return;
@@ -284,12 +283,7 @@
             } catch (error) { console.warn('Could not show project change notification:', error); }
         }
 
-        function isSettingsModalOpen() {
-            return Boolean(document.getElementById('settings-modal')?.classList.contains('show'));
-        }
-
-        function refreshProjectAutoCheckCountdowns(force = false) {
-            if (!force && (document.hidden || !isSettingsModalOpen())) return;
+        function refreshProjectAutoCheckCountdowns() {
             [
                 {type:'github', elementId:'settings-github-check-countdown'},
                 {type:'rclone', elementId:'settings-rclone-check-countdown'}
@@ -316,8 +310,7 @@
             });
         }
 
-        async function refreshProjectAutoCheckServerState(force = false) {
-            if (!force && document.hidden) return;
+        async function refreshProjectAutoCheckServerState() {
             try {
                 const response = await fetch('/api/project-check-settings', {cache:'no-store'});
                 if (response.ok) {
@@ -334,18 +327,9 @@
             if (!projectAutoCheckCountdownTimer) projectAutoCheckCountdownTimer = setInterval(refreshProjectAutoCheckCountdowns, 1000);
             if (!projectAutoCheckStatusPollTimer) projectAutoCheckStatusPollTimer = setInterval(refreshProjectAutoCheckServerState, 5000);
             if (!projectAutoCheckResultsPollTimer) projectAutoCheckResultsPollTimer = setInterval(refreshProjectAutoCheckResults, 5000);
-            if (!document.body.dataset.projectAutoCheckVisBound) {
-                document.body.dataset.projectAutoCheckVisBound = '1';
-                document.addEventListener('visibilitychange', () => {
-                    if (document.hidden) return;
-                    refreshProjectAutoCheckServerState(true);
-                    refreshProjectAutoCheckResults(true);
-                    if (isSettingsModalOpen()) refreshProjectAutoCheckCountdowns(true);
-                });
-            }
-            refreshProjectAutoCheckServerState(true);
-            refreshProjectAutoCheckResults(true);
-            refreshProjectAutoCheckCountdowns(true);
+            refreshProjectAutoCheckServerState();
+            refreshProjectAutoCheckResults();
+            refreshProjectAutoCheckCountdowns();
         }
 
         async function loadProjectCheckSettings() {
