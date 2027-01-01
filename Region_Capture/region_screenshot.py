@@ -2138,7 +2138,7 @@ class RegionSelector(QDialog):
                 # Center crosshair dot
                 p.setPen(QPen(QColor("#ffffff"),1.5))
                 p.setBrush(QColor(17,17,17,220))
-                p.drawEllipse(QPoint(cx,cy),3.5,3.5)
+                p.drawEllipse(QPointF(cx,cy),3.5,3.5)
 
                 # 2. Draw value pills on top so lines never cut through them
                 if self.ruler_axis in ("both","h"):
