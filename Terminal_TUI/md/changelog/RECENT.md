@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Preserve Docs Follow-Up When Switching Threads
+- Keep the queued documentation follow-up when the user switches away from the catch-up thread before its initial response finishes; it auto-sends when they return to that thread.
+- Continue removing the follow-up when the initial response fails or is stopped in the catch-up thread, and show a toast explaining that a follow-up is still queued after a thread switch.
+- Updated the Docs Drift feature and UI notes to describe the thread-switch behavior.
+
 ## [2027-01-01] - Reduce Background Overlay Effects and AI Usage UI Updates
 - Removed backdrop blur from several full-screen chat and application overlays and darkened their scrims; the restart progress overlay now uses a more opaque background without blur.
 - Skip AI usage polling work while the document is hidden, reuse one Pacific-time formatter for daily reset calculations, and update usage DOM content only when the rendered value changes.

@@ -12498,12 +12498,20 @@
             let lastMsg = (state.activeChat?.id === docsChatId && Array.isArray(state.activeChat.messages))
                 ? [...state.activeChat.messages].reverse().find(m => m && m.role === 'assistant')
                 : null;
-            if (getDocsAutoFollowup() && lastMsg && !lastMsg.error && !lastMsg.stopped && state.activeChat?.id === docsChatId) {
-                showChatToast('Follow-up sent from the pending queue.');
-            } else if (docsFollowupId) {
-                const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : [];
-                state.queuedSend = allQueue.filter(item => item?.id !== docsFollowupId);
-                syncQueuedSendIndicator();
+            if (docsFollowupId) {
+                const stillSameChat = state.activeChat?.id === docsChatId;
+                const completedOk = Boolean(lastMsg && !lastMsg.error && !lastMsg.stopped);
+                if (stillSameChat && completedOk) {
+                    showChatToast('Follow-up sent from the pending queue.');
+                } else if (stillSameChat && lastMsg && (lastMsg.error || lastMsg.stopped)) {
+                    // Only cancel the queued follow-up if the docs run actually failed or was stopped.
+                    // If the user switched to another thread, keep it queued so it auto-sends when they return.
+                    const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : [];
+                    state.queuedSend = allQueue.filter(item => item?.id !== docsFollowupId);
+                    syncQueuedSendIndicator();
+                } else if (!stillSameChat) {
+                    showChatToast('Docs update finished — follow-up will auto-send when you switch back to that thread.');
+                }
             }
             shouldAutoCommit = Boolean(
                 getDocsAutoCommit()
