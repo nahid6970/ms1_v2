@@ -12285,6 +12285,22 @@
         return next;
     }
 
+    const DOCS_APPEND_FOLLOWUP_KEY = 'tui-docs-append-followup';
+
+    function getDocsAppendFollowup() {
+        try {
+            return localStorage.getItem(DOCS_APPEND_FOLLOWUP_KEY) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function setDocsAppendFollowup(enabled) {
+        const next = Boolean(enabled);
+        try { localStorage.setItem(DOCS_APPEND_FOLLOWUP_KEY, next ? '1' : '0'); } catch (_) {}
+        return next;
+    }
+
     const DOCS_AUTO_FOLLOWUP_MESSAGE_KEY = 'tui-docs-auto-followup-message';
     const DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE = 'Review the documentation changes you just made against the current project. Correct any omissions or inaccuracies you find, then briefly summarize the review and any additional changes.';
 
@@ -12632,6 +12648,10 @@
                 <input type="checkbox" id="tui-docs-auto-followup-chk" ${getDocsAutoFollowup() ? 'checked' : ''} />
                 <span>Follow-up Message</span>
             </label>
+            <label class="tui-docs-toggle-row" id="tui-docs-append-followup-row" title="Append the follow-up message to the end of the first MD update prompt and send everything together in one turn">
+                <input type="checkbox" id="tui-docs-append-followup-chk" ${getDocsAppendFollowup() ? 'checked' : ''} />
+                <span>Attach follow-up to first prompt</span>
+            </label>
             <div class="tui-docs-followup-tools" id="tui-docs-followup-tools">
                 <span>Follow-up message</span>
                 <button type="button" class="tui-docs-followup-edit" id="tui-docs-followup-edit" title="Edit follow-up message" aria-label="Edit follow-up message"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>
@@ -12678,6 +12698,13 @@
         menu.querySelector('#tui-docs-auto-followup-chk')?.addEventListener('change', (chgEv) => {
             const on = setDocsAutoFollowup(chgEv.target.checked);
             showChatToast(on ? 'Follow-up Message: ON' : 'Follow-up Message: OFF');
+        });
+        menu.querySelector('#tui-docs-append-followup-row')?.addEventListener('click', (clickEv) => {
+            clickEv.stopPropagation();
+        });
+        menu.querySelector('#tui-docs-append-followup-chk')?.addEventListener('change', (chgEv) => {
+            const on = setDocsAppendFollowup(chgEv.target.checked);
+            showChatToast(on ? 'Attach follow-up to first prompt: ON' : 'Attach follow-up to first prompt: OFF');
         });
         const followupEditor = menu.querySelector('#tui-docs-followup-editor');
         const followupMessage = menu.querySelector('#tui-docs-followup-message');
@@ -13023,7 +13050,10 @@
                 await patchActiveChat({ access_mode: 'full' });
             }
 
-            const queueDocsFollowup = getDocsAutoFollowup();
+            const followupText = getDocsAutoFollowupMessage().trim() || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE;
+            const appendFollowup = getDocsAppendFollowup();
+            const queueDocsFollowup = !appendFollowup && getDocsAutoFollowup();
+            const finalPrompt = appendFollowup ? `${ctx.prompt}\n\n${followupText}` : ctx.prompt;
             let docsFollowupId = '';
             if (queueDocsFollowup) {
                 if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
@@ -13033,7 +13063,7 @@
                     project: target,
                     chatId: docsChatId,
                     manual: false,
-                    text: getDocsAutoFollowupMessage().trim() || DOCS_AUTO_FOLLOWUP_DEFAULT_MESSAGE,
+                    text: followupText,
                     segments: [], attachments: [], referencedFiles: [], skills: [],
                     referencedAgents: [], referencedThreads: [], referencedElements: [],
                 });
@@ -13043,7 +13073,7 @@
             await sendMessage({
                 queuedSend: true,
                 orchestrate: false,
-                text: ctx.prompt,
+                text: finalPrompt,
                 segments: [],
                 attachments: [],
                 referencedFiles: [],

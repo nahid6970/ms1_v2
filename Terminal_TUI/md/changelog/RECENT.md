@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Attach Docs Follow-Up to Initial Prompt
+- Added a persistent **Attach follow-up to first prompt** option (`tui-docs-append-followup`) to the Docs Drift menu.
+- When enabled, the configured follow-up text (or the built-in default) is appended to the initial documentation update prompt and sent in the same turn; a separate queued follow-up is not created.
+- When disabled, the existing **Follow-up Message** behavior queues and sends the follow-up after the initial response succeeds.
+
 ## [2027-01-01] - Improve Chat Message Actions and Workspace File References
 - Keep Copy available for messages with IDs during active chat streaming; completed messages retain their available pin/save and copy controls, while other message actions remain hidden during streaming.
 - Show Copy for temporary messages when they have an ID, without exposing persistent-message actions for `tmp_` IDs.
