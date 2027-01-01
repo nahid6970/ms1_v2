@@ -2342,8 +2342,7 @@ body.tui-chat-open #terminal-wrapper {
 .tchat-lightbox {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.84);
-    backdrop-filter: blur(4px);
+    background: rgba(0, 0, 0, 0.86);
     display: none;
     align-items: center;
     justify-content: center;
@@ -6293,8 +6292,7 @@ body.tui-chat-open .tterm-chat-bridge {
 .tchat-cp-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.78);
-    backdrop-filter: blur(5px);
+    background: rgba(0, 0, 0, 0.82);
     display: none;
     align-items: center;
     justify-content: center;
@@ -7253,8 +7251,7 @@ body.tui-chat-open .tterm-chat-bridge {
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(8px);
+    background: rgba(0, 0, 0, 0.8);
     display: none;
     align-items: center;
     justify-content: center;
@@ -8130,8 +8127,7 @@ body.tui-chat-open .tterm-chat-bridge {
 .tchat-el-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    backdrop-filter: blur(4px);
+    background: rgba(0, 0, 0, 0.78);
     display: none;
     align-items: center;
     justify-content: center;
@@ -11234,8 +11230,7 @@ button.tchat-thread-running-icon.error:hover {
 .tui-cat-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.74);
-    backdrop-filter: blur(4px);
+    background: rgba(0, 0, 0, 0.8);
     display: none;
     align-items: center;
     justify-content: center;

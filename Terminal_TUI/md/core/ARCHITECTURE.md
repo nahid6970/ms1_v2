@@ -28,6 +28,8 @@ A web-based terminal dashboard application that provides multiple persistent Pow
 
 Project check and workspace stats polling is visibility-aware. GitHub/Rclone server state and result polling skip requests while the document is hidden and refresh immediately when the page becomes visible; countdown updates run only while the page is visible and the Settings modal is open. The active workspace stats monitor also skips hidden-tab interval requests and refreshes on return to visibility.
 
+The AI Copilot rate-limit display skips its periodic refresh work while the document is hidden. Its Pacific-time reset clock formatter is reused for daily quota calculations, and usage labels only replace their DOM content when the displayed HTML or text changes, avoiding repeated layout work for unchanged values.
+
 `app.py` caches documentation status responses for 10 seconds per normalized workspace path and detail level, using per-key refresh locks to coalesce concurrent reads. Normal Git status invalidation also clears that workspace’s docs-status entries; changing ignored commits clears the workspace entry, and changing ignored extensions clears all entries. `static/chat.js` schedules refreshes after successful Git commits and supported file mutation routes, observes branch and state changes in the status bar Git summary, and checks again on window focus or tab visibility after a 30-second age threshold. Mutation refreshes are debounced by 800 ms, and the frontend skips scheduled refreshes while a docs status request is in flight.
 
 ---

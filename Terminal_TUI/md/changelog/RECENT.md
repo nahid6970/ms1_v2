@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Reduce Background Overlay Effects and AI Usage UI Updates
+- Removed backdrop blur from several full-screen chat and application overlays and darkened their scrims; the restart progress overlay now uses a more opaque background without blur.
+- Skip AI usage polling work while the document is hidden, reuse one Pacific-time formatter for daily reset calculations, and update usage DOM content only when the rendered value changes.
+
 ## [2027-01-01] - Pause Project and Workspace Stats Polling in Hidden Tabs
 - Skip routine GitHub/Rclone project auto-check status and result fetches while the page is hidden; refresh server state and results when the page becomes visible again.
 - Update project check countdowns only while the Settings modal is open and the page is visible, with an immediate refresh on visibility return when applicable.

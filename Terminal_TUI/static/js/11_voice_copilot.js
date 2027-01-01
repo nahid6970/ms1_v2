@@ -970,6 +970,7 @@
         }
 
         setInterval(() => {
+            if (document.hidden) return;
             const container = document.getElementById('ai-usage-container');
             if (container && container.style.display === 'flex') {
                 updateRateLimitsUI();
@@ -1082,6 +1083,28 @@
             }
         }
 
+        const _laClockFmt = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Los_Angeles',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+        });
+
+        function _setHtmlIfChanged(el, html) {
+            if (el && el.dataset._lastHtml !== html) {
+                el.dataset._lastHtml = html;
+                el.innerHTML = html;
+            }
+        }
+
+        function _setTextIfChanged(el, text) {
+            if (el && el.dataset._lastHtml !== text) {
+                el.dataset._lastHtml = text;
+                el.innerText = text;
+            }
+        }
+
         function updateRateLimitsUI() {
             const provider = document.getElementById('ai-provider-select').value;
             const container = document.getElementById('ai-usage-container');
@@ -1110,12 +1133,12 @@
             const specEl = document.getElementById('ai-usage-specs');
             if (specEl && spec) {
                 if (spec.rpd) {
-                    specEl.innerHTML = `RPM: <span style="color: #3b82f6;">${spec.rpm}</span> | TPM: <span style="color: #10b981;">${spec.tpm}</span> | RPD: <span style="color: #f59e0b;">${spec.rpd}</span>`;
+                    _setHtmlIfChanged(specEl, `RPM: <span style="color: #3b82f6;">${spec.rpm}</span> | TPM: <span style="color: #10b981;">${spec.tpm}</span> | RPD: <span style="color: #f59e0b;">${spec.rpd}</span>`);
                 } else {
-                    specEl.innerHTML = `RPM: <span style="color: #3b82f6;">${spec.rpm}</span> | TPM: <span style="color: #10b981;">${spec.tpm}</span>`;
+                    _setHtmlIfChanged(specEl, `RPM: <span style="color: #3b82f6;">${spec.rpm}</span> | TPM: <span style="color: #10b981;">${spec.tpm}</span>`);
                 }
             } else if (specEl) {
-                specEl.innerText = '-';
+                _setTextIfChanged(specEl, '-');
             }
 
             // Load model-specific rate limits from storage
@@ -1155,7 +1178,7 @@
                     if (parseInt(data.limit_requests) > 100) {
                         const nowTime = new Date();
                         if (provider === 'gemini') {
-                            const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(nowTime).split(':');
+                            const parts = _laClockFmt.format(nowTime).split(':');
                             const h = parseInt(parts[0]) % 24;
                             remainingResetSec = Math.max(0, (23 - h) * 3600 + (59 - parseInt(parts[1])) * 60 + (60 - parseInt(parts[2])));
                         } else {
@@ -1163,12 +1186,12 @@
                             remainingResetSec = Math.max(0, (utcMidnight - nowTime) / 1000);
                         }
                     }
-                    reqEl.innerHTML = `<span style="color: #3b82f6;">${data.remaining_requests}</span> / ${data.limit_requests} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(remainingResetSec)}</span>)`;
+                    _setHtmlIfChanged(reqEl, `<span style="color: #3b82f6;">${data.remaining_requests}</span> / ${data.limit_requests} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(remainingResetSec)}</span>)`);
                 } else if (reqEl && limitRPM > 0) {
                     const left = Math.max(0, limitRPM - usage.requestsLastMin);
-                    reqEl.innerHTML = `<span style="color: #3b82f6;">${left}</span> / ${limitRPM} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(clientResetSec)}</span> client-tracked)`;
+                    _setHtmlIfChanged(reqEl, `<span style="color: #3b82f6;">${left}</span> / ${limitRPM} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(clientResetSec)}</span> client-tracked)`);
                 } else if (reqEl) {
-                    reqEl.innerText = '-';
+                    _setTextIfChanged(reqEl, '-');
                 }
                 
                 if (tokEl && data.remaining_tokens && data.limit_tokens) {
@@ -1177,7 +1200,7 @@
                     if (parseInt(data.limit_tokens) > 50000) {
                         const nowTime = new Date();
                         if (provider === 'gemini') {
-                            const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(nowTime).split(':');
+                            const parts = _laClockFmt.format(nowTime).split(':');
                             const h = parseInt(parts[0]) % 24;
                             remainingResetSec = Math.max(0, (23 - h) * 3600 + (59 - parseInt(parts[1])) * 60 + (60 - parseInt(parts[2])));
                         } else {
@@ -1185,19 +1208,19 @@
                             remainingResetSec = Math.max(0, (utcMidnight - nowTime) / 1000);
                         }
                     }
-                    tokEl.innerHTML = `<span style="color: #10b981;">${data.remaining_tokens}</span> / ${data.limit_tokens} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(remainingResetSec)}</span>)`;
+                    _setHtmlIfChanged(tokEl, `<span style="color: #10b981;">${data.remaining_tokens}</span> / ${data.limit_tokens} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(remainingResetSec)}</span>)`);
                 } else if (tokEl && limitTPM > 0 && limitTPM !== Infinity) {
                     const left = Math.max(0, limitTPM - usage.tokensLastMin);
                     const leftStr = left >= 1000 ? (left / 1000).toFixed(1) + 'K' : left;
                     const limitStr = limitTPM >= 1000 ? (limitTPM / 1000).toFixed(0) + 'K' : limitTPM;
-                    tokEl.innerHTML = `<span style="color: #10b981;">${leftStr}</span> / ${limitStr} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(clientResetSec)}</span> client-tracked)`;
+                    _setHtmlIfChanged(tokEl, `<span style="color: #10b981;">${leftStr}</span> / ${limitStr} (reset: <span style="color: #f59e0b;">${formatSecondsToResetTime(clientResetSec)}</span> client-tracked)`);
                 } else if (tokEl) {
-                    tokEl.innerText = '-';
+                    _setTextIfChanged(tokEl, '-');
                 }
 
                 if (timeEl && timeContainer && data.timestamp) {
                     const displayTime = isNaN(data.timestamp) ? data.timestamp : new Date(data.timestamp).toLocaleTimeString();
-                    timeEl.innerHTML = `<span style="color: #f59e0b;">${displayTime}</span>`;
+                    _setHtmlIfChanged(timeEl, `<span style="color: #f59e0b;">${displayTime}</span>`);
                     timeContainer.style.display = 'flex';
                 } else if (timeContainer) {
                     timeContainer.style.display = 'none';

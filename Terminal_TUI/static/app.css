@@ -1659,8 +1659,7 @@
             left: 0;
             right: 0;
             bottom: 0;
-            background-color: rgba(0, 0, 0, 0.65);
-            backdrop-filter: blur(8px);
+            background-color: rgba(0, 0, 0, 0.72);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -3558,7 +3557,7 @@
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         #restart-progress-overlay {
             position: fixed; inset: 0; z-index: 10000; display: none; align-items: center; justify-content: center;
-            padding: 24px; background: rgba(5, 8, 14, .94); backdrop-filter: blur(12px); color: #e2e8f0;
+            padding: 24px; background: rgba(5, 8, 14, .96); color: #e2e8f0;
             font-family: 'Outfit', system-ui, sans-serif;
         }
         html.show-restart-progress #restart-progress-overlay { display: flex !important; }

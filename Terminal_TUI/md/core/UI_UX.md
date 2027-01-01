@@ -129,6 +129,7 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 
 ### Modals
 - **Overlay**: `.modal-overlay` — full-screen dark backdrop, `z-index: 1000+`
+- Full-screen chat and application overlays use darkened scrims without backdrop blur to reduce overlay compositing work; the restart progress screen uses a more opaque scrim.
 - **Content**: `.modal-content` — centered card with `max-width`, `padding: 24px`, `border-radius: 12px`
 - **Scrollbars**: Custom thin, dark-themed scrollbars on long-content modal panels, including the Git diff modal.
 - **Show/hide**: `.classList.add('show')` / `.remove('show')`
