@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Remove Chat Message Content Visibility Hint
+- Removed `content-visibility: auto` and the intrinsic-size estimate from `.tchat-msg`; chat messages now use normal browser rendering and sizing.
+- Kept the incremental message renderer, which updates the tail and appends messages without rebuilding the full stream when possible.
+
 ## [2027-01-01] - Start Docs Follow-Ups in the Background
 - Queued Docs Drift follow-ups now retain their target workspace and chat, so they start automatically after the initial update succeeds even when the user has switched to another thread.
 - Show a toast when the follow-up starts in the background; failed or stopped updates still remove the queued follow-up when the catch-up thread is active.
