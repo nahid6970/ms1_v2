@@ -56,3 +56,6 @@
 - Whenever styling custom `::-webkit-scrollbar` on dark containers or resizable `<textarea>`s, also style:
   1. `::-webkit-scrollbar-corner` with a matching dark background (or `transparent`).
   2. `::-webkit-resizer` with an explicit solid `background-color` matching the textarea's background (never rely solely on `background: transparent` or `linear-gradient` without `background-color`, or Blink paints a white square underneath).
+
+# Code Base Changes [ACTIVE]
+after changing important codebase, include a brief, helpful summary of what changed and anything the user should know (important caveats, edge cases, restart/refresh steps, or follow-up actions). 
