@@ -1,5 +1,8 @@
 # Feature Specifications
 
+## AI Studio Web Usage in Chat Usage Dialog
+The Chat Usage dialog includes an **AI Studio Web** tab for usage recorded by the AI Studio Chrome extension. It fetches `/api/browser/aistudio/usage` when selected and provides a manual refresh. Summary cards show today's and all-time request totals, estimated input/output tokens for today, and the count of exhausted account/model entries. Account cards list models with today's requests, all-time requests and token estimates, exhaustion status, and configured or learned daily caps. The selected usage tab, including AI Studio Web, is remembered in browser local storage.
+
 ## Workspace Todo & Markdown Notes
 Each workspace has a shared checklist and Markdown notes stored in `Project_data/<workspace>/todo.json`. The sidebar Todo panel supports adding, completing, deleting, reordering, and sectioning tasks, editing notes, importing Markdown checklists, and copying the rendered list as Markdown. While adding a task, section chips select General or an existing section; **+ Section** opens an inline field to create and select a new section. Deleted items can be restored from the workspace Todo trash or permanently removed. A badge shows pending task count (or a note indicator when no tasks remain). Existing browser-local scratchpad notes are migrated into the workspace file when opened.
 

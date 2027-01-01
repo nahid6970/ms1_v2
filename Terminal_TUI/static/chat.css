@@ -6514,7 +6514,7 @@ body.tui-chat-open .tterm-chat-bridge {
 
 .tusage-main-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
     padding: 3px;
     margin-bottom: 12px;
@@ -6546,6 +6546,68 @@ body.tui-chat-open .tterm-chat-bridge {
     background: rgba(56, 189, 248, 0.16);
     border-color: rgba(56, 189, 248, 0.4);
     color: #e0f2fe;
+}
+
+.tusage-web-exhausted {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    vertical-align: middle;
+}
+
+.tusage-web-cap {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+}
+
+.tusage-web-model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.tusage-web-model-row:last-child {
+    border-bottom: none;
+}
+
+.tusage-web-model-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.tusage-web-model-name {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tusage-web-model-sub {
+    font-size: 0.67rem;
+    color: var(--text-muted);
+}
+
+.tusage-web-model-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .ttel-filters {

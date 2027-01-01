@@ -9007,9 +9007,14 @@
     let usageActiveTab = (() => {
         try {
             const v = localStorage.getItem('tui-usage-modal-tab');
-            return (v === 'telemetry' || v === 'quota' || v === 'context') ? v : 'quota';
+            return (v === 'telemetry' || v === 'quota' || v === 'context' || v === 'aistudio') ? v : 'quota';
         } catch (_) { return 'quota'; }
     })();
+    const aiStudioUsageState = {
+        data: null,
+        loading: false,
+        error: '',
+    };
     const telemetryState = {
         data: null,
         loading: false,
@@ -9308,6 +9313,7 @@
             tabs.setAttribute('role', 'tablist');
             tabs.innerHTML = `
                 <button type="button" class="tusage-main-tab" data-usage-tab="quota" role="tab">Gemini Quota</button>
+                <button type="button" class="tusage-main-tab" data-usage-tab="aistudio" role="tab" id="tusage-aistudio-tab-btn">AI Studio Web</button>
                 <button type="button" class="tusage-main-tab" data-usage-tab="context" role="tab" id="tusage-ctx-tab-btn">Context</button>
                 <button type="button" class="tusage-main-tab" data-usage-tab="telemetry" role="tab">Telemetry &amp; Speed</button>`;
             if (body.parentNode === dialog) dialog.insertBefore(tabs, body);
@@ -9330,6 +9336,161 @@
             ctxTabBtn.textContent = state.activeChat ? `Context (${pct}%)` : 'Context';
         }
         return tabs;
+    }
+
+    async function loadAiStudioUsage(force = false) {
+        if (aiStudioUsageState.loading && !force) return;
+        aiStudioUsageState.loading = true;
+        aiStudioUsageState.error = '';
+        if (usageActiveTab === 'aistudio') renderAiStudioUsageTabBody();
+        try {
+            const res = await fetch('/api/browser/aistudio/usage', { cache: 'no-store' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            aiStudioUsageState.data = await res.json();
+        } catch (err) {
+            aiStudioUsageState.error = err.message || 'Failed to load AI Studio usage';
+        } finally {
+            aiStudioUsageState.loading = false;
+            if (usageActiveTab === 'aistudio') renderAiStudioUsageTabBody();
+        }
+    }
+
+    function renderAiStudioUsageTabBody() {
+        const body = $('tchat-usage-body');
+        if (!body) return;
+        const d = aiStudioUsageState.data;
+        if (aiStudioUsageState.loading && !d) {
+            body.innerHTML = '<div class="tusage-empty">Loading AI Studio extension usage…</div>';
+            return;
+        }
+        if (aiStudioUsageState.error && !d) {
+            body.innerHTML = `<div class="tusage-empty">${escHtml(aiStudioUsageState.error)}</div>`;
+            return;
+        }
+        const accountsObj = d && typeof d.accounts === 'object' && d.accounts ? d.accounts : {};
+        const caps = d && typeof d.caps === 'object' && d.caps ? d.caps : {};
+        const learnedCaps = d && typeof d.learned_caps === 'object' && d.learned_caps ? d.learned_caps : {};
+        const accEntries = Object.entries(accountsObj).filter(([, v]) => v && typeof v === 'object');
+
+        let totalTodayReqs = 0;
+        let totalAllReqs = 0;
+        let totalInTok = 0;
+        let totalOutTok = 0;
+        let exhaustedCount = 0;
+
+        const parsedAccounts = accEntries.map(([accName, accObj]) => {
+            const modelsObj = accObj.models && typeof accObj.models === 'object' ? accObj.models : {};
+            let accToday = 0;
+            let accAll = 0;
+            let accIn = 0;
+            let accOut = 0;
+            const models = Object.entries(modelsObj)
+                .filter(([, m]) => m && typeof m === 'object')
+                .map(([mid, m]) => {
+                    const todayReqs = Number(m.today_reqs) || 0;
+                    const totalReqs = Number(m.total_reqs) || 0;
+                    const inTok = Number(m.today_in_tokens) || 0;
+                    const outTok = Number(m.today_out_tokens) || 0;
+                    const exhausted = Boolean(m.exhausted);
+                    const cap = Number(caps[mid]) || Number(learnedCaps[mid]) || 0;
+                    const isLearned = !caps[mid] && Boolean(learnedCaps[mid]);
+                    accToday += todayReqs;
+                    accAll += totalReqs;
+                    accIn += inTok;
+                    accOut += outTok;
+                    if (exhausted) exhaustedCount += 1;
+                    return {
+                        id: mid,
+                        label: String(m.label || mid),
+                        todayReqs,
+                        totalReqs,
+                        inTok,
+                        outTok,
+                        exhausted,
+                        cap,
+                        isLearned,
+                        lastUsedAt: Number(m.last_used_at) || 0,
+                    };
+                })
+                .sort((a, b) => (b.todayReqs - a.todayReqs) || (b.lastUsedAt - a.lastUsedAt) || a.label.localeCompare(b.label));
+
+            totalTodayReqs += accToday;
+            totalAllReqs += accAll;
+            totalInTok += accIn;
+            totalOutTok += accOut;
+            return { name: accName, date: accObj.date || '', accToday, accAll, accIn, accOut, models };
+        }).sort((a, b) => (b.accToday - a.accToday) || (b.accAll - a.accAll) || a.name.localeCompare(b.name));
+
+        const resetStr = d?.reset_at
+            ? new Date(Number(d.reset_at) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '—';
+
+        const accountsHtml = parsedAccounts.length
+            ? parsedAccounts.map((acc, i) => {
+                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const rowsHtml = acc.models.length
+                    ? acc.models.map(m => {
+                        const capTxt = m.cap > 0 ? ` / ${m.cap}${m.isLearned ? '*' : ''}` : '';
+                        const tokParts = [];
+                        if (m.inTok > 0) tokParts.push(`in ${formatCompactNum(m.inTok)}`);
+                        if (m.outTok > 0) tokParts.push(`out ${formatCompactNum(m.outTok)}`);
+                        if (m.totalReqs > 0) tokParts.push(`${m.totalReqs.toLocaleString()} all`);
+                        return `
+                            <div class="tusage-web-model-row" data-testid="aistudio-usage-model-row">
+                                <div class="tusage-web-model-meta">
+                                    <div class="tusage-web-model-name">${escHtml(m.label)}${m.exhausted ? '<span class="tusage-web-exhausted">EXHAUSTED</span>' : ''}</div>
+                                    <div class="tusage-web-model-sub">${escHtml(tokParts.join(' · ') || m.id)}</div>
+                                </div>
+                                <div class="tusage-web-model-right">
+                                    <span class="tusage-bar-count">${m.todayReqs.toLocaleString()}<span class="tusage-web-cap">${capTxt}</span></span>
+                                </div>
+                            </div>`;
+                    }).join('')
+                    : '<div class="tusage-empty" style="padding:8px 0;">No models recorded for this account.</div>';
+
+                return `
+                    <div class="tusage-section" data-testid="aistudio-usage-account-card">
+                        <div class="tusage-section-head">
+                            <span class="tusage-section-title" style="display:flex;align-items:center;gap:6px;">
+                                <span class="tusage-bar-dot" style="background:${col};"></span>
+                                ${escHtml(acc.name)}
+                            </span>
+                            <span class="tusage-bar-secondary">${acc.accToday.toLocaleString()} today · ${acc.accAll.toLocaleString()} all</span>
+                        </div>
+                        ${rowsHtml}
+                    </div>`;
+            }).join('')
+            : '<div class="tusage-empty">No AI Studio extension usage recorded yet. Usage sent from the Chrome extension appears here automatically.</div>';
+
+        const hasLearned = Object.keys(learnedCaps).length > 0;
+        body.innerHTML = `
+            <div class="tusage-wrap" id="tusage-aistudio-view">
+                <div class="tusage-section" style="margin-bottom:10px;">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">AI Studio Web (Chrome Extension)</span>
+                        <button type="button" class="action-btn tusage-refresh-btn" id="tusage-aistudio-refresh-btn" title="Refresh AI Studio usage">↻</button>
+                    </div>
+                    <div class="ttel-kpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px;">
+                        <div class="tusage-stat"><span class="tusage-stat-lbl">Today</span><span class="tusage-stat-val">${totalTodayReqs.toLocaleString()}</span></div>
+                        <div class="tusage-stat"><span class="tusage-stat-lbl">All Time</span><span class="tusage-stat-val">${totalAllReqs.toLocaleString()}</span></div>
+                        <div class="tusage-stat"><span class="tusage-stat-lbl">Tokens Today</span><span class="tusage-stat-val">${formatCompactNum(totalInTok + totalOutTok)}</span></div>
+                        <div class="tusage-stat"><span class="tusage-stat-lbl">Exhausted</span><span class="tusage-stat-val">${exhaustedCount}</span></div>
+                    </div>
+                    <div style="font-size:0.68rem;color:var(--text-muted);margin-top:8px;">
+                        PT day: ${escHtml(d?.date || '—')} · Resets at ${escHtml(resetStr)} local${hasLearned ? ' · * = learned cap' : ''}
+                    </div>
+                </div>
+                ${accountsHtml}
+            </div>`;
+
+        const refreshBtn = $('tusage-aistudio-refresh-btn');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', async () => {
+                refreshBtn.classList.add('spinning');
+                refreshBtn.disabled = true;
+                await loadAiStudioUsage(true);
+            });
+        }
     }
 
     async function loadTelemetry(force = false) {
@@ -9757,6 +9918,9 @@
         if (usageActiveTab === 'telemetry') {
             renderTelemetryTabBody();
             await loadTelemetry(false);
+        } else if (usageActiveTab === 'aistudio') {
+            renderAiStudioUsageTabBody();
+            await loadAiStudioUsage(false);
         } else if (usageActiveTab === 'context') {
             renderContextTabBody(modal);
         } else {
@@ -9770,7 +9934,7 @@
         if (!modal) return;
         ensureUsageModalTabs(modal);
         modal.classList.add('show');
-        if (usageActiveTab === 'telemetry' || usageActiveTab === 'context') {
+        if (usageActiveTab === 'telemetry' || usageActiveTab === 'context' || usageActiveTab === 'aistudio') {
             await paintActiveUsageModalTab();
         } else {
             await loadUsage();

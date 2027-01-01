@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Add AI Studio Web Usage Tab to Chat Usage Dialog
+- Added an **AI Studio Web** tab that reads usage recorded by the Chrome extension from `/api/browser/aistudio/usage`, with an on-demand refresh and a remembered tab selection.
+- Show today and all-time request counts, estimated tokens, exhausted models, per-account/model usage, and configured or learned caps.
+- Documented the new usage view in the feature and UI references.
+
 ## [2027-01-01] - Lower Chat Quota Warning Default
 - Changed the default Codex and Kiro quota warning threshold from 15% to 5%. The configurable threshold still controls the low-quota warning and automatic account-switch trigger; automatic switching remains off by default.
 
