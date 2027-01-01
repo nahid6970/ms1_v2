@@ -4811,6 +4811,24 @@ ARGS_NONE_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-
   <line x1="8.5" y1="12" x2="15.5" y2="12"/>
 </svg>"""
 
+ACTION_RUN_SVG = """<svg viewBox="0 0 24 24" fill="{color}" stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <polygon points="7 4 20 12 7 20 7 4"/>
+</svg>"""
+
+ACTION_RERUN_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+  <polyline points="21 3 21 9 15 9"/>
+</svg>"""
+
+ACTION_KILL_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="6" y="6" width="12" height="12" rx="2" fill="{color}" fill-opacity="0.22"/>
+</svg>"""
+
+ACTION_EDIT_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 20h9"/>
+  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+</svg>"""
+
 
 def _render_svg_pixmap(svg_str, size=18):
     renderer = QSvgRenderer(QByteArray(svg_str.encode("utf-8")))
@@ -5289,9 +5307,15 @@ class ScriptMonitorListDialog(QDialog):
                 border-radius: 6px;
                 selection-background-color: rgba(0, 240, 255, 0.14);
                 selection-color: {CP_TEXT};
+                outline: 0;
             }}
             QTableWidget::item {{
                 padding: 4px 8px;
+                border-bottom: 1px solid #191919;
+            }}
+            QTableWidget::item:focus {{
+                outline: 0;
+                border: none;
                 border-bottom: 1px solid #191919;
             }}
             QHeaderView::section {{
@@ -5343,14 +5367,17 @@ class ScriptMonitorListDialog(QDialog):
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0, 62)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(1, 160)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(3, 56)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(5, 124)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         lay.addWidget(self.table)
 
@@ -5386,6 +5413,7 @@ class ScriptMonitorListDialog(QDialog):
         btn_lay.addWidget(close_btn)
         lay.addLayout(btn_lay)
 
+        self._initialized_size = False
         self.populate_table()
 
     def populate_table(self):
@@ -5406,12 +5434,18 @@ class ScriptMonitorListDialog(QDialog):
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 pass
 
+        self.table.setUpdatesEnabled(False)
         self.table.setRowCount(0)
         self.script_widgets = []
 
         default_runners = ["python", "pythonw", "pwsh -NoExit -Command", "cmd /c"]
         pm_has_args = _render_svg_pixmap(ARGS_PRESENT_SVG.format(color=CP_CYAN), 18)
         pm_no_args = _render_svg_pixmap(ARGS_NONE_SVG.format(color="#555555"), 18)
+        icon_run = QIcon(_render_svg_pixmap(ACTION_RUN_SVG.format(color=CP_CYAN), 18))
+        icon_rerun = QIcon(_render_svg_pixmap(ACTION_RERUN_SVG.format(color=CP_CYAN), 18))
+        icon_kill_on = QIcon(_render_svg_pixmap(ACTION_KILL_SVG.format(color=CP_RED), 18))
+        icon_kill_off = QIcon(_render_svg_pixmap(ACTION_KILL_SVG.format(color="#555555"), 18))
+        icon_edit = QIcon(_render_svg_pixmap(ACTION_EDIT_SVG.format(color=CP_YELLOW), 18))
 
         running_count = 0
         for item in items:
@@ -5425,28 +5459,25 @@ class ScriptMonitorListDialog(QDialog):
             row = self.table.rowCount()
             self.table.insertRow(row)
 
-            # Col 0: Status pill widget
+            # Col 0: Status dot indicator
             status_container = QWidget()
             status_container.setStyleSheet("background: transparent;")
             status_lay = QHBoxLayout(status_container)
-            status_lay.setContentsMargins(6, 4, 6, 4)
+            status_lay.setContentsMargins(0, 0, 0, 0)
             status_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            pill = QLabel("● RUNNING" if is_running else "○ STOPPED")
+            dot = QLabel()
+            dot.setFixedSize(12, 12)
             if is_running:
-                pill.setStyleSheet(
-                    f"background-color: rgba(0, 255, 33, 0.14); color: {CP_GREEN}; "
-                    f"border: 1px solid rgba(0, 255, 33, 0.45); border-radius: 10px; "
-                    f"padding: 2px 10px; font-weight: bold; font-size: 8.5pt;"
+                dot.setStyleSheet(
+                    f"background-color: {CP_GREEN}; border: none; border-radius: 6px;"
                 )
-                pill.setToolTip(f"PID(s): {', '.join(str(p) for p in matched_pids)}")
+                dot.setToolTip(f"Running — PID(s): {', '.join(str(p) for p in matched_pids)}")
             else:
-                pill.setStyleSheet(
-                    f"background-color: rgba(255, 0, 60, 0.12); color: {CP_RED}; "
-                    f"border: 1px solid rgba(255, 0, 60, 0.4); border-radius: 10px; "
-                    f"padding: 2px 10px; font-weight: bold; font-size: 8.5pt;"
+                dot.setStyleSheet(
+                    f"background-color: {CP_RED}; border: none; border-radius: 6px;"
                 )
-                pill.setToolTip("Process is not running")
-            status_lay.addWidget(pill)
+                dot.setToolTip("Stopped")
+            status_lay.addWidget(dot)
             self.table.setCellWidget(row, 0, status_container)
 
             # Col 1: Name
@@ -5516,19 +5547,24 @@ class ScriptMonitorListDialog(QDialog):
             runner_lay.addWidget(runner_combo)
             self.table.setCellWidget(row, 4, runner_wrap)
 
-            # Col 5: Actions (Run/Rerun | Kill | Edit)
+            # Col 5: Actions (icon-only SVG buttons: Run/Rerun | Kill | Edit)
             action_widget = QWidget()
             action_widget.setStyleSheet("background: transparent;")
             action_lay = QHBoxLayout(action_widget)
             action_lay.setContentsMargins(6, 4, 6, 4)
             action_lay.setSpacing(6)
+            action_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            run_btn = QPushButton("▶ Rerun" if is_running else "▶ Run")
+            run_btn = QPushButton()
+            run_btn.setFixedSize(30, 30)
+            run_btn.setIcon(icon_rerun if is_running else icon_run)
+            run_btn.setIconSize(QSize(16, 16))
+            run_btn.setToolTip("Rerun script" if is_running else "Run script")
             run_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             run_btn.setStyleSheet(
-                f"QPushButton {{ background-color: #1a1a1a; color: white; border: 1px solid {CP_CYAN}; "
-                f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
-                f"QPushButton:hover {{ background-color: rgba(0, 240, 255, 0.2); }}"
+                f"QPushButton {{ background-color: #181818; border: 1px solid rgba(0, 240, 255, 0.65); "
+                f"border-radius: 0px; padding: 0; }}"
+                f"QPushButton:hover {{ background-color: rgba(0, 240, 255, 0.2); border-color: {CP_CYAN}; }}"
             )
 
             def _make_run_click(script_name, combo_box):
@@ -5542,21 +5578,24 @@ class ScriptMonitorListDialog(QDialog):
             run_btn.clicked.connect(_make_run_click(item, runner_combo))
             action_lay.addWidget(run_btn)
 
-            kill_btn = QPushButton("■ Kill")
+            kill_btn = QPushButton()
+            kill_btn.setFixedSize(30, 30)
+            kill_btn.setIcon(icon_kill_on if is_running else icon_kill_off)
+            kill_btn.setIconSize(QSize(16, 16))
             kill_btn.setEnabled(is_running)
             if is_running:
                 kill_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 kill_btn.setToolTip(f"Kill running process (PID: {', '.join(str(p) for p in matched_pids)})")
                 kill_btn.setStyleSheet(
-                    f"QPushButton {{ background-color: #1a1a1a; color: white; border: 1px solid {CP_RED}; "
-                    f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
-                    f"QPushButton:hover {{ background-color: rgba(255, 0, 60, 0.25); }}"
+                    f"QPushButton {{ background-color: #181818; border: 1px solid rgba(255, 0, 60, 0.7); "
+                    f"border-radius: 0px; padding: 0; }}"
+                    f"QPushButton:hover {{ background-color: rgba(255, 0, 60, 0.25); border-color: {CP_RED}; }}"
                 )
             else:
                 kill_btn.setToolTip("Process is not running")
                 kill_btn.setStyleSheet(
-                    f"QPushButton {{ background-color: #121212; color: #555; border: 1px solid #2e2e2e; "
-                    f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
+                    "QPushButton { background-color: #121212; border: 1px solid #2b2b2b; "
+                    "border-radius: 0px; padding: 0; }"
                 )
 
             def _make_kill_click(script_name, pids):
@@ -5568,13 +5607,16 @@ class ScriptMonitorListDialog(QDialog):
             kill_btn.clicked.connect(_make_kill_click(item, matched_pids))
             action_lay.addWidget(kill_btn)
 
-            edit_btn = QPushButton("✎ Edit")
+            edit_btn = QPushButton()
+            edit_btn.setFixedSize(30, 30)
+            edit_btn.setIcon(icon_edit)
+            edit_btn.setIconSize(QSize(16, 16))
             edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             edit_btn.setToolTip("Edit display name, script path, arguments, and runner")
             edit_btn.setStyleSheet(
-                f"QPushButton {{ background-color: #1a1a1a; color: {CP_YELLOW}; border: 1px solid rgba(252, 238, 10, 0.6); "
-                f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
-                f"QPushButton:hover {{ background-color: rgba(252, 238, 10, 0.18); }}"
+                f"QPushButton {{ background-color: #181818; border: 1px solid rgba(252, 238, 10, 0.6); "
+                f"border-radius: 0px; padding: 0; }}"
+                f"QPushButton:hover {{ background-color: rgba(252, 238, 10, 0.18); border-color: {CP_YELLOW}; }}"
             )
 
             def _make_edit_click(script_name):
@@ -5607,14 +5649,18 @@ class ScriptMonitorListDialog(QDialog):
                 f"border-radius: 12px; padding: 5px 12px; font-weight: bold; font-size: 9pt;"
             )
 
-        fm = self.fontMetrics()
-        max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [240])
-        needed_w = 120 + 160 + max_script_w + 56 + 170 + 230 + 90
-        screen_geo = QApplication.primaryScreen().availableGeometry()
-        target_w = min(max(needed_w, 1020), screen_geo.width() - 80)
-        target_h = min(max(200 + len(items) * 46, 380), screen_geo.height() - 80)
-        self.resize(target_w, target_h)
-        self.move(screen_geo.center().x() - target_w // 2, screen_geo.center().y() - target_h // 2)
+        self.table.setUpdatesEnabled(True)
+
+        if not getattr(self, "_initialized_size", False):
+            fm = self.fontMetrics()
+            max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [300])
+            needed_w = 62 + 180 + max_script_w + 56 + 190 + 124 + 180
+            screen_geo = QApplication.primaryScreen().availableGeometry()
+            target_w = min(max(needed_w, 1200), screen_geo.width() - 60)
+            target_h = min(max(200 + len(items) * 46, 380), screen_geo.height() - 80)
+            self.resize(target_w, target_h)
+            self.move(screen_geo.center().x() - target_w // 2, screen_geo.center().y() - target_h // 2)
+            self._initialized_size = True
 
     def edit_script(self, old_item):
         runners_map = self.config.get("script_runners", {})

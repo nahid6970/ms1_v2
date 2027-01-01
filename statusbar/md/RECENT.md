@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2027-01-01] Script monitor compact status and action controls
+**What We Accomplished:** Replaced text status pills with compact green/red status dots and converted Run/Rerun, Kill, and Edit actions to tooltip-labeled SVG icon buttons. Fixed the status and actions column widths, centered the actions, removed table focus outlines, and kept the dialog's initial content-based size stable during status refreshes.
+
+**Files Modified:** `statusbar/mypygui_qt.py`, `md/UI_UX.md`, `md/FEATURES.md`, `md/RECENT.md`.
+
+**Notes:** The Kill icon remains muted and disabled for stopped scripts. The status dot tooltip reports matching PIDs while running.
+
 ## [2027-01-01] Script monitor names and entry editor
 **What We Accomplished:** Redesigned the monitored scripts panel with a running/stopped summary, clearer status pills, and columns for custom name, path, argument indicator, runner, and actions. Added an **Edit** dialog to change a script's display name, path, arguments, and runner, including a file picker and empty-path validation. Display names are stored in `script_names` and shown in status-bar summaries; the arguments column uses an icon with a tooltip for the saved values. Updated the Run All Stopped path to use the stored arguments.
 

@@ -1,5 +1,10 @@
 # Recent Handoff
 
+## 2027-01-01 — Script monitor compact status and action controls
+- Replaced status text pills with green/red dots; hover shows matching running PIDs or the stopped state.
+- Run/Rerun, Kill, and Edit are now centered icon-only buttons with tooltips. Status/action columns use fixed widths, and table cell focus outlines are suppressed.
+- The monitor picks a content-based initial size and retains it when status refreshes.
+
 ## 2027-01-01 — Gemini Live mini-mode sizing and composer polish
 - Increased the mini window default size to `400×92px`, with minimum dimensions of `340×88px`; automatic height is now clamped to `88–260px`.
 - Refined the mini layout for the header, mode switch, status pill, composer, send, and mic controls. Long drafts continue to scroll inside the composer.
