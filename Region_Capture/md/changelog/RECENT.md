@@ -1,5 +1,10 @@
 # 1. Project DNA (Permanent)
 
+## 2027-01-02 — Screen ruler / scale mode
+
+- Added ruler mode (`7`/`U`) with live horizontal and vertical measurements between color edges, an adjustable RGB tolerance, axis selection, and manual drag measurements.
+- Hover measurements and manual drag dimensions are shown in screen pixels; click/release copies the hover result, while Enter/Space copies the current measurement or captures a sufficiently large manual rectangle.
+
 ## 2026-12-31 — Element detection refinement
 
 - Reworked element-mode detection to score closed four-side rectangular boundaries using edge coverage and local smoothness, reducing accidental candidates from photo and text texture.

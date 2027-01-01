@@ -337,7 +337,7 @@ UI_SVGS={
     "ocr":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
 }
 
-VALID_CAPTURE_MODES=("rect","window","element","fullscreen","freeform","color")
+VALID_CAPTURE_MODES=("rect","window","element","fullscreen","freeform","color","ruler")
 
 def ui_icon(name,color=CP_TEXT):
     return svg_icon(UI_SVGS[name].format(c=color))
@@ -393,6 +393,7 @@ CAPTURE_MODE_SVGS={
     "fullscreen":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>',
     "freeform":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4c4.5 0 7 2.8 7 6.5 0 2.5-1.4 3.5-3.2 3.5-1.2 0-2 .6-2 1.8 0 2.3-1.8 4.2-5 4.2C6 20 3.5 17 3.5 12.5 3.5 7.2 7.5 4 13 4z"/></svg>',
     "color":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>',
+    "ruler":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3H3a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1zM8 3v18M13 3v18M18 3v18"/></svg>',
     "multi":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>',
     "close":'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 }
@@ -909,6 +910,12 @@ class RegionSelector(QDialog):
         self._color_bbox=None
         self._color_hover_pos=None
         self._color_tol_labels=[]
+        self.ruler_axis="both"
+        self.ruler_tol=12
+        self.ruler_pos=None
+        self.ruler_span=None
+        self._ruler_np=None
+        self._ruler_drag_active=False
         self.multi_mode=False
         self.captured_images=[]
         self.captured_boxes=[]
@@ -935,6 +942,7 @@ class RegionSelector(QDialog):
 
         self._build_toolbar()
         self._build_color_hud()
+        self._build_ruler_hud()
 
     def _build_toolbar(self):
         self.toolbar=QFrame(self)
@@ -991,6 +999,7 @@ class RegionSelector(QDialog):
             ("fullscreen","Full screen snip (3 / F)"),
             ("freeform","Freeform snip (4 / L)"),
             ("color","Color range snip (6 / C) — click to add colors, scroll to adjust range"),
+            ("ruler","Screen Ruler / Scale (7 / U) — measure distance between color edges"),
         ):
             btn=QToolButton(self.toolbar)
             btn.setToolTip(tip)
@@ -1302,6 +1311,106 @@ class RegionSelector(QDialog):
         self.color_hud.move(x,y)
         self.color_hud.raise_()
 
+    def _build_ruler_hud(self):
+        self.ruler_hud=QFrame(self)
+        self.ruler_hud.setObjectName("rulerHud")
+        self.ruler_hud.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation,True)
+        self.ruler_hud.setCursor(Qt.CursorShape.ArrowCursor)
+        self.ruler_hud.setStyleSheet(f"""
+            QFrame#rulerHud {{
+                background: rgba(14, 16, 22, 240);
+                border: 1px solid {CP_DIM};
+                border-radius: 10px;
+            }}
+            QLabel {{
+                background: transparent;
+                border: none;
+                color: {CP_TEXT};
+                font-family: '{UI_FONT}';
+                font-size: 8.5pt;
+            }}
+            QToolButton {{
+                background: #1a1e29;
+                border: 1px solid {CP_DIM};
+                border-radius: 6px;
+                color: {CP_TEXT};
+                font-family: '{UI_FONT}';
+                font-size: 8pt;
+                font-weight: bold;
+                padding: 3px 9px;
+            }}
+            QToolButton:hover {{
+                background: #252b3b;
+                border-color: {CP_CYAN};
+                color: {CP_CYAN};
+            }}
+            QToolButton:checked {{
+                background: rgba(0, 240, 255, 36);
+                border: 1px solid {CP_CYAN};
+                color: {CP_CYAN};
+            }}
+        """)
+        shadow=QGraphicsDropShadowEffect(self.ruler_hud)
+        shadow.setBlurRadius(20); shadow.setOffset(0,6); shadow.setColor(QColor(0,0,0,180))
+        self.ruler_hud.setGraphicsEffect(shadow)
+
+        row=QHBoxLayout(self.ruler_hud); row.setContentsMargins(10,6,10,6); row.setSpacing(6)
+        lbl=QLabel("RULER")
+        lbl.setStyleSheet(f"color:{CP_YELLOW};font-weight:bold;font-size:8pt;letter-spacing:0.8px;")
+        row.addWidget(lbl)
+
+        self.ruler_axis_btns={}
+        for axis,text,tip in (
+            ("both","H + V","Measure both horizontal and vertical color edges (Tab to cycle)"),
+            ("h","H ↔","Measure horizontal color edges only (X)"),
+            ("v","V ↕","Measure vertical color edges only (Y)"),
+        ):
+            btn=QToolButton(self.ruler_hud)
+            btn.setText(text); btn.setToolTip(tip)
+            btn.setCheckable(True); btn.setFixedHeight(24)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setChecked(axis==self.ruler_axis)
+            btn.clicked.connect(lambda checked=False,a=axis:self._set_ruler_axis(a))
+            self.ruler_axis_btns[axis]=btn
+            row.addWidget(btn)
+
+        sep=QFrame(self.ruler_hud); sep.setFixedSize(1,16); sep.setStyleSheet(f"background:{CP_DIM};border:none;")
+        row.addWidget(sep)
+
+        tol_lbl=QLabel("COLOR TOL")
+        tol_lbl.setStyleSheet(f"color:{CP_SUBTEXT};font-size:7.5pt;font-weight:bold;")
+        row.addWidget(tol_lbl)
+
+        self.ruler_tol_minus=QToolButton(self.ruler_hud)
+        self.ruler_tol_minus.setText("−"); self.ruler_tol_minus.setFixedSize(24,24)
+        self.ruler_tol_minus.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.ruler_tol_minus.setToolTip("Decrease color edge tolerance (- / Scroll down)")
+        self.ruler_tol_minus.clicked.connect(lambda:self._adjust_ruler_tol(-3))
+        row.addWidget(self.ruler_tol_minus)
+
+        self.ruler_tol_val=QLabel(f"±{self.ruler_tol}")
+        self.ruler_tol_val.setMinimumWidth(34)
+        self.ruler_tol_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.ruler_tol_val.setStyleSheet(f"color:{CP_CYAN};font-weight:bold;")
+        row.addWidget(self.ruler_tol_val)
+
+        self.ruler_tol_plus=QToolButton(self.ruler_hud)
+        self.ruler_tol_plus.setText("+"); self.ruler_tol_plus.setFixedSize(24,24)
+        self.ruler_tol_plus.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.ruler_tol_plus.setToolTip("Increase color edge tolerance (+ / Scroll up)")
+        self.ruler_tol_plus.clicked.connect(lambda:self._adjust_ruler_tol(3))
+        row.addWidget(self.ruler_tol_plus)
+
+        self.ruler_hud.setVisible(False)
+
+    def _position_ruler_hud(self):
+        if not hasattr(self,"ruler_hud"): return
+        self.ruler_hud.adjustSize()
+        x=self.primary_local.center().x()-self.ruler_hud.width()//2
+        y=self.toolbar.geometry().bottom()+8
+        self.ruler_hud.move(x,y)
+        self.ruler_hud.raise_()
+
     def _position_toolbar(self):
         self.toolbar.adjustSize()
         x=self.primary_local.center().x()-self.toolbar.width()//2
@@ -1309,6 +1418,7 @@ class RegionSelector(QDialog):
         self.toolbar.move(x,y)
         self.toolbar.raise_()
         self._position_color_hud()
+        self._position_ruler_hud()
 
     def _ensure_color_buffers(self):
         if self._color_full_rgb is None:
@@ -1614,6 +1724,129 @@ class RegionSelector(QDialog):
         p.setPen(QColor(CP_YELLOW))
         p.drawText(tx,by+44,line2)
 
+    def _ensure_ruler_buffer(self):
+        if self._ruler_np is not None: return
+        self._ensure_color_buffers()
+        try:
+            import numpy as np
+            self._ruler_np=np.asarray(self._color_full_rgb,dtype=np.int16)
+        except Exception:
+            self._ruler_np=False
+
+    def _set_ruler_axis(self,axis):
+        if axis not in ("both","h","v"): return
+        self.ruler_axis=axis
+        if hasattr(self,"ruler_axis_btns"):
+            for k,btn in self.ruler_axis_btns.items():
+                btn.setChecked(k==axis)
+        self._recompute_ruler_span()
+        self.update()
+
+    def _adjust_ruler_tol(self,delta):
+        self.ruler_tol=max(0,min(120,self.ruler_tol+delta))
+        if hasattr(self,"ruler_tol_val"):
+            self.ruler_tol_val.setText(f"±{self.ruler_tol}")
+        self._recompute_ruler_span()
+        self.update()
+
+    def _recompute_ruler_span(self):
+        if self.mode!="ruler" or self.ruler_pos is None:
+            self.ruler_span=None
+            return
+        self._ensure_ruler_buffer()
+        ix,iy=self._widget_to_image(self.ruler_pos)
+        iw,ih=self.image.width,self.image.height
+        ix=max(0,min(iw-1,ix)); iy=max(0,min(ih-1,iy))
+        tol=self.ruler_tol
+
+        left=right=ix
+        top=bottom=iy
+
+        if self._ruler_np is not False:
+            import numpy as np
+            arr=self._ruler_np
+            base=arr[iy,ix]
+            if self.ruler_axis in ("both","h"):
+                row=arr[iy,:,:]
+                diff=np.max(np.abs(row-base),axis=1)>tol
+                l_idx=np.nonzero(diff[:ix])[0]
+                left=int(l_idx[-1])+1 if l_idx.size else 0
+                r_idx=np.nonzero(diff[ix+1:])[0]
+                right=ix+1+int(r_idx[0])-1 if r_idx.size else iw-1
+            if self.ruler_axis in ("both","v"):
+                col=arr[:,ix,:]
+                diff=np.max(np.abs(col-base),axis=1)>tol
+                t_idx=np.nonzero(diff[:iy])[0]
+                top=int(t_idx[-1])+1 if t_idx.size else 0
+                b_idx=np.nonzero(diff[iy+1:])[0]
+                bottom=iy+1+int(b_idx[0])-1 if b_idx.size else ih-1
+        else:
+            rgb=self._color_full_rgb
+            br,bg,bb=rgb.getpixel((ix,iy))
+            if self.ruler_axis in ("both","h"):
+                for x in range(ix-1,-1,-1):
+                    r,g,b=rgb.getpixel((x,iy))
+                    if max(abs(r-br),abs(g-bg),abs(b-bb))>tol:
+                        left=x+1; break
+                else: left=0
+                for x in range(ix+1,iw):
+                    r,g,b=rgb.getpixel((x,iy))
+                    if max(abs(r-br),abs(g-bg),abs(b-bb))>tol:
+                        right=x-1; break
+                else: right=iw-1
+            if self.ruler_axis in ("both","v"):
+                for y in range(iy-1,-1,-1):
+                    r,g,b=rgb.getpixel((ix,y))
+                    if max(abs(r-br),abs(g-bg),abs(b-bb))>tol:
+                        top=y+1; break
+                else: top=0
+                for y in range(iy+1,ih):
+                    r,g,b=rgb.getpixel((ix,y))
+                    if max(abs(r-br),abs(g-bg),abs(b-bb))>tol:
+                        bottom=y-1; break
+                else: bottom=ih-1
+
+        self.ruler_span={
+            "ix":ix,"iy":iy,
+            "left":left,"right":right,
+            "top":top,"bottom":bottom,
+            "w":right-left+1,"h":bottom-top+1,
+        }
+
+    def _draw_ruler_pill(self,p,text,cx,cy,accent):
+        p.save()
+        f=p.font()
+        f.setPointSizeF(7.5)
+        f.setBold(True)
+        p.setFont(f)
+        fm=p.fontMetrics()
+        tw=fm.horizontalAdvance(text)+10; th=fm.height()+4
+        rx=max(8,min(self.width()-tw-8,int(cx-tw//2)))
+        ry=max(8,min(self.height()-th-8,int(cy-th//2)))
+        pill=QRect(rx,ry,tw,th)
+        p.setPen(QPen(QColor(accent),1))
+        p.setBrush(QColor(14,16,22,248))
+        p.drawRoundedRect(pill,4,4)
+        p.setPen(QColor(accent))
+        p.drawText(pill,Qt.AlignmentFlag.AlignCenter,text)
+        p.restore()
+        return pill
+
+    def _copy_ruler_measurement(self):
+        if self.start and self.end and (self.end-self.start).manhattanLength()>3:
+            b=self._widget_rect_to_image_box(QRect(self.start,self.end).normalized())
+            w=b[2]-b[0]; h=b[3]-b[1]
+            txt=f"{w} x {h} px"
+        elif self.ruler_span:
+            sp=self.ruler_span
+            if self.ruler_axis=="h": txt=f"{sp['w']} px"
+            elif self.ruler_axis=="v": txt=f"{sp['h']} px"
+            else: txt=f"{sp['w']} x {sp['h']} px"
+        else:
+            return
+        QApplication.clipboard().setText(txt)
+        self._show_toast(f"Copied measurement: {txt}",1600)
+
     def _refresh_pixmap(self):
         if self.width()<=0 or self.height()<=0 or self._base_pixmap.isNull(): return
         if self._base_pixmap.size()==self.size():
@@ -1708,10 +1941,12 @@ class RegionSelector(QDialog):
         self._last_elem_pos=None
         for m,btn in self.mode_buttons.items(): btn.setChecked(m==mode)
         self._refresh_mode_icons()
-        cursor=Qt.CursorShape.CrossCursor if mode in ("rect","freeform","color") else Qt.CursorShape.PointingHandCursor
+        cursor=Qt.CursorShape.CrossCursor if mode in ("rect","freeform","color","ruler") else Qt.CursorShape.PointingHandCursor
         self.setCursor(cursor)
         if hasattr(self,"color_hud"):
             self.color_hud.setVisible(mode=="color")
+        if hasattr(self,"ruler_hud"):
+            self.ruler_hud.setVisible(mode=="ruler")
         pos=self.mapFromGlobal(self.cursor().pos())
         if mode=="window":
             self._ensure_windows()
@@ -1727,6 +1962,13 @@ class RegionSelector(QDialog):
             self._refresh_color_hud()
             self._rebuild_color_overlay()
             self._show_toast("Color range mode  •  click to add colors  •  scroll to adjust range  •  Enter to capture",2400)
+        elif mode=="ruler":
+            self._ensure_ruler_buffer()
+            self.ruler_pos=pos
+            self._ruler_drag_active=False
+            self._recompute_ruler_span()
+            self._position_ruler_hud()
+            self._show_toast("Screen Ruler  •  hover to measure color edges  •  drag to measure manually  •  Click to copy",2400)
         self.setFocus()
         self.update()
 
@@ -1846,12 +2088,84 @@ class RegionSelector(QDialog):
                     p.drawRect(r)
             if self._color_hover_pos is not None and not self.toolbar.geometry().contains(self._color_hover_pos) and not (self.color_hud.isVisible() and self.color_hud.geometry().contains(self._color_hover_pos)):
                 self._draw_color_loupe(p,self._color_hover_pos)
+        elif self.mode=="ruler":
+            p.save()
+            # Keep original screen brightness in ruler mode so color boundaries are crisp and clear
+            p.drawPixmap(0,0,self.pixmap)
+            p.fillRect(self.rect(),QColor(0,0,0,55))
+
+            if self.start and self.end and (self.end-self.start).manhattanLength()>3:
+                r=QRect(self.start,self.end).normalized()
+                p.drawPixmap(r,self.pixmap,r)
+                p.setPen(QPen(QColor(CP_CYAN),2,Qt.PenStyle.SolidLine))
+                p.drawRect(r)
+                x1,y1,x2,y2=self._widget_rect_to_image_box(r)
+                w_px,h_px=x2-x1,y2-y1
+                if self.ruler_axis in ("both","h"):
+                    self._draw_ruler_pill(p,f"↔ {w_px} px",r.center().x(),r.top()-16 if r.top()>34 else r.bottom()+16,CP_CYAN)
+                if self.ruler_axis in ("both","v"):
+                    self._draw_ruler_pill(p,f"↕ {h_px} px",r.left()-44 if r.left()>90 else r.right()+44,r.center().y(),CP_YELLOW)
+            elif self.ruler_span:
+                sp=self.ruler_span
+                sx=self.width()/max(1,self.image.width)
+                sy=self.height()/max(1,self.image.height)
+                cx=int(round((sp["ix"]+0.5)*sx))
+                cy=int(round((sp["iy"]+0.5)*sy))
+                lx1=int(round(sp["left"]*sx))
+                lx2=int(round((sp["right"]+1)*sx))
+                ty1=int(round(sp["top"]*sy))
+                ty2=int(round((sp["bottom"]+1)*sy))
+
+                # 1. Draw all lines and guides first
+                if self.ruler_axis in ("both","h"):
+                    p.setPen(QPen(QColor(CP_CYAN),2.0,Qt.PenStyle.SolidLine))
+                    p.drawLine(lx1,cy,lx2,cy)
+                    p.drawLine(lx1,cy-7,lx1,cy+7)
+                    p.drawLine(lx2,cy-7,lx2,cy+7)
+                    p.setPen(QPen(QColor(0,240,255,60),1,Qt.PenStyle.DashLine))
+                    p.drawLine(lx1,0,lx1,self.height())
+                    p.drawLine(lx2,0,lx2,self.height())
+
+                if self.ruler_axis in ("both","v"):
+                    p.setPen(QPen(QColor(CP_YELLOW),2.0,Qt.PenStyle.SolidLine))
+                    p.drawLine(cx,ty1,cx,ty2)
+                    p.drawLine(cx-7,ty1,cx+7,ty1)
+                    p.drawLine(cx-7,ty2,cx+7,ty2)
+                    p.setPen(QPen(QColor(252,238,10,60),1,Qt.PenStyle.DashLine))
+                    p.drawLine(0,ty1,self.width(),ty1)
+                    p.drawLine(0,ty2,self.width(),ty2)
+
+                # Center crosshair dot
+                p.setPen(QPen(QColor("#ffffff"),1.5))
+                p.setBrush(QColor(17,17,17,220))
+                p.drawEllipse(QPoint(cx,cy),3.5,3.5)
+
+                # 2. Draw value pills on top so lines never cut through them
+                if self.ruler_axis in ("both","h"):
+                    h_x=(lx1+lx2)//2
+                    h_y=cy-16 if cy>36 else cy+16
+                    if self.ruler_axis=="both" and abs(h_x-cx)<36:
+                        h_x=(cx-42) if (cx-lx1>=lx2-cx and cx>76) else (cx+42)
+                    self._draw_ruler_pill(p,f"↔ {sp['w']}px",h_x,h_y,CP_CYAN)
+
+                if self.ruler_axis in ("both","v"):
+                    v_x=cx+38 if cx+78<self.width() else cx-38
+                    v_y=(ty1+ty2)//2
+                    if self.ruler_axis=="both" and abs(v_y-cy)<24:
+                        v_y=(cy+24) if (ty2-cy>=cy-ty1 and cy+44<self.height()) else (cy-24)
+                    self._draw_ruler_pill(p,f"↕ {sp['h']}px",v_x,v_y,CP_YELLOW)
+            p.restore()
 
         if self.toast_text:
             fm=p.fontMetrics()
             tw=fm.horizontalAdvance(self.toast_text)+24; th=fm.height()+12
             tx=self.primary_local.center().x()-tw//2
-            anchor_bottom=self.color_hud.geometry().bottom() if (hasattr(self,"color_hud") and self.color_hud.isVisible()) else self.toolbar.geometry().bottom()
+            if hasattr(self,"color_hud") and self.color_hud.isVisible():
+                anchor_bottom=self.color_hud.geometry().bottom()
+            elif hasattr(self,"ruler_hud") and self.ruler_hud.isVisible():
+                anchor_bottom=self.ruler_hud.geometry().bottom()
+            else:
+                anchor_bottom=self.toolbar.geometry().bottom()
             ty=anchor_bottom+10
             toast=QRect(tx,ty,tw,th)
             p.setPen(QPen(QColor(CP_YELLOW),1))
@@ -1863,7 +2177,7 @@ class RegionSelector(QDialog):
     def mousePressEvent(self,e):
         pos=e.position().toPoint()
         if e.button()==Qt.MouseButton.RightButton:
-            if self.mode=="rect" and self.start:
+            if self.mode in ("rect","ruler") and self.start:
                 self.start=self.end=None; self.update(); return
             if self.mode=="freeform" and self.lasso_points:
                 self.lasso_points=[]; self.update(); return
@@ -1873,8 +2187,12 @@ class RegionSelector(QDialog):
         if e.button()!=Qt.MouseButton.LeftButton: return
         if self.toolbar.geometry().contains(pos): return
         if self.mode=="color" and self.color_hud.isVisible() and self.color_hud.geometry().contains(pos): return
-        if self.mode=="rect":
-            self.start=self.end=pos; self.update()
+        if self.mode=="ruler" and hasattr(self,"ruler_hud") and self.ruler_hud.isVisible() and self.ruler_hud.geometry().contains(pos): return
+        if self.mode in ("rect","ruler"):
+            self.start=self.end=pos
+            if self.mode=="ruler":
+                self._ruler_drag_active=True
+            self.update()
         elif self.mode=="window":
             win=self._window_at(pos)
             if win: self._finish_box(win["box"])
@@ -1915,6 +2233,13 @@ class RegionSelector(QDialog):
         elif self.mode=="color":
             self._color_hover_pos=pos
             self.update()
+        elif self.mode=="ruler":
+            self.ruler_pos=pos
+            if self._ruler_drag_active:
+                self.end=pos
+            else:
+                self._recompute_ruler_span()
+            self.update()
 
     def mouseReleaseEvent(self,e):
         if e.button()!=Qt.MouseButton.LeftButton: return
@@ -1927,6 +2252,16 @@ class RegionSelector(QDialog):
                 self.update()
         elif self.mode=="freeform" and self.lasso_points:
             self._finish_freeform()
+        elif self.mode=="ruler":
+            self._ruler_drag_active=False
+            if self.start and self.end and (self.end-self.start).manhattanLength()>3:
+                self._copy_ruler_measurement()
+            else:
+                self.start=self.end=None
+                self.ruler_pos=e.position().toPoint()
+                self._recompute_ruler_span()
+                self._copy_ruler_measurement()
+            self.update()
 
     def wheelEvent(self,e):
         if self.mode=="color":
@@ -1935,6 +2270,14 @@ class RegionSelector(QDialog):
                 mods=e.modifiers()
                 step=1 if (mods&Qt.KeyboardModifier.ControlModifier) else 5
                 self._adjust_color_tol(step if delta>0 else -step,sync_all=bool(mods&Qt.KeyboardModifier.ShiftModifier))
+            e.accept()
+            return
+        if self.mode=="ruler":
+            delta=e.angleDelta().y()
+            if delta!=0:
+                mods=e.modifiers()
+                step=1 if (mods&Qt.KeyboardModifier.ControlModifier) else 3
+                self._adjust_ruler_tol(step if delta>0 else -step)
             e.accept()
             return
         if self.mode=="element" and len(self.elem_candidates)>1:
@@ -1964,6 +2307,13 @@ class RegionSelector(QDialog):
                 self._show_toast("Undid last shot",1200)
         elif self.mode=="color" and self.color_ranges and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter,Qt.Key.Key_Space):
             self._finish_color_range()
+        elif self.mode=="ruler" and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter,Qt.Key.Key_Space):
+            if self.start and self.end and (self.end-self.start).manhattanLength()>3:
+                r=QRect(self.start,self.end).normalized()
+                if r.width()>2 and r.height()>2:
+                    self._finish_box(self._widget_rect_to_image_box(r))
+            else:
+                self._copy_ruler_measurement()
         elif self.multi_mode and self.captured_images and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
             self.result_image=self.captured_images[0]
             self.accept()
@@ -1973,6 +2323,7 @@ class RegionSelector(QDialog):
         elif k in (Qt.Key.Key_3,Qt.Key.Key_F): self.set_mode("fullscreen")
         elif k in (Qt.Key.Key_4,Qt.Key.Key_L): self.set_mode("freeform")
         elif k in (Qt.Key.Key_6,Qt.Key.Key_C): self.set_mode("color")
+        elif k in (Qt.Key.Key_7,Qt.Key.Key_U): self.set_mode("ruler")
         elif self.mode=="color":
             step=1 if (mods&Qt.KeyboardModifier.ShiftModifier) else 5
             if k in (Qt.Key.Key_Plus,Qt.Key.Key_Equal,Qt.Key.Key_Up):
@@ -1987,6 +2338,21 @@ class RegionSelector(QDialog):
                 self.color_invert_btn.toggle()
             elif k in (Qt.Key.Key_Backspace,Qt.Key.Key_Delete) and self.color_ranges:
                 self._remove_color_range()
+        elif self.mode=="ruler":
+            step=1 if (mods&Qt.KeyboardModifier.ShiftModifier) else 3
+            if k==Qt.Key.Key_Tab:
+                order=("both","h","v")
+                self._set_ruler_axis(order[(order.index(self.ruler_axis)+1)%3])
+            elif k==Qt.Key.Key_X:
+                self._set_ruler_axis("h")
+            elif k==Qt.Key.Key_Y:
+                self._set_ruler_axis("v")
+            elif k==Qt.Key.Key_B:
+                self._set_ruler_axis("both")
+            elif k in (Qt.Key.Key_Plus,Qt.Key.Key_Equal,Qt.Key.Key_Up):
+                self._adjust_ruler_tol(step)
+            elif k in (Qt.Key.Key_Minus,Qt.Key.Key_Underscore,Qt.Key.Key_Down):
+                self._adjust_ruler_tol(-step)
         elif self.mode=="element" and k==Qt.Key.Key_Up and len(self.elem_candidates)>1:
             if self.elem_depth<len(self.elem_candidates)-1:
                 self.elem_depth+=1; self.hover_element=self.elem_candidates[self.elem_depth]; self.update()

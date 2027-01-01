@@ -1,5 +1,10 @@
 # Development Changelog
 
+## 2027-01-02 — Screen ruler / scale mode
+
+- Added ruler mode (`7`/`U`) with RGB color-edge scanning, horizontal/vertical/both axis controls, adjustable tolerance, live pixel-span guides, and manual drag measurement.
+- Added clipboard copy for hover measurements and Enter/Space handling for copying or capturing a sufficiently large manual selection.
+
 ## 2026-12-31 — Element detection refinement
 
 - Reworked element mode to score closed rectangular boundaries with edge coverage and surrounding smoothness checks, filtering likely photo/text texture noise.

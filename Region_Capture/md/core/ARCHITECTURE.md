@@ -9,7 +9,7 @@
 
 ## Main components
 
-- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points; color mode computes tolerance masks, optional connected flood masks, and cutout crops), keyboard handling.
+- `RegionSelector`: selection modes, monitor/window targeting, overlay drawing, crop/mask generation (freeform masks use a closed `QPainterPath` built from floating-point polygon points; color mode computes tolerance masks, optional connected flood masks, and cutout crops; ruler mode scans screen RGB pixels to find color-bounded spans and supports manual rectangle measurement), keyboard handling.
 - `ElementDetector`: analyzes the screenshot crop for the hovered window. It scores closed rectangular edge boundaries and local color-connected content, filters likely texture noise, clusters overlapping boxes, and returns nested candidates ordered from smaller to larger; the selector appends the window box as a fallback.
 - `FolderChooser`: preview, quick actions, service actions, destination folder grid, folder management menus, action icon settings entry point.
 - `SettingsDialog`: per-action SVG editing, preview, reset, and invalid-SVG feedback.
@@ -28,6 +28,8 @@
 - Browser integrations open Chrome/service URLs. Google Lens receives a copied image for manual paste. Claude paste is an attempted keystroke; the helper does not verify service acceptance.
 
 Element selection is screenshot-based: the detector uses edge continuity and smoothness to find rectangular boundaries, plus bounded local color flood fills for borderless content. It scores and deduplicates candidates, then exposes a child-to-parent hierarchy for hover and depth navigation. It does not query browser DOM or desktop accessibility APIs.
+
+Ruler mode keeps a full-resolution RGB buffer and scans outward from the pointer along the selected axes until a pixel differs from the cursor color by more than the tolerance. Manual drags show width/height in screen pixels; click/release copies the hover measurement to the clipboard. Ruler settings are session-only.
 
 ## Error handling
 
