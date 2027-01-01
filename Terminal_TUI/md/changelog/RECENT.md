@@ -1,6 +1,7 @@
 # Recent Development Log
 ## [2027-01-01] - Add AI Studio Web Usage Tab to Chat Usage Dialog
 - Added an **AI Studio Web** tab that reads usage recorded by the Chrome extension from `/api/browser/aistudio/usage`, with an on-demand refresh and a remembered tab selection.
+- Redesigned the usage view with a quota ring, KPI cards, ranked account bars, a Today/All Time selector, an aggregated Models Today donut, and per-model limit/token bars. Account selection defaults to today when requests exist, otherwise all-time.
 - Show today and all-time request counts, estimated tokens, exhausted models, per-account/model usage, and configured or learned caps.
 - Documented the new usage view in the feature and UI references.
 

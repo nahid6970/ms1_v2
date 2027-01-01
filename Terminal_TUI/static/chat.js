@@ -9014,6 +9014,7 @@
         data: null,
         loading: false,
         error: '',
+        mode: null, // null = auto ('today' if >0, else 'total')
     };
     const telemetryState = {
         data: null,
@@ -9425,63 +9426,308 @@
             ? new Date(Number(d.reset_at) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '—';
 
-        const accountsHtml = parsedAccounts.length
-            ? parsedAccounts.map((acc, i) => {
-                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
-                const rowsHtml = acc.models.length
-                    ? acc.models.map(m => {
-                        const capTxt = m.cap > 0 ? ` / ${m.cap}${m.isLearned ? '*' : ''}` : '';
-                        const tokParts = [];
-                        if (m.inTok > 0) tokParts.push(`in ${formatCompactNum(m.inTok)}`);
-                        if (m.outTok > 0) tokParts.push(`out ${formatCompactNum(m.outTok)}`);
-                        if (m.totalReqs > 0) tokParts.push(`${m.totalReqs.toLocaleString()} all`);
-                        return `
-                            <div class="tusage-web-model-row" data-testid="aistudio-usage-model-row">
-                                <div class="tusage-web-model-meta">
-                                    <div class="tusage-web-model-name">${escHtml(m.label)}${m.exhausted ? '<span class="tusage-web-exhausted">EXHAUSTED</span>' : ''}</div>
-                                    <div class="tusage-web-model-sub">${escHtml(tokParts.join(' · ') || m.id)}</div>
-                                </div>
-                                <div class="tusage-web-model-right">
-                                    <span class="tusage-bar-count">${m.todayReqs.toLocaleString()}<span class="tusage-web-cap">${capTxt}</span></span>
-                                </div>
-                            </div>`;
-                    }).join('')
-                    : '<div class="tusage-empty" style="padding:8px 0;">No models recorded for this account.</div>';
+        const mode = aiStudioUsageState.mode || (totalTodayReqs > 0 ? 'today' : 'total');
+        const sortedAccounts = [...parsedAccounts].sort((a, b) => {
+            const va = mode === 'today' ? a.accToday : a.accAll;
+            const vb = mode === 'today' ? b.accToday : b.accAll;
+            if (vb !== va) return vb - va;
+            return a.name.localeCompare(b.name);
+        });
+        const modeTotal = sortedAccounts.reduce((s, a) => s + (mode === 'today' ? a.accToday : a.accAll), 0);
+        const maxVal = sortedAccounts.reduce((m, a) => Math.max(m, mode === 'today' ? a.accToday : a.accAll), 0);
 
+        const colorForAcc = new Map();
+        parsedAccounts.forEach((a, idx) => {
+            colorForAcc.set(a.name, USAGE_PALETTE[idx % USAGE_PALETTE.length]);
+        });
+
+        // Aggregate models across all accounts
+        const modelAgg = new Map();
+        let combinedCap = 0;
+        let combinedCapUsed = 0;
+        parsedAccounts.forEach(acc => {
+            acc.models.forEach(m => {
+                const key = m.label || m.id;
+                const prev = modelAgg.get(key) || {
+                    id: m.id,
+                    label: key,
+                    todayReqs: 0,
+                    totalReqs: 0,
+                    inTok: 0,
+                    outTok: 0,
+                    exhausted: false,
+                    cap: m.cap,
+                    isLearned: m.isLearned,
+                };
+                prev.todayReqs += m.todayReqs;
+                prev.totalReqs += m.totalReqs;
+                prev.inTok += m.inTok;
+                prev.outTok += m.outTok;
+                prev.exhausted = prev.exhausted || m.exhausted;
+                if (!prev.cap && m.cap) {
+                    prev.cap = m.cap;
+                    prev.isLearned = m.isLearned;
+                }
+                modelAgg.set(key, prev);
+                if (m.cap > 0) {
+                    combinedCap += m.cap;
+                    combinedCapUsed += m.todayReqs;
+                }
+            });
+        });
+
+        const sortedModels = [...modelAgg.values()].sort((a, b) => {
+            const va = mode === 'today' ? a.todayReqs : a.totalReqs;
+            const vb = mode === 'today' ? b.todayReqs : b.totalReqs;
+            return (vb - va) || a.label.localeCompare(b.label);
+        });
+        const modelsTodayActive = [...modelAgg.values()]
+            .filter(m => m.todayReqs > 0)
+            .sort((a, b) => b.todayReqs - a.todayReqs);
+        const modelsTodaySum = modelsTodayActive.reduce((s, m) => s + m.todayReqs, 0);
+        const topModel = modelsTodayActive[0] || sortedModels[0] || null;
+        const totalModelCount = modelAgg.size;
+
+        // Ring gauge: combined cap usage if caps exist, else share of models not exhausted
+        const ringR = 48;
+        const ringCirc = 2 * Math.PI * ringR;
+        let ringPctRaw = 0;
+        let ringSub = 'used';
+        let ringCaption = `${totalTodayReqs.toLocaleString()} reqs today`;
+        if (combinedCap > 0) {
+            ringPctRaw = Math.round((combinedCapUsed / combinedCap) * 100);
+            ringSub = 'of caps';
+            ringCaption = `${combinedCapUsed.toLocaleString()} / ${combinedCap.toLocaleString()} capped`;
+        } else if (totalModelCount > 0) {
+            ringPctRaw = Math.round((exhaustedCount / totalModelCount) * 100);
+            ringSub = 'exhausted';
+            ringCaption = `${exhaustedCount} / ${totalModelCount} models hit limit`;
+        }
+        const ringPctClamped = Math.min(100, Math.max(0, ringPctRaw));
+        const ringOffset = ringCirc * (1 - ringPctClamped / 100);
+        const gradColors = ringPctRaw >= 80
+            ? ['#f97316', '#ef4444']
+            : (ringPctRaw >= 50 ? ['#f59e0b', '#fbbf24'] : ['#10b981', '#38bdf8']);
+
+        // Stacked proportion bar for accounts
+        const stackedHtml = modeTotal > 0
+            ? `<div class="tusage-stacked">${sortedAccounts.map((a, i) => {
+                const v = mode === 'today' ? a.accToday : a.accAll;
+                if (v <= 0) return '';
+                const pct = (v / modeTotal) * 100;
+                const col = colorForAcc.get(a.name) || USAGE_PALETTE[i % USAGE_PALETTE.length];
+                return `<div class="tusage-stacked-seg" style="width:${pct.toFixed(2)}%;background:${col};animation-delay:${i * 35}ms" title="${escHtml(a.name)}: ${v.toLocaleString()} (${Math.round(pct)}%)"></div>`;
+            }).join('')}</div>`
+            : '';
+
+        // Horizontal bar rows for accounts with model chips
+        const barsHtml = sortedAccounts.length
+            ? `<div class="tusage-bars">${sortedAccounts.map((a, i) => {
+                const v = mode === 'today' ? a.accToday : a.accAll;
+                const otherV = mode === 'today' ? a.accAll : a.accToday;
+                const otherLbl = mode === 'today' ? `${otherV.toLocaleString()} all` : `${otherV.toLocaleString()} today`;
+                const barPct = maxVal > 0 ? Math.max(v > 0 ? 3 : 0, (v / maxVal) * 100) : 0;
+                const sharePct = modeTotal > 0 ? Math.round((v / modeTotal) * 100) : 0;
+                const col = colorForAcc.get(a.name) || USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const chips = a.models
+                    .filter(m => (mode === 'today' ? m.todayReqs : m.totalReqs) > 0 || m.exhausted)
+                    .slice(0, 6)
+                    .map(m => {
+                        const cnt = mode === 'today' ? m.todayReqs : m.totalReqs;
+                        const capSuffix = mode === 'today' && m.cap > 0 ? `/${m.cap}${m.isLearned ? '*' : ''}` : '';
+                        return `<span class="tusage-model-chip" style="${m.exhausted ? 'border-color:rgba(239,68,68,0.45);color:#fca5a5;' : ''}">${escHtml(m.label)}: ${cnt}${capSuffix}${m.exhausted ? ' ✕' : ''}</span>`;
+                    })
+                    .join('');
                 return `
-                    <div class="tusage-section" data-testid="aistudio-usage-account-card">
-                        <div class="tusage-section-head">
-                            <span class="tusage-section-title" style="display:flex;align-items:center;gap:6px;">
+                    <div class="tusage-bar-row" data-testid="aistudio-usage-account-card">
+                        <div class="tusage-bar-top">
+                            <span class="tusage-bar-name" title="${escHtml(a.name)}">
                                 <span class="tusage-bar-dot" style="background:${col};"></span>
-                                ${escHtml(acc.name)}
+                                <span class="name">${escHtml(a.name)}</span>
                             </span>
-                            <span class="tusage-bar-secondary">${acc.accToday.toLocaleString()} today · ${acc.accAll.toLocaleString()} all</span>
+                            <span class="tusage-bar-stats">
+                                <span class="tusage-bar-secondary">${otherLbl}</span>
+                                <span class="tusage-bar-pct">${sharePct}%</span>
+                                <span class="tusage-bar-count">${v.toLocaleString()}</span>
+                            </span>
                         </div>
-                        ${rowsHtml}
+                        <div class="tusage-bar-track">
+                            <div class="tusage-bar-fill" style="width:${barPct.toFixed(1)}%;background:linear-gradient(90deg, ${col}cc, ${col});animation-delay:${i * 40}ms;"></div>
+                        </div>
+                        ${chips ? `<div class="tusage-model-chips">${chips}</div>` : ''}
                     </div>`;
-            }).join('')
+            }).join('')}</div>`
             : '<div class="tusage-empty">No AI Studio extension usage recorded yet. Usage sent from the Chrome extension appears here automatically.</div>';
 
-        const hasLearned = Object.keys(learnedCaps).length > 0;
+        // Models Today donut chart
+        let donutSectionHtml = '';
+        if (modelsTodayActive.length && modelsTodaySum > 0) {
+            const donutR = 42;
+            const donutCirc = 2 * Math.PI * donutR;
+            let offset = 0;
+            const slicesSvg = modelsTodayActive.map((m, i) => {
+                const frac = m.todayReqs / modelsTodaySum;
+                const segLen = frac * donutCirc;
+                const gap = modelsTodayActive.length > 1 ? Math.min(2.6, segLen * 0.14) : 0;
+                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const dash = `${Math.max(0.5, segLen - gap).toFixed(2)} ${donutCirc.toFixed(2)}`;
+                const curOffset = (-offset).toFixed(2);
+                offset += segLen;
+                return `<circle cx="58" cy="58" r="${donutR}" fill="none" stroke="${col}" stroke-width="11" stroke-dasharray="${dash}" stroke-dashoffset="${curOffset}"><title>${escHtml(m.label)}: ${m.todayReqs} (${Math.round(frac * 100)}%)</title></circle>`;
+            }).join('');
+            const legendRows = modelsTodayActive.map((m, i) => {
+                const col = USAGE_PALETTE[i % USAGE_PALETTE.length];
+                const pct = Math.round((m.todayReqs / modelsTodaySum) * 100);
+                return `
+                    <div class="tusage-legend-row" title="${escHtml(m.label)}">
+                        <span class="tusage-legend-dot" style="background:${col};"></span>
+                        <span class="tusage-legend-name">${escHtml(m.label)}</span>
+                        <span class="tusage-legend-pct">${pct}%</span>
+                        <span class="tusage-legend-val">${m.todayReqs.toLocaleString()}</span>
+                    </div>`;
+            }).join('');
+            donutSectionHtml = `
+                <div class="tusage-section">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">Models Today</span>
+                        <span class="tusage-bar-secondary">${modelsTodayActive.length} model${modelsTodayActive.length === 1 ? '' : 's'} active</span>
+                    </div>
+                    <div class="tusage-donut-grid">
+                        <div class="tusage-donut-wrap">
+                            <svg class="tusage-donut-svg" viewBox="0 0 116 116" aria-label="AI Studio models used today chart">
+                                <circle cx="58" cy="58" r="${donutR}" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="11"></circle>
+                                ${slicesSvg}
+                            </svg>
+                            <div class="tusage-donut-center">
+                                <div class="tusage-donut-num">${modelsTodaySum.toLocaleString()}</div>
+                                <div class="tusage-donut-lbl">requests</div>
+                            </div>
+                        </div>
+                        <div class="tusage-legend">${legendRows}</div>
+                    </div>
+                </div>`;
+        }
+
+        // Per-model quota progress bars
+        const modelMaxReqs = sortedModels.reduce((mx, m) => Math.max(mx, m.cap > 0 ? m.cap : m.todayReqs), 0);
+        const modelQuotaBarsHtml = sortedModels.length
+            ? `<div class="tusage-section">
+                <div class="tusage-section-head">
+                    <span class="tusage-section-title">Model Limits &amp; Tokens</span>
+                    <span class="tusage-bar-secondary">${Object.keys(learnedCaps).length ? '* learned cap' : `${sortedModels.length} model${sortedModels.length === 1 ? '' : 's'}`}</span>
+                </div>
+                <div class="tusage-bars">${sortedModels.map((m, i) => {
+                    const col = m.exhausted ? '#ef4444' : USAGE_PALETTE[i % USAGE_PALETTE.length];
+                    const denom = m.cap > 0 ? m.cap : Math.max(1, modelMaxReqs);
+                    const pct = Math.min(100, Math.max(m.todayReqs > 0 ? 3 : 0, (m.todayReqs / denom) * 100));
+                    const capTxt = m.cap > 0 ? ` / ${m.cap}${m.isLearned ? '*' : ''}` : '';
+                    const tokParts = [];
+                    if (m.inTok > 0) tokParts.push(`in ${formatCompactNum(m.inTok)}`);
+                    if (m.outTok > 0) tokParts.push(`out ${formatCompactNum(m.outTok)}`);
+                    return `
+                        <div class="tusage-bar-row" data-testid="aistudio-usage-model-row">
+                            <div class="tusage-bar-top">
+                                <span class="tusage-bar-name" title="${escHtml(m.label)}">
+                                    <span class="tusage-bar-dot" style="background:${col};"></span>
+                                    <span class="name">${escHtml(m.label)}</span>
+                                    ${m.exhausted ? '<span class="tusage-web-exhausted">EXHAUSTED</span>' : ''}
+                                </span>
+                                <span class="tusage-bar-stats">
+                                    ${tokParts.length ? `<span class="tusage-bar-secondary">${escHtml(tokParts.join(' · '))}</span>` : ''}
+                                    <span class="tusage-bar-count">${m.todayReqs.toLocaleString()}<span class="tusage-web-cap">${capTxt}</span></span>
+                                </span>
+                            </div>
+                            <div class="tusage-bar-track">
+                                <div class="tusage-bar-fill" style="width:${pct.toFixed(1)}%;background:linear-gradient(90deg, ${col}cc, ${col});animation-delay:${i * 35}ms;"></div>
+                            </div>
+                        </div>`;
+                }).join('')}</div>
+            </div>`
+            : '';
+
         body.innerHTML = `
             <div class="tusage-wrap" id="tusage-aistudio-view">
-                <div class="tusage-section" style="margin-bottom:10px;">
-                    <div class="tusage-section-head">
-                        <span class="tusage-section-title">AI Studio Web (Chrome Extension)</span>
-                        <button type="button" class="action-btn tusage-refresh-btn" id="tusage-aistudio-refresh-btn" title="Refresh AI Studio usage">↻</button>
+                <div class="tusage-toolbar">
+                    <span class="tusage-date-badge">
+                        <span class="tusage-date-dot"></span>
+                        PT day · ${escHtml(d?.date || 'Today')} · resets ${escHtml(resetStr)}
+                    </span>
+                    <button type="button" class="tusage-refresh-btn" id="tusage-aistudio-refresh-btn" title="Refresh AI Studio usage">
+                        ${RETRY_ICON_SVG}
+                        <span>Refresh</span>
+                    </button>
+                </div>
+
+                <div class="tusage-hero">
+                    <div class="tusage-gauge-card">
+                        <div class="tusage-ring-wrap">
+                            <svg class="tusage-ring-svg" viewBox="0 0 120 120" aria-label="AI Studio web quota progress">
+                                <defs>
+                                    <linearGradient id="tusage-web-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" stop-color="${gradColors[0]}"/>
+                                        <stop offset="100%" stop-color="${gradColors[1]}"/>
+                                    </linearGradient>
+                                </defs>
+                                <circle class="tusage-ring-track" cx="60" cy="60" r="${ringR}"></circle>
+                                <circle class="tusage-ring-fill" cx="60" cy="60" r="${ringR}"
+                                    stroke="url(#tusage-web-ring-grad)"
+                                    stroke-dasharray="${ringCirc.toFixed(2)}"
+                                    stroke-dashoffset="${ringOffset.toFixed(2)}"></circle>
+                            </svg>
+                            <div class="tusage-ring-center">
+                                <div class="tusage-ring-pct">${ringPctRaw}%</div>
+                                <div class="tusage-ring-sub">${ringSub}</div>
+                            </div>
+                        </div>
+                        <div class="tusage-gauge-caption">${escHtml(ringCaption)}</div>
                     </div>
-                    <div class="ttel-kpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px;">
-                        <div class="tusage-stat"><span class="tusage-stat-lbl">Today</span><span class="tusage-stat-val">${totalTodayReqs.toLocaleString()}</span></div>
-                        <div class="tusage-stat"><span class="tusage-stat-lbl">All Time</span><span class="tusage-stat-val">${totalAllReqs.toLocaleString()}</span></div>
-                        <div class="tusage-stat"><span class="tusage-stat-lbl">Tokens Today</span><span class="tusage-stat-val">${formatCompactNum(totalInTok + totalOutTok)}</span></div>
-                        <div class="tusage-stat"><span class="tusage-stat-lbl">Exhausted</span><span class="tusage-stat-val">${exhaustedCount}</span></div>
-                    </div>
-                    <div style="font-size:0.68rem;color:var(--text-muted);margin-top:8px;">
-                        PT day: ${escHtml(d?.date || '—')} · Resets at ${escHtml(resetStr)} local${hasLearned ? ' · * = learned cap' : ''}
+
+                    <div class="tusage-kpis">
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#34d399;"></span>Today</div>
+                            <div class="tusage-kpi-value">${totalTodayReqs.toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${parsedAccounts.length} account${parsedAccounts.length === 1 ? '' : 's'} tracked</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#a78bfa;"></span>All Time</div>
+                            <div class="tusage-kpi-value">${totalAllReqs.toLocaleString()}</div>
+                            <div class="tusage-kpi-foot">${totalModelCount} model${totalModelCount === 1 ? '' : 's'} seen</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:#38bdf8;"></span>Tokens Today</div>
+                            <div class="tusage-kpi-value">${formatCompactNum(totalInTok + totalOutTok)}</div>
+                            <div class="tusage-kpi-foot">${formatCompactNum(totalInTok)} in · ${formatCompactNum(totalOutTok)} out</div>
+                        </div>
+                        <div class="tusage-kpi">
+                            <div class="tusage-kpi-label"><span class="tusage-kpi-dot" style="background:${exhaustedCount > 0 ? '#ef4444' : '#fbbf24'};"></span>${exhaustedCount > 0 ? 'Exhausted' : 'Top Model'}</div>
+                            <div class="tusage-kpi-value ${exhaustedCount > 0 ? '' : 'compact'}" title="${escHtml(topModel ? topModel.label : '')}">${exhaustedCount > 0 ? exhaustedCount : (topModel ? escHtml(topModel.label.replace(/^gemini-/i, '')) : '—')}</div>
+                            <div class="tusage-kpi-foot">${exhaustedCount > 0 ? `of ${totalModelCount} model${totalModelCount === 1 ? '' : 's'}` : (topModel ? `${topModel.todayReqs.toLocaleString()} reqs today` : 'Idle today')}</div>
+                        </div>
                     </div>
                 </div>
-                ${accountsHtml}
+
+                <div class="tusage-section">
+                    <div class="tusage-section-head">
+                        <span class="tusage-section-title">Account Breakdown</span>
+                        <div class="tusage-seg" role="tablist" aria-label="AI Studio usage metric">
+                            <button type="button" class="tusage-seg-btn ${mode === 'today' ? 'active' : ''}" data-web-usage-mode="today">Today</button>
+                            <button type="button" class="tusage-seg-btn ${mode === 'total' ? 'active' : ''}" data-web-usage-mode="total">All Time</button>
+                        </div>
+                    </div>
+                    ${stackedHtml}
+                    ${barsHtml}
+                </div>
+
+                ${donutSectionHtml}
+                ${modelQuotaBarsHtml}
             </div>`;
+
+        body.querySelectorAll('[data-web-usage-mode]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                aiStudioUsageState.mode = btn.dataset.webUsageMode;
+                renderAiStudioUsageTabBody();
+            });
+        });
 
         const refreshBtn = $('tusage-aistudio-refresh-btn');
         if (refreshBtn) {
