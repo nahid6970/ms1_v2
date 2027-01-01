@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Reduce Git Documentation Status Refresh Work
+- Cached docs-status responses for 10 seconds per workspace and detail mode, coalesced concurrent backend refreshes, and invalidated the cache after Git status changes and ignored commit/extension updates.
+- Debounced frontend refresh triggers by 800 ms, prevented overlapping docs-status fetches, and raised the focus/visibility refresh age threshold from four to 30 seconds.
+- Updated the feature, architecture, and AI context documentation for the new refresh behavior.
+
 ## [2027-01-01] - Send Documentation Review Follow-Up from Pending Queue
 - Queue the configured follow-up before the documentation catch-up response runs, so the normal pending-send workflow sends it automatically after a successful, non-stopped response.
 - Remove the queued follow-up when the initial response fails or is stopped; update the Docs Drift feature and UI notes to describe this behavior.

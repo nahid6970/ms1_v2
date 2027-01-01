@@ -736,6 +736,22 @@ _git_status_cache_locks = {}
 _git_status_cache_lock = threading.Lock()
 GIT_STATUS_CACHE_SECONDS = 5
 
+_git_docs_status_cache = {}
+_git_docs_status_cache_locks = {}
+_git_docs_status_cache_lock = threading.Lock()
+GIT_DOCS_STATUS_CACHE_SECONDS = 10
+
+def invalidate_git_docs_status_cache(path=None):
+    """Drop cached docs-status entries for a path (or all entries if path is None)."""
+    with _git_docs_status_cache_lock:
+        if path is None:
+            _git_docs_status_cache.clear()
+            return
+        prefix = os.path.normcase(os.path.abspath(path))
+        stale_keys = [k for k in _git_docs_status_cache if k[0] == prefix]
+        for k in stale_keys:
+            _git_docs_status_cache.pop(k, None)
+
 def get_git_status(path):
     if not os.path.isdir(path):
         return None
@@ -764,6 +780,7 @@ def invalidate_git_status_cache(path):
     cache_key = os.path.normcase(os.path.abspath(path))
     with _git_status_cache_lock:
         _git_status_cache.pop(cache_key, None)
+    invalidate_git_docs_status_cache(path)
 
 def _get_git_status_uncached(path):
     if not os.path.isdir(path):
@@ -9931,23 +9948,41 @@ def _get_git_uncommitted_doc_files(git_root, pathspec, cf, limit=40, ignored_ext
     return files
 
 
-def _build_git_docs_status_response(workspace, git_root, pathspec, cf, project_name='', include_details=False):
-    result = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=project_name)
-    if include_details:
-        exts = result.get('ignored_extensions') or []
-        pending_commits, unique_file_count = _get_git_docs_pending_commits(
-            git_root, pathspec, result.get('baseline_commit') or '', result.get('has_head'), cf,
-            ignored_exts=exts,
-        )
-        result['pending_commits'] = pending_commits
-        result['unique_file_count'] = unique_file_count
-        if result.get('uncommitted_code_count'):
-            result['uncommitted_files'] = _get_git_uncommitted_doc_files(
-                git_root, pathspec, cf, ignored_exts=exts,
+def _build_git_docs_status_response(workspace, git_root, pathspec, cf, project_name='', include_details=False, force=False):
+    cache_key = (os.path.normcase(os.path.abspath(workspace)), bool(include_details))
+    now = time.monotonic()
+    with _git_docs_status_cache_lock:
+        if not force:
+            cached = _git_docs_status_cache.get(cache_key)
+            if cached and now - cached[0] < GIT_DOCS_STATUS_CACHE_SECONDS:
+                return dict(cached[1])
+        refresh_lock = _git_docs_status_cache_locks.setdefault(cache_key, threading.Lock())
+
+    with refresh_lock:
+        now = time.monotonic()
+        with _git_docs_status_cache_lock:
+            if not force:
+                cached = _git_docs_status_cache.get(cache_key)
+                if cached and now - cached[0] < GIT_DOCS_STATUS_CACHE_SECONDS:
+                    return dict(cached[1])
+        result = _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=project_name)
+        if include_details:
+            exts = result.get('ignored_extensions') or []
+            pending_commits, unique_file_count = _get_git_docs_pending_commits(
+                git_root, pathspec, result.get('baseline_commit') or '', result.get('has_head'), cf,
+                ignored_exts=exts,
             )
-        else:
-            result['uncommitted_files'] = []
-    return result
+            result['pending_commits'] = pending_commits
+            result['unique_file_count'] = unique_file_count
+            if result.get('uncommitted_code_count'):
+                result['uncommitted_files'] = _get_git_uncommitted_doc_files(
+                    git_root, pathspec, cf, ignored_exts=exts,
+                )
+            else:
+                result['uncommitted_files'] = []
+        with _git_docs_status_cache_lock:
+            _git_docs_status_cache[cache_key] = (time.monotonic(), result)
+        return dict(result)
 
 
 @app.route('/api/project/<project>/git/docs-status', methods=['GET'])
@@ -10014,6 +10049,7 @@ def api_project_git_docs_ignore(project):
         if action == 'clear':
             ignored_map.pop(key, None)
             set_runtime_state_val('git_docs_ignored_commits', ignored_map)
+            invalidate_git_docs_status_cache(workspace)
             return jsonify({'ok': True, 'status': _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])})
 
         target_commit = str(data.get('commit') or 'HEAD').strip()
@@ -10042,6 +10078,7 @@ def api_project_git_docs_ignore(project):
             'ignored_at': int(time.time()),
         }
         set_runtime_state_val('git_docs_ignored_commits', ignored_map)
+        invalidate_git_docs_status_cache(workspace)
         return jsonify({'ok': True, 'status': _get_git_docs_status(workspace, git_root, pathspec, cf, project_name=proj['name'])})
     except subprocess.TimeoutExpired:
         return jsonify({'error': 'Git command timed out.'}), 504
@@ -10080,6 +10117,7 @@ def api_project_git_docs_ignore_extensions(project):
         updated = sorted(set(current) | set(to_add))
 
     set_config_val('git_docs_ignored_extensions', updated)
+    invalidate_git_docs_status_cache(None)
     include_details = bool(data.get('details', True))
     cf = 0x08000000 if sys.platform == 'win32' else 0
     try:

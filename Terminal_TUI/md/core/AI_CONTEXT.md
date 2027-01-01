@@ -146,7 +146,7 @@ md/
 | AI documentation | `app.py` `/api/project/<project>/git/suggest-docs` | Gemini or Codex via proxy | Updates `.md` files |
 | `.gitignore` suggester | `app.py` `/api/project/<project>/git/suggest-ignore` | Scans workspace, calls Gemini | Atomic write |
 | Git rescue | `app.py` `/api/project/<project>/git/rescue` | Health checks + repairs | Backs up before fixing |
-| Docs drift tracking | `app.py` `/api/project/<project>/git/docs-status` | `static/chat.js` badge refresh; badge in status bar | Commits since Markdown update; refreshes after Git/file mutations, Git summary changes, and stale-tab wake |
+| Docs drift tracking | `app.py` `/api/project/<project>/git/docs-status` | `static/chat.js` badge refresh; badge in status bar | Commits since Markdown update; refreshes after Git/file mutations, Git summary changes, and stale-tab wake (800 ms debounce, 30-second wake threshold; backend responses cached for 10 seconds) |
 
 ### **Integrated Chat**
 | Feature | Backend | Frontend | Notes |

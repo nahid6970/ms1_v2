@@ -11560,6 +11560,7 @@
     let _docsLastGitSig = '';
     let _docsLastFetchedAt = 0;
     let _docsRefreshTimer = null;
+    let _docsRefreshInFlight = false;
 
     const DOCS_MODEL_KEY = 'tui-docs-model';
 
@@ -12363,13 +12364,13 @@
         return `${projName || ''}|${visible ? 1 : 0}|${branch}|${text}`;
     }
 
-    function scheduleDocsStatusRefresh(projName, delayMs = 300) {
+    function scheduleDocsStatusRefresh(projName, delayMs = 800) {
         const target = String(projName || activeProjectName() || '').trim();
         if (!target) return;
         clearTimeout(_docsRefreshTimer);
         _docsRefreshTimer = setTimeout(() => {
             _docsRefreshTimer = null;
-            if (!_docsBusy) refreshDocsStatus(target);
+            if (!_docsBusy && !_docsRefreshInFlight) refreshDocsStatus(target);
         }, delayMs);
     }
 
@@ -12384,6 +12385,7 @@
         }
         _docsLastGitSig = currentMonitorGitSig(target);
         _docsLastFetchedAt = Date.now();
+        _docsRefreshInFlight = true;
         const seq = ++_docsFetchSeq;
         try {
             const res = await fetch(`/api/project/${encodeURIComponent(target)}/git/docs-status`, { cache: 'no-store' });
@@ -12397,6 +12399,8 @@
             return data;
         } catch (_) {
             return null;
+        } finally {
+            if (seq === _docsFetchSeq) _docsRefreshInFlight = false;
         }
     }
 
@@ -12583,7 +12587,7 @@
                         if (!res.ok) return;
                         const m = urlStr.match(/\/api\/project\/([^/?#]+)\//);
                         const proj = m ? decodeURIComponent(m[1]) : activeProjectName();
-                        if (proj) scheduleDocsStatusRefresh(proj, 300);
+                        if (proj) scheduleDocsStatusRefresh(proj, 800);
                     }).catch(() => {});
                 }
                 return p;
@@ -12600,7 +12604,7 @@
                 const sig = currentMonitorGitSig(proj);
                 if (sig === _docsLastGitSig) return;
                 _docsLastGitSig = sig;
-                scheduleDocsStatusRefresh(proj, 350);
+                scheduleDocsStatusRefresh(proj, 800);
             });
             mo.observe(gitInfoEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
         }
@@ -12609,10 +12613,10 @@
         if (!document.body.dataset.tuiDocsVisBound) {
             document.body.dataset.tuiDocsVisBound = '1';
             const onWake = () => {
-                if (document.hidden || _docsBusy) return;
+                if (document.hidden || _docsBusy || _docsRefreshInFlight) return;
                 const proj = activeProjectName();
                 if (!proj) return;
-                if ((Date.now() - _docsLastFetchedAt) >= 4000) {
+                if ((Date.now() - _docsLastFetchedAt) >= 30000) {
                     refreshDocsStatus(proj);
                 }
             };
