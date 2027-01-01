@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Refine Game Arena Chessboard Layout
+- Adjusted the chessboard grid to keep all eight rows and columns evenly sized within its square area, with board cells constrained to square dimensions and allowed to shrink cleanly.
+- Increased spacing around rank and file coordinates to improve alignment with the board.
+
 ## [2027-01-01] - Add Chess to Game Arena
 - Added Chess as a built-in Game Arena match for two selected models, with a rendered 8×8 board, move log, captured pieces, check status, and material balance.
 - Added standard legal move handling including castling, en passant, and promotion, plus checkmate, stalemate, threefold repetition, 50-move, and insufficient-material results. The backend implementation has no added dependency.

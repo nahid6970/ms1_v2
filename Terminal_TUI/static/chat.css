@@ -10551,8 +10551,8 @@ button.tchat-thread-running-icon.error:hover {
 }
 .tgame-ch-frame {
     display: grid;
-    grid-template-columns: 16px 1fr;
-    gap: 4px;
+    grid-template-columns: 18px 1fr;
+    gap: 6px;
     align-items: stretch;
 }
 .tgame-ch-ranks {
@@ -10566,8 +10566,10 @@ button.tchat-thread-running-icon.error:hover {
 }
 .tgame-ch-grid {
     display: grid;
-    grid-template-columns: repeat(8, 1fr);
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(8, minmax(0, 1fr));
     aspect-ratio: 1 / 1;
+    width: 100%;
     border-radius: 6px;
     overflow: hidden;
     border: 1px solid rgba(148, 163, 184, 0.25);
@@ -10576,7 +10578,7 @@ button.tchat-thread-running-icon.error:hover {
 .tgame-ch-files {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
-    padding-left: 20px;
+    padding-left: 24px;
     justify-items: center;
     font-size: 0.62rem;
     font-family: 'Fira Code', monospace;
@@ -10586,7 +10588,10 @@ button.tchat-thread-running-icon.error:hover {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: clamp(1.15rem, 2.5vw, 1.85rem);
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+    font-size: clamp(1.1rem, 2.4vw, 1.75rem);
     line-height: 1;
     user-select: none;
     position: relative;
