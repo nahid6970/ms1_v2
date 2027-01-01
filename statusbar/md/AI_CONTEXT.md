@@ -21,6 +21,8 @@ Windows PyQt6 status-bar utility (`mypygui_qt.py`) plus a separate Gemini Live c
 
 ## Script monitor
 - The status-bar script monitor stores per-script launch arguments in `script_args` and runner choices in `script_runners` in `mypygui_config.json`. Preserve and pass these settings for individual launches and **Run all stopped**.
+- `_find_matching_pids()` returns PIDs matching the resolved script target and configured arguments; process records include PID, name, executable, and command line. Keep argument-aware matching consistent between status checks and kill actions.
+- The table offers **Run/Rerun** and **Kill** per entry. Kill acts only on that row's matched PIDs, calls terminate, waits briefly, then calls kill on survivors. Process lookup and termination can race with process exit or access restrictions; handle psutil's missing/access-denied/zombie exceptions.
 - Running detection uses the script target plus configured argument tokens; status labels include configured arguments. On Windows, direct Python runners use `Popen` without a shell so visible Python runners can open a new console and `pythonw` can remain windowless.
 
 ## Komorebi integration

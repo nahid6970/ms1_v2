@@ -4842,22 +4842,40 @@ def _tokenize_args(args_str):
     return cleaned
 
 
-def _is_script_running(item, running_procs, args_config=None):
+def _find_matching_pids(item, running_procs=None, args_config=None):
     script_target, args = _resolve_script_target_and_args(item, args_config)
     target_lower = script_target.lower()
     if not target_lower:
-        return False
+        return []
     arg_tokens = _tokenize_args(args)
-    if not arg_tokens:
-        return any(
-            target_lower in name or target_lower in exe or target_lower in cmdline
-            for name, exe, cmdline in running_procs
-        )
-    return any(
-        (target_lower in name or target_lower in exe or target_lower in cmdline)
-        and all(tok in cmdline for tok in arg_tokens)
-        for name, exe, cmdline in running_procs
-    )
+    if running_procs is None:
+        running_procs = []
+        for proc in psutil.process_iter(['pid', 'name', 'exe', 'cmdline']):
+            try:
+                pid = proc.info['pid']
+                name = (proc.info['name'] or "").lower()
+                exe = (proc.info['exe'] or "").lower()
+                cmdline_list = proc.info['cmdline'] or []
+                cmdline = ' '.join(cmdline_list).lower()
+                running_procs.append((pid, name, exe, cmdline))
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                pass
+    matched = []
+    for entry in running_procs:
+        if len(entry) == 4:
+            pid, name, exe, cmdline = entry
+        else:
+            pid = None
+            name, exe, cmdline = entry
+        if (target_lower in name or target_lower in exe or target_lower in cmdline) and (
+            not arg_tokens or all(tok in cmdline for tok in arg_tokens)
+        ):
+            matched.append(pid)
+    return matched
+
+
+def _is_script_running(item, running_procs, args_config=None):
+    return bool(_find_matching_pids(item, running_procs, args_config))
 
 class RunningScriptScannerDialog(QDialog):
     def __init__(self, parent=None):
@@ -5166,13 +5184,14 @@ class ScriptMonitorListDialog(QDialog):
         args_config = self.config.get("script_args", {})
         
         running_procs = []
-        for proc in psutil.process_iter(['name', 'exe', 'cmdline']):
+        for proc in psutil.process_iter(['pid', 'name', 'exe', 'cmdline']):
             try:
+                pid = proc.info['pid']
                 name = (proc.info['name'] or "").lower()
                 exe = (proc.info['exe'] or "").lower()
                 cmdline_list = proc.info['cmdline'] or []
                 cmdline = ' '.join(cmdline_list).lower()
-                running_procs.append((name, exe, cmdline))
+                running_procs.append((pid, name, exe, cmdline))
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 pass
 
@@ -5183,7 +5202,8 @@ class ScriptMonitorListDialog(QDialog):
         
         for item in items:
             script_target, saved_args = _resolve_script_target_and_args(item, args_config)
-            is_running = _is_script_running(item, running_procs, args_config)
+            matched_pids = [p for p in _find_matching_pids(item, running_procs, args_config) if p is not None]
+            is_running = bool(matched_pids)
             
             row = self.table.rowCount()
             self.table.insertRow(row)
@@ -5246,8 +5266,13 @@ class ScriptMonitorListDialog(QDialog):
             runner_combo.currentTextChanged.connect(_make_runner_change(item, runner_combo))
             self.table.setCellWidget(row, 3, runner_combo)
             
+            action_widget = QWidget()
+            action_lay = QHBoxLayout(action_widget)
+            action_lay.setContentsMargins(2, 2, 2, 2)
+            action_lay.setSpacing(4)
+
             run_btn = QPushButton("▶ Rerun" if is_running else "▶ Run")
-            run_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_CYAN}; padding: 4px;")
+            run_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_CYAN}; padding: 4px 8px;")
             
             def _make_run_click(script_name, combo_box, line_edit):
                 def _on_click():
@@ -5262,23 +5287,66 @@ class ScriptMonitorListDialog(QDialog):
                 return _on_click
                 
             run_btn.clicked.connect(_make_run_click(item, runner_combo, args_edit))
-            self.table.setCellWidget(row, 4, run_btn)
+            action_lay.addWidget(run_btn)
+
+            kill_btn = QPushButton("■ Kill")
+            kill_btn.setEnabled(is_running)
+            if is_running:
+                kill_btn.setToolTip(f"Kill running process (PID: {', '.join(str(p) for p in matched_pids)})")
+                kill_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_RED}; padding: 4px 8px;")
+            else:
+                kill_btn.setToolTip("Process is not running")
+                kill_btn.setStyleSheet(f"background-color: {CP_DIM}; color: #666; border: 1px solid #444; padding: 4px 8px;")
+
+            def _make_kill_click(script_name, pids):
+                def _on_click():
+                    self.kill_script(script_name, pids)
+                    QTimer.singleShot(500, self.populate_table)
+                return _on_click
+
+            kill_btn.clicked.connect(_make_kill_click(item, matched_pids))
+            action_lay.addWidget(kill_btn)
+
+            self.table.setCellWidget(row, 4, action_widget)
             
             self.script_widgets.append({
                 'item': item,
                 'is_running': is_running,
                 'args_edit': args_edit,
-                'runner_combo': runner_combo
+                'runner_combo': runner_combo,
+                'pids': matched_pids
             })
 
         fm = self.fontMetrics()
         max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [250])
-        needed_w = 110 + max_script_w + 240 + 160 + 90 + 80
+        needed_w = 110 + max_script_w + 240 + 160 + 150 + 80
         screen_geo = QApplication.primaryScreen().availableGeometry()
         target_w = min(max(needed_w, 950), screen_geo.width() - 80)
         target_h = min(max(180 + len(items) * 42, 350), screen_geo.height() - 80)
         self.resize(target_w, target_h)
         self.move(screen_geo.center().x() - target_w // 2, screen_geo.center().y() - target_h // 2)
+
+    def kill_script(self, script_path, pids=None):
+        args_config = self.config.get("script_args", {})
+        target_pids = [p for p in (pids if pids is not None else _find_matching_pids(script_path, args_config=args_config)) if p is not None]
+        if not target_pids:
+            return
+        procs = []
+        for pid in target_pids:
+            try:
+                proc = psutil.Process(pid)
+                proc.terminate()
+                procs.append(proc)
+                logging.info(f"Sent terminate to PID {pid} for script: {script_path}")
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess) as e:
+                logging.warning(f"Could not terminate PID {pid} for {script_path}: {e}")
+        _, alive = psutil.wait_procs(procs, timeout=0.3)
+        for proc in alive:
+            try:
+                proc.kill()
+                logging.info(f"Force killed PID {proc.pid} for script: {script_path}")
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess) as e:
+                logging.warning(f"Could not force kill PID {proc.pid} for {script_path}: {e}")
 
     def run_script(self, script_path, runner, args=""):
         try:

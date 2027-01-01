@@ -18,7 +18,8 @@
 
 ### Script monitor
 - The monitor can launch configured scripts with per-script command-line arguments and runner selection. Arguments are saved in `script_args` in the local config and are passed by both individual **Run** actions and **Run all stopped**.
-- Running status checks the configured script target and arguments, so separate invocations of the same script can be tracked. The status text also shows configured arguments.
+- Running status checks the configured script target and arguments, so separate invocations of the same script can be tracked. Matching process IDs are collected for each monitored entry.
+- Each row has **Run** or **Rerun** plus a **Kill** action. Kill is enabled when matching processes are running, targets the matched PIDs, requests graceful termination, then force-kills processes that remain after a short wait. The table refreshes after a kill attempt.
 - On Windows, Python runners open a visible console; `pythonw` starts without one. Direct Python launches avoid shell mediation so the console settings apply.
 
 ### Komorebi Window Rules (Auto-Resize & Auto-Move)

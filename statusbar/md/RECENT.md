@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2027-01-01] Script monitor process IDs and Kill action
+**What We Accomplished:** Extended script process matching to return matching PIDs, preserving target and configured-argument matching. The monitor now shows **Run/Rerun** and **Kill** controls together; Kill is enabled only for running matches and targets the matching PIDs. It sends terminate first, waits briefly, then force-kills any processes that remain, and refreshes the table afterward.
+
+**Files Modified:** `statusbar/mypygui_qt.py`.
+
+**Notes:** The Kill action applies to every process matched for that script and its configured arguments. Process enumeration still skips processes that disappear or deny access.
+
 ## [2027-01-01] Gemini Live mini-mode sizing and composer polish
 **What We Accomplished:** Increased the mini window default size to `400×92px`, set a `340×88px` minimum, and changed automatic height limits to `88–260px`. Refined compact-mode spacing and control sizing, retained internal scrolling for long drafts, and changed the mini composer prompt to `Ask <model>…` with a trailing `(Tools)` suffix removed.
 
