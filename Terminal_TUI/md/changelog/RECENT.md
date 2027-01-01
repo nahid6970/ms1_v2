@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Reduce Integrated Chat Message Rendering Work
+- Apply `content-visibility: auto` with an intrinsic message size so off-screen chat messages can skip rendering work while retaining scroll layout.
+- Reuse existing rendered message nodes when the active thread is unchanged and its existing message IDs remain a prefix of the new list: refresh the current tail message, append newly added messages, and update summary content in place.
+- Fall back to a full message rebuild when the thread changes, messages are edited, or the summary structure changes; preserve open tool cards during replacement/rebuild.
+
 ## [2027-01-01] - Preserve Docs Follow-Up When Switching Threads
 - Keep the queued documentation follow-up when the user switches away from the catch-up thread before its initial response finishes; it auto-sends when they return to that thread.
 - Continue removing the follow-up when the initial response fails or is stopped in the catch-up thread, and show a toast explaining that a follow-up is still queued after a thread switch.

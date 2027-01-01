@@ -381,6 +381,7 @@ pm install before using dictation.
 - **Finished chat run notifications:** Track completed runs in the chat run panel and let users dismiss them independently from active runs. Queue agent status polls to keep run state updates coordinated and avoid overlapping polling requests.
 
 - **Recent run list clarity:** Keep at most one recent finished-run entry per project and chat, replacing older entries when that chat runs again. Mark the currently open chat with a dot in the run list.
+- **Chat message rendering efficiency:** The message stream uses browser content visibility for off-screen messages with an intrinsic size estimate. When a thread's rendered messages still match the start of its updated message list, the frontend refreshes only the tail message, appends new messages, and updates an existing summary in place. Thread changes, edits, or summary structure changes trigger a full rebuild; open tool cards are preserved across message replacement and rebuilds.
 
 ## Side-by-Side Model Compare (Arena)
 **Status:** ✅ Implemented

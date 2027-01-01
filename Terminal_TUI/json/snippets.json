@@ -52,5 +52,11 @@
     "label": "Changes to Project",
     "prompt": "also we did some changes in this project yesterday in gemini cli see if they could cause any issues to this project or if those changes are ok with this project",
     "auto_send": false
+  },
+  {
+    "id": "snp_myckc822",
+    "label": "Part by Part",
+    "prompt": "can u overhaul the ui completely i dont like the overall ui also dont give everything at once give part by part first decide how many parts by u want to give me the changes then give 1 part at a time",
+    "auto_send": false
   }
 ]

@@ -5783,16 +5783,73 @@
         if (isActiveChatStreaming()) ensureLiveElapsedTimer();
         if (!msgs.length && !summaryHtml) {
             msgEl.innerHTML = renderEmptyMessagesHtml();
+            msgEl.dataset.renderedChatId = state.activeChat.id || '';
         } else {
-            const openToolIds = new Set();
-            msgEl.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
-                if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
-            });
-            msgEl.innerHTML = msgs.map(renderMessageHtml).join('') + summaryHtml;
-            if (openToolIds.size) {
-                msgEl.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
-                    if (openToolIds.has(d.dataset.tcId)) d.open = true;
+            const chatId = state.activeChat.id || '';
+            const sameChat = Boolean(chatId && msgEl.dataset.renderedChatId === chatId);
+            const hasSummary = Boolean(summaryHtml);
+            const existingSummary = msgEl.querySelector(':scope > #tchat-summary-card');
+            const existingMsgs = sameChat && !state.editingMsgId && (hasSummary === Boolean(existingSummary))
+                ? Array.from(msgEl.querySelectorAll(':scope > .tchat-msg'))
+                : null;
+            const canAppendTail = Boolean(
+                existingMsgs
+                && existingMsgs.length > 0
+                && existingMsgs.length <= msgs.length
+                && existingMsgs.every((el, idx) => {
+                    const id = String(msgs[idx]?.id || '');
+                    return id && el.dataset.msgId === id && !el.querySelector('.tchat-edit-box');
+                })
+            );
+
+            if (canAppendTail) {
+                const openToolIds = new Set();
+                const lastIdx = existingMsgs.length - 1;
+                const lastEl = existingMsgs[lastIdx];
+                if (lastEl) {
+                    lastEl.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+                        if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
+                    });
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = renderMessageHtml(msgs[lastIdx]);
+                    const freshLast = tmp.firstElementChild;
+                    if (freshLast) {
+                        if (openToolIds.size) {
+                            freshLast.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                                if (openToolIds.has(d.dataset.tcId)) d.open = true;
+                            });
+                        }
+                        lastEl.replaceWith(freshLast);
+                    }
+                }
+                if (msgs.length > existingMsgs.length) {
+                    const frag = document.createDocumentFragment();
+                    for (let i = existingMsgs.length; i < msgs.length; i++) {
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = renderMessageHtml(msgs[i]);
+                        if (tmp.firstElementChild) frag.appendChild(tmp.firstElementChild);
+                    }
+                    msgEl.insertBefore(frag, existingSummary || null);
+                }
+                if (hasSummary && existingSummary) {
+                    const contentEl = existingSummary.querySelector('.tchat-summary-content');
+                    const nextSummaryHtml = renderMarkdown(summary);
+                    if (contentEl && contentEl.innerHTML !== nextSummaryHtml) {
+                        contentEl.innerHTML = nextSummaryHtml;
+                    }
+                }
+            } else {
+                const openToolIds = new Set();
+                msgEl.querySelectorAll('details.tchat-tool-card[open][data-tc-id]').forEach(d => {
+                    if (d.dataset.tcId) openToolIds.add(d.dataset.tcId);
                 });
+                msgEl.innerHTML = msgs.map(renderMessageHtml).join('') + summaryHtml;
+                msgEl.dataset.renderedChatId = chatId;
+                if (openToolIds.size) {
+                    msgEl.querySelectorAll('details.tchat-tool-card[data-tc-id]').forEach(d => {
+                        if (openToolIds.has(d.dataset.tcId)) d.open = true;
+                    });
+                }
             }
         }
         if (scrollBottom) {
