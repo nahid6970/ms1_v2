@@ -43,7 +43,7 @@ At import/startup, `gemini_cli.py` calls `ensure_dependencies("prompt_toolkit")`
 | Tool-call schema | `FUNCTIONS` around line 4234 | Gemini-compatible schema dict; `list_tool_catalog()` / `enabled_tool_names()` filter the catalog. |
 | Tool execution | `execute_tool()` around line 4902 | Dispatch to local file, shell, browser, desktop, memory, patch and paint functions. |
 | Proxy startup | `main()` when `args.proxy` is true | `run_gemini_proxy()` around 6991; configured handler/router; `do_GET()` and `do_POST()` around 6841/6914. |
-| Codex generation | `CodexExecClient` around line 5512 | `codex exec`; MCP config is passed per invocation; transcript carries Codex thread id. |
+| Codex generation | `CodexExecClient` around line 5512 | `codex exec`; before each turn, rereads `%USERPROFILE%\\.terminal_tui\\codex_profile.ps1` and uses its quoted `$env:CODEX_HOME` assignment when the target directory exists; MCP config is passed per invocation; transcript carries Codex thread id. |
 | MCP server | `codex_mcp_server.py` module guard | `main()` around line 279; `_handle_request()` dispatches JSON-RPC; `_call_tool()` bridges to shared CLI. |
 | Screen paint | `screen_paint.py` module guard | `launch_screen_paint()` around line 633; `ScreenPaintOverlay` around line 75. |
 | Preferences and account crypto | `main()` calls loaders; helpers near lines 7555–7950 | `load_model_prefs()`, `save_model_prefs()`, `load_api_accounts()`, `save_api_accounts()`. |

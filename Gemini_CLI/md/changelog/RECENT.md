@@ -1,5 +1,11 @@
 # Recent Development History
 
+## [2027-01-01] - Apply current Terminal TUI Codex profile on every turn
+- `CodexExecClient` now rereads `%USERPROFILE%\\.terminal_tui\\codex_profile.ps1` for each turn and applies its quoted `$env:CODEX_HOME` when the configured directory exists.
+- Codex account/profile changes made in Terminal TUI now take effect on the next Codex request without restarting the Gemini CLI proxy; missing or invalid profile settings preserve the inherited subprocess environment.
+- Updated current architecture and integration documentation.
+**Files Modified:** `gemini_cli.py`, `md/core/AI_CONTEXT.md`, `md/core/ARCHITECTURE.md`, `md/INTEGRATIONS.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Improve Screen Paint multi-monitor drawing and click-through
 - Screen Paint now saves the full virtual-desktop capture with annotations and uses a high-DPI canvas with per-monitor physical-to-logical coordinate mapping for AI drawing. `screen_paint_draw` accepts `coord_space="physical"` by default (matching screenshot/UIA coordinates) or `"logical"`, and validates/normalizes point pairs before sending them to the overlay.
 - Added real Win32 click-through control while keeping the floating toolbar clickable; F8 toggles click-through, and `screen_paint_control` supports `clickthrough` (also accepting the `passthrough` alias) and `draw` to re-enable drawing.

@@ -6393,6 +6393,17 @@ class CodexExecClient:
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"
             env["PYTHONUTF8"] = "1"
+            # Re-read ~/.terminal_tui/codex_profile.ps1 on every turn so switching Codex
+            # accounts in Terminal TUI takes effect immediately without restarting the proxy.
+            try:
+                _profile_ps1 = Path(os.environ.get("USERPROFILE") or str(Path.home())) / ".terminal_tui" / "codex_profile.ps1"
+                if _profile_ps1.is_file():
+                    _ps_txt = _profile_ps1.read_text(encoding="utf-8", errors="replace")
+                    _m = re.search(r"\$env:CODEX_HOME\s*=\s*['\"]([^'\"]+)['\"]", _ps_txt)
+                    if _m and Path(_m.group(1)).is_dir():
+                        env["CODEX_HOME"] = _m.group(1)
+            except Exception:
+                pass
 
             proc = subprocess.Popen(
                 cmd,

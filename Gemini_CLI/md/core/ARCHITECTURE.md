@@ -42,6 +42,7 @@ Account encryption uses optional `pycryptodomex`. Preferences and usage updates 
 
 - **Gemini API:** standard-library HTTP calls in `GeminiClient` and `GeminiFailoverRouter`.
 - **Codex CLI:** subprocess execution in `CodexExecClient`; the proxy also dispatches `codex:*` requests.
+- **Codex profile selection:** On every `CodexExecClient` turn, the subprocess environment is prepared by rereading `%USERPROFILE%\\.terminal_tui\\codex_profile.ps1`. A quoted `$env:CODEX_HOME` assignment is applied only when its target directory exists, so account/profile switches made in Terminal TUI take effect without restarting the Gemini CLI proxy. Missing or unreadable profile files leave the inherited environment in place.
 - **MCP:** `codex_mcp_server.py` implements JSON-RPC stdio methods and reuses the Gemini CLI tool schema and dispatcher. Keep stdout protocol-clean.
 - **Proxy clients:** GET models and POST generation endpoints are Gemini-compatible. Consult `md/INTEGRATIONS.md` before changing details because other repositories consume this server.
 - **Agent browser:** wrapper tools call the external `agent-browser` executable. Selector/`@ref` automation is independent of screenshot-based desktop automation.
