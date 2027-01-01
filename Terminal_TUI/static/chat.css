@@ -10501,6 +10501,112 @@ button.tchat-thread-running-icon.error:hover {
 .tgame-gmk-cell.last { box-shadow: inset 0 0 0 2px #fbbf24; }
 .tgame-gmk-cell.win { background: rgba(16, 185, 129, 0.28); box-shadow: inset 0 0 0 1.5px #34d399; }
 
+/* Chess */
+.tgame-ch-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    max-width: 390px;
+}
+.tgame-ch-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+}
+.tgame-ch-player {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.tgame-ch-player strong {
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tgame-ch-caps {
+    font-size: 0.85rem;
+    letter-spacing: -1px;
+    opacity: 0.85;
+}
+.tgame-ch-turn {
+    font-size: 0.68rem;
+    font-family: 'Fira Code', monospace;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.tgame-ch-turn.in-check {
+    color: #fca5a5;
+    font-weight: 700;
+}
+.tgame-ch-draw {
+    font-size: 0.68rem;
+    color: #fde68a;
+    text-transform: capitalize;
+}
+.tgame-ch-frame {
+    display: grid;
+    grid-template-columns: 16px 1fr;
+    gap: 4px;
+    align-items: stretch;
+}
+.tgame-ch-ranks {
+    display: grid;
+    grid-template-rows: repeat(8, 1fr);
+    align-items: center;
+    justify-items: center;
+    font-size: 0.62rem;
+    font-family: 'Fira Code', monospace;
+    color: var(--text-muted);
+}
+.tgame-ch-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    aspect-ratio: 1 / 1;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+.tgame-ch-files {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    padding-left: 20px;
+    justify-items: center;
+    font-size: 0.62rem;
+    font-family: 'Fira Code', monospace;
+    color: var(--text-muted);
+}
+.tgame-ch-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1.15rem, 2.5vw, 1.85rem);
+    line-height: 1;
+    user-select: none;
+    position: relative;
+}
+.tgame-ch-cell.light { background: #334155; }
+.tgame-ch-cell.dark { background: #1e293b; }
+.tgame-ch-cell.last.light { background: #5a5230; }
+.tgame-ch-cell.last.dark { background: #464023; }
+.tgame-ch-cell.check {
+    background: radial-gradient(circle, rgba(239, 68, 68, 0.72) 0%, rgba(127, 29, 29, 0.55) 75%);
+}
+.tgame-ch-cell.w span {
+    color: #f8fafc;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+.tgame-ch-cell.b span {
+    color: #020617;
+    text-shadow: 0 0 1.5px rgba(226, 232, 240, 0.7);
+}
+
 /* RPS */
 .tgame-rps-card {
     display: flex;

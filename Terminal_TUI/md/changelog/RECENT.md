@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Add Chess to Game Arena
+- Added Chess as a built-in Game Arena match for two selected models, with a rendered 8×8 board, move log, captured pieces, check status, and material balance.
+- Added standard legal move handling including castling, en passant, and promotion, plus checkmate, stalemate, threefold repetition, 50-move, and insufficient-material results. The backend implementation has no added dependency.
+
 ## [2027-01-01] - Add AI Studio Web Usage Tab to Chat Usage Dialog
 - Added an **AI Studio Web** tab that reads usage recorded by the Chrome extension from `/api/browser/aistudio/usage`, with an on-demand refresh and a remembered tab selection.
 - Redesigned the usage view with a quota ring, KPI cards, ranked account bars, a Today/All Time selector, an aggregated Models Today donut, and per-model limit/token bars. Account selection defaults to today when requests exist, otherwise all-time.

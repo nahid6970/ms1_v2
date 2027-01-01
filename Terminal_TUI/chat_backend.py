@@ -13863,6 +13863,496 @@ def _rps_normalize(raw_move: str) -> Optional[str]:
     return None
 
 
+# ── Zero-dependency Chess Engine for Game Arena ─────────────────────────────
+_CHESS_START_ROWS = [
+    list("rnbqkbnr"),
+    list("pppppppp"),
+    list("........"),
+    list("........"),
+    list("........"),
+    list("........"),
+    list("PPPPPPPP"),
+    list("RNBQKBNR"),
+]
+_CHESS_FILES = "abcdefgh"
+_CHESS_PIECE_VAL = {"p": 1, "n": 3, "b": 3, "r": 5, "q": 9, "k": 0}
+
+
+def _chess_is_white(p: str) -> bool:
+    return p != "." and p.isupper()
+
+
+def _chess_color(p: str) -> str:
+    if p == ".":
+        return ""
+    return "w" if p.isupper() else "b"
+
+
+def _chess_sq_name(r: int, c: int) -> str:
+    return f"{_CHESS_FILES[c]}{8 - r}"
+
+
+def _chess_parse_sq(s: str) -> Optional[Tuple[int, int]]:
+    if len(s) != 2:
+        return None
+    f = _CHESS_FILES.find(s[0].lower())
+    if f < 0 or s[1] not in "12345678":
+        return None
+    return 8 - int(s[1]), f
+
+
+def _chess_board_fen_part(board: List[List[str]]) -> str:
+    parts = []
+    for r in range(8):
+        empty = 0
+        row_s = []
+        for c in range(8):
+            p = board[r][c]
+            if p == ".":
+                empty += 1
+            else:
+                if empty:
+                    row_s.append(str(empty))
+                    empty = 0
+                row_s.append(p)
+        if empty:
+            row_s.append(str(empty))
+        parts.append("".join(row_s))
+    return "/".join(parts)
+
+
+def _chess_fen(st: Dict[str, Any]) -> str:
+    ep = _chess_sq_name(*st["ep"]) if st.get("ep") else "-"
+    cast = st.get("castling") or "-"
+    return f"{_chess_board_fen_part(st['board'])} {st['turn']} {cast} {ep} {st['halfmove']} {st['fullmove']}"
+
+
+def _chess_pos_key(st: Dict[str, Any]) -> str:
+    ep = _chess_sq_name(*st["ep"]) if st.get("ep") else "-"
+    return f"{_chess_board_fen_part(st['board'])} {st['turn']} {st.get('castling') or '-'} {ep}"
+
+
+def _chess_find_king(board: List[List[str]], side: str) -> Optional[Tuple[int, int]]:
+    target = "K" if side == "w" else "k"
+    for r in range(8):
+        for c in range(8):
+            if board[r][c] == target:
+                return (r, c)
+    return None
+
+
+def _chess_is_attacked(board: List[List[str]], r: int, c: int, by_side: str) -> bool:
+    # Pawn attacks
+    if by_side == "w":
+        for dc in (-1, 1):
+            rr, cc = r + 1, c + dc
+            if 0 <= rr < 8 and 0 <= cc < 8 and board[rr][cc] == "P":
+                return True
+    else:
+        for dc in (-1, 1):
+            rr, cc = r - 1, c + dc
+            if 0 <= rr < 8 and 0 <= cc < 8 and board[rr][cc] == "p":
+                return True
+    # Knight attacks
+    kn = "N" if by_side == "w" else "n"
+    for dr, dc in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
+        rr, cc = r + dr, c + dc
+        if 0 <= rr < 8 and 0 <= cc < 8 and board[rr][cc] == kn:
+            return True
+    # King attacks
+    kg = "K" if by_side == "w" else "k"
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr == 0 and dc == 0:
+                continue
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < 8 and 0 <= cc < 8 and board[rr][cc] == kg:
+                return True
+    # Bishop/Queen diagonals
+    diag = ("B", "Q") if by_side == "w" else ("b", "q")
+    for dr, dc in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        rr, cc = r + dr, c + dc
+        while 0 <= rr < 8 and 0 <= cc < 8:
+            p = board[rr][cc]
+            if p != ".":
+                if p in diag:
+                    return True
+                break
+            rr += dr
+            cc += dc
+    # Rook/Queen orthogonals
+    orth = ("R", "Q") if by_side == "w" else ("r", "q")
+    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        rr, cc = r + dr, c + dc
+        while 0 <= rr < 8 and 0 <= cc < 8:
+            p = board[rr][cc]
+            if p != ".":
+                if p in orth:
+                    return True
+                break
+            rr += dr
+            cc += dc
+    return False
+
+
+def _chess_in_check(board: List[List[str]], side: str) -> bool:
+    kp = _chess_find_king(board, side)
+    if not kp:
+        return False
+    opp = "b" if side == "w" else "w"
+    return _chess_is_attacked(board, kp[0], kp[1], opp)
+
+
+def _chess_apply_raw(board: List[List[str]], mv: Tuple[int, int, int, int, str], ep: Optional[Tuple[int, int]]) -> Tuple[List[List[str]], str]:
+    r1, c1, r2, c2, promo = mv
+    nb = [row[:] for row in board]
+    p = nb[r1][c1]
+    captured = nb[r2][c2]
+    nb[r1][c1] = "."
+    # En passant capture
+    if p.lower() == "p" and ep and (r2, c2) == ep and captured == ".":
+        cap_r = r1
+        captured = nb[cap_r][c2]
+        nb[cap_r][c2] = "."
+    # Castling rook shift
+    if p.lower() == "k" and abs(c2 - c1) == 2:
+        if c2 == 6:
+            nb[r1][5] = nb[r1][7]
+            nb[r1][7] = "."
+        elif c2 == 2:
+            nb[r1][3] = nb[r1][0]
+            nb[r1][0] = "."
+    # Promotion
+    if promo:
+        p = promo.upper() if p.isupper() else promo.lower()
+    nb[r2][c2] = p
+    return nb, captured
+
+
+def _chess_legal_moves(st: Dict[str, Any]) -> List[Tuple[int, int, int, int, str]]:
+    board = st["board"]
+    side = st["turn"]
+    opp = "b" if side == "w" else "w"
+    ep = st.get("ep")
+    castling = st.get("castling") or ""
+    pseudo: List[Tuple[int, int, int, int, str]] = []
+
+    for r in range(8):
+        for c in range(8):
+            p = board[r][c]
+            if _chess_color(p) != side:
+                continue
+            pt = p.lower()
+            if pt == "p":
+                dr = -1 if side == "w" else 1
+                start_r = 6 if side == "w" else 1
+                promo_r = 0 if side == "w" else 7
+                nr = r + dr
+                if 0 <= nr < 8:
+                    # Single push
+                    if board[nr][c] == ".":
+                        if nr == promo_r:
+                            for pr in ("q", "r", "b", "n"):
+                                pseudo.append((r, c, nr, c, pr))
+                        else:
+                            pseudo.append((r, c, nr, c, ""))
+                            # Double push
+                            if r == start_r and board[r + 2 * dr][c] == ".":
+                                pseudo.append((r, c, r + 2 * dr, c, ""))
+                    # Captures & en passant
+                    for dc in (-1, 1):
+                        nc = c + dc
+                        if 0 <= nc < 8:
+                            target = board[nr][nc]
+                            if (target != "." and _chess_color(target) == opp) or (ep and (nr, nc) == ep):
+                                if nr == promo_r:
+                                    for pr in ("q", "r", "b", "n"):
+                                        pseudo.append((r, c, nr, nc, pr))
+                                else:
+                                    pseudo.append((r, c, nr, nc, ""))
+            elif pt == "n":
+                for dr, dc in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
+                    rr, cc = r + dr, c + dc
+                    if 0 <= rr < 8 and 0 <= cc < 8 and _chess_color(board[rr][cc]) != side:
+                        pseudo.append((r, c, rr, cc, ""))
+            elif pt in ("b", "r", "q"):
+                dirs = []
+                if pt in ("b", "q"):
+                    dirs.extend(((-1, -1), (-1, 1), (1, -1), (1, 1)))
+                if pt in ("r", "q"):
+                    dirs.extend(((-1, 0), (1, 0), (0, -1), (0, 1)))
+                for dr, dc in dirs:
+                    rr, cc = r + dr, c + dc
+                    while 0 <= rr < 8 and 0 <= cc < 8:
+                        t = board[rr][cc]
+                        if t == ".":
+                            pseudo.append((r, c, rr, cc, ""))
+                        else:
+                            if _chess_color(t) == opp:
+                                pseudo.append((r, c, rr, cc, ""))
+                            break
+                        rr += dr
+                        cc += dc
+            elif pt == "k":
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        rr, cc = r + dr, c + dc
+                        if 0 <= rr < 8 and 0 <= cc < 8 and _chess_color(board[rr][cc]) != side:
+                            pseudo.append((r, c, rr, cc, ""))
+                # Castling
+                home_r = 7 if side == "w" else 0
+                if r == home_r and c == 4 and not _chess_is_attacked(board, home_r, 4, opp):
+                    k_flag = "K" if side == "w" else "k"
+                    q_flag = "Q" if side == "w" else "q"
+                    if k_flag in castling and board[home_r][5] == "." and board[home_r][6] == "." and board[home_r][7].lower() == "r":
+                        if not _chess_is_attacked(board, home_r, 5, opp) and not _chess_is_attacked(board, home_r, 6, opp):
+                            pseudo.append((home_r, 4, home_r, 6, ""))
+                    if q_flag in castling and board[home_r][3] == "." and board[home_r][2] == "." and board[home_r][1] == "." and board[home_r][0].lower() == "r":
+                        if not _chess_is_attacked(board, home_r, 3, opp) and not _chess_is_attacked(board, home_r, 2, opp):
+                            pseudo.append((home_r, 4, home_r, 2, ""))
+
+    legal: List[Tuple[int, int, int, int, str]] = []
+    for mv in pseudo:
+        nb, _ = _chess_apply_raw(board, mv, ep)
+        if not _chess_in_check(nb, side):
+            legal.append(mv)
+    return legal
+
+
+def _chess_mv_uci(mv: Tuple[int, int, int, int, str]) -> str:
+    r1, c1, r2, c2, promo = mv
+    return f"{_chess_sq_name(r1, c1)}{_chess_sq_name(r2, c2)}{promo}"
+
+
+def _chess_mv_san(st: Dict[str, Any], mv: Tuple[int, int, int, int, str], legal: List[Tuple[int, int, int, int, str]]) -> str:
+    r1, c1, r2, c2, promo = mv
+    board = st["board"]
+    p = board[r1][c1]
+    pt = p.lower()
+    if pt == "k" and abs(c2 - c1) == 2:
+        san = "O-O" if c2 == 6 else "O-O-O"
+    else:
+        is_cap = board[r2][c2] != "." or (pt == "p" and st.get("ep") == (r2, c2))
+        if pt == "p":
+            san = f"{_CHESS_FILES[c1]}x{_chess_sq_name(r2, c2)}" if is_cap else _chess_sq_name(r2, c2)
+        else:
+            disambig = ""
+            others = [m for m in legal if m != mv and m[2] == r2 and m[3] == c2 and board[m[0]][m[1]] == p]
+            if others:
+                same_file = any(m[1] == c1 for m in others)
+                same_rank = any(m[0] == r1 for m in others)
+                if not same_file:
+                    disambig = _CHESS_FILES[c1]
+                elif not same_rank:
+                    disambig = str(8 - r1)
+                else:
+                    disambig = _chess_sq_name(r1, c1)
+            san = f"{pt.upper()}{disambig}{'x' if is_cap else ''}{_chess_sq_name(r2, c2)}"
+        if promo:
+            san += f"={promo.upper()}"
+    # Check / mate suffix
+    nb, _ = _chess_apply_raw(board, mv, st.get("ep"))
+    opp = "b" if st["turn"] == "w" else "w"
+    if _chess_in_check(nb, opp):
+        tmp = dict(st, board=nb, turn=opp, ep=None)
+        if not _chess_legal_moves(tmp):
+            san += "#"
+        else:
+            san += "+"
+    return san
+
+
+def _chess_insufficient_material(board: List[List[str]]) -> bool:
+    pieces: List[Tuple[str, int, int]] = []
+    for r in range(8):
+        for c in range(8):
+            p = board[r][c]
+            if p != "." and p.lower() != "k":
+                pieces.append((p, r, c))
+    if not pieces:
+        return True
+    if len(pieces) == 1 and pieces[0][0].lower() in ("b", "n"):
+        return True
+    if len(pieces) == 2 and all(p[0].lower() == "b" for p in pieces):
+        return ((pieces[0][1] + pieces[0][2]) % 2) == ((pieces[1][1] + pieces[1][2]) % 2)
+    return False
+
+
+def _chess_material_score(board: List[List[str]]) -> int:
+    score = 0
+    for r in range(8):
+        for c in range(8):
+            p = board[r][c]
+            if p != ".":
+                val = _CHESS_PIECE_VAL.get(p.lower(), 0)
+                score += val if p.isupper() else -val
+    return score
+
+
+def _chess_new(first_player: str = "a") -> Dict[str, Any]:
+    st: Dict[str, Any] = {
+        "game": "chess",
+        "board": [row[:] for row in _CHESS_START_ROWS],
+        "turn": "w",
+        "white_player": first_player,
+        "black_player": "b" if first_player == "a" else "a",
+        "castling": "KQkq",
+        "ep": None,
+        "halfmove": 0,
+        "fullmove": 1,
+        "last_move": None,
+        "in_check": False,
+        "check_sq": None,
+        "captured_w": [],  # black pieces captured by white
+        "captured_b": [],  # white pieces captured by black
+        "material_diff": 0,
+        "positions": {},
+        "winner": "",
+        "draw": False,
+        "draw_reason": "",
+    }
+    st["positions"][_chess_pos_key(st)] = 1
+    st["fen"] = _chess_fen(st)
+    return st
+
+
+def _chess_render_text(st: Dict[str, Any]) -> str:
+    lines = ["  a b c d e f g h"]
+    for r in range(8):
+        lines.append(f"{8 - r} " + " ".join(st["board"][r]) + f" {8 - r}")
+    lines.append("  a b c d e f g h")
+    lines.append(f"FEN: {st.get('fen') or _chess_fen(st)}")
+    if st.get("in_check"):
+        lines.append("CHECK!")
+    return "\n".join(lines)
+
+
+def _chess_parse_and_apply(st: Dict[str, Any], player: str, raw_move: str) -> Tuple[bool, str, str]:
+    legal = _chess_legal_moves(st)
+    if not legal:
+        return False, "No legal moves available.", ""
+
+    raw = str(raw_move or "").strip()
+    if not raw:
+        return False, "Empty move. Use UCI (e.g. e2e4) or SAN (e.g. Nf3).", ""
+
+    cleaned = raw.replace("0", "O").replace("×", "x").replace("–", "-").replace("—", "-").strip()
+    cleaned_no_chk = cleaned.rstrip("+#!? ")
+    uci_cand = re.sub(r"[\s\-=]+", "", cleaned_no_chk).lower()
+
+    chosen: Optional[Tuple[int, int, int, int, str]] = None
+    # 1. Exact UCI match (e.g. e2e4, e7e8q)
+    for mv in legal:
+        if _chess_mv_uci(mv) == uci_cand:
+            chosen = mv
+            break
+    # 2. UCI without promotion suffix -> default to queen if ambiguous
+    if chosen is None and len(uci_cand) == 4:
+        matches = [mv for mv in legal if _chess_mv_uci(mv)[:4] == uci_cand]
+        if matches:
+            chosen = next((m for m in matches if m[4] == "q"), matches[0])
+    # 3. Exact SAN match
+    if chosen is None:
+        san_map = {_chess_mv_san(st, mv, legal).rstrip("+#"): mv for mv in legal}
+        if cleaned_no_chk in san_map:
+            chosen = san_map[cleaned_no_chk]
+        else:
+            low_target = cleaned_no_chk.lower()
+            for k, mv in san_map.items():
+                if k.lower() == low_target:
+                    chosen = mv
+                    break
+
+    if chosen is None:
+        return False, f"Illegal or unrecognized move '{raw}'.", ""
+
+    san_str = _chess_mv_san(st, chosen, legal)
+    r1, c1, r2, c2, promo = chosen
+    p = st["board"][r1][c1]
+    side = st["turn"]
+    opp = "b" if side == "w" else "w"
+    nb, captured = _chess_apply_raw(st["board"], chosen, st.get("ep"))
+
+    # Update castling rights
+    cast = set(st.get("castling") or "")
+    if p == "K":
+        cast.discard("K")
+        cast.discard("Q")
+    elif p == "k":
+        cast.discard("k")
+        cast.discard("q")
+    for sq_r, sq_c, flag in ((7, 7, "K"), (7, 0, "Q"), (0, 7, "k"), (0, 0, "q")):
+        if (r1, c1) == (sq_r, sq_c) or (r2, c2) == (sq_r, sq_c):
+            cast.discard(flag)
+    st["castling"] = "".join(ch for ch in "KQkq" if ch in cast)
+
+    # Update en passant target
+    if p.lower() == "p" and abs(r2 - r1) == 2:
+        st["ep"] = ((r1 + r2) // 2, c1)
+    else:
+        st["ep"] = None
+
+    # Update clocks
+    if p.lower() == "p" or captured != ".":
+        st["halfmove"] = 0
+    else:
+        st["halfmove"] = int(st.get("halfmove") or 0) + 1
+    if side == "b":
+        st["fullmove"] = int(st.get("fullmove") or 1) + 1
+
+    # Captured pieces
+    if captured != ".":
+        if side == "w":
+            st.setdefault("captured_w", []).append(captured)
+        else:
+            st.setdefault("captured_b", []).append(captured)
+
+    st["board"] = nb
+    st["turn"] = opp
+    st["last_move"] = [_chess_sq_name(r1, c1), _chess_sq_name(r2, c2)]
+    st["material_diff"] = _chess_material_score(nb)
+
+    # Track repetition
+    pk = _chess_pos_key(st)
+    pos_map = st.setdefault("positions", {})
+    pos_map[pk] = int(pos_map.get(pk) or 0) + 1
+
+    # Check status & end conditions
+    in_chk = _chess_in_check(nb, opp)
+    st["in_check"] = in_chk
+    if in_chk:
+        kp = _chess_find_king(nb, opp)
+        st["check_sq"] = _chess_sq_name(*kp) if kp else None
+    else:
+        st["check_sq"] = None
+
+    next_legal = _chess_legal_moves(st)
+    if not next_legal:
+        if in_chk:
+            st["winner"] = player
+        else:
+            st["draw"] = True
+            st["draw_reason"] = "stalemate"
+    elif st["halfmove"] >= 100:
+        st["draw"] = True
+        st["draw_reason"] = "50-move rule"
+    elif pos_map[pk] >= 3:
+        st["draw"] = True
+        st["draw_reason"] = "threefold repetition"
+    elif _chess_insufficient_material(nb):
+        st["draw"] = True
+        st["draw_reason"] = "insufficient material"
+
+    st["fen"] = _chess_fen(st)
+    return True, "", san_str
+
+
+def _chess_public_state(st: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in st.items() if k != "positions"}
+
+
 @chat_bp.route("/api/chat/game/stream", methods=["POST"])
 def api_chat_game_stream():
     data = request.get_json(silent=True) or {}
@@ -13871,7 +14361,7 @@ def api_chat_game_stream():
         return jsonify({"error": "Project not found"}), 404
 
     game_id = str(data.get("game_id") or "tictactoe").strip().lower()
-    if game_id not in ("tictactoe", "connect4", "gomoku", "rps", "custom_rules", "custom_cli"):
+    if game_id not in ("tictactoe", "connect4", "gomoku", "rps", "chess", "custom_rules", "custom_cli"):
         return jsonify({"error": "Unsupported game mode."}), 400
 
     model_a = str(data.get("model_a") or "").strip()
@@ -14106,6 +14596,86 @@ def api_chat_game_stream():
                     cur_player = "b" if cur_player == "a" else "a"
                     if delay_ms > 0:
                         cancel_ev.wait(delay_ms / 1000.0)
+
+            elif game_id == "chess":
+                ch_state = _chess_new(first_player)
+                _emit("game_state", {"state": _chess_public_state(ch_state)})
+                cur_player = first_player
+                turn_no = 0
+                max_plies = 160
+                while not cancel_ev.is_set() and not ch_state["winner"] and not ch_state["draw"] and turn_no < max_plies:
+                    if _wait_paused_or_cancelled(cancel_ev, pause_ev, lambda p: _emit("game_paused", {"paused": p})):
+                        reason = "stopped"
+                        break
+                    turn_no += 1
+                    side_label = "White (uppercase pieces)" if ch_state["turn"] == "w" else "Black (lowercase pieces)"
+                    legal_mvs = _chess_legal_moves(ch_state)
+                    legal_uci = ", ".join(_chess_mv_uci(m) for m in legal_mvs)
+                    desc = (
+                        f"Game: Chess — you are playing {side_label}.\n"
+                        f"Respond with a single legal move in UCI (e.g. e2e4, g1f3, e1g1) or SAN (e.g. Nf3, O-O).\n"
+                        f"{_chess_render_text(ch_state)}"
+                    )
+                    err_note = ""
+                    valid = False
+                    pretty_move = ""
+                    comment = ""
+                    for attempt in range(3):
+                        if cancel_ev.is_set():
+                            break
+                        mv, comment, _raw = _ask_player_move(cur_player, desc, legal_uci, "\n".join(move_log[-10:]), err_note)
+                        if cancel_ev.is_set():
+                            break
+                        ok, err_note, pretty_move = _chess_parse_and_apply(ch_state, cur_player, mv)
+                        if ok:
+                            valid = True
+                            break
+                        _emit("move_invalid", {"player": cur_player, "move": mv, "error": err_note, "attempt": attempt + 1})
+
+                    if cancel_ev.is_set():
+                        reason = "stopped"
+                        break
+                    if not valid:
+                        winner = "b" if cur_player == "a" else "a"
+                        reason = "forfeit_invalid_move"
+                        ch_state["winner"] = winner
+                        _emit("game_state", {"state": _chess_public_state(ch_state)})
+                        break
+
+                    who_lbl = name_a if cur_player == "a" else name_b
+                    move_num = (turn_no + 1) // 2
+                    side_tag = "W" if (turn_no % 2 == 1) else "B"
+                    move_log.append(f"{move_num}.{side_tag} {who_lbl}: {pretty_move}")
+                    _emit("move_made", {
+                        "turn": turn_no,
+                        "player": cur_player,
+                        "name": who_lbl,
+                        "model": model_a if cur_player == "a" else model_b,
+                        "move": pretty_move,
+                        "comment": comment,
+                        "state": _chess_public_state(ch_state),
+                    })
+                    winner = ch_state["winner"]
+                    draw = ch_state["draw"]
+                    if winner or draw:
+                        break
+                    cur_player = "b" if cur_player == "a" else "a"
+                    if delay_ms > 0:
+                        cancel_ev.wait(delay_ms / 1000.0)
+                if not winner and not draw and not cancel_ev.is_set() and turn_no >= max_plies:
+                    md = int(ch_state.get("material_diff") or 0)
+                    if md > 0:
+                        winner = ch_state["white_player"]
+                        ch_state["winner"] = winner
+                    elif md < 0:
+                        winner = ch_state["black_player"]
+                        ch_state["winner"] = winner
+                    else:
+                        draw = True
+                        ch_state["draw"] = True
+                        ch_state["draw_reason"] = "move limit"
+                    reason = "max_plies"
+                    _emit("game_state", {"state": _chess_public_state(ch_state)})
 
             elif game_id == "rps":
                 rps_state: Dict[str, Any] = {

@@ -18117,6 +18117,7 @@
                     <option value="tictactoe" ${game.gameId === 'tictactoe' ? 'selected' : ''}>Tic-Tac-Toe</option>
                     <option value="connect4" ${game.gameId === 'connect4' ? 'selected' : ''}>Connect 4</option>
                     <option value="gomoku" ${game.gameId === 'gomoku' ? 'selected' : ''}>Gomoku 9×9</option>
+                    <option value="chess" ${game.gameId === 'chess' ? 'selected' : ''}>Chess (8×8)</option>
                     <option value="rps" ${game.gameId === 'rps' ? 'selected' : ''}>RPS (First to 3)</option>
                     <option value="custom_rules" ${game.gameId === 'custom_rules' ? 'selected' : ''}>Custom Rules (AI Ref)</option>
                     <option value="custom_cli" ${game.gameId === 'custom_cli' ? 'selected' : ''}>Custom CLI Game</option>
@@ -18293,6 +18294,7 @@
                 tictactoe: 'Tic-Tac-Toe (3×3)',
                 connect4: 'Connect 4 (7×6)',
                 gomoku: 'Gomoku (9×9)',
+                chess: 'Chess (8×8)',
                 rps: 'Rock-Paper-Scissors (Bo5)',
                 custom_rules: 'Custom Rules (AI Referee)',
                 custom_cli: 'Custom Workspace CLI Game',
@@ -18332,6 +18334,53 @@
                 }
             }
             wrap.innerHTML = `<div class="tgame-gmk" style="grid-template-columns:repeat(${n}, 1fr);">${cells.join('')}</div>`;
+        } else if (st.game === 'chess') {
+            const GLYPH = {
+                K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+                k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
+            };
+            const files = 'abcdefgh';
+            const lastSet = new Set(Array.isArray(st.last_move) ? st.last_move : []);
+            const checkSq = st.check_sq || '';
+            const cells = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = (st.board && st.board[r] && st.board[r][c]) || '.';
+                    const sq = `${files[c]}${8 - r}`;
+                    const isLight = (r + c) % 2 === 0;
+                    const cls = [
+                        'tgame-ch-cell',
+                        isLight ? 'light' : 'dark',
+                        lastSet.has(sq) ? 'last' : '',
+                        checkSq === sq ? 'check' : '',
+                        p !== '.' ? (p === p.toUpperCase() ? 'w' : 'b') : '',
+                    ].filter(Boolean).join(' ');
+                    cells.push(`<div class="${cls}" title="${sq}" data-sq="${sq}">${p !== '.' ? `<span>${GLYPH[p] || p}</span>` : ''}</div>`);
+                }
+            }
+            const capW = (st.captured_w || []).map(p => GLYPH[p] || p).join('');
+            const capB = (st.captured_b || []).map(p => GLYPH[p] || p).join('');
+            const turnTxt = st.turn === 'w' ? 'White to move' : 'Black to move';
+            const mat = Number(st.material_diff || 0);
+            const matTxt = mat > 0 ? `+${mat} W` : (mat < 0 ? `+${Math.abs(mat)} B` : 'Even');
+            const wName = st.white_player === 'b' ? game.nameB : game.nameA;
+            const bName = st.black_player === 'a' ? game.nameA : game.nameB;
+            wrap.innerHTML = `
+                <div class="tgame-ch-wrap" id="tgame-chess-board">
+                    <div class="tgame-ch-meta">
+                        <span class="tgame-ch-player"><strong>♟ ${escHtml(bName)}</strong> <span class="tgame-ch-caps">${capB}</span></span>
+                        <span class="tgame-ch-turn ${st.in_check ? 'in-check' : ''}">${st.in_check ? 'CHECK · ' : ''}${turnTxt} · ${matTxt}</span>
+                    </div>
+                    <div class="tgame-ch-frame">
+                        <div class="tgame-ch-ranks">${[8,7,6,5,4,3,2,1].map(n => `<span>${n}</span>`).join('')}</div>
+                        <div class="tgame-ch-grid">${cells.join('')}</div>
+                    </div>
+                    <div class="tgame-ch-files">${['a','b','c','d','e','f','g','h'].map(f => `<span>${f}</span>`).join('')}</div>
+                    <div class="tgame-ch-meta">
+                        <span class="tgame-ch-player"><strong>♙ ${escHtml(wName)}</strong> <span class="tgame-ch-caps">${capW}</span></span>
+                        ${st.draw_reason ? `<span class="tgame-ch-draw">${escHtml(st.draw_reason)}</span>` : ''}
+                    </div>
+                </div>`;
         } else if (st.game === 'rps') {
             const icon = (m) => m === 'rock' ? '🪨' : (m === 'paper' ? '📄' : (m === 'scissors' ? '✂️' : '❔'));
             const last = (st.rounds || [])[st.rounds.length - 1];
@@ -19469,6 +19518,7 @@
                 tictactoe: 'Tic-Tac-Toe',
                 connect4: 'Connect 4',
                 gomoku: 'Gomoku 9×9',
+                chess: 'Chess',
                 rps: 'RPS',
                 custom_rules: 'Custom Rules',
                 custom_cli: 'Custom CLI',
