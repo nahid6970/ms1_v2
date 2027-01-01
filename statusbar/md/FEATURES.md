@@ -17,9 +17,12 @@
 **Status:** Existing project functionality. Main code is `mypygui_qt.py`; settings/config and long-form history are in the project root.
 
 ### Script monitor
-- The monitor can launch configured scripts with per-script command-line arguments and runner selection. Arguments are saved in `script_args` in the local config and are passed by both individual **Run** actions and **Run all stopped**.
+- The control panel shows a running/stopped summary and a six-column table for status, display name, script path, argument indicator, runner, and actions. Optional per-script display names are saved in `script_names` in the local config and appear in the status-bar summary; unset names fall back to the script path and arguments.
+- Use **Edit** to set a display name, change the script path, update command-line arguments, and choose or enter a runner. The path browser accepts common scripts and executables; saving an empty path is blocked. Editing a path updates the monitored entry and its name, arguments, and runner settings.
+- Arguments are saved in `script_args` and passed by both individual **Run/Rerun** actions and **Run all stopped**. The table uses an icon to indicate whether arguments are configured; hover to read the argument text.
 - Running status checks the configured script target and arguments, so separate invocations of the same script can be tracked. Matching process IDs are collected for each monitored entry.
-- Each row has **Run** or **Rerun** plus a **Kill** action. Kill is enabled when matching processes are running, targets the matched PIDs, requests graceful termination, then force-kills processes that remain after a short wait. The table refreshes after a kill attempt.
+- Each row has **Run** or **Rerun**, **Kill**, and **Edit** actions. Kill is enabled when matching processes are running, targets the matched PIDs, requests graceful termination, then force-kills processes that remain after a short wait. The table refreshes after a kill attempt.
+- **Refresh Status** rechecks process state, and **Run All Stopped** launches entries not currently detected as running.
 - On Windows, Python runners open a visible console; `pythonw` starts without one. Direct Python launches avoid shell mediation so the console settings apply.
 
 ### Komorebi Window Rules (Auto-Resize & Auto-Move)

@@ -1,5 +1,8 @@
 # UI/UX Design Notes
 
+## Script monitor control panel
+The **Script Monitor - Status & Rerun** dialog presents a live running/stopped summary above a dark six-column table: status pill, custom name, script/process path, argument-presence icon, runner, and actions. The argument icon tooltip contains the configured arguments. Each row offers **Run/Rerun**, **Kill** (disabled when stopped), and **Edit**. The edit dialog provides display name, browsable script path, optional arguments, and an editable runner selector; the path cannot be saved blank. Footer controls refresh status, run all stopped entries, or close the panel.
+
 ## Gemini Live window
 **Layout:** Frameless resizable window, draggable title/header, custom close button, scrollable chat, pinned tool/loading status pill (`#tool-loading-status`) directly above the composer so it never scrolls out of view, compact composer with text input, icon send, and round mic control. Footer connection/help text was removed per user request.
 

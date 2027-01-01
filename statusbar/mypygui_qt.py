@@ -4800,6 +4800,28 @@ DEFAULT_SCRIPT_MONITOR_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="cur
   <line x1="12" y1="19" x2="20" y2="19"/>
 </svg>"""
 
+ARGS_PRESENT_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2" y="4" width="20" height="16" rx="3"/>
+  <polyline points="6 9 9.5 12 6 15"/>
+  <line x1="12.5" y1="15" x2="18" y2="15"/>
+</svg>"""
+
+ARGS_NONE_SVG = """<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3"/>
+  <line x1="8.5" y1="12" x2="15.5" y2="12"/>
+</svg>"""
+
+
+def _render_svg_pixmap(svg_str, size=18):
+    renderer = QSvgRenderer(QByteArray(svg_str.encode("utf-8")))
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter)
+    painter.end()
+    return pm
+
 
 def _split_script_and_args(entry):
     s = (entry or "").strip()
@@ -5136,53 +5158,242 @@ class ScriptMonitorSettingsDialog(QDialog):
         self.config["script_monitor_svg"] = self.svg_edit.toPlainText().strip() or DEFAULT_SCRIPT_MONITOR_SVG
         self.accept()
 
+class ScriptEntryEditDialog(QDialog):
+    def __init__(self, item, name, path, args, runner, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Script Entry")
+        self.setMinimumWidth(520)
+        self.setStyleSheet(DIALOG_QSS + f"""
+            QDialog {{ background-color: {CP_BG}; border: 1px solid {CP_CYAN}; }}
+            QLabel.field-lbl {{ color: {CP_CYAN}; font-weight: bold; font-size: 9pt; }}
+            QLineEdit, QComboBox {{
+                background-color: {CP_PANEL};
+                color: {CP_TEXT};
+                border: 1px solid {CP_DIM};
+                border-radius: 4px;
+                padding: 6px 8px;
+            }}
+            QLineEdit:focus, QComboBox:focus {{ border: 1px solid {CP_CYAN}; }}
+        """)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+
+        hdr = QLabel("Edit Monitored Script")
+        hdr.setStyleSheet(f"color: {CP_CYAN}; font-size: 12pt; font-weight: bold;")
+        lay.addWidget(hdr)
+
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(10)
+
+        lbl_name = QLabel("Display Name:")
+        lbl_name.setProperty("class", "field-lbl")
+        self.name_edit = QLineEdit(name)
+        self.name_edit.setPlaceholderText("Friendly label (e.g. Status Server, Proxy Watcher...)")
+        form.addRow(lbl_name, self.name_edit)
+
+        lbl_path = QLabel("Script Path:")
+        lbl_path.setProperty("class", "field-lbl")
+        path_row = QHBoxLayout()
+        path_row.setSpacing(6)
+        self.path_edit = QLineEdit(path)
+        self.path_edit.setPlaceholderText("Full path, filename, or process name")
+        browse_btn = QPushButton("Browse...")
+        browse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        browse_btn.clicked.connect(self._browse_path)
+        path_row.addWidget(self.path_edit, 1)
+        path_row.addWidget(browse_btn)
+        form.addRow(lbl_path, path_row)
+
+        lbl_args = QLabel("Arguments:")
+        lbl_args.setProperty("class", "field-lbl")
+        self.args_edit = QLineEdit(args)
+        self.args_edit.setPlaceholderText("Optional CLI args (e.g. --proxy --port 8765)")
+        form.addRow(lbl_args, self.args_edit)
+
+        lbl_runner = QLabel("Runner:")
+        lbl_runner.setProperty("class", "field-lbl")
+        self.runner_combo = QComboBox()
+        self.runner_combo.setEditable(True)
+        default_runners = ["python", "pythonw", "pwsh -NoExit -Command", "cmd /c"]
+        for r in default_runners:
+            self.runner_combo.addItem(r)
+        if runner and runner not in default_runners:
+            self.runner_combo.insertItem(0, runner)
+        self.runner_combo.setCurrentText(runner or "pythonw")
+        form.addRow(lbl_runner, self.runner_combo)
+
+        lay.addLayout(form)
+
+        if item and item != path:
+            note = QLabel(f"Original entry: {item}")
+            note.setStyleSheet("color: #777; font-size: 8pt;")
+            note.setWordWrap(True)
+            lay.addWidget(note)
+
+        lay.addSpacing(4)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = QPushButton("Save Changes")
+        save_btn.setObjectName("btn_save")
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._on_save)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        lay.addLayout(btn_row)
+
+    def _browse_path(self):
+        current = self.path_edit.text().strip()
+        start_dir = os.path.dirname(current) if current and os.path.exists(current) else ""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Script or Executable",
+            start_dir,
+            "Scripts & Executables (*.py *.pyw *.bat *.cmd *.ps1 *.exe *.js *.mjs *.cjs);;All Files (*)",
+        )
+        if file_path:
+            self.path_edit.setText(file_path)
+
+    def _on_save(self):
+        if not self.path_edit.text().strip():
+            QMessageBox.warning(self, "Missing Path", "Script path cannot be empty.")
+            return
+        self.accept()
+
+    def values(self):
+        return (
+            self.name_edit.text().strip(),
+            self.path_edit.text().strip(),
+            self.args_edit.text().strip(),
+            self.runner_combo.currentText().strip() or "pythonw",
+        )
+
+
 class ScriptMonitorListDialog(QDialog):
     def __init__(self, config, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Script Monitor - Status & Rerun")
-        self.setStyleSheet(DIALOG_QSS)
+        self.setStyleSheet(DIALOG_QSS + f"""
+            QDialog {{ background-color: {CP_BG}; }}
+            QTableWidget {{
+                background-color: #0b0b0b;
+                alternate-background-color: #111111;
+                gridline-color: #1e1e1e;
+                border: 1px solid #262626;
+                border-radius: 6px;
+                selection-background-color: rgba(0, 240, 255, 0.14);
+                selection-color: {CP_TEXT};
+            }}
+            QTableWidget::item {{
+                padding: 4px 8px;
+                border-bottom: 1px solid #191919;
+            }}
+            QHeaderView::section {{
+                background-color: #141414;
+                color: {CP_CYAN};
+                font-weight: bold;
+                font-size: 9pt;
+                padding: 8px 10px;
+                border: none;
+                border-bottom: 2px solid {CP_CYAN};
+                border-right: 1px solid #222;
+            }}
+            QHeaderView::section:last {{ border-right: none; }}
+        """)
         self.config = config
-        
+
         lay = QVBoxLayout(self)
-        
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
+
+        # Header bar with title and live summary badge
+        hdr_lay = QHBoxLayout()
+        hdr_lay.setSpacing(10)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
         title_lbl = QLabel("Monitored Scripts Control Panel")
         title_lbl.setStyleSheet(f"color: {CP_CYAN}; font-size: 14pt; font-weight: bold;")
-        lay.addWidget(title_lbl)
-        
+        subtitle_lbl = QLabel("Monitor status, manage arguments, launch, terminate, or edit entries")
+        subtitle_lbl.setStyleSheet("color: #777; font-size: 8.5pt;")
+        title_col.addWidget(title_lbl)
+        title_col.addWidget(subtitle_lbl)
+        hdr_lay.addLayout(title_col)
+        hdr_lay.addStretch()
+
+        self.summary_lbl = QLabel("")
+        self.summary_lbl.setStyleSheet(
+            f"background-color: #141414; color: {CP_TEXT}; border: 1px solid #2b2b2b; "
+            f"border-radius: 12px; padding: 5px 12px; font-weight: bold; font-size: 9pt;"
+        )
+        hdr_lay.addWidget(self.summary_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(hdr_lay)
+
         self.table = QTableWidget()
-        self.table.setColumnCount(5)
-        self.table.setHorizontalHeaderLabels(['Status', 'Script / Process Path', 'Arguments', 'Runner', 'Action'])
+        self.table.setColumnCount(6)
+        self.table.setHorizontalHeaderLabels(['Status', 'Name', 'Script / Process Path', 'Args', 'Runner', 'Actions'])
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(2, 240)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(1, 160)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(3, 56)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         lay.addWidget(self.table)
-        
+
         btn_lay = QHBoxLayout()
+        btn_lay.setSpacing(8)
         ref_btn = QPushButton("🔄 Refresh Status")
+        ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        ref_btn.setStyleSheet(
+            f"background-color: #1a1a1a; color: {CP_CYAN}; border: 1px solid {CP_CYAN}; "
+            f"border-radius: 4px; padding: 6px 14px; font-weight: bold;"
+        )
         ref_btn.clicked.connect(self.populate_table)
+
         run_all_btn = QPushButton("▶ Run All Stopped")
+        run_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        run_all_btn.setStyleSheet(
+            f"background-color: #1a1a1a; color: {CP_GREEN}; border: 1px solid {CP_GREEN}; "
+            f"border-radius: 4px; padding: 6px 14px; font-weight: bold;"
+        )
         run_all_btn.clicked.connect(self.run_all_stopped)
+
         close_btn = QPushButton("Close")
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setStyleSheet(
+            f"background-color: #1a1a1a; color: {CP_TEXT}; border: 1px solid #444; "
+            f"border-radius: 4px; padding: 6px 16px; font-weight: bold;"
+        )
         close_btn.clicked.connect(self.accept)
-        
+
         btn_lay.addWidget(ref_btn)
         btn_lay.addWidget(run_all_btn)
         btn_lay.addStretch()
         btn_lay.addWidget(close_btn)
         lay.addLayout(btn_lay)
-        
+
         self.populate_table()
 
     def populate_table(self):
         items = self.config.get("script_monitor_items", [])
         runners_config = self.config.get("script_runners", {})
         args_config = self.config.get("script_args", {})
-        
+        names_config = self.config.get("script_names", {})
+
         running_procs = []
         for proc in psutil.process_iter(['pid', 'name', 'exe', 'cmdline']):
             try:
@@ -5197,64 +5408,98 @@ class ScriptMonitorListDialog(QDialog):
 
         self.table.setRowCount(0)
         self.script_widgets = []
-        
+
         default_runners = ["python", "pythonw", "pwsh -NoExit -Command", "cmd /c"]
-        
+        pm_has_args = _render_svg_pixmap(ARGS_PRESENT_SVG.format(color=CP_CYAN), 18)
+        pm_no_args = _render_svg_pixmap(ARGS_NONE_SVG.format(color="#555555"), 18)
+
+        running_count = 0
         for item in items:
             script_target, saved_args = _resolve_script_target_and_args(item, args_config)
+            display_name = (names_config.get(item) or "").strip()
             matched_pids = [p for p in _find_matching_pids(item, running_procs, args_config) if p is not None]
             is_running = bool(matched_pids)
-            
+            if is_running:
+                running_count += 1
+
             row = self.table.rowCount()
             self.table.insertRow(row)
-            
-            status_text = "● RUNNING" if is_running else "○ STOPPED"
-            status_item = QTableWidgetItem(status_text)
-            status_item.setForeground(QColor(CP_GREEN if is_running else CP_RED))
-            status_item.setFont(QFont("Consolas", 10, QFont.Weight.Bold))
-            self.table.setItem(row, 0, status_item)
-            
-            script_item = QTableWidgetItem(script_target if script_target else item)
-            if script_target != item:
-                script_item.setToolTip(item)
-            self.table.setItem(row, 1, script_item)
 
-            args_edit = QLineEdit(saved_args)
-            args_edit.setPlaceholderText("--proxy --port 8765 ...")
-            args_edit.setToolTip(saved_args or "Optional command-line arguments (e.g. --proxy --proxy-port 8765)")
-            args_edit.setMinimumWidth(180)
+            # Col 0: Status pill widget
+            status_container = QWidget()
+            status_container.setStyleSheet("background: transparent;")
+            status_lay = QHBoxLayout(status_container)
+            status_lay.setContentsMargins(6, 4, 6, 4)
+            status_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            pill = QLabel("● RUNNING" if is_running else "○ STOPPED")
+            if is_running:
+                pill.setStyleSheet(
+                    f"background-color: rgba(0, 255, 33, 0.14); color: {CP_GREEN}; "
+                    f"border: 1px solid rgba(0, 255, 33, 0.45); border-radius: 10px; "
+                    f"padding: 2px 10px; font-weight: bold; font-size: 8.5pt;"
+                )
+                pill.setToolTip(f"PID(s): {', '.join(str(p) for p in matched_pids)}")
+            else:
+                pill.setStyleSheet(
+                    f"background-color: rgba(255, 0, 60, 0.12); color: {CP_RED}; "
+                    f"border: 1px solid rgba(255, 0, 60, 0.4); border-radius: 10px; "
+                    f"padding: 2px 10px; font-weight: bold; font-size: 8.5pt;"
+                )
+                pill.setToolTip("Process is not running")
+            status_lay.addWidget(pill)
+            self.table.setCellWidget(row, 0, status_container)
 
-            def _make_args_change(script_name, line_edit):
-                def _on_change(val):
-                    args_map = self.config.get("script_args", {})
-                    cleaned = line_edit.text().strip()
-                    args_map[script_name] = cleaned
-                    self.config["script_args"] = args_map
-                    line_edit.setToolTip(cleaned or "Optional command-line arguments (e.g. --proxy --proxy-port 8765)")
-                return _on_change
+            # Col 1: Name
+            name_item = QTableWidgetItem(display_name if display_name else "—")
+            if display_name:
+                name_item.setForeground(QColor(CP_YELLOW))
+                name_item.setFont(QFont("Consolas", 10, QFont.Weight.Bold))
+                name_item.setToolTip(display_name)
+            else:
+                name_item.setForeground(QColor("#555555"))
+                name_item.setToolTip("No custom name set — click Edit to add one")
+            self.table.setItem(row, 1, name_item)
 
-            def _make_args_save(script_name, line_edit):
-                def _on_finish():
-                    args_map = self.config.get("script_args", {})
-                    args_map[script_name] = line_edit.text().strip()
-                    self.config["script_args"] = args_map
-                    save_config(self.config)
-                return _on_finish
+            # Col 2: Script / Process Path
+            path_text = script_target if script_target else item
+            script_item = QTableWidgetItem(path_text)
+            script_item.setForeground(QColor(CP_TEXT))
+            script_item.setToolTip(item if script_target != item else path_text)
+            self.table.setItem(row, 2, script_item)
 
-            args_edit.textChanged.connect(_make_args_change(item, args_edit))
-            args_edit.editingFinished.connect(_make_args_save(item, args_edit))
-            self.table.setCellWidget(row, 2, args_edit)
-            
+            # Col 3: Args SVG icon indicator
+            args_container = QWidget()
+            args_container.setStyleSheet("background: transparent;")
+            args_lay = QHBoxLayout(args_container)
+            args_lay.setContentsMargins(0, 0, 0, 0)
+            args_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            args_icon = QLabel()
+            args_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            args_icon.setStyleSheet("background: transparent;")
+            if saved_args:
+                args_icon.setPixmap(pm_has_args)
+                args_icon.setToolTip(f"Arguments:\n{saved_args}")
+            else:
+                args_icon.setPixmap(pm_no_args)
+                args_icon.setToolTip("No arguments configured")
+            args_lay.addWidget(args_icon)
+            self.table.setCellWidget(row, 3, args_container)
+
+            # Col 4: Runner
             runner_combo = QComboBox()
             runner_combo.setToolTip("Type or select runner (e.g. python, pythonw, pwsh, cmd)")
             runner_combo.setEditable(True)
+            runner_combo.setStyleSheet(
+                f"background-color: #161616; color: {CP_CYAN}; border: 1px solid #303030; "
+                f"border-radius: 4px; padding: 3px 6px;"
+            )
             saved_runner = runners_config.get(item, "pythonw")
             for r in default_runners:
                 runner_combo.addItem(r)
             if saved_runner not in default_runners:
                 runner_combo.insertItem(0, saved_runner)
             runner_combo.setCurrentText(saved_runner)
-            
+
             def _make_runner_change(script_name, combo_box):
                 def _on_change(val):
                     runners = self.config.get("script_runners", {})
@@ -5262,41 +5507,57 @@ class ScriptMonitorListDialog(QDialog):
                     self.config["script_runners"] = runners
                     save_config(self.config)
                 return _on_change
-                
+
             runner_combo.currentTextChanged.connect(_make_runner_change(item, runner_combo))
-            self.table.setCellWidget(row, 3, runner_combo)
-            
+            runner_wrap = QWidget()
+            runner_wrap.setStyleSheet("background: transparent;")
+            runner_lay = QHBoxLayout(runner_wrap)
+            runner_lay.setContentsMargins(4, 4, 4, 4)
+            runner_lay.addWidget(runner_combo)
+            self.table.setCellWidget(row, 4, runner_wrap)
+
+            # Col 5: Actions (Run/Rerun | Kill | Edit)
             action_widget = QWidget()
+            action_widget.setStyleSheet("background: transparent;")
             action_lay = QHBoxLayout(action_widget)
-            action_lay.setContentsMargins(2, 2, 2, 2)
-            action_lay.setSpacing(4)
+            action_lay.setContentsMargins(6, 4, 6, 4)
+            action_lay.setSpacing(6)
 
             run_btn = QPushButton("▶ Rerun" if is_running else "▶ Run")
-            run_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_CYAN}; padding: 4px 8px;")
-            
-            def _make_run_click(script_name, combo_box, line_edit):
+            run_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            run_btn.setStyleSheet(
+                f"QPushButton {{ background-color: #1a1a1a; color: white; border: 1px solid {CP_CYAN}; "
+                f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
+                f"QPushButton:hover {{ background-color: rgba(0, 240, 255, 0.2); }}"
+            )
+
+            def _make_run_click(script_name, combo_box):
                 def _on_click():
                     runner = combo_box.currentText().strip() or "python"
-                    args = line_edit.text().strip()
-                    args_map = self.config.get("script_args", {})
-                    args_map[script_name] = args
-                    self.config["script_args"] = args_map
-                    save_config(self.config)
+                    _, args = _resolve_script_target_and_args(script_name, self.config.get("script_args", {}))
                     self.run_script(script_name, runner, args)
                     QTimer.singleShot(1000, self.populate_table)
                 return _on_click
-                
-            run_btn.clicked.connect(_make_run_click(item, runner_combo, args_edit))
+
+            run_btn.clicked.connect(_make_run_click(item, runner_combo))
             action_lay.addWidget(run_btn)
 
             kill_btn = QPushButton("■ Kill")
             kill_btn.setEnabled(is_running)
             if is_running:
+                kill_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 kill_btn.setToolTip(f"Kill running process (PID: {', '.join(str(p) for p in matched_pids)})")
-                kill_btn.setStyleSheet(f"background-color: {CP_DIM}; color: white; border: 1px solid {CP_RED}; padding: 4px 8px;")
+                kill_btn.setStyleSheet(
+                    f"QPushButton {{ background-color: #1a1a1a; color: white; border: 1px solid {CP_RED}; "
+                    f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
+                    f"QPushButton:hover {{ background-color: rgba(255, 0, 60, 0.25); }}"
+                )
             else:
                 kill_btn.setToolTip("Process is not running")
-                kill_btn.setStyleSheet(f"background-color: {CP_DIM}; color: #666; border: 1px solid #444; padding: 4px 8px;")
+                kill_btn.setStyleSheet(
+                    f"QPushButton {{ background-color: #121212; color: #555; border: 1px solid #2e2e2e; "
+                    f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
+                )
 
             def _make_kill_click(script_name, pids):
                 def _on_click():
@@ -5307,24 +5568,95 @@ class ScriptMonitorListDialog(QDialog):
             kill_btn.clicked.connect(_make_kill_click(item, matched_pids))
             action_lay.addWidget(kill_btn)
 
-            self.table.setCellWidget(row, 4, action_widget)
-            
+            edit_btn = QPushButton("✎ Edit")
+            edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            edit_btn.setToolTip("Edit display name, script path, arguments, and runner")
+            edit_btn.setStyleSheet(
+                f"QPushButton {{ background-color: #1a1a1a; color: {CP_YELLOW}; border: 1px solid rgba(252, 238, 10, 0.6); "
+                f"border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 9pt; }}"
+                f"QPushButton:hover {{ background-color: rgba(252, 238, 10, 0.18); }}"
+            )
+
+            def _make_edit_click(script_name):
+                def _on_click():
+                    self.edit_script(script_name)
+                return _on_click
+
+            edit_btn.clicked.connect(_make_edit_click(item))
+            action_lay.addWidget(edit_btn)
+
+            self.table.setCellWidget(row, 5, action_widget)
+
             self.script_widgets.append({
                 'item': item,
                 'is_running': is_running,
-                'args_edit': args_edit,
+                'args': saved_args,
                 'runner_combo': runner_combo,
                 'pids': matched_pids
             })
 
+        total = len(items)
+        stopped_count = total - running_count
+        if total == 0:
+            self.summary_lbl.setText("No scripts configured")
+        else:
+            color = CP_GREEN if stopped_count == 0 else CP_YELLOW if running_count > 0 else CP_RED
+            self.summary_lbl.setText(f"{running_count}/{total} running  •  {stopped_count} stopped")
+            self.summary_lbl.setStyleSheet(
+                f"background-color: #141414; color: {color}; border: 1px solid #2b2b2b; "
+                f"border-radius: 12px; padding: 5px 12px; font-weight: bold; font-size: 9pt;"
+            )
+
         fm = self.fontMetrics()
-        max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [250])
-        needed_w = 110 + max_script_w + 240 + 160 + 150 + 80
+        max_script_w = max([fm.horizontalAdvance(_split_script_and_args(it)[0] or it) for it in items] + [240])
+        needed_w = 120 + 160 + max_script_w + 56 + 170 + 230 + 90
         screen_geo = QApplication.primaryScreen().availableGeometry()
-        target_w = min(max(needed_w, 950), screen_geo.width() - 80)
-        target_h = min(max(180 + len(items) * 42, 350), screen_geo.height() - 80)
+        target_w = min(max(needed_w, 1020), screen_geo.width() - 80)
+        target_h = min(max(200 + len(items) * 46, 380), screen_geo.height() - 80)
         self.resize(target_w, target_h)
         self.move(screen_geo.center().x() - target_w // 2, screen_geo.center().y() - target_h // 2)
+
+    def edit_script(self, old_item):
+        runners_map = self.config.get("script_runners", {})
+        args_map = self.config.get("script_args", {})
+        names_map = self.config.get("script_names", {})
+
+        script_target, saved_args = _resolve_script_target_and_args(old_item, args_map)
+        current_name = names_map.get(old_item, "")
+        current_runner = runners_map.get(old_item, "pythonw")
+
+        dlg = ScriptEntryEditDialog(
+            old_item, current_name, script_target or old_item, saved_args, current_runner, self
+        )
+        if not dlg.exec():
+            return
+
+        new_name, new_path, new_args, new_runner = dlg.values()
+        new_item = new_path
+
+        items = list(self.config.get("script_monitor_items", []))
+        if old_item in items:
+            idx = items.index(old_item)
+            items[idx] = new_item
+        self.config["script_monitor_items"] = items
+
+        if new_item != old_item:
+            names_map.pop(old_item, None)
+            args_map.pop(old_item, None)
+            runners_map.pop(old_item, None)
+
+        if new_name:
+            names_map[new_item] = new_name
+        else:
+            names_map.pop(new_item, None)
+        args_map[new_item] = new_args
+        runners_map[new_item] = new_runner
+
+        self.config["script_names"] = names_map
+        self.config["script_args"] = args_map
+        self.config["script_runners"] = runners_map
+        save_config(self.config)
+        self.populate_table()
 
     def kill_script(self, script_path, pids=None):
         args_config = self.config.get("script_args", {})
@@ -5380,7 +5712,7 @@ class ScriptMonitorListDialog(QDialog):
             if not entry['is_running']:
                 script_name = entry['item']
                 runner = entry['runner_combo'].currentText().strip() or "python"
-                args = entry['args_edit'].text().strip()
+                args = entry.get('args', '').strip()
                 args_map[script_name] = args
                 self.run_script(script_name, runner, args)
         self.config["script_args"] = args_map
@@ -6583,11 +6915,13 @@ class StatusBar(QMainWindow):
                 pass
 
         args_config = self._config.get("script_args", {})
+        names_config = self._config.get("script_names", {})
         statuses = []
         all_running = True
         for item in items:
             script_target, args = _resolve_script_target_and_args(item, args_config)
-            display = f"{script_target} {args}".strip() if args else item
+            custom_name = (names_config.get(item) or "").strip()
+            display = custom_name if custom_name else (f"{script_target} {args}".strip() if args else item)
             is_running = _is_script_running(item, running_procs, args_config)
             if is_running:
                 statuses.append(f"[✓] {display}")

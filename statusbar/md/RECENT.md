@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2027-01-01] Script monitor names and entry editor
+**What We Accomplished:** Redesigned the monitored scripts panel with a running/stopped summary, clearer status pills, and columns for custom name, path, argument indicator, runner, and actions. Added an **Edit** dialog to change a script's display name, path, arguments, and runner, including a file picker and empty-path validation. Display names are stored in `script_names` and shown in status-bar summaries; the arguments column uses an icon with a tooltip for the saved values. Updated the Run All Stopped path to use the stored arguments.
+
+**Files Modified:** `mypygui_qt.py`, `mypygui_config.json`, `md/FEATURES.md`, `md/AI_CONTEXT.md`, `md/UI_UX.md`, `md/RECENT.md`.
+
+**Notes:** Existing entries without custom names continue to display their script path/arguments. Editing a path moves its name, arguments, and runner settings to the new path key.
+
 ## [2027-01-01] Script monitor process IDs and Kill action
 **What We Accomplished:** Extended script process matching to return matching PIDs, preserving target and configured-argument matching. The monitor now shows **Run/Rerun** and **Kill** controls together; Kill is enabled only for running matches and targets the matching PIDs. It sends terminate first, waits briefly, then force-kills any processes that remain, and refreshes the table afterward.
 

@@ -3095,5 +3095,8 @@
             "id": "Messenger | Facebook - Google Chrome",
             "resize_file": ""
         }
-    ]
+    ],
+    "script_names": {
+        "C:\\Users\\nahid\\delta\\ms1\\Terminal_TUI\\app.py": "Terminal TUI"
+    }
 }
