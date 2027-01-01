@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Start Docs Follow-Ups in the Background
+- Queued Docs Drift follow-ups now retain their target workspace and chat, so they start automatically after the initial update succeeds even when the user has switched to another thread.
+- Show a toast when the follow-up starts in the background; failed or stopped updates still remove the queued follow-up when the catch-up thread is active.
+- Updated the Docs Drift feature and UI notes for the background-send behavior.
+
 ## [2027-01-01] - Reduce Integrated Chat Message Rendering Work
 - Apply `content-visibility: auto` with an intrinsic message size so off-screen chat messages can skip rendering work while retaining scroll layout.
 - Reuse existing rendered message nodes when the active thread is unchanged and its existing message IDs remain a prefix of the new list: refresh the current tail message, append newly added messages, and update summary content in place.

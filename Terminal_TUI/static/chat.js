@@ -7599,21 +7599,25 @@
             state.activeChat.orchestrate_enabled = !!preOrchestrate;
         }
 
-        const model = state.activeChat.model || state.selectedModel;
-        const runProject = state.project;
-        const runChatId = state.activeChat.id;
-        const runChat = state.activeChat;
-        const effort = state.activeChat.effort || state.selectedEffort;
-        const access_mode = state.activeChat.access_mode || state.selectedAccessMode;
+        const targetChat = (overrideOpts?.targetChat && overrideOpts.targetChat.id)
+            ? overrideOpts.targetChat
+            : state.activeChat;
+        const targetProject = overrideOpts?.targetProject || state.project;
+        const model = targetChat.model || state.selectedModel;
+        const runProject = targetProject;
+        const runChatId = targetChat.id;
+        const runChat = targetChat;
+        const effort = targetChat.effort || state.selectedEffort;
+        const access_mode = targetChat.access_mode || state.selectedAccessMode;
 
         const payload = {
-            project: state.project,
-            chat_id: state.activeChat.id,
+            project: runProject,
+            chat_id: runChatId,
             message: text,
             model,
             effort,
             access_mode,
-            enabled_tools: state.activeChat.enabled_tools || [],
+            enabled_tools: targetChat.enabled_tools || [],
             attachments: attsToSend,
             segments: segsToSend.length ? segsToSend : undefined,
             referenced_files: filesToSend,
@@ -7682,7 +7686,8 @@
             skills: skillsToSend,
             ...(optimisticEditHistory ? { edit_history: optimisticEditHistory } : {}),
         };
-        state.activeChat.messages.push(liveUser);
+        runChat.messages = Array.isArray(runChat.messages) ? runChat.messages : [];
+        runChat.messages.push(liveUser);
         const liveAssistant = {
             id: 'tmp_a_' + Date.now(),
             role: 'assistant',
@@ -7694,7 +7699,7 @@
             in_progress: true,
             status_text: 'Starting…',
         };
-        state.activeChat.messages.push(liveAssistant);
+        runChat.messages.push(liveAssistant);
 
         if (!isOverride && !isQueuedSend && input) {
             clearComposerEditor();
@@ -7709,8 +7714,11 @@
             state.referencedElements = [];
             renderAttachmentChips();
         }
-        state.editingMsgId = null;
-        state.editingDraft = null;
+        const isTargetVisible = (state.project === runProject && state.activeChat?.id === runChatId);
+        if (isTargetVisible) {
+            state.editingMsgId = null;
+            state.editingDraft = null;
+        }
 
         const runKey = runKeyFor(runProject, runChatId);
         const runState = {
@@ -7731,7 +7739,8 @@
         ensureLiveElapsedTimer();
         updateRunningAgentsUI();
         setTimeout(pollRunningAgents, 600);
-        renderActiveChat(true);
+        if (isTargetVisible) renderActiveChat(true);
+        else refreshThreadListOnly();
 
         let refreshInFlight = null;
         const refreshRunningChat = (mergeLive = true) => {
@@ -7844,11 +7853,23 @@
             }
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
             const nextIdx = allQueue.findIndex(item => item.project === runProject && item.chatId === runChatId && !item.manual);
-            if (nextIdx >= 0 && runProject === state.project && runChatId === state.activeChat?.id) {
+            if (nextIdx >= 0) {
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedAgents: queuedSend.referencedAgents, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
+                queueMicrotask(() => sendMessage({
+                    queuedSend: true,
+                    targetProject: runProject,
+                    targetChat: runChat,
+                    text: queuedSend.text,
+                    segments: queuedSend.segments,
+                    attachments: queuedSend.attachments,
+                    referencedFiles: queuedSend.referencedFiles,
+                    skills: queuedSend.skills,
+                    referencedAgents: queuedSend.referencedAgents,
+                    referencedThreads: queuedSend.referencedThreads,
+                    referencedElements: queuedSend.referencedElements,
+                }));
             } else {
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
@@ -12556,18 +12577,17 @@
                 ? [...state.activeChat.messages].reverse().find(m => m && m.role === 'assistant')
                 : null;
             if (docsFollowupId) {
+                const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : [];
+                const stillQueued = allQueue.some(item => item?.id === docsFollowupId);
                 const stillSameChat = state.activeChat?.id === docsChatId;
-                const completedOk = Boolean(lastMsg && !lastMsg.error && !lastMsg.stopped);
-                if (stillSameChat && completedOk) {
-                    showChatToast('Follow-up sent from the pending queue.');
-                } else if (stillSameChat && lastMsg && (lastMsg.error || lastMsg.stopped)) {
-                    // Only cancel the queued follow-up if the docs run actually failed or was stopped.
-                    // If the user switched to another thread, keep it queued so it auto-sends when they return.
-                    const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : [];
+                const failedOrStopped = Boolean(lastMsg && (lastMsg.error || lastMsg.stopped));
+                if (stillSameChat && failedOrStopped) {
                     state.queuedSend = allQueue.filter(item => item?.id !== docsFollowupId);
                     syncQueuedSendIndicator();
-                } else if (!stillSameChat) {
-                    showChatToast('Docs update finished — follow-up will auto-send when you switch back to that thread.');
+                } else if (stillQueued) {
+                    showChatToast('Docs update finished — follow-up is starting in the background.');
+                } else if (stillSameChat && lastMsg && !lastMsg.error && !lastMsg.stopped) {
+                    showChatToast('Follow-up sent from the pending queue.');
                 }
             }
             shouldAutoCommit = Boolean(
