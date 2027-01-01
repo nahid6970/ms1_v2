@@ -32,6 +32,9 @@ The AI Copilot rate-limit display skips its periodic refresh work while the docu
 
 `app.py` caches documentation status responses for 10 seconds per normalized workspace path and detail level, using per-key refresh locks to coalesce concurrent reads. Normal Git status invalidation also clears that workspace’s docs-status entries; changing ignored commits clears the workspace entry, and changing ignored extensions clears all entries. `static/chat.js` schedules refreshes after successful Git commits and supported file mutation routes, observes branch and state changes in the status bar Git summary, and checks again on window focus or tab visibility after a 30-second age threshold. Mutation refreshes are debounced by 800 ms, and the frontend skips scheduled refreshes while a docs status request is in flight.
 
+### Browser Client Incident Diagnostics
+`static/chat.js` reports browser-side JavaScript errors, unhandled promise rejections, main-thread long tasks of at least 500 ms, and event-loop stalls of at least eight seconds while the page is visible to `POST /api/chat/client-incident`. The route in `chat_backend.py` validates and bounds the submitted fields, then writes them through the shared incident logger to `incident.log`. Client events include a compact chat context (provider, workspace, chat/run IDs, stream event, tool count, and content length); recent stream activity is kept as a throttled localStorage breadcrumb so a reload after a disrupted stream can be recorded as `stale_stream_reload`. Ordinary incident reports are rate-limited client-side, while recovered-freeze and watchdog reports bypass that throttle. Unsupported Long Task APIs and unavailable browser storage do not prevent chat use.
+
 ---
 
 ## Key Features

@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Log Browser Chat Errors and UI Freeze Diagnostics
+- Added `POST /api/chat/client-incident`, which bounds and records browser client incident payloads through the shared incident logger.
+- The chat client reports uncaught JavaScript errors, unhandled promise rejections, main-thread long tasks of 500 ms or more, and visible event-loop stalls of eight seconds or more, with current stream context and DOM size where relevant.
+- A throttled localStorage breadcrumb records recent stream state so a reload after an active stream can be logged as a stale-stream incident; normal reports are rate-limited in the browser.
+
 ## [2027-01-01] - Forward Screenshot Images in Gemini Live Bridge (`/live-tool-result`)
 - Extended `POST /live-tool-result` in `gemini_live_bridge.mjs` to accept an optional `images: [{ data, mimeType }]` array alongside `function_responses`.
 - After `session.sendToolResponse({ functionResponses })`, forwards each image via `session.sendRealtimeInput({ video: { data, mimeType } })` so tool-enabled Gemini Live callers (`Gemini_CLI` and `gemini-live-app` CLI mode) can visually see `take_screenshot` / `inspect_image` results.

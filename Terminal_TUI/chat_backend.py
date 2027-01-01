@@ -7597,6 +7597,32 @@ def api_chat_queued_sends():
     return jsonify({"ok": True, "count": len(clean)})
 
 
+@chat_bp.route("/api/chat/client-incident", methods=["POST"])
+def api_chat_client_incident():
+    """Log browser-side JS errors, unhandled rejections, long tasks, and freeze breadcrumbs to incident.log."""
+    data = request.get_json(silent=True)
+    if data is None:
+        try:
+            raw = request.get_data(as_text=True) or ""
+            data = json.loads(raw) if raw.strip() else {}
+        except Exception:
+            data = {}
+    if not isinstance(data, dict):
+        return jsonify({"ok": False}), 400
+    kind = str(data.get("kind") or "unknown")[:40]
+    msg = str(data.get("message") or "")[:600].replace("\n", " | ")
+    detail = data.get("detail")
+    if isinstance(detail, (dict, list)):
+        try:
+            detail_s = json.dumps(detail, ensure_ascii=False)[:1200]
+        except Exception:
+            detail_s = str(detail)[:1200]
+    else:
+        detail_s = str(detail or "")[:1200].replace("\n", " | ")
+    _incident_logger.warning(f"[CLIENT:{kind}] {msg} | {detail_s}" if detail_s else f"[CLIENT:{kind}] {msg}")
+    return jsonify({"ok": True})
+
+
 @chat_bp.route("/api/chat/prompt-history", methods=["GET"])
 def api_chat_prompt_history():
     """Return recent user prompts across all workspaces and threads, newest first."""

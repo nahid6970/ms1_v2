@@ -8028,7 +8028,132 @@
         }
     }
 
+    // ------------------------------------------------------------------
+    // Client-side freeze, long-task & JS error logger -> incident.log
+    // ------------------------------------------------------------------
+    const _CLIENT_BREADCRUMB_KEY = 'tui-client-breadcrumb';
+    let _lastIncidentSentAt = 0;
+    let _lastBreadcrumbWriteAt = 0;
+    let _lastHeartbeatAt = Date.now();
+    const _clientCtx = {
+        evt: '',
+        provider: '',
+        project: '',
+        chatId: '',
+        runId: '',
+        toolCount: 0,
+        contentLen: 0,
+        streaming: false,
+        ts: Date.now(),
+    };
+
+    function _reportClientIncident(kind, message, detail) {
+        try {
+            const now = Date.now();
+            if (kind !== 'freeze_recovered' && kind !== 'watchdog_gap' && now - _lastIncidentSentAt < 2500) return;
+            _lastIncidentSentAt = now;
+            const payload = JSON.stringify({ kind, message: String(message || '').slice(0, 500), detail });
+            if (navigator.sendBeacon) {
+                const blob = new Blob([payload], { type: 'application/json' });
+                if (navigator.sendBeacon('/api/chat/client-incident', blob)) return;
+            }
+            fetch('/api/chat/client-incident', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload,
+                keepalive: true,
+            }).catch(() => {});
+        } catch (_) {}
+    }
+
+    function _updateClientBreadcrumb(force = false) {
+        const now = Date.now();
+        _clientCtx.ts = now;
+        if (!force && now - _lastBreadcrumbWriteAt < 500) return;
+        _lastBreadcrumbWriteAt = now;
+        try { localStorage.setItem(_CLIENT_BREADCRUMB_KEY, JSON.stringify(_clientCtx)); } catch (_) {}
+    }
+
+    (function initClientIncidentLogger() {
+        // Flush stale breadcrumb from a previous tab that froze while streaming
+        try {
+            const raw = localStorage.getItem(_CLIENT_BREADCRUMB_KEY);
+            if (raw) {
+                const prev = JSON.parse(raw);
+                if (prev && prev.streaming && (Date.now() - Number(prev.ts || 0)) < 3600000) {
+                    _reportClientIncident('stale_stream_reload', `Tab reloaded after active stream (${prev.provider || 'unknown'} / ${prev.evt || 'none'})`, prev);
+                }
+                localStorage.removeItem(_CLIENT_BREADCRUMB_KEY);
+            }
+        } catch (_) {}
+
+        window.addEventListener('error', (ev) => {
+            _reportClientIncident('js_error', ev.message || 'Window error', {
+                src: ev.filename,
+                line: ev.lineno,
+                col: ev.colno,
+                stack: ev.error?.stack ? String(ev.error.stack).slice(0, 500) : '',
+                ctx: _clientCtx,
+            });
+        });
+        window.addEventListener('unhandledrejection', (ev) => {
+            const reason = ev.reason;
+            _reportClientIncident('unhandled_rejection', reason?.message || String(reason || 'Promise rejected'), {
+                stack: reason?.stack ? String(reason.stack).slice(0, 500) : '',
+                ctx: _clientCtx,
+            });
+        });
+        window.addEventListener('beforeunload', () => {
+            try { localStorage.removeItem(_CLIENT_BREADCRUMB_KEY); } catch (_) {}
+        });
+
+        // Main-thread Long Task observer (blocks >= 500ms)
+        if (typeof PerformanceObserver === 'function') {
+            try {
+                const po = new PerformanceObserver((list) => {
+                    for (const entry of list.getEntries()) {
+                        if (entry.duration >= 500) {
+                            const attr = Array.isArray(entry.attribution) && entry.attribution[0]
+                                ? { name: entry.attribution[0].name, container: entry.attribution[0].containerType }
+                                : null;
+                            _reportClientIncident('long_task', `Main thread blocked ${Math.round(entry.duration)}ms`, {
+                                durationMs: Math.round(entry.duration),
+                                attribution: attr,
+                                domNodes: document.getElementsByTagName('*').length,
+                                ctx: _clientCtx,
+                            });
+                        }
+                    }
+                });
+                po.observe({ type: 'longtask', buffered: true });
+            } catch (_) {}
+        }
+
+        // Lightweight event-loop stall watchdog (detects multi-second freezes once thread resumes)
+        setInterval(() => {
+            const now = Date.now();
+            const gap = now - _lastHeartbeatAt;
+            _lastHeartbeatAt = now;
+            if (!document.hidden && gap >= 8000) {
+                _reportClientIncident('watchdog_gap', `UI event loop stalled ~${Math.round(gap / 1000)}s`, {
+                    gapMs: gap,
+                    domNodes: document.getElementsByTagName('*').length,
+                    ctx: _clientCtx,
+                });
+            }
+        }, 2000);
+    })();
+
     function handleStreamEvent(evt, data, liveAssistant, scheduleRender, runChat, runState) {
+        _clientCtx.evt = String(evt || '');
+        _clientCtx.provider = String(runState?.provider || liveAssistant?.provider || '');
+        _clientCtx.project = String(runState?.project || state.project || '');
+        _clientCtx.chatId = String(runState?.chatId || runChat?.id || '');
+        _clientCtx.runId = String(runState?.runId || '');
+        _clientCtx.toolCount = Array.isArray(liveAssistant?.tool_calls) ? liveAssistant.tool_calls.length : 0;
+        _clientCtx.contentLen = String(liveAssistant?.content || '').length;
+        _clientCtx.streaming = evt !== 'done' && evt !== 'error';
+        _updateClientBreadcrumb(evt === 'tool_start' || evt === 'tool_result' || evt === 'done' || evt === 'error');
         if (evt === 'meta') {
             if (runState) {
                 runState.runId = data.run_id || null;
