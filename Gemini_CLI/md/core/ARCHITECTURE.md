@@ -9,6 +9,7 @@ CLI args / interactive REPL
           │
           ├── GeminiClient ── urllib ── Gemini API
           ├── CodexExecClient ── codex exec ── Codex CLI
+          ├── GeminiLiveClient ── HTTP/NDJSON ── Terminal_TUI/gemini_live_bridge.mjs (127.0.0.1:18766)
           └── run_turn tool loop ── FUNCTIONS ── execute_tool
                                       ├── files, patches, shell
                                       ├── browser / desktop / OCR
@@ -42,6 +43,7 @@ Account encryption uses optional `pycryptodomex`. Preferences and usage updates 
 
 - **Gemini API:** standard-library HTTP calls in `GeminiClient` and `GeminiFailoverRouter`.
 - **Codex CLI:** subprocess execution in `CodexExecClient`; the proxy also dispatches `codex:*` requests.
+- **Gemini Live bridge:** `GeminiLiveClient` calls Terminal TUI's local Node service (`http://127.0.0.1:18766`, overridable via `GEMINI_LIVE_BRIDGE_URL`, `GEMINI_LIVE_BRIDGE_SCRIPT`, `GEMINI_LIVE_CONFIG_PATH`), auto-starting it when needed. Tool results and optional screenshot/image frames (`images: [{ data, mimeType }]`) are posted back to `/live-tool-result`.
 - **Codex profile selection:** On every `CodexExecClient` turn, the subprocess environment is prepared by rereading `%USERPROFILE%\\.terminal_tui\\codex_profile.ps1`. A quoted `$env:CODEX_HOME` assignment is applied only when its target directory exists, so account/profile switches made in Terminal TUI take effect without restarting the Gemini CLI proxy. Missing or unreadable profile files leave the inherited environment in place.
 - **MCP:** `codex_mcp_server.py` implements JSON-RPC stdio methods and reuses the Gemini CLI tool schema and dispatcher. Keep stdout protocol-clean.
 - **Proxy clients:** GET models and POST generation endpoints are Gemini-compatible. Consult `md/INTEGRATIONS.md` before changing details because other repositories consume this server.

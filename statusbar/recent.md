@@ -1,5 +1,10 @@
 # Recent Handoff
 
+## 2027-01-01 — Tool-enabled Gemini Live models (`live:*`) in `gemini-live-app` CLI mode
+- Updated `gemini-live-app/server.js` (`LIVE_CLI_MODELS`, `withLiveCliModels()` inside `loadCliModels()`) so `live:gemini-4-live`, `live:gemini-3.8-live`, and `live:gemini-3.1-flash-live-preview` always appear in the CLI model list.
+- Selecting one spawns `Gemini_CLI/gemini_cli.py --model live:...`, which routes through Terminal TUI's `gemini_live_bridge.mjs` (`127.0.0.1:18766`) with full CLI tool execution and `take_screenshot`/`inspect_image` image forwarding.
+- Native Voice and Text tabs remain unchanged; restart `gemini-live-app/server.js` (`18765`) for the updated model list to appear.
+
 ## 2026-11-03 — Voice shortcut text entry
 - Global voice hotkey recordings now skip the transcription/action windows and paste the recognized text directly into the focused app.
 - Main Settings → VOICE INPUT includes SHORTCUT LANGUAGE (English/Bangla), persisted as `shortcut_language` in `C:\@delta\ms1\tools\Voice\voice_config.json` (defaults to English).

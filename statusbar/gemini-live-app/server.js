@@ -70,6 +70,15 @@ function resolveSystemInstruction(personaId, customPrompt) {
 }
 const cliWorkingModelsPath = process.env.GEMINI_CLI_WORKING_MODELS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/working_models.json';
 const cliModelPrefsPath = process.env.GEMINI_CLI_MODEL_PREFS_PATH || 'C:/Users/nahid/delta/ms1/Gemini_CLI/model_prefs.json';
+const LIVE_CLI_MODELS = [
+  { id: 'live:gemini-4-live', name: 'Gemini 4 Live (Tools)' },
+  { id: 'live:gemini-3.8-live', name: 'Gemini 3.8 Live (Tools)' },
+  { id: 'live:gemini-3.1-flash-live-preview', name: 'Gemini 3.1 Flash Live (Tools)' },
+];
+function withLiveCliModels(models) {
+  const seen = new Set(models.map(m => m.id));
+  return [...models, ...LIVE_CLI_MODELS.filter(m => !seen.has(m.id))];
+}
 function loadCliModels() {
   try {
     const raw = JSON.parse(fs.readFileSync(cliWorkingModelsPath, 'utf8'));
@@ -80,7 +89,7 @@ function loadCliModels() {
         const id = String(m.id || m.name).trim().replace(/^models\//, '');
         return { id, name: m.displayName || id };
       });
-    if (models.length) return models;
+    if (models.length) return withLiveCliModels(models);
   } catch {}
   try {
     const prefs = JSON.parse(fs.readFileSync(cliModelPrefsPath, 'utf8'));
@@ -88,14 +97,14 @@ function loadCliModels() {
     const ids = Object.keys(usage).filter(id => typeof id === 'string' && id.trim());
     if (ids.length) {
       ids.sort((a, b) => (Number(usage[b]) || 0) - (Number(usage[a]) || 0));
-      return ids.map(id => ({ id, name: id }));
+      return withLiveCliModels(ids.map(id => ({ id, name: id })));
     }
   } catch {}
   try {
     const catalog = JSON.parse(fs.readFileSync(cliModelsPath, 'utf8'));
     const models = catalog.providers?.['google-failover']?.models || [];
-    return models.filter(model => typeof model.id === 'string').map(({ id, name }) => ({ id, name: name || id }));
-  } catch { return []; }
+    return withLiveCliModels(models.filter(model => typeof model.id === 'string').map(({ id, name }) => ({ id, name: name || id })));
+  } catch { return [...LIVE_CLI_MODELS]; }
 }
 
 const server = http.createServer((req, res) => {

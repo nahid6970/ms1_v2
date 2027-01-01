@@ -111,6 +111,25 @@ CODEX_MCP_SERVER_SCRIPT = Path(__file__).with_name("codex_mcp_server.py")
 CODEX_MCP_SERVER_NAME = "gemini_cli_tools"
 CODEX_REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_CODEX_REASONING_EFFORT = "medium"
+LIVE_MODEL_PREFIX = "live:"
+LIVE_BRIDGE_URL = os.environ.get("GEMINI_LIVE_BRIDGE_URL", "http://127.0.0.1:18766").rstrip("/")
+LIVE_BRIDGE_SCRIPT = Path(
+    os.environ.get(
+        "GEMINI_LIVE_BRIDGE_SCRIPT",
+        r"C:\Users\nahid\delta\ms1\Terminal_TUI\gemini_live_bridge.mjs",
+    )
+)
+LIVE_CONFIG_PATH = Path(
+    os.environ.get(
+        "GEMINI_LIVE_CONFIG_PATH",
+        r"C:\Users\nahid\delta\ms1\statusbar\gemini_live_config.json",
+    )
+)
+LIVE_MODELS: tuple[tuple[str, str], ...] = (
+    ("gemini-4-live", "Gemini 4 Live"),
+    ("gemini-3.8-live", "Gemini 3.8 Live"),
+    ("gemini-3.1-flash-live-preview", "Gemini 3.1 Flash Live"),
+)
 
 DEFAULT_SYSTEM = (
     "You are a terminal coding and OS automation assistant. "
@@ -6184,6 +6203,250 @@ class GeminiUpstreamError(RuntimeError):
         super().__init__(str(message))
 
 
+def is_live_model(model_name_value: str) -> bool:
+    return str(model_name_value or "").removeprefix("models/").lower().startswith(LIVE_MODEL_PREFIX)
+
+
+def strip_live_model_prefix(model_name_value: str) -> str:
+    raw = str(model_name_value or "").removeprefix("models/")
+    if raw.lower().startswith(LIVE_MODEL_PREFIX):
+        return raw[len(LIVE_MODEL_PREFIX):]
+    return raw
+
+
+def list_live_models() -> List[Dict[str, Any]]:
+    """Return configured Gemini Live models routed through the local Node live bridge."""
+    if not LIVE_BRIDGE_SCRIPT.exists() and not os.environ.get("GEMINI_LIVE_BRIDGE_URL"):
+        return []
+    return [
+        {
+            "name": f"models/{LIVE_MODEL_PREFIX}{slug}",
+            "displayName": f"{display} (Live)",
+            "_provider": "live",
+            "_live_slug": slug,
+        }
+        for slug, display in LIVE_MODELS
+    ]
+
+
+def _check_live_bridge_health(timeout: float = 1.0) -> bool:
+    try:
+        req = urllib.request.Request(f"{LIVE_BRIDGE_URL}/health", method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return bool(isinstance(data, dict) and data.get("ok") and "/live-turn" in (data.get("routes") or []))
+    except Exception:
+        return False
+
+
+def _ensure_live_bridge_running(timeout_s: float = 8.0) -> None:
+    if _check_live_bridge_health(timeout=0.8):
+        return
+    if not LIVE_BRIDGE_SCRIPT.exists():
+        raise RuntimeError(
+            f"Gemini Live bridge is not reachable at {LIVE_BRIDGE_URL} and script was not found: {LIVE_BRIDGE_SCRIPT}"
+        )
+    env = os.environ.copy()
+    env.setdefault("GEMINI_LIVE_CONFIG_PATH", str(LIVE_CONFIG_PATH))
+    creationflags = 0
+    if os.name == "nt":
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    try:
+        subprocess.Popen(
+            ["node", str(LIVE_BRIDGE_SCRIPT)],
+            cwd=str(LIVE_BRIDGE_SCRIPT.parent),
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+        )
+    except Exception as exc:
+        raise RuntimeError(f"Could not start Gemini Live bridge ({LIVE_BRIDGE_SCRIPT}): {exc}") from exc
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if _check_live_bridge_health(timeout=0.8):
+            return
+        time.sleep(0.25)
+    raise RuntimeError(f"Gemini Live bridge failed to start at {LIVE_BRIDGE_URL} within {timeout_s:.0f}s.")
+
+
+class GeminiLiveClient:
+    """Runs Gemini Live models via Terminal TUI's local Node bridge with full CLI tool + screenshot support."""
+
+    def __init__(self, bridge_url: str = LIVE_BRIDGE_URL) -> None:
+        self.bridge_url = bridge_url.rstrip("/")
+
+    def _contents_to_live_turns(self, contents: List[Dict[str, Any]], max_turns: int = 16) -> List[Dict[str, Any]]:
+        turns: List[Dict[str, Any]] = []
+        for item in contents[-max_turns:]:
+            role = str(item.get("role") or "user")
+            if role not in ("user", "model"):
+                continue
+            parts_out: List[Dict[str, Any]] = []
+            for part in item.get("parts") or []:
+                if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"].strip():
+                    parts_out.append({"text": part["text"]})
+            if parts_out:
+                turns.append({"role": role, "parts": parts_out})
+        return turns
+
+    def run_turn(
+        self,
+        *,
+        model: str,
+        contents: List[Dict[str, Any]],
+        cwd: Path,
+        system_instruction: Optional[str] = None,
+        tool_names: Optional[List[str]] = None,
+        tavily_accounts: Optional[Dict[str, str]] = None,
+        max_tool_loops: int = 8,
+        on_event: Optional[Callable[[str], None]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        _ensure_live_bridge_running()
+        slug = strip_live_model_prefix(model)
+        turn_id = f"gcli_{int(time.time() * 1000)}_{os.getpid()}"
+        if tool_names is None:
+            decls = list(FUNCTIONS.values())
+        else:
+            decls = [FUNCTIONS[n] for n in tool_names if n in FUNCTIONS]
+
+        payload: Dict[str, Any] = {
+            "turn_id": turn_id,
+            "model": slug,
+            "turns": self._contents_to_live_turns(contents),
+            "system_instruction": system_instruction or "",
+            "function_declarations": decls,
+        }
+
+        req = urllib.request.Request(
+            f"{self.bridge_url}/live-turn",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        chunks: List[str] = []
+        tool_loop_count = 0
+        try:
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    etype = str(ev.get("type") or "")
+                    if etype == "status":
+                        if on_event and ev.get("text"):
+                            on_event(str(ev["text"]))
+                    elif etype == "token":
+                        tok = str(ev.get("text") or "")
+                        if tok:
+                            chunks.append(tok)
+                    elif etype == "tool_calls":
+                        tool_loop_count += 1
+                        batch_id = str(ev.get("batch_id") or "")
+                        calls = ev.get("calls") or []
+                        function_responses: List[Dict[str, Any]] = []
+                        images: List[Dict[str, str]] = []
+                        for fc in calls:
+                            t_name = str(fc.get("name") or "")
+                            t_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+                            if tool_loop_count > max_tool_loops:
+                                result_str = f"Error: Reached max tool-call loop depth ({max_tool_loops})."
+                            else:
+                                if on_event:
+                                    on_event(format_tool_call(t_name, t_args))
+                                try:
+                                    result_str = str(
+                                        execute_tool(
+                                            t_name,
+                                            dict(t_args),
+                                            cwd,
+                                            tavily_accounts,
+                                            current_turn_idx=len(contents),
+                                        )
+                                    )
+                                except Exception as exc:
+                                    result_str = f"Error executing {t_name}: {exc}"
+                                formatted_res = format_tool_result(result_str)
+                                if result_str.lower().startswith("error") or "error:" in result_str.lower():
+                                    if on_error:
+                                        on_error(formatted_res)
+                                elif on_event:
+                                    on_event(formatted_res)
+
+                                # Attach screenshot/image bytes so Live models can visually see the screen.
+                                inline_part = None
+                                if t_name == "take_screenshot":
+                                    match = re.search(r"Screenshot captured:\s*(.+?)\s*\(Resolution:", result_str)
+                                    if not match:
+                                        match = re.search(r"Screenshot captured:\s*([^\s(]+)", result_str)
+                                    if match:
+                                        sc_file = Path(match.group(1).strip())
+                                        if sc_file.exists():
+                                            _, inline_part = inspect_image_file(sc_file)
+                                elif t_name == "inspect_image":
+                                    fp_raw = t_args.get("filepath", "")
+                                    if fp_raw:
+                                        _, inline_part = inspect_image_file(resolve_path(str(fp_raw), cwd))
+                                if isinstance(inline_part, dict):
+                                    idata = inline_part.get("inlineData") or {}
+                                    if idata.get("data"):
+                                        images.append({
+                                            "data": str(idata["data"]),
+                                            "mimeType": str(idata.get("mimeType") or "image/jpeg"),
+                                        })
+
+                            function_responses.append({
+                                "id": fc.get("id"),
+                                "name": t_name,
+                                "response": {"result": result_str[:16000]},
+                            })
+
+                        if batch_id:
+                            tool_req = urllib.request.Request(
+                                f"{self.bridge_url}/live-tool-result",
+                                data=json.dumps({
+                                    "turn_id": turn_id,
+                                    "batch_id": batch_id,
+                                    "function_responses": function_responses,
+                                    "images": images,
+                                }).encode("utf-8"),
+                                headers={"Content-Type": "application/json"},
+                                method="POST",
+                            )
+                            with urllib.request.urlopen(tool_req, timeout=15) as tool_resp:
+                                tool_resp.read()
+                        if chunks and not chunks[-1].endswith("\n"):
+                            chunks.append("\n\n")
+                    elif etype == "error":
+                        raise RuntimeError(str(ev.get("message") or "Gemini Live error"))
+                    elif etype == "done":
+                        break
+        except KeyboardInterrupt:
+            try:
+                stop_req = urllib.request.Request(
+                    f"{self.bridge_url}/live-turn-stop",
+                    data=json.dumps({"turn_id": turn_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(stop_req, timeout=3):
+                    pass
+            except Exception:
+                pass
+            raise
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+            raise RuntimeError(f"Gemini Live bridge HTTP {exc.code}: {body or exc.reason}") from exc
+
+        return {"text": "".join(chunks).strip(), "tool_loops": tool_loop_count}
+
+
 def is_codex_model(model_name_value: str) -> bool:
     return str(model_name_value or "").removeprefix("models/").lower().startswith(CODEX_MODEL_PREFIX)
 
@@ -9478,6 +9741,8 @@ def short_model_name(model: Dict[str, Any]) -> str:
     name = model_name(model)
     if is_codex_model(name):
         return f"codex {strip_codex_model_prefix(name).replace('-', ' ')}"
+    if is_live_model(name):
+        return f"live {strip_live_model_prefix(name).replace('-', ' ')}"
     short = name
     for prefix in ("gemini-", "gemma-"):
         if short.startswith(prefix):
@@ -9494,6 +9759,8 @@ def short_model_label(model_name_value: str) -> str:
     short = str(model_name_value or "")
     if is_codex_model(short):
         return f"codex {strip_codex_model_prefix(short).replace('-', ' ')}"
+    if is_live_model(short):
+        return f"live {strip_live_model_prefix(short).replace('-', ' ')}"
     for prefix in ("gemini-", "gemma-"):
         if short.startswith(prefix):
             short = short[len(prefix):]
@@ -9510,6 +9777,8 @@ def model_group(model: Dict[str, Any]) -> str:
     display_name = str(model.get("displayName") or "").lower()
     if is_codex_model(name) or model.get("_provider") == "codex":
         return "Codex"
+    if is_live_model(name) or model.get("_provider") == "live":
+        return "Live"
     if "preview" in name or "preview" in display_name:
         return "Preview"
     if "latest" in name or "latest" in display_name:
@@ -9525,6 +9794,8 @@ def model_is_recommended(model: Dict[str, Any]) -> bool:
     name = model_name(model).lower()
     display_name = str(model.get("displayName") or "").lower()
     if is_codex_model(name) or model.get("_provider") == "codex":
+        return True
+    if is_live_model(name) or model.get("_provider") == "live":
         return True
     if not name.startswith("gemini-"):
         return False
@@ -9704,7 +9975,7 @@ def sync_pi_failover_models(passed_models: List[Dict[str, Any]]) -> str:
         synced: List[Dict[str, Any]] = []
         for source in passed_models:
             model_id = model_name(source)
-            if not model_id or is_codex_model(model_id):
+            if not model_id or is_codex_model(model_id) or is_live_model(model_id):
                 continue
             synced.append({
                 "id": model_id,
@@ -10566,18 +10837,19 @@ def main() -> int:
         elif not args.prompt:
             args.prompt = " ".join(args.startup_args)
 
-    if not api_key and not is_codex_model(active_model):
+    if not api_key and not is_codex_model(active_model) and not is_live_model(active_model):
         accounts = ensure_api_accounts_loaded()
         if accounts:
             chosen_name = saved_last_api_account if saved_last_api_account in accounts else first_api_account_name(accounts)
             if chosen_name:
                 switch_api_account(chosen_name, accounts[chosen_name])
 
-    if not api_key and not is_codex_model(active_model):
+    if not api_key and not is_codex_model(active_model) and not is_live_model(active_model):
         error("Missing Gemini API key. Use /api to add one, or pass --api-key / GEMINI_API_KEY.")
         return 1
 
     client = GeminiClient(api_key, active_model)
+    live_client = GeminiLiveClient()
     system_instruction = saved_system_instruction if args.system == DEFAULT_SYSTEM else args.system
     contents: List[Dict[str, Any]] = []
     model_cooldowns: Dict[str, dt.datetime] = {}
@@ -10684,6 +10956,9 @@ def main() -> int:
         codex_models = list_codex_models()
         if codex_models:
             combined.extend(codex_models)
+        live_models = list_live_models()
+        if live_models:
+            combined.extend(live_models)
         model_cache = combined
         return model_cache
 
@@ -10710,7 +10985,7 @@ def main() -> int:
             print(line)
         if show_all:
             index = 1
-            for group in ("Codex", "Stable", "Aliases", "Preview", "Gemma", "Image"):
+            for group in ("Codex", "Live", "Stable", "Aliases", "Preview", "Gemma", "Image"):
                 grouped_models = [m for m in shown_models if model_group(m) == group]
                 if not grouped_models:
                     continue
@@ -10932,7 +11207,11 @@ def main() -> int:
             return
         model_usage_counts[model_name_value] = int(model_usage_counts.get(model_name_value, 0) or 0) + amount
         persist_selection()
-        acc_label = "codex-cli" if is_codex_model(model_name_value) else (active_api_account or saved_last_api_account or "env")
+        acc_label = (
+            "codex-cli"
+            if is_codex_model(model_name_value)
+            else ("gemini-live" if is_live_model(model_name_value) else (active_api_account or saved_last_api_account or "env"))
+        )
         record_account_model_usage(acc_label, model_name_value, amount=amount)
         # Debug logging for usage tracking
         try:
@@ -10993,6 +11272,46 @@ def main() -> int:
 
     def run_turn(user_text: str) -> None:
         nonlocal contents, codex_thread_id, last_turn_tokens, last_assistant_response_text, last_assistant_raw_markdown
+        if is_live_model(client.model):
+            contents.append(make_user_content_from_input(user_text, cwd))
+            eff_system = get_effective_system_instruction(system_instruction, disabled_tools, ssh_devices)
+            try:
+                result = live_client.run_turn(
+                    model=client.model,
+                    contents=contents,
+                    cwd=cwd,
+                    system_instruction=eff_system,
+                    tool_names=enabled_tool_names(disabled_tools, no_memory=args.no_memory),
+                    tavily_accounts=ensure_tavily_accounts_loaded(),
+                    max_tool_loops=tool_loop_limit,
+                    on_event=info,
+                    on_error=error,
+                )
+                record_model_usage(client.model)
+                raw_txt = str(result.get("text") or "").strip()
+                rendered = render_markdown_text(raw_txt) if raw_txt else ""
+                if raw_txt:
+                    last_assistant_raw_markdown = raw_txt
+                    last_assistant_response_text = rendered
+                    print()
+                    if args.raw_output:
+                        print("\n__APP_RESPONSE_BEGIN__")
+                        print(raw_txt)
+                        print("__APP_RESPONSE_END__\n")
+                    else:
+                        print(rendered)
+                    print()
+                    contents.append({"role": "model", "parts": [{"text": raw_txt}]})
+            except KeyboardInterrupt:
+                print()
+                warn("Interrupted by user.")
+            except RuntimeError as exc:
+                error(str(exc))
+            finally:
+                auto_save_session()
+                write_notification()
+            return
+
         if is_codex_model(client.model):
             expanded_prompt = expand_at_file_prompt(user_text, cwd)
             contents.append(make_user_content(user_text))
@@ -11773,6 +12092,9 @@ def main() -> int:
                     if is_codex_model(client.model):
                         warn("Currently on a Codex CLI model. Switch to a Gemini model with /mm before running /testapi.")
                         continue
+                    if is_live_model(client.model):
+                        warn("Currently on a Gemini Live model. Switch to a standard Gemini model with /mm before running /testapi.")
+                        continue
                     accounts = ensure_api_accounts_loaded()
                     print(f"Testing API accounts with selected model: {client.model}")
                     if not accounts:
@@ -12123,7 +12445,7 @@ def main() -> int:
                                 total_chars += len(json.dumps(part["functionResponse"]))
 
                     actual_tokens = None
-                    if contents and api_key and not is_codex_model(client.model):
+                    if contents and api_key and not is_codex_model(client.model) and not is_live_model(client.model):
                         try:
                             actual_tokens = client.count_tokens(contents, system_instruction=eff_sys)
                         except Exception:

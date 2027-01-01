@@ -1,5 +1,12 @@
 # Recent Development History
 
+## [2027-01-01] - Integrate Gemini Live models (`live:*`) via Terminal TUI Node bridge
+- Added `LIVE_MODEL_PREFIX` (`live:`), `LIVE_MODELS` (`gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview`), `is_live_model()`, `strip_live_model_prefix()`, `list_live_models()`, `_check_live_bridge_health()`, and `_ensure_live_bridge_running()` in `gemini_cli.py`, reusing Terminal TUI's local Node bridge (`http://127.0.0.1:18766`, auto-started when reachable script exists).
+- Added `GeminiLiveClient.run_turn()` to stream NDJSON from `/live-turn`, execute CLI tool calls via `execute_tool()`, and forward `take_screenshot`/`inspect_image` image bytes alongside `function_responses` to `/live-tool-result` so Live models can visually see screenshots.
+- Wired `live:*` into `/mm` (`Live` group, recommended), `refresh_model_cache()`, `short_model_name()` / `short_model_label()`, `record_model_usage()` (`"gemini-live"` account label), `run_turn()` (including `--raw-output` delimiters), and guards for `/testapi`, token count, and Pi failover sync.
+- Updated `md/core/FEATURES.md`, `md/core/ARCHITECTURE.md`, `md/core/AI_CONTEXT.md`, `md/INTEGRATIONS.md`, and `md/changelog/RECENT.md`.
+**Files Modified:** `gemini_cli.py`, `md/core/FEATURES.md`, `md/core/ARCHITECTURE.md`, `md/core/AI_CONTEXT.md`, `md/INTEGRATIONS.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Apply current Terminal TUI Codex profile on every turn
 - `CodexExecClient` now rereads `%USERPROFILE%\\.terminal_tui\\codex_profile.ps1` for each turn and applies its quoted `$env:CODEX_HOME` when the configured directory exists.
 - Codex account/profile changes made in Terminal TUI now take effect on the next Codex request without restarting the Gemini CLI proxy; missing or invalid profile settings preserve the inherited subprocess environment.

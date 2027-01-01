@@ -54,7 +54,10 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       turn.pendingBatches.delete(String(body.batch_id || ''));
-      resolver(Array.isArray(body.function_responses) ? body.function_responses : []);
+      resolver({
+        functionResponses: Array.isArray(body.function_responses) ? body.function_responses : [],
+        images: Array.isArray(body.images) ? body.images : [],
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
     } catch (e) {
@@ -200,11 +203,25 @@ const server = http.createServer(async (req, res) => {
                 const batchId = `tb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
                 const waitResp = new Promise(resolve => pendingBatches.set(batchId, resolve));
                 writeEvent({ type: 'tool_calls', batch_id: batchId, calls });
-                const functionResponses = await waitResp;
+                const batchResult = await waitResp;
+                const functionResponses = Array.isArray(batchResult)
+                  ? batchResult
+                  : (Array.isArray(batchResult?.functionResponses) ? batchResult.functionResponses : []);
+                const images = Array.isArray(batchResult?.images) ? batchResult.images : [];
                 if (!finished && session && functionResponses.length) {
                   try {
                     session.sendToolResponse({ functionResponses });
-                    writeEvent({ type: 'status', text: 'Continuing with tool results…' });
+                    for (const img of images) {
+                      if (img?.data) {
+                        session.sendRealtimeInput({
+                          video: {
+                            data: String(img.data),
+                            mimeType: String(img.mimeType || 'image/jpeg'),
+                          },
+                        });
+                      }
+                    }
+                    writeEvent({ type: 'status', text: images.length ? 'Continuing with tool results + screenshot…' : 'Continuing with tool results…' });
                   } catch (err) {
                     finish(`Failed to send tool response: ${err?.message || err}`);
                   }

@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Forward Screenshot Images in Gemini Live Bridge (`/live-tool-result`)
+- Extended `POST /live-tool-result` in `gemini_live_bridge.mjs` to accept an optional `images: [{ data, mimeType }]` array alongside `function_responses`.
+- After `session.sendToolResponse({ functionResponses })`, forwards each image via `session.sendRealtimeInput({ video: { data, mimeType } })` so tool-enabled Gemini Live callers (`Gemini_CLI` and `gemini-live-app` CLI mode) can visually see `take_screenshot` / `inspect_image` results.
+- Kept full backward compatibility with Terminal TUI's existing `/live-tool-result` payload.
+
 ## [2027-01-01] - Persist Queued Sends and Restore Rich Prompt History
 - Persist pending drafts and auto-send queue items through `GET`/`PUT /api/chat/queued-sends` in `json/queued_sends.json`, restoring them when Chat initializes.
 - Prompt history now includes attachment-only messages and retains attachment metadata, inline image segments, and referenced skills; entries are distinguished by text and attachment identity.

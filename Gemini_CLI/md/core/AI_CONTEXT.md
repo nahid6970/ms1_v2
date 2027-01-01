@@ -57,7 +57,8 @@ There are no HTTP routes in a web framework. The proxy's supported route pattern
 |---|---|---|
 | CLI parsing, REPL, slash commands, one-shot mode | `gemini_cli.py`, `__main__.py` | `main()`, `GeminiCliCompleter`, prompt helpers, `run_turn()` nested in `main()` |
 | Gemini HTTP client and tool-call cycle | `gemini_cli.py` | `GeminiClient`, `FUNCTIONS`, `execute_tool()`, `extract_function_calls()` |
-| Model listing/testing/picker and Codex discovery | `gemini_cli.py` | `list_chat_models()`, `test_all_models()`, `sync_pi_failover_models()`, `list_codex_models()`, `interactive_select()` |
+| Model listing/testing/picker, Codex & Live discovery | `gemini_cli.py` | `list_chat_models()`, `test_all_models()`, `sync_pi_failover_models()`, `list_codex_models()`, `list_live_models()`, `interactive_select()` |
+| Gemini Live model execution | `gemini_cli.py`, `../Terminal_TUI/gemini_live_bridge.mjs` | `GeminiLiveClient`, `is_live_model()`, `_ensure_live_bridge_running()`; posts tool results + screenshot images to `/live-tool-result` |
 | Codex model execution and MCP bridge | `gemini_cli.py`, `codex_mcp_server.py` | `CodexExecClient`, `_build_codex_mcp_config_args()`, MCP `_handle_request()` and `_call_tool()` |
 | Gemini-compatible proxy and streaming | `gemini_cli.py` | `run_gemini_proxy()`, `GeminiProxyHandler`, `GeminiFailoverRouter`, `_run_codex_proxy_request()` |
 | Encrypted Gemini/Tavily account store | `gemini_cli.py`, `api_accounts.lock` | `_encrypt_api_accounts()`, `_decrypt_api_accounts()`, `load_api_accounts()`, `save_api_accounts()` |
@@ -146,7 +147,7 @@ Gemini_CLI/
 
 1. **Keep proxy wire compatibility.** Preserve auth behavior, endpoint patterns, `models` list shape, Gemini response shape, and stream semantics for consumers such as Pi, Terminal TUI, ChatBOX, and Gemini Live. Inspect `md/INTEGRATIONS.md` before changing cross-project contracts.
 2. **Keep `working_models.json` shape stable:** `{ "updated_at": ..., "models": [{ "id", "displayName", "provider", "uses" }] }`. Proxy consumers and connected apps depend on it; model IDs may include `codex:`.
-3. **Keep Gemini and Codex paths distinct where required.** `/test` and Pi `google-failover` synchronization are Gemini-only; proxy model routing sends `codex:*` to Codex CLI.
+3. **Keep Gemini, Codex, and Live paths distinct where required.** `/test`, `/testapi`, and Pi `google-failover` synchronization are Gemini-only; proxy model routing sends `codex:*` to Codex CLI; `live:*` models run through Terminal TUI's local Node bridge (`127.0.0.1:18766`).
 4. **Preserve `FUNCTIONS` ↔ `execute_tool()` correspondence.** MCP discovers the shared catalog and delegates to shared execution; names, schemas, and dispatch must stay aligned.
 5. **Protect credentials.** `api_accounts.lock` is encrypted; proxy clients receive only the local proxy key, never an upstream Gemini key. Do not disclose API keys, passwords, or local secret-bearing file contents.
 6. **Preserve transcript continuity.** Transcript JSON may contain conversation state and a Codex thread identifier; load/save/resume changes must retain fields needed by each client.

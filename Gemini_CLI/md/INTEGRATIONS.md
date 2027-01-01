@@ -41,7 +41,7 @@ How external apps connect to `C:\Users\nahid\delta\ms1\Gemini_CLI`, how model us
 - **Usage tracking:** **Yes.** Calls `gemini_cli.py -p`, which invokes `record_model_usage(client.model)` inside `run_turn()` on every successful `client.generate(...)` call.
 
 
-  - *(Voice and Text modes call the Gemini SDK directly and do not increment `model_usage_counts`.)*
+  - *(Voice and Text modes call the Gemini SDK directly and do not increment `model_usage_counts`. CLI mode also includes `live:gemini-4-live`, `live:gemini-3.8-live`, and `live:gemini-3.1-flash-live-preview`, which spawn `gemini_cli.py --model live:...` → Terminal TUI's `gemini_live_bridge.mjs` on `127.0.0.1:18766` for tool + screenshot support.)*
 
 
 

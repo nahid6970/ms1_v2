@@ -4,7 +4,7 @@ This inventory describes implemented code paths rather than proposals. For exact
 
 | Feature | Current behavior | Implementation |
 |---|---|---|
-| Interactive and one-shot chat | Gemini or Codex-backed request, terminal output, `/` commands, prompt completion/history where supported | `gemini_cli.py:main()`, `GeminiClient`, `CodexExecClient` |
+| Interactive and one-shot chat | Gemini, Codex, or Gemini Live (`live:*`) backed request, terminal output, `/` commands, prompt completion/history where supported | `gemini_cli.py:main()`, `GeminiClient`, `CodexExecClient`, `GeminiLiveClient` |
 | Tool calling | JSON-schema-like catalog filtered by settings; tool calls run locally in a bounded turn loop | `FUNCTIONS`, `execute_tool()`, `tools.json` |
 | File and code editing tools | Read/write/list, bounded `read_file_lines`, configurable text/regex file search, block/line replacements, strict/fuzzy patching and verification. Smart block replacement tries exact text, normalized line endings, then trailing-whitespace-insensitive matching; repeated matches require a 1-based `occurrence` or explicit `replace_all=true`. Replacement and fuzzy patch writes preserve detected CRLF/LF style and existing trailing-newline state. Fuzzy patches search within ±50 lines, prefer the nearest exact context before whitespace-normalized context, and report shifted hunk locations; failures include nearby source lines. | `gemini_cli.py` local file and patch helper groups |
 | Shell execution | Host shell and PowerShell tools with timeout/output handling; direct agent-browser shell calls are redirected to browser tools | `run_shell_command()`, `run_powershell_command()` |
@@ -23,7 +23,8 @@ This inventory describes implemented code paths rather than proposals. For exact
 | Transcript continuity | Save/load/resume history; app callers can provide transcript paths; Codex thread ID travels with saved state | `transcripts/`, transcript helpers |
 | Skills | Browse and load Markdown prompt skills from `skills/` | `list_skills()`, skill picker, `skills/*.md` |
 | Pi integration | `/test` synchronizes passing Gemini models to the user's Pi provider config; proxy serves requests | `pi/`, `sync_pi_failover_models()` |
-| Gemini Live integration | One-shot prompt invocation, transcript continuity and raw-output delimiters are supported by CLI arguments | `-p`, `--load-transcript`, `--save-transcript`, `--raw-output` |
+| Gemini Live models (`live:*`) | Routes `live:gemini-4-live`, `live:gemini-3.8-live`, and `live:gemini-3.1-flash-live-preview` through Terminal TUI's local Node bridge (`127.0.0.1:18766`, auto-started if needed) with full `execute_tool()` calls and `take_screenshot`/`inspect_image` image forwarding; tracked under `"gemini-live"` usage | `GeminiLiveClient`, `list_live_models()`, `_ensure_live_bridge_running()` |
+| Gemini Live integration | One-shot prompt invocation, transcript continuity and raw-output delimiters are supported by CLI arguments; `gemini-live-app` exposes the `live:*` tool-enabled models in its CLI picker | `-p`, `--load-transcript`, `--save-transcript`, `--raw-output` |
 
 ## Current limitations and prerequisites
 
