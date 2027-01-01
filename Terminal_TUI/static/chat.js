@@ -10524,7 +10524,7 @@
                 if (state.quota.kiro) state.quota.kiro.auto_switch = patch.quota_auto_switch;
             }
             if (patch.quota_warn_threshold !== undefined) {
-                const th = Number(patch.quota_warn_threshold) || 15;
+                const th = Number(patch.quota_warn_threshold) || 5;
                 if (state.quota.codex) state.quota.codex.threshold = th;
                 if (state.quota.kiro) state.quota.kiro.threshold = th;
             }
@@ -10596,7 +10596,7 @@
         const accounts = Array.isArray(summary.accounts) ? summary.accounts : [];
         const activeName = summary.active_name || 'Default';
         const minLeft = summary.active_min_left;
-        const th = Number(summary.threshold || 15);
+        const th = Number(summary.threshold || 5);
         const activeEntry = accounts.find(a => a.id === summary.active_id);
         let levelCls = '';
         if (typeof minLeft === 'number') {
@@ -10712,7 +10712,7 @@
         const summary = prov === 'kiro' ? state.quota.kiro : state.quota.codex;
         const accounts = Array.isArray(summary?.accounts) ? summary.accounts : [];
         const autoOn = Boolean(summary?.auto_switch);
-        const th = Number(summary?.threshold || 15);
+        const th = Number(summary?.threshold || 5);
         const alt = summary?.best_alternative;
 
         const rowsHtml = accounts.length ? accounts.map(acc => {

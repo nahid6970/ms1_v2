@@ -1,4 +1,7 @@
 # Recent Development Log
+## [2027-01-01] - Lower Chat Quota Warning Default
+- Changed the default Codex and Kiro quota warning threshold from 15% to 5%. The configurable threshold still controls the low-quota warning and automatic account-switch trigger; automatic switching remains off by default.
+
 ## [2027-01-01] - Preserve Chat Scroll Position When Switching
 - Save each integrated chat's scroll offset in browser memory before switching chats or projects, keyed by workspace and chat ID.
 - Restore the saved position when returning to a chat; chats previously scrolled near the bottom resume at the bottom, while other chats restore their prior offset.
@@ -291,7 +294,7 @@
 
 ## [2026-12-30] - Add Saved Chat Library and Codex/Kiro Quota Switching
 - Added a project-scoped Saved library for AI replies and code blocks, with search, reply/code filters, preview, copy, composer insertion, source-chat navigation, title/tag editing, and deletion. Message and code-block save controls can add or remove an item, and the library shows its saved-item count.
-- Added integrated Chat quota popovers for Codex and Kiro. They load per-account quota summaries, allow selecting the active account, and can automatically switch to the account with the most remaining quota when the current account is low or rate-limited. The warning threshold is configurable; switching is off by default.
+- Added integrated Chat quota popovers for Codex and Kiro. They load per-account quota summaries, allow selecting the active account, and can automatically switch to the account with the most remaining quota when the current account is low or rate-limited. The warning threshold is configurable; switching is off by default. The threshold default was later lowered from 15% to 5% on 2027-01-01.
 - Added cached account quota refresh and account selection routes, using the existing Codex and Kiro profile homes and account identity readers.
 
 > **Git documentation coverage:** Updated through commit `2bd639e` (2026-12-30). For the next docs pass, check commits after this hash; advance this marker after documenting them.

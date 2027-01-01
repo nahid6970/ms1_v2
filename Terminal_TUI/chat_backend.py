@@ -90,7 +90,7 @@ DEFAULT_CHAT_CONFIG: Dict[str, Any] = {
     "chat_notify_browser": False,
     "chat_notify_approval": True,
     "chat_notify_docs_toast": True,
-    "quota_warn_threshold": 15,
+    "quota_warn_threshold": 5,
     "quota_auto_switch": False,
     "active_codex_account_id": "__auto__",
     "active_kiro_account_id": "__auto__",
@@ -3198,7 +3198,7 @@ def _get_codex_quota_summary(
     fetch_if_missing: bool = True,
 ) -> Dict[str, Any]:
     cfg = _load_chat_config()
-    threshold = int(cfg.get("quota_warn_threshold") or 15)
+    threshold = int(cfg.get("quota_warn_threshold") or 5)
     profiles = _codex_profiles_list()
     resolved_active = _resolve_active_codex_account_id(active_id)
 
@@ -3345,7 +3345,7 @@ def _get_kiro_quota_summary(
     fetch_if_missing: bool = True,
 ) -> Dict[str, Any]:
     cfg = _load_chat_config()
-    threshold = int(cfg.get("quota_warn_threshold") or 15)
+    threshold = int(cfg.get("quota_warn_threshold") or 5)
     profiles = _kiro_profiles_list()
     resolved_active = _resolve_active_kiro_account_id(active_id)
 
@@ -7295,7 +7295,7 @@ def api_chat_accounts_quota():
             fetch_if_missing=(provider == "kiro" or refresh),
         )
     cfg = _load_chat_config()
-    out["threshold"] = int(cfg.get("quota_warn_threshold") or 15)
+    out["threshold"] = int(cfg.get("quota_warn_threshold") or 5)
     out["auto_switch"] = bool(cfg.get("quota_auto_switch", False))
     return jsonify(out)
 
@@ -10627,7 +10627,7 @@ def api_chat_stream():
                     if cur_prof:
                         cur_q = _get_codex_account_quota_entry(cur_prof, refresh=False, fetch_if_missing=False)
                         cur_left = cur_q.get("min_left")
-                        threshold = int(cfg.get("quota_warn_threshold") or 15)
+                        threshold = int(cfg.get("quota_warn_threshold") or 5)
                         if cur_left is not None and cur_left <= threshold:
                             best_acc = _pick_best_codex_account(exclude_ids={codex_account_id}, refresh=True)
                             if best_acc and (
