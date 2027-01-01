@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Refresh Cross-Workspace Conversation Switcher
+- Restyled the F2 conversation switcher to match the F1 Quick Open palette, with a compact search/back header, filter chips, count, grouped results, and keyboard-hint footer.
+- Added all/workspace/hide-documentation filters, matching-text highlights, recency groups, and distinct documentation-update row labels and styling.
+
 ## [2027-01-01] - Improve Game Arena Chess Guidance and Move Animation
 - Added turn-aware strategy guidance to chess prompts: models are encouraged to develop and coordinate all pieces, and material-leading players are directed to advance passed pawns, restrict the opposing king, and pursue checkmate while avoiding repetition or stalemate.
 - Added a smooth slide animation for the latest chess move, including the rook's movement during castling.

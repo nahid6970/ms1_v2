@@ -216,3 +216,9 @@ Dark-themed, compact, power-user focused. Every pixel serves a purpose. Icons ov
 - An icon beside the active workspace controls duplicates its files and settings into the next available numbered sibling, then switches to the copy.
 - Arrow keys navigate results and Enter activates the highlighted result.
 - Ctrl/Cmd+1–9 selects the corresponding visible project result.
+
+### Cross-Workspace Conversation Switcher
+- F2 opens a centered dark conversation palette styled consistently with F1 Quick Open. The fixed-height panel has a search/back header, filter chips, a scrollable result list, and a keyboard-hint footer.
+- Search results highlight the matching text. Without an active query, conversations are grouped by recency (Today, Yesterday, This week, Earlier); a result count appears in the header.
+- Filter chips show all conversations, limit results to the current workspace, or hide documentation-update threads. Documentation-update rows are labeled and visually muted until hovered or selected.
+- Rows show the conversation title, current-thread marker, workspace, provider/model, relative time, and message count. Arrow keys move the active row, Enter opens it, and Escape/F2 closes the palette.

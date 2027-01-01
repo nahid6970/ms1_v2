@@ -10,6 +10,10 @@ Agents can read and update the same workspace todo through the `tui_todo.py` CLI
 
 The panel’s **Agent.md** tab edits a single shared global `AGENTS.md` at `md/AGENTS.md` and syncs it to discovered Codex account homes, Pi Agent, and Kiro CLI instruction locations. Gemini, Live, Ollama, and chat providers that do not load global instructions natively receive the master text in their chat instructions. The tab shows per-target sync status and supports manual re-sync.
 
+## Cross-Workspace Conversation Switcher
+**Status:** ✅ Implemented
+**Description:** F2 opens a searchable palette of recent conversations across workspaces. The refreshed palette matches the F1 Quick Open visual style and provides filters for all conversations, the active workspace, or hiding documentation-update threads. Unfiltered results group by recency (Today, Yesterday, This week, Earlier); search highlights matching title text and the header shows the filtered result count. Rows include title, current-thread and documentation labels where applicable, workspace, provider/model, relative update time, and message count. Arrow keys select a result, Enter opens it, and Escape/F2 closes the palette.
+
 ## Bounded File Line Reading Tool
 **Status:** ✅ Implemented
 **Description:** Gemini CLI models can inspect a one-based line range from a local text file without loading the entire file. The default range is lines 1–200, and each call returns at most 500 lines with line numbers.

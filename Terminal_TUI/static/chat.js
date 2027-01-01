@@ -8851,48 +8851,118 @@
         return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     }
 
+    let _switcherFilter = 'all'; // 'all' | 'workspace' | 'hide-docs'
+
+    function _getFilteredSwitcherItems() {
+        const curProj = (state.project || '').toLowerCase();
+        return _switcherItems.filter(it => {
+            if (_switcherFilter === 'workspace') {
+                return String(it.project || '').toLowerCase() === curProj;
+            }
+            if (_switcherFilter === 'hide-docs') {
+                return !/^update\s+\.md\s+docs\b/i.test(String(it.title || '').trim());
+            }
+            return true;
+        });
+    }
+
+    function _timeBucketLabel(ts) {
+        const t = Number(ts) || 0;
+        if (!t) return 'Earlier';
+        const now = new Date();
+        const d = new Date(t * 1000);
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const diffDays = Math.floor((startToday - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000);
+        if (diffDays <= 0) return 'Today';
+        if (diffDays === 1) return 'Yesterday';
+        if (diffDays < 7) return 'This week';
+        return 'Earlier';
+    }
+
+    function _highlightSwText(text, query) {
+        const raw = String(text || '');
+        const q = String(query || '').trim();
+        if (!q) return escHtml(raw);
+        const idx = raw.toLowerCase().indexOf(q.toLowerCase());
+        if (idx < 0) return escHtml(raw);
+        return `${escHtml(raw.slice(0, idx))}<mark class="tchat-switcher-mark">${escHtml(raw.slice(idx, idx + q.length))}</mark>${escHtml(raw.slice(idx + q.length))}`;
+    }
+
+    function _syncSwitcherFilterChips() {
+        const bar = $('tchat-switcher-filters');
+        if (!bar) return;
+        bar.querySelectorAll('[data-sw-filter]').forEach(btn => {
+            const act = btn.dataset.swFilter === _switcherFilter;
+            btn.classList.toggle('is-active', act);
+            btn.setAttribute('aria-selected', act ? 'true' : 'false');
+        });
+    }
+
     function _renderSwitcherList() {
         const listEl = $('tchat-switcher-list');
         if (!listEl) return;
-        if (!_switcherItems.length) {
+        const items = _getFilteredSwitcherItems();
+        const countEl = $('tchat-switcher-count');
+        if (countEl) {
+            countEl.textContent = items.length ? `${items.length}` : '';
+        }
+        if (_switcherActiveIdx >= items.length) _switcherActiveIdx = Math.max(0, items.length - 1);
+        if (!items.length) {
             listEl.innerHTML = `<div class="tchat-switcher-empty">No matching conversations.</div>`;
             return;
         }
         const curProj = (state.project || '').toLowerCase();
         const curId = state.activeChat?.id || '';
-        listEl.innerHTML = _switcherItems.map((it, idx) => {
+        const query = ($('tchat-switcher-search')?.value || '').trim();
+        let lastBucket = '';
+        const rowsHtml = [];
+        items.forEach((it, idx) => {
+            const bucket = _timeBucketLabel(it.updated_at);
+            if (!query && bucket !== lastBucket) {
+                lastBucket = bucket;
+                rowsHtml.push(`<div class="tchat-switcher-group">${bucket}</div>`);
+            }
             const active = idx === _switcherActiveIdx ? ' is-active' : '';
             const isCurrent = it.project.toLowerCase() === curProj && it.chat_id === curId;
             const prov = it.provider || (it.model ? providerForModelId(it.model) : '');
             const provIcon = prov ? (typeof providerIconHtml === 'function' ? providerIconHtml(prov) : (PROVIDER_ICONS[prov] || '')) : '';
             const modelTxt = it.model ? _shortModelLabel(it.model) : '';
             const when = _relativeTimeShort(it.updated_at);
+            const isDocs = /^update\s+\.md\s+docs\b/i.test(String(it.title || '').trim());
             const wsInfo = _wsIconMap.get(String(it.project || '').toLowerCase());
             const wsIconPath = wsInfo?.iconPath || '';
-            const wsIconHtml = wsIconPath 
-                ? `<img src="/api/project/${encodeURIComponent(it.project)}/icon?path=${encodeURIComponent(wsIconPath)}" alt="" class="tchat-switcher-ws-icon" onerror="this.style.display='none'">` 
+            const wsIconHtml = wsIconPath
+                ? `<img src="/api/project/${encodeURIComponent(it.project)}/icon?path=${encodeURIComponent(wsIconPath)}" alt="" class="tchat-switcher-ws-icon" onerror="this.style.display='none'">`
                 : '';
-            return `
-                <button type="button" class="tchat-switcher-row${active}${isCurrent ? ' is-current' : ''}" role="option" data-sw-idx="${idx}" aria-selected="${idx === _switcherActiveIdx ? 'true' : 'false'}">
-                    <div class="tchat-switcher-row-top">
-                        <span class="tchat-switcher-title">${escHtml(it.title || 'New chat')}</span>
-                        ${isCurrent ? '<span class="tchat-switcher-cur-badge">Current</span>' : ''}
+            rowsHtml.push(`
+                <button type="button" class="tchat-switcher-row${active}${isCurrent ? ' is-current' : ''}${isDocs ? ' is-docs' : ''}" role="option" data-sw-idx="${idx}" aria-selected="${idx === _switcherActiveIdx ? 'true' : 'false'}">
+                    <span class="tchat-switcher-accent" aria-hidden="true"></span>
+                    <div class="tchat-switcher-main">
+                        <div class="tchat-switcher-row-top">
+                            <span class="tchat-switcher-title">${_highlightSwText(it.title || 'New chat', query)}</span>
+                            ${isCurrent ? '<span class="tchat-switcher-cur-badge">Current</span>' : ''}
+                            ${isDocs ? '<span class="tchat-switcher-docs-badge">Docs</span>' : ''}
+                        </div>
+                        <div class="tchat-switcher-row-meta">
+                            <span class="tchat-switcher-ws">${wsIconHtml}${_highlightSwText(it.project, query)}</span>
+                            ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span></span>` : ''}
+                            ${modelTxt ? `<span class="tchat-switcher-model">${_highlightSwText(modelTxt, query)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="tchat-switcher-aside">
                         <span class="tchat-switcher-time">${escHtml(when)}</span>
+                        ${Number(it.message_count) > 0 ? `<span class="tchat-switcher-msgs">${Number(it.message_count)}</span>` : ''}
                     </div>
-                    <div class="tchat-switcher-row-meta">
-                        <span class="tchat-switcher-ws">${wsIconHtml}${escHtml(it.project)}</span>
-                        ${prov ? `<span class="tchat-switcher-prov"><span class="tchat-agent-prov-icon">${provIcon}</span></span>` : ''}
-                        ${modelTxt ? `<span class="tchat-switcher-model">${escHtml(modelTxt)}</span>` : ''}
-                        ${Number(it.message_count) > 0 ? `<span class="tchat-switcher-msgs">${Number(it.message_count)} msgs</span>` : ''}
-                    </div>
-                </button>`;
-        }).join('');
+                </button>`);
+        });
+        listEl.innerHTML = rowsHtml.join('');
         listEl.querySelectorAll('[data-sw-idx]').forEach(btn => {
             btn.onmouseenter = () => {
                 _switcherActiveIdx = Number(btn.dataset.swIdx);
-                listEl.querySelectorAll('.tchat-switcher-row').forEach((r, i) => {
-                    r.classList.toggle('is-active', i === _switcherActiveIdx);
-                    r.setAttribute('aria-selected', i === _switcherActiveIdx ? 'true' : 'false');
+                listEl.querySelectorAll('.tchat-switcher-row').forEach(r => {
+                    const isAct = Number(r.dataset.swIdx) === _switcherActiveIdx;
+                    r.classList.toggle('is-active', isAct);
+                    r.setAttribute('aria-selected', isAct ? 'true' : 'false');
                 });
             };
             btn.onclick = () => _activateSwitcherIndex(Number(btn.dataset.swIdx));
@@ -8924,7 +8994,8 @@
     }
 
     async function _activateSwitcherIndex(idx) {
-        const item = _switcherItems[idx];
+        const items = _getFilteredSwitcherItems();
+        const item = items[idx];
         if (!item) return;
         closeConversationSwitcher();
         await jumpToRunningChat(item.project, item.chat_id);
@@ -8934,6 +9005,7 @@
         const modal = $('tchat-switcher-modal');
         if (!modal) return;
         modal.classList.add('show');
+        _syncSwitcherFilterChips();
         const input = $('tchat-switcher-search');
         if (input) {
             input.value = '';
@@ -14787,6 +14859,7 @@
                 if (!e.target.closest?.('#tchat-agent-model-wrap')) _closeAgentModelMenu();
             }
         });
+        $('tchat-switcher-back-btn')?.addEventListener('click', closeConversationSwitcher);
         $('tchat-switcher-close-btn')?.addEventListener('click', closeConversationSwitcher);
         $('tchat-switcher-modal')?.addEventListener('click', (e) => {
             if (e.target.id === 'tchat-switcher-modal') closeConversationSwitcher();
@@ -14796,17 +14869,35 @@
             clearTimeout(_switcherTimer);
             _switcherTimer = setTimeout(() => _loadSwitcherThreads(q), 120);
         });
+        $('tchat-switcher-filters')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-sw-filter]');
+            if (!btn) return;
+            _switcherFilter = btn.dataset.swFilter || 'all';
+            _switcherActiveIdx = 0;
+            _syncSwitcherFilterChips();
+            _renderSwitcherList();
+            $('tchat-switcher-search')?.focus();
+        });
         $('tchat-switcher-search')?.addEventListener('keydown', (e) => {
-            if (e.key === 'ArrowDown') {
+            const items = _getFilteredSwitcherItems();
+            if (e.key === 'Tab') {
                 e.preventDefault();
-                if (_switcherItems.length) {
-                    _switcherActiveIdx = (_switcherActiveIdx + 1) % _switcherItems.length;
+                const order = ['all', 'workspace', 'hide-docs'];
+                const next = order[(order.indexOf(_switcherFilter) + 1) % order.length];
+                _switcherFilter = next;
+                _switcherActiveIdx = 0;
+                _syncSwitcherFilterChips();
+                _renderSwitcherList();
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (items.length) {
+                    _switcherActiveIdx = (_switcherActiveIdx + 1) % items.length;
                     _renderSwitcherList();
                 }
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                if (_switcherItems.length) {
-                    _switcherActiveIdx = (_switcherActiveIdx - 1 + _switcherItems.length) % _switcherItems.length;
+                if (items.length) {
+                    _switcherActiveIdx = (_switcherActiveIdx - 1 + items.length) % items.length;
                     _renderSwitcherList();
                 }
             } else if (e.key === 'Enter') {

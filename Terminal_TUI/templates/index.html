@@ -665,17 +665,25 @@
     </div>
 
     <div class="modal-overlay" id="tchat-switcher-modal" role="dialog" aria-modal="true" aria-label="Conversation Switcher">
-        <div class="modal-content tchat-switcher-content">
+        <div class="modal-content tchat-switcher-content quick-open-palette">
             <div class="tchat-switcher-head">
-                <input type="text" id="tchat-switcher-search" placeholder="Switch conversation… (title, workspace, model, provider)" autocomplete="off" spellcheck="false" />
-                <span class="tchat-switcher-kbd">F2</span>
-                <button type="button" class="action-btn" id="tchat-switcher-close-btn" style="background:none;border:none;color:var(--text-secondary);font-size:1.05rem;cursor:pointer;" aria-label="Close">✕</button>
+                <button type="button" class="tchat-switcher-back" id="tchat-switcher-back-btn" title="Back" aria-label="Back">‹</button>
+                <input type="text" id="tchat-switcher-search" placeholder="Search conversations…" autocomplete="off" spellcheck="false" />
+                <span class="tchat-switcher-count" id="tchat-switcher-count" aria-live="polite"></span>
+                <button type="button" class="tchat-switcher-close" id="tchat-switcher-close-btn" aria-label="Close">×</button>
+            </div>
+            <div class="tchat-switcher-filters" id="tchat-switcher-filters" role="tablist" aria-label="Filter conversations">
+                <span class="tchat-switcher-section-label">Conversations</span>
+                <button type="button" class="tchat-switcher-chip is-active" data-sw-filter="all" role="tab" aria-selected="true">All</button>
+                <button type="button" class="tchat-switcher-chip" data-sw-filter="workspace" role="tab" aria-selected="false">Workspace</button>
+                <button type="button" class="tchat-switcher-chip" data-sw-filter="hide-docs" role="tab" aria-selected="false">Hide docs</button>
             </div>
             <div id="tchat-switcher-list" role="listbox" aria-label="Recent conversations"></div>
             <div class="tchat-switcher-foot">
-                <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-                <span><kbd>Enter</kbd> open</span>
-                <span><kbd>Esc</kbd> / <kbd>F2</kbd> close</span>
+                <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+                <span><kbd>Enter</kbd> Select</span>
+                <span><kbd>Tab</kbd> Filter</span>
+                <span><kbd>Esc</kbd> Close</span>
             </div>
         </div>
     </div>
