@@ -18381,6 +18381,46 @@
                         ${st.draw_reason ? `<span class="tgame-ch-draw">${escHtml(st.draw_reason)}</span>` : ''}
                     </div>
                 </div>`;
+            // Smooth FLIP slide animation for the piece that just moved
+            if (Array.isArray(st.last_move) && st.last_move.length === 2) {
+                const [fromSq, toSq] = st.last_move;
+                const mvKey = `${st.fullmove || 0}:${st.turn || ''}:${fromSq}->${toSq}`;
+                if (wrap._lastChessMoveKey !== mvKey) {
+                    wrap._lastChessMoveKey = mvKey;
+                    const animateSlide = (fSq, tSq) => {
+                        const fromEl = wrap.querySelector(`.tgame-ch-cell[data-sq="${fSq}"]`);
+                        const toEl = wrap.querySelector(`.tgame-ch-cell[data-sq="${tSq}"]`);
+                        const pieceEl = toEl && toEl.querySelector('span');
+                        if (!fromEl || !toEl || !pieceEl) return;
+                        const fr = fromEl.getBoundingClientRect();
+                        const tr = toEl.getBoundingClientRect();
+                        const dx = fr.left - tr.left;
+                        const dy = fr.top - tr.top;
+                        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+                        toEl.classList.add('moving');
+                        pieceEl.style.transition = 'none';
+                        pieceEl.style.transform = `translate(${dx}px, ${dy}px) scale(1.12)`;
+                        pieceEl.getBoundingClientRect(); // force layout
+                        requestAnimationFrame(() => {
+                            pieceEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+                            pieceEl.style.transform = 'translate(0px, 0px) scale(1)';
+                            setTimeout(() => {
+                                toEl.classList.remove('moving');
+                                pieceEl.style.transition = '';
+                                pieceEl.style.transform = '';
+                            }, 420);
+                        });
+                    };
+                    animateSlide(fromSq, toSq);
+                    // Also slide the rook when castling
+                    if (fromSq === 'e1' && toSq === 'g1') animateSlide('h1', 'f1');
+                    else if (fromSq === 'e1' && toSq === 'c1') animateSlide('a1', 'd1');
+                    else if (fromSq === 'e8' && toSq === 'g8') animateSlide('h8', 'f8');
+                    else if (fromSq === 'e8' && toSq === 'c8') animateSlide('a8', 'd8');
+                }
+            } else {
+                wrap._lastChessMoveKey = '';
+            }
         } else if (st.game === 'rps') {
             const icon = (m) => m === 'rock' ? '🪨' : (m === 'paper' ? '📄' : (m === 'scissors' ? '✂️' : '❔'));
             const last = (st.rounds || [])[st.rounds.length - 1];

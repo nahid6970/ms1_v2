@@ -10600,6 +10600,19 @@ button.tchat-thread-running-icon.error:hover {
 .tgame-ch-cell.dark { background: #1e293b; }
 .tgame-ch-cell.last.light { background: #5a5230; }
 .tgame-ch-cell.last.dark { background: #464023; }
+.tgame-ch-cell.moving {
+    z-index: 4;
+    overflow: visible;
+}
+.tgame-ch-cell span {
+    display: inline-block;
+    will-change: transform;
+    position: relative;
+}
+.tgame-ch-cell.moving span {
+    z-index: 5;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
+}
 .tgame-ch-cell.check {
     background: radial-gradient(circle, rgba(239, 68, 68, 0.72) 0%, rgba(127, 29, 29, 0.55) 75%);
 }

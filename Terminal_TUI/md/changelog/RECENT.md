@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Improve Game Arena Chess Guidance and Move Animation
+- Added turn-aware strategy guidance to chess prompts: models are encouraged to develop and coordinate all pieces, and material-leading players are directed to advance passed pawns, restrict the opposing king, and pursue checkmate while avoiding repetition or stalemate.
+- Added a smooth slide animation for the latest chess move, including the rook's movement during castling.
+
 ## [2027-01-01] - Refine Game Arena Chessboard Layout
 - Adjusted the chessboard grid to keep all eight rows and columns evenly sized within its square area, with board cells constrained to square dimensions and allowed to shrink cleanly.
 - Increased spacing around rank and file coordinates to improve alignment with the board.

@@ -14611,8 +14611,22 @@ def api_chat_game_stream():
                     side_label = "White (uppercase pieces)" if ch_state["turn"] == "w" else "Black (lowercase pieces)"
                     legal_mvs = _chess_legal_moves(ch_state)
                     legal_uci = ", ".join(_chess_mv_uci(m) for m in legal_mvs)
+                    mat_diff = int(ch_state.get("material_diff") or 0)
+                    my_adv = mat_diff if ch_state["turn"] == "w" else -mat_diff
+                    if my_adv >= 5:
+                        strategy_tip = (
+                            "Strategy: You are far ahead in material. Do NOT just shuffle the same 1-2 pieces back and forth. "
+                            "Bring your inactive pieces (especially rooks, bishops, queen, and king) into the attack, push passed pawns to promote, "
+                            "cut off the enemy king's escape squares, and force checkmate while avoiding stalemate or threefold repetition."
+                        )
+                    else:
+                        strategy_tip = (
+                            "Strategy: Develop and coordinate ALL your pieces (knights, bishops, rooks, queen, pawns) — avoid repeatedly moving only 1-2 pieces. "
+                            "Control the center, castle early for king safety, win material, and convert advantages toward checkmate."
+                        )
                     desc = (
                         f"Game: Chess — you are playing {side_label}.\n"
+                        f"{strategy_tip}\n"
                         f"Respond with a single legal move in UCI (e.g. e2e4, g1f3, e1g1) or SAN (e.g. Nf3, O-O).\n"
                         f"{_chess_render_text(ch_state)}"
                     )
