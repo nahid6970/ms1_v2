@@ -33,6 +33,7 @@
 - Gemini Live supports Voice, Text, and CLI modes, independent model selectors, persistent conversations with rename/delete, retry/regenerate and edit/resend, prompt history, mini mode, and model labels on assistant replies.
 - Composer supports staged end-wake transcripts, multiline input, and responsive typing. Wake mode has configurable custom/start/end wake phrases and a rolling pre-wake buffer.
 - The Gemini Live desktop window includes a compact mini mode and supports live conversation, text responses, and Gemini CLI integration.
+- Mini mode opens at `400×92px` (minimum `340×88px`) and resizes with composer/status content within an `88–260px` height range. Its compact controls remain aligned, long drafts scroll within the textarea, and the prompt reads `Ask <model>…` without a trailing `(Tools)` suffix.
 - Markdown supports tables, code, links, lists, horizontal rules, and LaTeX math, including escaped currency signs inside math.
 
 ## Conversation modes and Markdown

@@ -1,5 +1,12 @@
 # Recent Development Log
 
+## [2027-01-01] Gemini Live mini-mode sizing and composer polish
+**What We Accomplished:** Increased the mini window default size to `400×92px`, set a `340×88px` minimum, and changed automatic height limits to `88–260px`. Refined compact-mode spacing and control sizing, retained internal scrolling for long drafts, and changed the mini composer prompt to `Ask <model>…` with a trailing `(Tools)` suffix removed.
+
+**Files Modified:** `gemini-live-app/electron/main.cjs`, `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`, `md/UI_UX.md`, `md/AI_CONTEXT.md`, `md/FEATURES.md`.
+
+**Build:** Not run for these changes. Close `Gemini Live.exe` and run `npm run build:app` in `gemini-live-app/` to package the update.
+
 ## [2026-12-24] Komorebi Window Rules (auto-resize & workspace-move) in statusbar Layout menu
 **What We Accomplished:** Added event-driven auto-resize and auto-move rule support to `KomorebiWidget` in `mypygui_qt.py`. The Layout menu now includes a global **Auto Window Rules** toggle and a **Window Rules...** dialog (`_KomorebiAutoResizeDialog`) with per-rule enable checkboxes, **Title**/**Exe**/**Class** matching (`Contains`, `Equals`, `StartsWith`, `EndsWith`, `Regex`), optional target **WORKSPACE** + **Follow** (`move-to-named-workspace` / `send-to-named-workspace`), **Pick Window...** capture, and **Save Current Layout** (`komorebic save-resize` to `komorebi_resizes/`). Incoming Komorebi event-pipe snapshots run `_komorebi_check_auto_resize()` to move matching focused windows and trigger `komorebic load-resize <file>` (or `quick-load-resize`) once per workspace match with a 1.5s debounce.
 

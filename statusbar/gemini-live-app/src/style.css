@@ -52,7 +52,29 @@ header{padding-right:4px}
 .msg-action-btn{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid #2f3e34;border-radius:5px;background:#121914;color:#9ab0a1;font:600 10px/1.2 var(--app-font,'Segoe UI'),sans-serif;cursor:pointer}.msg-action-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.msg-action-btn:hover{background:#1d2821;color:#e3f4e8;border-color:#42604b}.retry-message-btn{color:#ffb3b3;border-color:#6e3636;background:#261313}.retry-message-btn:hover{color:#ffd6d6;border-color:#9e4a4a;background:#361a1a}
 .response-duration{color:#728277;font-size:10px;font-variant-numeric:tabular-nums;padding-left:2px;user-select:none}
 .streaming-label{background:linear-gradient(90deg,#7c8c81 0%,#7c8c81 35%,#28ee85 50%,#7c8c81 65%,#7c8c81 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;animation:labelshimmer 1.8s linear infinite}@keyframes labelshimmer{0%{background-position:200% 0}100%{background-position:0% 0}}
-.pin-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pin-btn.active{color:#28ee85}.pin-btn.active svg{fill:#28ee8533}.mini-mode-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.shell.mini{height:auto;min-height:100vh}.shell.mini header{height:34px;padding:0 8px}.shell.mini .brand b,.shell.mini .brand .pill,.shell.mini #conversations-button,.shell.mini #font-settings-button{display:none}.shell.mini .spark{font-size:15px}.shell.mini .mode-switch button{padding:3px 8px;font-size:11px}.shell.mini .window-action,.shell.mini .close-window{width:26px;height:26px}.shell.mini footer{padding:6px 8px;border-top:0}.shell.mini footer form{min-height:36px;gap:6px}.shell.mini #message-input{min-height:34px;max-height:80px;padding:6px 9px;font-size:13px;overflow-y:auto}.shell.mini .send{height:34px;min-width:38px;padding:0 8px}.shell.mini .mic{width:34px;min-width:34px;height:34px}.shell.mini .tool-status{margin:4px 8px 0;padding:4px 10px;font-size:11px;align-self:flex-start}
+.pin-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pin-btn.active{color:#28ee85}.pin-btn.active svg{fill:#28ee8533}.mini-mode-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.shell.mini{height:100vh;min-height:100vh;overflow:hidden;border:1px solid #26352c;border-radius:12px;background:#0d1310}
+.shell.mini header{height:36px;flex:none;padding:0 8px;gap:6px;background:#101713;border-bottom:1px solid #1f2d24}
+.shell.mini .brand b,.shell.mini .brand .pill,.shell.mini #conversations-button,.shell.mini #font-settings-button{display:none}
+.shell.mini .spark{font-size:14px}
+.shell.mini .mode-switch{margin:0;padding:2px;border-radius:7px;background:#0a0f0c;border-color:#223128;flex:none}
+.shell.mini .mode-switch button{height:22px;padding:0 8px;font-size:10.5px;border-radius:5px;white-space:nowrap}
+.shell.mini .window-actions{gap:2px;flex:none}
+.shell.mini .window-action,.shell.mini .close-window{width:24px;height:24px;border-radius:6px;font-size:14px}
+.shell.mini .tool-status{flex:none;align-self:stretch;margin:5px 8px 0;padding:4px 9px;border-radius:7px;font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:calc(100% - 16px)}
+.shell.mini .tool-status .tool-spinner{flex:none;width:11px;height:11px;border-width:1.8px}
+.shell.mini footer{flex:none;padding:7px 8px;border-top:0;background:transparent}
+.shell.mini footer form{min-height:36px;gap:6px;align-items:center}
+.shell.mini #message-input{height:36px;min-height:36px;max-height:84px;padding:8px 10px;font-size:12.5px;line-height:1.35;border-radius:8px;white-space:pre-wrap;overflow-y:auto;color-scheme:dark}
+.shell.mini #message-input::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell.mini #message-input::-webkit-scrollbar-corner{background:#111813}
+.shell.mini #message-input::-webkit-resizer{background-color:#111813}
+.shell.mini .send{height:36px;width:36px;min-width:36px;padding:0;border-radius:8px}
+.shell.mini .send svg{width:16px;height:16px}
+.shell.mini .mic{width:36px;min-width:36px;height:36px;border-radius:50%;box-shadow:none}
+.shell.mini .mic svg{width:16px;height:16px}
+.shell.mini .spectrum-bars{width:24px;height:18px;gap:1.5px}
+.shell.mini .spectrum-bars i{width:1.5px;height:14px}
 .message.has-error .bubble{border-color:#6b3535;background:#1e1515}
 .md-code-block{position:relative;margin:6px 0}.md-code-block:last-child{margin-bottom:0}.md-code-block pre{margin:0;padding-right:42px}.md-copy-btn{position:absolute;top:7px;right:7px;width:26px;height:26px;padding:0;display:grid;place-items:center;border:1px solid #314237;border-radius:6px;background:#161f19;color:#a3b8aa;cursor:pointer;opacity:0;transition:opacity .15s ease,background .15s ease,color .15s ease,border-color .15s ease}.md-copy-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.md-code-block:hover .md-copy-btn,.md-code-block:focus-within .md-copy-btn,.md-copy-btn.copied{opacity:1}.md-copy-btn:hover{background:#202d24;color:#e9f7ed;border-color:#496b54}.md-copy-btn.copied{color:#28ee85;border-color:#2a7d4c;background:#102619}
 .wake-word-setting{display:flex;flex-direction:column;gap:6px;padding:2px 0 6px;color:#aab6ad;font-size:12px}.wake-word-setting input{height:34px;flex:none;width:100%;padding:0 10px;border:1px solid #35443a;border-radius:7px;background:#0e1410;color:#edf5ef;font:inherit}.wake-word-setting input:focus{border-color:#2a9d58;box-shadow:0 0 0 2px #27ee8515;outline:none}
@@ -72,7 +94,7 @@ header{padding-right:4px}
 .composer-icon-btn:hover{background:#18241c;border-color:#2a7d4c;color:#b9ffd3}
 .composer-icon-btn.busy{opacity:.5;cursor:wait}
 .shell.mini .attach-btn{display:none}
-.shell.mini .composer-icon-btn{width:32px;height:34px;border-radius:8px}
+.shell.mini .composer-icon-btn{width:34px;height:36px;border-radius:8px}
 .shell.mini .composer-icon-btn svg{width:15px;height:15px}
 .attachment-tray{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px;padding:2px 0}
 .shell.mini .attachment-tray{margin-bottom:6px;gap:5px}

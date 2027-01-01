@@ -1,5 +1,8 @@
 # Problems & Fixes
 
+## [2027-01-01] Mini-mode window sizing and model prompt
+**Problem:** The compact window had less room for its controls and used the regular-mode message prompt. **Fix:** Set the mini window to `400×92px` with minimum `340×88px`, clamp content-driven height to `88–260px`, tighten the mini layout, and use `Ask <model>…` while removing a trailing `(Tools)` suffix. Long composer drafts remain internally scrollable. **Files:** `gemini-live-app/electron/main.cjs`, `gemini-live-app/src/main.jsx`, `gemini-live-app/src/style.css`.
+
 ## [2026-12-18] Vite assets and Electron blank window
 **Problem:** Packaged window was blank/disappeared. **Cause:** Root-relative assets and an unretained BrowserWindow reference. **Fix:** Vite `base: './'`; retain window reference. **Files:** `vite.config.js`, `electron/main.cjs`.
 

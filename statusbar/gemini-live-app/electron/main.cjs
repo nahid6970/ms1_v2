@@ -72,8 +72,8 @@ ipcMain.on('window:setMiniMode', (event, mini) => {
   if (!w) return;
   if (mini) {
     savedBounds = w.getBounds();
-    w.setMinimumSize(300, 82);
-    w.setSize(370, 88, true);
+    w.setMinimumSize(340, 88);
+    w.setSize(400, 92, true);
   } else {
     w.setMinimumSize(450, 560);
     if (savedBounds) w.setBounds(savedBounds, true);
@@ -83,7 +83,7 @@ ipcMain.on('window:setMiniMode', (event, mini) => {
 ipcMain.on('window:setMiniHeight', (event, height) => {
   const w = BrowserWindow.fromWebContents(event.sender);
   if (!w) return;
-  const h = Math.max(82, Math.min(340, Math.ceil(Number(height) || 88)));
+  const h = Math.max(88, Math.min(260, Math.ceil(Number(height) || 92)));
   const [cw] = w.getSize();
   w.setSize(cw, h, false);
 });

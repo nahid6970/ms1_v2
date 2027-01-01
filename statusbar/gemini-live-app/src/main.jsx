@@ -1918,7 +1918,7 @@ function App() {
                 }
               }
             }}
-            placeholder={`Message ${modelDisplayName(currentModelName())}…`}
+            placeholder={miniMode ? `Ask ${modelDisplayName(currentModelName()).replace(/\s*\(Tools\)\s*$/i, '')}…` : `Message ${modelDisplayName(currentModelName())}…`}
           />
           {requestPending && (mode === 'cli' || mode === 'text') ? (
             <button

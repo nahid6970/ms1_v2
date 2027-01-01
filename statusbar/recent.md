@@ -1,5 +1,11 @@
 # Recent Handoff
 
+## 2027-01-01 — Gemini Live mini-mode sizing and composer polish
+- Increased the mini window default size to `400×92px`, with minimum dimensions of `340×88px`; automatic height is now clamped to `88–260px`.
+- Refined the mini layout for the header, mode switch, status pill, composer, send, and mic controls. Long drafts continue to scroll inside the composer.
+- Mini mode now prompts `Ask <model>…` and strips a trailing `(Tools)` suffix from the displayed model name.
+- Rebuild the packaged app after closing it to apply the Electron and renderer changes.
+
 ## 2027-01-01 — Tool-enabled Gemini Live models (`live:*`) in `gemini-live-app` CLI mode
 - Updated `gemini-live-app/server.js` (`LIVE_CLI_MODELS`, `withLiveCliModels()` inside `loadCliModels()`) so `live:gemini-4-live`, `live:gemini-3.8-live`, and `live:gemini-3.1-flash-live-preview` always appear in the CLI model list.
 - Selecting one spawns `Gemini_CLI/gemini_cli.py --model live:...`, which routes through Terminal TUI's `gemini_live_bridge.mjs` (`127.0.0.1:18766`) with full CLI tool execution and `take_screenshot`/`inspect_image` image forwarding.
