@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Scope Workspace Category Filter Updates
+- Reapply an active category filter when workspace rows are added to either workspace list, using child-list observers on the two list containers instead of observing all of `document.body`.
+- Avoid filter-driven reflows from terminal output, chat streaming, and hover-state mutations; recalculate category icon overlap after repositioning an existing strip.
+- Updated the category filter feature, UI, and architecture notes.
+
 ## [2027-01-01] - Reduce Git Documentation Status Refresh Work
 - Cached docs-status responses for 10 seconds per workspace and detail mode, coalesced concurrent backend refreshes, and invalidated the cache after Git status changes and ignored commit/extension updates.
 - Debounced frontend refresh triggers by 800 ms, prevented overlapping docs-status fetches, and raised the focus/visibility refresh age threshold from four to 30 seconds.

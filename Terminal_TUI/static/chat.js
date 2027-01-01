@@ -13444,8 +13444,8 @@
                 renderCategoryStrip(strip, inputId);
             } else if (strip.previousElementSibling !== anchor) {
                 anchor.insertAdjacentElement('afterend', strip);
+                updateCategoryRowOverlap(strip.querySelector('.tui-cat-icon-row'));
             }
-            updateCategoryRowOverlap(strip.querySelector('.tui-cat-icon-row'));
             if (catState.activeByInput[inputId]) {
                 applyCategoryDomFilter(inputId);
             }
@@ -13877,20 +13877,26 @@
         });
         if (!document.body.dataset.tuiCatObs && typeof MutationObserver === 'function') {
             document.body.dataset.tuiCatObs = '1';
-            const mo = new MutationObserver((mutations) => {
-                if (catState.applyingFilter) return;
-                const relevant = mutations.some((m) => {
-                    const t = m.target;
-                    if (t?.closest?.('.tui-cat-icon-strip, #tui-cat-icons-modal')) return false;
-                    return m.type === 'childList' || m.attributeName === 'class' || m.attributeName === 'style';
+            // Observe only the workspace list containers instead of all of document.body
+            // so terminal output, chat streaming, and hover states never trigger reflows.
+            const observeTarget = (el) => {
+                if (!el || el.dataset.tuiCatListObs) return;
+                el.dataset.tuiCatListObs = '1';
+                const mo = new MutationObserver(() => {
+                    if (catState.applyingFilter || catState.domRaf) return;
+                    const inputId = el.id === 'workspace-selector-dropdown-content'
+                        ? 'dropdown-project-filter'
+                        : 'sidebar-project-filter';
+                    if (!catState.activeByInput[inputId]) return;
+                    catState.domRaf = requestAnimationFrame(() => {
+                        catState.domRaf = null;
+                        applyCategoryDomFilter(inputId);
+                    });
                 });
-                if (!relevant || catState.domRaf) return;
-                catState.domRaf = requestAnimationFrame(() => {
-                    catState.domRaf = null;
-                    ensureCategoryStrips();
-                });
-            });
-            mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                mo.observe(el, { childList: true });
+            };
+            observeTarget($('project-list'));
+            observeTarget($('workspace-selector-dropdown-content'));
         }
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && $('tui-cat-icons-modal')?.classList.contains('show')) {
