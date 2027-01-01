@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-01] - Preserve Chat Scroll Position When Switching
+- Save each integrated chat's scroll offset in browser memory before switching chats or projects, keyed by workspace and chat ID.
+- Restore the saved position when returning to a chat; chats previously scrolled near the bottom resume at the bottom, while other chats restore their prior offset.
+
 ## [2027-01-01] - Restore Full Chat Message Rendering and Continuous Project Polling
 - Rebuild the integrated chat message stream on each render while preserving which tool cards are open; remove the rendered-chat prefix tracking and append-only/tail-update path.
 - Keep GitHub/Rclone project auto-check state, results, and countdown polling active on their normal intervals regardless of document visibility or Settings modal state.

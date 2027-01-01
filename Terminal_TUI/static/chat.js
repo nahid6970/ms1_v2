@@ -786,6 +786,36 @@
     let _syncingProject = null;
     let _syncPromise = null;
 
+    const _chatScrollPositions = new Map();
+
+    function _chatScrollKey(project, chatId) {
+        if (!project || !chatId) return '';
+        return `${String(project).toLowerCase()}::${String(chatId)}`;
+    }
+
+    function saveCurrentChatScroll() {
+        const msgEl = $('tchat-messages');
+        const key = _chatScrollKey(state.project, state.activeChat?.id);
+        if (!msgEl || !key) return;
+        const distFromBottom = msgEl.scrollHeight - msgEl.scrollTop - msgEl.clientHeight;
+        _chatScrollPositions.set(key, {
+            top: msgEl.scrollTop,
+            atBottom: distFromBottom <= 80,
+        });
+    }
+
+    function restoreChatScroll(project, chatId) {
+        const msgEl = $('tchat-messages');
+        if (!msgEl) return;
+        const key = _chatScrollKey(project, chatId);
+        const saved = key ? _chatScrollPositions.get(key) : null;
+        if (saved && !saved.atBottom) {
+            msgEl.scrollTop = Math.max(0, Math.min(saved.top, msgEl.scrollHeight));
+        } else {
+            msgEl.scrollTop = msgEl.scrollHeight;
+        }
+    }
+
     async function syncChatProject(projName) {
         if (!projName) return;
         if (_syncPromise && _syncingProject === projName) {
@@ -793,6 +823,7 @@
         }
         const seq = ++_syncChatSeq;
         _syncingProject = projName;
+        saveCurrentChatScroll();
         persistComposerDraft();
         resetPromptHistory();
         state.project = projName;
@@ -1143,6 +1174,7 @@
         suppressRendersBriefly(500); // pause renders during chat switch
         const targetProject = state.project;
         const seq = ++state.openChatSeq;
+        saveCurrentChatScroll();
         persistComposerDraft();
         resetPromptHistory();
         const res = await fetch(`/api/chat/projects/${encodeURIComponent(targetProject)}/threads/${encodeURIComponent(chatId)}`, { cache: 'no-store' });
@@ -1178,7 +1210,8 @@
             reattachActiveRun(targetProject, data.chat, data.active_run);
         }
         renderThreadList();
-        renderActiveChat();
+        renderActiveChat(false);
+        restoreChatScroll(targetProject, chatId);
         if (!getActiveRun(targetProject, chatId)) {
             const allQueue = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
             const nextIdx = allQueue.findIndex(item => item.project === targetProject && item.chatId === chatId && !item.manual);
