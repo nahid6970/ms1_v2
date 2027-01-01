@@ -46,5 +46,11 @@
     "label": "git commit",
     "prompt": "Commit and push all current working tree changes, including modified and untracked files",
     "auto_send": false
+  },
+  {
+    "id": "snp_mychlukk",
+    "label": "Changes to Project",
+    "prompt": "also we did some changes in this project yesterday in gemini cli see if they could cause any issues to this project or if those changes are ok with this project",
+    "auto_send": false
   }
 ]

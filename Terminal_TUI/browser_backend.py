@@ -352,14 +352,40 @@ def _detect_local_dev_ports() -> List[Dict[str, Any]]:
             except Exception:
                 pass
     preferred = {5577: "Terminal TUI", 5173: "Vite", 5174: "Vite", 3000: "Dev Server", 3001: "Dev Server", 4321: "Astro", 8080: "HTTP"}
+    dev_procs = {
+        "python.exe", "pythonw.exe", "python", "python3",
+        "node.exe", "node", "deno.exe", "bun.exe", "vite.exe",
+        "go.exe", "java.exe", "ruby.exe", "php.exe", "nginx.exe",
+        "caddy.exe", "uvicorn.exe", "flask.exe", "dotnet.exe",
+        "radarr.console.exe", "sonarr.console.exe", "prowlarr.console.exe",
+        "jackettconsole.exe", "lidarr.console.exe", "readarr.console.exe",
+        "qbittorrent.exe", "jellyfin.exe", "plex.exe",
+    }
+    system_procs = {
+        "tailscaled.exe", "asus_framework.exe", "armourysocketserver.exe",
+        "armouryhtmldebugserver.exe", "rogliveservice.exe", "kdeconnectd.exe",
+        "acpowernotification.exe", "lightingservice.exe", "asuscertservice.exe",
+        "nvidia web helper.exe", "nvcontainer.exe", "steam.exe", "steamservice.exe",
+        "spotify.exe", "discord.exe", "syncthing.exe", "ollama.exe",
+    }
     out = []
     for port in sorted(ports):
+        proc_name = ports[port] or ""
+        lname = proc_name.lower()
+        if port in preferred or lname in dev_procs:
+            group = "apps"
+        elif lname in system_procs:
+            group = "system"
+        else:
+            group = "system" if port >= 32768 else "apps"
         out.append({
             "port": port,
             "url": f"http://127.0.0.1:{port}",
-            "label": preferred.get(port) or ports[port] or f"Port {port}",
+            "label": preferred.get(port) or proc_name or f"Port {port}",
+            "group": group,
         })
-    return out[:24]
+    out.sort(key=lambda item: (0 if item["group"] == "apps" else 1, item["port"]))
+    return out[:28]
 
 
 # ---------------------------------------------------------------------------

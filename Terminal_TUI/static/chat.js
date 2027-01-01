@@ -16036,9 +16036,30 @@
             if (!wrap || !list) return;
             if (!br.devPorts.length) { wrap.hidden = true; return; }
             wrap.hidden = false;
-            list.innerHTML = br.devPorts.map(p =>
-                `<button type="button" class="tbr-port-chip" data-port-url="${escHtml(p.url)}" title="${escHtml(p.label)}">:${p.port} ${escHtml(p.label)}</button>`
-            ).join('');
+
+            const isSys = (p) => {
+                if (p.group) return p.group === 'system';
+                return /tailscale|asus|armoury|rog|kdeconnect|nvcontainer|lighting/i.test(p.label || '');
+            };
+            const appPorts = br.devPorts.filter(p => !isSys(p));
+            const sysPorts = br.devPorts.filter(p => isSys(p));
+            const chipHtml = (p, cls) =>
+                `<button type="button" class="tbr-port-chip${cls ? ' ' + cls : ''}" data-testid="tbr-port-chip" data-port-url="${escHtml(p.url)}" title="${escHtml(p.label)} (:${p.port})"><span class="tbr-port-num">:${p.port}</span><span class="tbr-port-name">${escHtml(p.label)}</span></button>`;
+
+            let html = '';
+            if (appPorts.length) {
+                html += `<div class="tbr-ports-group" id="tbr-ports-apps">
+                    <div class="tbr-ports-sublabel">Dev &amp; Apps <span class="tbr-ports-count">${appPorts.length}</span></div>
+                    <div class="tbr-ports-grid">${appPorts.map(p => chipHtml(p, '')).join('')}</div>
+                </div>`;
+            }
+            if (sysPorts.length) {
+                html += `<details class="tbr-ports-details" id="tbr-ports-system">
+                    <summary class="tbr-ports-sublabel">System &amp; Background <span class="tbr-ports-count">${sysPorts.length}</span></summary>
+                    <div class="tbr-ports-grid">${sysPorts.map(p => chipHtml(p, 'system')).join('')}</div>
+                </details>`;
+            }
+            list.innerHTML = html;
             list.querySelectorAll('[data-port-url]').forEach(btn => {
                 btn.onclick = () => brNavigate(btn.dataset.portUrl);
             });

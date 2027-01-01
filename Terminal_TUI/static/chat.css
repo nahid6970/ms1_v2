@@ -7666,14 +7666,21 @@ body.tui-chat-open .tterm-chat-bridge {
 /* Start / empty state */
 .tbr-start {
     width: 100%;
-    max-width: 390px;
-    padding: 24px 20px;
+    max-width: 440px;
+    max-height: 100%;
+    padding: 18px 18px 16px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 11px;
     text-align: center;
     color: var(--text-secondary);
+    overflow-y: auto;
+    color-scheme: dark;
+    box-sizing: border-box;
 }
+.tbr-start::-webkit-scrollbar { width: 6px; height: 6px; }
+.tbr-start::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 3px; }
+.tbr-start::-webkit-scrollbar-corner { background: transparent; }
 .tbr-start h4 {
     margin: 0;
     font-size: 0.98rem;
@@ -7720,40 +7727,127 @@ body.tui-chat-open .tterm-chat-bridge {
 .tbr-ports-wrap {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    margin-top: 4px;
+    gap: 8px;
+    margin-top: 2px;
+    width: 100%;
+    text-align: left;
 }
 .tbr-ports-wrap[hidden] {
     display: none !important;
 }
 .tbr-ports-label {
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-muted);
+    text-align: center;
 }
 .tbr-ports {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+.tbr-ports-group,
+.tbr-ports-details {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(15, 23, 42, 0.45);
+}
+.tbr-ports-sublabel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 6px;
-    justify-content: center;
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+    list-style: none;
+    user-select: none;
+}
+.tbr-ports-details > summary.tbr-ports-sublabel {
+    cursor: pointer;
+}
+.tbr-ports-details > summary.tbr-ports-sublabel::-webkit-details-marker {
+    display: none;
+}
+.tbr-ports-details > summary.tbr-ports-sublabel::before {
+    content: '▸';
+    font-size: 0.65rem;
+    color: #64748b;
+    margin-right: 4px;
+    transition: transform 0.12s ease;
+}
+.tbr-ports-details[open] > summary.tbr-ports-sublabel::before {
+    content: '▾';
+}
+.tbr-ports-details[open] > summary.tbr-ports-sublabel {
+    margin-bottom: 5px;
+}
+.tbr-ports-count {
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.6rem;
+    font-weight: 500;
+}
+.tbr-ports-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 4px;
 }
 .tbr-port-chip {
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(52, 211, 153, 0.34);
-    background: rgba(16, 185, 129, 0.1);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 3px 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    background: rgba(16, 185, 129, 0.08);
     color: #a7f3d0;
     font-family: 'Fira Code', monospace;
-    font-size: 0.69rem;
+    font-size: 0.64rem;
+    line-height: 1.3;
     cursor: pointer;
+    text-align: left;
     transition: all 0.12s ease;
 }
 .tbr-port-chip:hover {
-    background: rgba(16, 185, 129, 0.22);
-    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(52, 211, 153, 0.62);
     color: #ecfdf5;
+}
+.tbr-port-chip.system {
+    border-color: rgba(148, 163, 184, 0.22);
+    background: rgba(148, 163, 184, 0.06);
+    color: #cbd5e1;
+}
+.tbr-port-chip.system:hover {
+    background: rgba(148, 163, 184, 0.16);
+    border-color: rgba(148, 163, 184, 0.45);
+    color: #f8fafc;
+}
+.tbr-port-num {
+    flex-shrink: 0;
+    font-weight: 600;
+}
+.tbr-port-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.85;
 }
 
 /* Error drawer */

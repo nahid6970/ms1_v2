@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Group Discovered Local Browser Ports
+- Classify discovered listening ports as **Dev & Apps** or **System & Background** using preferred ports, recognized development/application process names, and known system process names; keep system ports collapsed by default.
+- Sort application ports ahead of system ports, show port numbers and process labels in compact chips, and increase the result cap from 24 to 28.
+- Allow the browser start panel to scroll when the grouped port list exceeds its available height.
+
 ## [2027-01-01] - Scope Workspace Category Filter Updates
 - Reapply an active category filter when workspace rows are added to either workspace list, using child-list observers on the two list containers instead of observing all of `document.body`.
 - Avoid filter-driven reflows from terminal output, chat streaming, and hover-state mutations; recalculate category icon overlap after repositioning an existing strip.
