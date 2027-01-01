@@ -3117,6 +3117,62 @@ def os_mouse_move(x: int, y: int) -> str:
         return f"Error moving cursor: {exc}"
 
 
+def os_mouse_hold(
+    x: Optional[int] = None,
+    y: Optional[int] = None,
+    duration_ms: int = 3000,
+    button: str = "left",
+    modifiers: str = "",
+) -> str:
+    """Press and hold a mouse button at (x, y) or current cursor position for duration_ms milliseconds."""
+    try:
+        import ctypes
+        import time
+
+        user32 = ctypes.windll.user32
+        btn = button.lower().strip() or "left"
+        btn_flags = {
+            "left": (0x0002, 0x0004),
+            "right": (0x0008, 0x0010),
+            "middle": (0x0020, 0x0040),
+        }
+        if btn not in btn_flags:
+            return f"Error: unsupported mouse button {button!r}. Use 'left', 'right', or 'middle'."
+
+        hold_ms = max(50, min(30000, int(duration_ms)))
+        down_flag, up_flag = btn_flags[btn]
+
+        if x is not None and y is not None:
+            os_set_cursor_pos(int(x), int(y))
+            time.sleep(0.05)
+
+        mod_keys: List[int] = []
+        VK_MODS = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B}
+        if modifiers:
+            for m in modifiers.lower().replace("+", " ").split():
+                if m in VK_MODS and VK_MODS[m] not in mod_keys:
+                    mod_keys.append(VK_MODS[m])
+
+        for vk in mod_keys:
+            user32.keybd_event(vk, 0, 0, 0)
+        if mod_keys:
+            time.sleep(0.02)
+
+        user32.mouse_event(down_flag, 0, 0, 0, 0)
+        try:
+            time.sleep(hold_ms / 1000.0)
+        finally:
+            user32.mouse_event(up_flag, 0, 0, 0, 0)
+            for vk in reversed(mod_keys):
+                user32.keybd_event(vk, 0, 0x0002, 0)
+
+        pos_txt = f"({int(x)}, {int(y)})" if x is not None and y is not None else "current cursor position"
+        mod_txt = f" with {modifiers}" if mod_keys else ""
+        return f"Held {btn} mouse button at {pos_txt}{mod_txt} for {hold_ms} ms."
+    except Exception as exc:
+        return f"Error holding mouse button: {exc}"
+
+
 def os_mouse_drag(x1: int, y1: int, x2: int, y2: int, button: str = "left") -> str:
     try:
         import ctypes
@@ -3376,6 +3432,86 @@ def os_keyboard_hotkey(hotkey: str) -> str:
         return f"Sent key combo: {hotkey}"
     except Exception as exc:
         return f"Error executing hotkey: {exc}"
+
+
+def os_keyboard_hold(key: str, duration_ms: int = 3000) -> str:
+    """Press and hold a single key or key combo for duration_ms milliseconds via Win32 SendInput."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        KEYEVENTF_EXTENDEDKEY = 0x0001
+        KEYEVENTF_KEYUP = 0x0002
+
+        VK_MAP = {
+            "ctrl": 0x11, "control": 0x11, "lctrl": 0xA2, "rctrl": 0xA3,
+            "shift": 0x10, "lshift": 0xA0, "rshift": 0xA1,
+            "alt": 0x12, "lalt": 0xA4, "ralt": 0xA5,
+            "win": 0x5B, "super": 0x5B, "meta": 0x5B, "lwin": 0x5B, "rwin": 0x5C,
+            "apps": 0x5D, "menu": 0x5D,
+            "enter": 0x0D, "return": 0x0D,
+            "tab": 0x09,
+            "esc": 0x1B, "escape": 0x1B,
+            "backspace": 0x08, "bs": 0x08,
+            "space": 0x20,
+            "delete": 0x2E, "del": 0x2E,
+            "insert": 0x2D, "ins": 0x2D,
+            "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+            "pageup": 0x21, "pgup": 0x21, "pagedown": 0x22, "pgdn": 0x22,
+            "home": 0x24, "end": 0x23,
+            "plus": 0xBB, "equal": 0xBB, "minus": 0xBD,
+            "comma": 0xBC, "period": 0xBE, "slash": 0xBF,
+            "backslash": 0xDC, "semicolon": 0xBA, "quote": 0xDE,
+            "bracketleft": 0xDB, "bracketright": 0xDD, "backtick": 0xC0,
+        }
+        for fn in range(1, 25):
+            VK_MAP[f"f{fn}"] = 0x6F + fn
+
+        keys = _parse_hotkey_tokens(key)
+        if not keys:
+            return "Error: key is required."
+
+        vk_keys: List[int] = []
+        for k in keys:
+            if k in VK_MAP:
+                vk_keys.append(VK_MAP[k])
+            elif len(k) == 1:
+                ch_upper = k.upper()
+                if "A" <= ch_upper <= "Z" or "0" <= ch_upper <= "9":
+                    vk_keys.append(ord(ch_upper))
+                else:
+                    vk_scan = int(user32.VkKeyScanW(ord(k)))
+                    if vk_scan == -1:
+                        return f"Error: unknown key {k!r} in {key!r}."
+                    vk_keys.append(vk_scan & 0xFF)
+            else:
+                return f"Error: unknown key {k!r} in {key!r}."
+
+        hold_ms = max(50, min(30000, int(duration_ms)))
+        down_events: List[Tuple[int, int, int]] = []
+        up_events: List[Tuple[int, int, int]] = []
+        for vk in vk_keys:
+            scan = int(user32.MapVirtualKeyW(vk, 0))
+            ext = KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED_VKS else 0
+            down_events.append((vk, scan, ext))
+        for vk in reversed(vk_keys):
+            scan = int(user32.MapVirtualKeyW(vk, 0))
+            ext = KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED_VKS else 0
+            up_events.append((vk, scan, ext | KEYEVENTF_KEYUP))
+
+        sent_down = _win32_send_keyboard_events(down_events)
+        if sent_down < len(down_events):
+            _win32_send_keyboard_events(up_events)
+            return f"Error: SendInput failed pressing {key!r} (target window may be elevated)."
+        try:
+            time.sleep(hold_ms / 1000.0)
+        finally:
+            sent_up = _win32_send_keyboard_events(up_events)
+        if sent_up < len(up_events):
+            return f"Error: SendInput failed releasing {key!r} (target window may be elevated)."
+        return f"Held key {key!r} for {hold_ms} ms."
+    except Exception as exc:
+        return f"Error holding key: {exc}"
 
 
 def os_mouse_scroll(amount: int) -> str:
@@ -5367,6 +5503,20 @@ FUNCTIONS = {
             "required": ["x", "y"],
         },
     },
+    "mouse_hold": {
+        "name": "mouse_hold",
+        "description": "Press and hold a mouse button at (x, y) or the current cursor position for a duration (long-press, e.g., reaction pickers, press-and-hold buttons, recording buttons).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "x": {"type": "INTEGER", "description": "Optional X pixel coordinate on screen (omit to hold at current cursor position)."},
+                "y": {"type": "INTEGER", "description": "Optional Y pixel coordinate on screen (omit to hold at current cursor position)."},
+                "duration_ms": {"type": "INTEGER", "description": "Hold duration in milliseconds, 50-30000 (default: 3000)."},
+                "button": {"type": "STRING", "description": "'left', 'right', or 'middle' (default: 'left')."},
+                "modifiers": {"type": "STRING", "description": "Optional key modifiers like 'ctrl', 'shift', 'alt'."},
+            },
+        },
+    },
     "mouse_drag": {
         "name": "mouse_drag",
         "description": "Click and drag from start coordinates (x1, y1) to end coordinates (x2, y2).",
@@ -5394,6 +5544,18 @@ FUNCTIONS = {
                 "press_enter": {"type": "BOOLEAN", "description": "If true, press Enter after typing (default: false)."},
             },
             "required": ["text"],
+        },
+    },
+    "keyboard_hold": {
+        "name": "keyboard_hold",
+        "description": "Press and hold a keyboard key or key combination (e.g. 'space', 'shift', 'w', 'ctrl+shift') for a specified duration in milliseconds.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "key": {"type": "STRING", "description": "Key or key combo to hold (e.g. 'space', 'w', 'enter', 'ctrl+shift')."},
+                "duration_ms": {"type": "INTEGER", "description": "Hold duration in milliseconds, 50-30000 (default: 3000)."},
+            },
+            "required": ["key"],
         },
     },
     "keyboard_hotkey": {
@@ -5895,6 +6057,19 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
         x = int(args.get("x", 0))
         y = int(args.get("y", 0))
         return os_mouse_move(x, y)
+    if name == "mouse_hold":
+        x = args.get("x")
+        y = args.get("y")
+        duration_ms = int(args.get("duration_ms", 3000))
+        button = str(args.get("button", "left"))
+        modifiers = str(args.get("modifiers", ""))
+        return os_mouse_hold(
+            int(x) if x is not None else None,
+            int(y) if y is not None else None,
+            duration_ms=duration_ms,
+            button=button,
+            modifiers=modifiers,
+        )
     if name == "mouse_drag":
         x1 = int(args.get("x1", 0))
         y1 = int(args.get("y1", 0))
@@ -5917,6 +6092,10 @@ def execute_tool(name: str, args: Dict[str, Any], cwd: Path, tavily_accounts: Op
             time.sleep(0.05)
             parts.append(os_keyboard_hotkey("enter"))
         return " | ".join(parts)
+    if name == "keyboard_hold":
+        key = str(args.get("key", ""))
+        duration_ms = int(args.get("duration_ms", 3000))
+        return os_keyboard_hold(key, duration_ms=duration_ms)
     if name == "keyboard_hotkey":
         hotkey = str(args.get("hotkey", ""))
         return os_keyboard_hotkey(hotkey)
@@ -6636,8 +6815,8 @@ class CodexExecClient:
                         "You have access to Gemini CLI's desktop, vision, browser, screen-paint, and memory tools "
                         "through MCP (`take_screenshot`, `inspect_image`, `mouse_click_element`, "
                         "`double_click`, `double_click_element`, `right_click`, `right_click_element`, "
-                        "`mouse_click`, `click_input_field`, `find_text_on_screen`, `mouse_move`, "
-                        "`mouse_drag`, `keyboard_type`, `keyboard_hotkey`, `mouse_scroll`, "
+                        "`mouse_click`, `mouse_hold`, `click_input_field`, `find_text_on_screen`, `mouse_move`, "
+                        "`mouse_drag`, `keyboard_type`, `keyboard_hold`, `keyboard_hotkey`, `mouse_scroll`, "
                         "`list_windows`, `focus_window`, `get_clipboard`, `set_clipboard`, `wait_ms`, "
                         "`screen_paint`, `screen_paint_draw`, `screen_paint_control`, "
                         "`check_agent_browser`, `browser_open`, `browser_inspect_form`, "

@@ -86,6 +86,9 @@ Use either `region` or `monitor` in a call; a region takes precedence. Auto-gene
 ### Windows desktop input
 - `keyboard_type` sends text through Win32 `SendInput`, including UTF-16 surrogate pairs for emoji and other non-BMP characters; newline and tab characters are sent as Enter and Tab key events. `delay_ms` is bounded to 0–200.
 - `keyboard_hotkey` parses literal plus signs (for example `ctrl++`), punctuation through `VkKeyScanW`, and extended keys including F1–F24.
+- `mouse_hold(x?, y?, duration_ms=3000, button="left", modifiers="")` holds the left, right, or middle mouse button at an optional screen coordinate (otherwise at the current cursor position). Optional modifiers accept `ctrl`, `shift`, `alt`, or `win`.
+- `keyboard_hold(key, duration_ms=3000)` holds a key or parsed combination, such as `space`, `w`, or `ctrl+shift`.
+- Both hold tools clamp durations to 50–30000 ms and release the held input when the hold completes. They are useful for long-press controls, drag-like press interactions, and games or apps that react to sustained keys.
 - Clipboard reads and writes use Win32 Unicode clipboard APIs and retry briefly when another process holds the clipboard. `focus_window` restores and attempts foreground activation through Windows lock fallbacks, then reports whether focus succeeded.
 
 ### UI Element Detection

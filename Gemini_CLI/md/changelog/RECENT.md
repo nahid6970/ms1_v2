@@ -1,5 +1,11 @@
 # Recent Development History
 
+## [2027-01-01] - Add `mouse_hold` and `keyboard_hold` long-press tools
+- Added `os_mouse_hold()` / `mouse_hold(x?, y?, duration_ms=3000, button="left", modifiers="")` and `os_keyboard_hold()` / `keyboard_hold(key, duration_ms=3000)` in `gemini_cli.py` (50–30000 ms, guaranteed release in `finally`).
+- Registered both tools in `FUNCTIONS`, `execute_tool()`, `tools.json`, and the Codex MCP prompt hint so Gemini, Gemini Live (`live:*`), Codex (`codex:*`), and other shared-tool callers can perform long-press and key-hold actions.
+- Updated `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, and `md/changelog/RECENT.md`.
+**Files Modified:** `gemini_cli.py`, `tools.json`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] - Integrate Gemini Live models (`live:*`) via Terminal TUI Node bridge
 - Added `LIVE_MODEL_PREFIX` (`live:`), `LIVE_MODELS` (`gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview`), `is_live_model()`, `strip_live_model_prefix()`, `list_live_models()`, `_check_live_bridge_health()`, and `_ensure_live_bridge_running()` in `gemini_cli.py`, reusing Terminal TUI's local Node bridge (`http://127.0.0.1:18766`, auto-started when reachable script exists).
 - Added `GeminiLiveClient.run_turn()` to stream NDJSON from `/live-turn`, execute CLI tool calls via `execute_tool()`, and forward `take_screenshot`/`inspect_image` image bytes alongside `function_responses` to `/live-tool-result` so Live models can visually see screenshots.

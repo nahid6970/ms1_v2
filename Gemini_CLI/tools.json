@@ -373,6 +373,24 @@
 
   {
 
+    "name": "mouse_hold",
+
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Long Press)",
+    "description": "Press and hold a mouse button (left/right/middle) at (x, y) or current cursor position for 50-30000 ms (e.g., long-pressing an emoji/reaction or hold-to-confirm button)."
+  },
+
+  {
+
+    "name": "keyboard_hold",
+
+    "category": "OS & GUI Automation",
+    "rating": "Interactive (Key Hold)",
+    "description": "Press and hold a keyboard key or key combo via Win32 SendInput for 50-30000 ms (e.g., 'space', 'w', 'shift')."
+  },
+
+  {
+
     "name": "keyboard_type",
 
     "category": "OS & GUI Automation",
