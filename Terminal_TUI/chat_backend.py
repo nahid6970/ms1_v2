@@ -7557,6 +7557,46 @@ def api_chat_threads_recent():
     return jsonify({"ok": True, "threads": out, "total": len(results)})
 
 
+_QUEUED_SEND_FILE = BASE_DIR / "json" / "queued_sends.json"
+_QUEUED_SEND_LOCK = threading.Lock()
+
+
+def _load_queued_sends() -> List[Dict[str, Any]]:
+    with _QUEUED_SEND_LOCK:
+        try:
+            if _QUEUED_SEND_FILE.is_file():
+                raw = json.loads(_QUEUED_SEND_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+                    return [x for x in raw["items"] if isinstance(x, dict)]
+                if isinstance(raw, list):
+                    return [x for x in raw if isinstance(x, dict)]
+        except Exception:
+            pass
+    return []
+
+
+def _save_queued_sends(items: List[Dict[str, Any]]) -> None:
+    with _QUEUED_SEND_LOCK:
+        _QUEUED_SEND_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _QUEUED_SEND_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"items": items}, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _QUEUED_SEND_FILE)
+
+
+@chat_bp.route("/api/chat/queued-sends", methods=["GET", "PUT"])
+def api_chat_queued_sends():
+    """Persist Ctrl+Enter queued/pending messages in json/queued_sends.json."""
+    if request.method == "GET":
+        return jsonify({"ok": True, "items": _load_queued_sends()})
+    data = request.get_json(silent=True) or {}
+    items = data.get("items")
+    if not isinstance(items, list):
+        return jsonify({"error": "items must be a list"}), 400
+    clean = [x for x in items if isinstance(x, dict)]
+    _save_queued_sends(clean)
+    return jsonify({"ok": True, "count": len(clean)})
+
+
 @chat_bp.route("/api/chat/prompt-history", methods=["GET"])
 def api_chat_prompt_history():
     """Return recent user prompts across all workspaces and threads, newest first."""
@@ -7632,11 +7672,17 @@ def api_chat_prompt_history():
             if not isinstance(msg, dict) or msg.get("role") != "user":
                 continue
             txt = str(msg.get("content") or "").strip()
-            if not txt:
+            raw_atts = msg.get("attachments") if isinstance(msg.get("attachments"), list) else []
+            raw_segs = msg.get("segments") if isinstance(msg.get("segments"), list) else []
+            raw_skills = msg.get("skills") if isinstance(msg.get("skills"), list) else []
+            if not txt and not raw_atts:
                 continue
             ts = str(msg.get("created_at") or fallback_iso)
             collected.append({
                 "text": txt,
+                "attachments": raw_atts,
+                "segments": raw_segs,
+                "skills": raw_skills,
                 "project": pname,
                 "chat_id": cid,
                 "chat_title": ctitle,
@@ -7645,12 +7691,14 @@ def api_chat_prompt_history():
             })
 
     collected.sort(key=lambda item: item["created_at"], reverse=True)
-    seen_texts = set()
+    seen_keys = set()
     prompts: List[Dict[str, Any]] = []
     for item in collected:
-        if item["text"] in seen_texts:
+        att_sig = ",".join(str(a.get("name") or a.get("path") or a.get("type") or "") for a in item["attachments"] if isinstance(a, dict))
+        dedup_key = f"{item['text']}\n||{att_sig}"
+        if dedup_key in seen_keys:
             continue
-        seen_texts.add(item["text"])
+        seen_keys.add(dedup_key)
         prompts.append(item)
         if len(prompts) >= limit:
             break

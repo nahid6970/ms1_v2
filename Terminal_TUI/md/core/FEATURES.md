@@ -1,5 +1,10 @@
 # Feature Specifications
 
+## Chat Queued Sends and Rich Prompt History
+The integrated Chat composer persists pending drafts and messages waiting for automatic send through `GET`/`PUT /api/chat/queued-sends`; the backend stores the queue in `json/queued_sends.json` and the client restores it during Chat initialization. Cross-workspace prompt history includes user messages that contain attachments even when their text is empty, preserves attachment metadata, inline image segments, and referenced skills, and deduplicates entries using prompt text plus attachment identity. Browsing history restores the message content and chips; returning past the newest history entry restores the complete composer draft, including attachments and file, skill, thread, and element references.
+
+**Implementation:** `chat_backend.py` (`/api/chat/queued-sends`, `/api/chat/prompt-history`), `static/chat.js` (`loadQueuedSends()`, `persistQueuedSends()`, `applyPromptHistoryItem()`, `captureComposerDraftObject()`, `restoreComposerDraftObject()`).
+
 ## AI Studio Web Usage in Chat Usage Dialog
 The Chat Usage dialog includes an **AI Studio Web** tab for usage recorded by the AI Studio Chrome extension. It fetches `/api/browser/aistudio/usage` when selected and provides a manual refresh. A quota ring summarizes combined capped usage, or the share of exhausted models when no caps are available. Summary cards show today's and all-time request totals, estimated input/output tokens for today, and either exhausted models or the top model. Account breakdowns are ranked and visualized with proportional bars; a Today/All Time toggle switches the metric and defaults to today when requests exist, otherwise all-time. Model usage is aggregated across accounts for a daily request donut and per-model quota/token bars. Account/model rows retain exhaustion status and configured or learned daily caps. The selected main usage tab is remembered in browser local storage.
 

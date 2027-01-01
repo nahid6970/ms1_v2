@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-01] - Persist Queued Sends and Restore Rich Prompt History
+- Persist pending drafts and auto-send queue items through `GET`/`PUT /api/chat/queued-sends` in `json/queued_sends.json`, restoring them when Chat initializes.
+- Prompt history now includes attachment-only messages and retains attachment metadata, inline image segments, and referenced skills; entries are distinguished by text and attachment identity.
+- Browsing history restores rich prompt content and preserves the complete composer draft, including attachments and file, skill, thread, and element references.
+
 ## [2027-01-01] - Attach Docs Follow-Up to Initial Prompt
 - Added a persistent **Attach follow-up to first prompt** option (`tui-docs-append-followup`) to the Docs Drift menu.
 - When enabled, the configured follow-up text (or the built-in default) is appended to the initial documentation update prompt and sent in the same turn; a separate queued follow-up is not created.

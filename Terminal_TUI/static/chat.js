@@ -677,6 +677,7 @@
                 loadToolsCatalog(),
                 loadSkills(),
                 loadCustomAgents(),
+                loadQueuedSends(),
                 loadUsage(),
                 loadAccountQuotas(false),
             ]).catch(() => {});
@@ -6262,13 +6263,106 @@
         return Array.isArray(data.prompts) ? data.prompts : [];
     }
 
+    function applyPromptHistoryItem(item) {
+        const input = $('tchat-input');
+        if (!item) return;
+        const text = typeof item === 'string' ? item : String(item.text || '');
+        const atts = (item && typeof item === 'object' && Array.isArray(item.attachments)) ? item.attachments : [];
+        const segs = (item && typeof item === 'object' && Array.isArray(item.segments)) ? item.segments : [];
+        const skills = (item && typeof item === 'object' && Array.isArray(item.skills)) ? item.skills : [];
+
+        // Restore text & inline image chips
+        if (segs.length && segs.some(s => s && s.type === 'image') && atts.some(a => a && a.type === 'image')) {
+            applyComposerDraftRaw(JSON.stringify({ v: 2, text, segments: segs, attachments: atts }));
+        } else {
+            setComposerTextOnly(text);
+        }
+
+        // Restore non-inline attachments & referenced chips
+        state.attachments = [];
+        state.referencedFiles = [];
+        state.referencedSkills = [];
+        state.referencedAgents = [];
+        state.referencedThreads = [];
+        state.referencedElements = [];
+        atts.forEach(a => {
+            if (!a || typeof a !== 'object') return;
+            if (a.type === 'image') {
+                if (!segs.some(s => s && s.type === 'image')) {
+                    state.attachments.push({ ...a });
+                }
+            } else if (a.type === 'thread' && a.chat_id) {
+                state.referencedThreads.push({
+                    project: a.project || state.project || '',
+                    chat_id: a.chat_id,
+                    title: a.title || a.name || a.chat_id,
+                    message_count: a.message_count || 0,
+                });
+            } else if (a.type === 'element') {
+                state.referencedElements.push({ ...a });
+            } else if (a.source === 'workspace' && a.path) {
+                const rel = String(a.path).replace(/^@/, '');
+                if (!state.referencedFiles.includes(rel)) state.referencedFiles.push(rel);
+            } else if (a.type === 'file' && a.name && String(a.name).startsWith('@')) {
+                const rel = String(a.name).slice(1);
+                if (!state.referencedFiles.includes(rel)) state.referencedFiles.push(rel);
+            } else {
+                state.attachments.push({ ...a });
+            }
+        });
+        skills.forEach(sk => {
+            const name = String(sk || '').replace(/^\$/, '').trim();
+            if (name && !state.referencedSkills.includes(name)) state.referencedSkills.push(name);
+        });
+        renderAttachmentChips();
+        autoResizeInput();
+        placeCaretAtEnd(input);
+        hideAC();
+    }
+
+    function restoreComposerDraftObject(saved) {
+        if (!saved) {
+            applyComposerDraftRaw('');
+            state.attachments = [];
+            state.referencedFiles = [];
+            state.referencedSkills = [];
+            state.referencedThreads = [];
+            state.referencedElements = [];
+            renderAttachmentChips();
+            return;
+        }
+        if (typeof saved === 'string') {
+            applyComposerDraftRaw(saved);
+            renderAttachmentChips();
+            return;
+        }
+        applyComposerDraftRaw(saved.raw || '');
+        state.attachments = Array.isArray(saved.attachments) ? [...saved.attachments] : [];
+        state.referencedFiles = Array.isArray(saved.referencedFiles) ? [...saved.referencedFiles] : [];
+        state.referencedSkills = Array.isArray(saved.referencedSkills) ? [...saved.referencedSkills] : [];
+        state.referencedThreads = Array.isArray(saved.referencedThreads) ? [...saved.referencedThreads] : [];
+        state.referencedElements = Array.isArray(saved.referencedElements) ? [...saved.referencedElements] : [];
+        renderAttachmentChips();
+    }
+
+    function captureComposerDraftObject() {
+        return {
+            raw: getComposerDraftRaw(),
+            attachments: [...state.attachments],
+            referencedFiles: [...state.referencedFiles],
+            referencedSkills: [...state.referencedSkills],
+            referencedThreads: [...state.referencedThreads],
+            referencedElements: [...state.referencedElements],
+        };
+    }
+
     async function stepGlobalPromptHistory(delta) {
         const input = $('tchat-input');
         if (!input || state.globalHistoryFetching) return;
         if (delta > 0 && state.globalHistoryIndex < 0) {
             state.globalHistoryFetching = true;
             const seq = ++state.globalHistorySeq;
-            const draft = state.historyDraft !== null ? state.historyDraft : getComposerDraftRaw();
+            const draft = state.historyDraft !== null ? state.historyDraft : captureComposerDraftObject();
             try {
                 const list = await fetchGlobalPromptHistory();
                 if (seq !== state.globalHistorySeq) return;
@@ -6298,9 +6392,9 @@
             if (state.globalHistoryIndex > 0) {
                 state.globalHistoryIndex -= 1;
             } else {
-                const saved = state.globalHistoryDraft || '';
+                const saved = state.globalHistoryDraft;
                 resetPromptHistory();
-                applyComposerDraftRaw(saved);
+                restoreComposerDraftObject(saved);
                 persistComposerDraft();
                 autoResizeInput();
                 placeCaretAtEnd(input);
@@ -6311,10 +6405,7 @@
 
         const item = state.globalHistory[state.globalHistoryIndex];
         if (!item) return;
-        setComposerTextOnly(item.text);
-        autoResizeInput();
-        placeCaretAtEnd(input);
-        hideAC();
+        applyPromptHistoryItem(item);
         const age = formatPromptAge(item.created_at);
         const parts = [item.project, item.chat_title, age].filter(Boolean);
         showChatToast(parts.join(' · '));
@@ -6326,9 +6417,14 @@
         for (const m of msgs) {
             if (!m || m.role !== 'user') continue;
             const txt = String(m.content || '').trim();
-            if (!txt) continue;
-            if (list.length && list[list.length - 1] === txt) continue;
-            list.push(txt);
+            const atts = Array.isArray(m.attachments) ? m.attachments : [];
+            const segs = Array.isArray(m.segments) ? m.segments : [];
+            const skills = Array.isArray(m.skills) ? m.skills : [];
+            if (!txt && !atts.length) continue;
+            const attSig = atts.map(a => String(a?.name || a?.path || a?.type || '')).join(',');
+            const prev = list.length ? list[list.length - 1] : null;
+            if (prev && prev.text === txt && prev._sig === attSig) continue;
+            list.push({ text: txt, attachments: atts, segments: segs, skills, _sig: attSig });
         }
         return list;
     }
@@ -6440,6 +6536,36 @@
     }
 
     let _pendingItemSeq = 0;
+    let _queuedSaveTimer = null;
+    let _queuedSendsLoaded = false;
+
+    async function loadQueuedSends() {
+        try {
+            const res = await fetch('/api/chat/queued-sends', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data.items)) {
+                state.queuedSend = data.items;
+            }
+        } catch (_) {
+        } finally {
+            _queuedSendsLoaded = true;
+            syncQueuedSendIndicator(false);
+        }
+    }
+
+    function persistQueuedSends() {
+        if (!_queuedSendsLoaded) return;
+        clearTimeout(_queuedSaveTimer);
+        _queuedSaveTimer = setTimeout(() => {
+            const items = Array.isArray(state.queuedSend) ? state.queuedSend : (state.queuedSend ? [state.queuedSend] : []);
+            fetch('/api/chat/queued-sends', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ items }),
+            }).catch(() => {});
+        }, 80);
+    }
 
     function getPendingQueueItems(proj = state.project, chatId = state.activeChat?.id || null) {
         const queued = state.queuedSend;
@@ -6674,7 +6800,8 @@
         return stack;
     }
 
-    function syncQueuedSendIndicator() {
+    function syncQueuedSendIndicator(shouldPersist = true) {
+        if (shouldPersist) persistQueuedSends();
         const indicator = $('tchat-queued-send-indicator');
         if (indicator) indicator.hidden = true;
 
@@ -15735,16 +15862,14 @@
                         if (history.length) {
                             e.preventDefault();
                             if (state.historyIndex < 0) {
-                                state.historyDraft = getComposerDraftRaw();
-                                state.historyFastBrowse = !state.historyDraft;
+                                const curDraft = captureComposerDraftObject();
+                                state.historyDraft = curDraft;
+                                state.historyFastBrowse = !curDraft.raw && !curDraft.attachments.length && !curDraft.referencedFiles.length;
                                 state.historyIndex = history.length - 1;
                             } else if (state.historyIndex > 0) {
                                 state.historyIndex -= 1;
                             }
-                            setComposerTextOnly(history[state.historyIndex]);
-                            autoResizeInput();
-                            placeCaretAtEnd(input);
-                            hideAC();
+                            applyPromptHistoryItem(history[state.historyIndex]);
                             return;
                         }
                     } else if (e.key === 'ArrowDown' && state.historyIndex >= 0 && (state.historyFastBrowse || isCaretOnEdgeLine(input, 'end'))) {
@@ -15752,16 +15877,16 @@
                         e.preventDefault();
                         if (state.historyIndex < history.length - 1) {
                             state.historyIndex += 1;
-                            setComposerTextOnly(history[state.historyIndex]);
+                            applyPromptHistoryItem(history[state.historyIndex]);
                         } else {
-                            const saved = state.historyDraft || '';
+                            const saved = state.historyDraft;
                             resetPromptHistory();
-                            applyComposerDraftRaw(saved);
+                            restoreComposerDraftObject(saved);
                             persistComposerDraft();
+                            autoResizeInput();
+                            placeCaretAtEnd(input);
+                            hideAC();
                         }
-                        autoResizeInput();
-                        placeCaretAtEnd(input);
-                        hideAC();
                         return;
                     }
                 }
