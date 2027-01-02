@@ -30,6 +30,7 @@ from config import ConfigManager, normalize_exe_path
 from monitor import AppMonitor
 from styles import DARK_QSS, create_shield_icon
 from ui_dialogs import (
+    AppUsageDialog,
     AuthDialog,
     RunningAppsDialog,
     SettingsDialog,
@@ -37,6 +38,7 @@ from ui_dialogs import (
     UnlockPromptDialog,
     get_exe_icon,
 )
+from usage_tracker import UsageTracker, format_duration
 from win_utils import bring_window_to_front, is_admin, launch_process, resolve_shortcut
 
 
@@ -108,8 +110,10 @@ class AppRowWidget(QFrame):
         self,
         app_entry: dict[str, Any],
         is_unlocked: bool,
+        usage_summary: dict[str, Any],
         on_toggle,
         on_remove,
+        on_info,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -135,8 +139,14 @@ class AppRowWidget(QFrame):
         path_lbl = ElidedLabel(app_entry["path"], Qt.TextElideMode.ElideMiddle)
         path_lbl.setObjectName("pathLabel")
         path_lbl.setToolTip(app_entry["path"])
+
+        self.stats_lbl = ElidedLabel("", Qt.TextElideMode.ElideRight)
+        self.stats_lbl.setObjectName("statsLabel")
+        self.update_usage_summary(usage_summary)
+
         info_col.addWidget(name_lbl)
         info_col.addWidget(path_lbl)
+        info_col.addWidget(self.stats_lbl)
         layout.addLayout(info_col, 1)
 
         enabled = bool(app_entry.get("enabled", True))
@@ -154,6 +164,13 @@ class AppRowWidget(QFrame):
             status_badge.setObjectName("badgeLocked")
         layout.addWidget(status_badge)
 
+        info_btn = QPushButton("Info")
+        info_btn.setObjectName("iconBtn")
+        info_btn.setFixedWidth(56)
+        info_btn.setToolTip("View foreground time and session history")
+        info_btn.clicked.connect(lambda: on_info(app_entry))
+        layout.addWidget(info_btn)
+
         toggle = ToggleSwitch()
         toggle.setChecked(enabled)
         toggle.setToolTip("Enable or disable lock for this app")
@@ -166,31 +183,64 @@ class AppRowWidget(QFrame):
         remove_btn.clicked.connect(lambda: on_remove(norm_path, app_entry["name"]))
         layout.addWidget(remove_btn)
 
+    def update_usage_summary(self, summary: dict[str, Any]) -> None:
+        today_fg = format_duration(float(summary.get("today_fg_seconds", 0.0)))
+        if summary.get("is_foreground"):
+            cur_fg = format_duration(float(summary.get("current_fg_seconds", 0.0)))
+            text = f"In focus • Session FG {cur_fg} • Today {today_fg}"
+            obj_name = "statsActiveLabel"
+        elif summary.get("is_running"):
+            cur_fg = format_duration(float(summary.get("current_fg_seconds", 0.0)))
+            cur_open = format_duration(float(summary.get("current_total_seconds", 0.0)))
+            text = f"Running ({cur_open}) • Session FG {cur_fg} • Today {today_fg}"
+            obj_name = "statsLabel"
+        else:
+            sessions = int(summary.get("session_count", 0))
+            if sessions > 0:
+                text = f"Today FG {today_fg} • {sessions} session(s)"
+            else:
+                text = "No usage recorded yet"
+            obj_name = "statsLabel"
+
+        if self.stats_lbl.objectName() != obj_name:
+            self.stats_lbl.setObjectName(obj_name)
+            self.stats_lbl.style().unpolish(self.stats_lbl)
+            self.stats_lbl.style().polish(self.stats_lbl)
+        self.stats_lbl.setText(text)
+
 
 class MainWindow(QMainWindow):
     def __init__(
         self,
         config: ConfigManager,
         monitor: AppMonitor,
+        usage_tracker: UsageTracker,
         start_minimized: bool = False,
     ) -> None:
         super().__init__()
         self.config = config
         self.monitor = monitor
+        self.usage_tracker = usage_tracker
         self._force_quit = False
         self._dashboard_authenticated = False
         self._active_prompt_open = False
+        self._row_widgets: dict[str, AppRowWidget] = {}
 
         self.setWindowTitle("PyAppLocker")
         self.setWindowIcon(create_shield_icon(64, True))
-        self.resize(860, 580)
-        self.setMinimumSize(620, 440)
+        self.resize(900, 600)
+        self.setMinimumSize(660, 440)
 
         self._build_ui()
         self._build_tray()
         self._connect_monitor()
         self._sync_monitor_config()
         self._refresh_app_list()
+
+        self._stats_timer = QTimer(self)
+        self._stats_timer.setInterval(1000)
+        self._stats_timer.timeout.connect(self._refresh_usage_labels)
+        self._stats_timer.start()
 
         if start_minimized:
             self.hide()
@@ -380,6 +430,7 @@ class MainWindow(QMainWindow):
         )
 
     def _refresh_app_list(self) -> None:
+        self._row_widgets.clear()
         while self.list_layout.count():
             item = self.list_layout.takeAt(0)
             widget = item.widget()
@@ -428,12 +479,16 @@ class MainWindow(QMainWindow):
         else:
             for app in filtered:
                 unlocked = self.monitor.is_app_currently_unlocked(app["norm_path"])
+                summary = self.usage_tracker.get_app_summary(app["norm_path"])
                 row = AppRowWidget(
                     app_entry=app,
                     is_unlocked=unlocked,
+                    usage_summary=summary,
                     on_toggle=self._on_toggle_app,
                     on_remove=self._on_remove_app,
+                    on_info=self._open_app_info,
                 )
+                self._row_widgets[app["norm_path"]] = row
                 self.list_layout.addWidget(row)
 
         self.list_layout.addStretch(1)
@@ -441,6 +496,17 @@ class MainWindow(QMainWindow):
         self.count_label.setText(
             f"{len(apps)} app(s) configured  •  {enabled_count} actively locked"
         )
+
+    def _refresh_usage_labels(self) -> None:
+        if not self.isVisible() or self.isMinimized():
+            return
+        for norm_path, row in self._row_widgets.items():
+            row.update_usage_summary(self.usage_tracker.get_app_summary(norm_path))
+
+    def _open_app_info(self, app_entry: dict[str, Any]) -> None:
+        dlg = AppUsageDialog(app_entry, self.usage_tracker, parent=self)
+        dlg.exec()
+        self._refresh_usage_labels()
 
     def _require_auth_if_needed(self, prompt_text: str) -> bool:
         if not self.config.get_setting("protect_dashboard", True):
@@ -677,8 +743,9 @@ def main() -> int:
         if setup.exec() != SetupPinDialog.DialogCode.Accepted:
             return 0
 
-    monitor = AppMonitor()
-    window = MainWindow(config, monitor, start_minimized=args.minimized)
+    usage_tracker = UsageTracker()
+    monitor = AppMonitor(usage_tracker=usage_tracker)
+    window = MainWindow(config, monitor, usage_tracker, start_minimized=args.minimized)
     monitor.start()
 
     if not args.minimized:

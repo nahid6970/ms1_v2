@@ -14,8 +14,10 @@ A Windows background application locker built with **Python + PyQt6**. Add any `
 - **Secure Hashing**: Master PIN/password is salted and hashed with PBKDF2-HMAC-SHA256 (`200,000` iterations) and stored in `%APPDATA%\PyAppLocker\config.json`.
 - **Responsive App List**: The dashboard app list expands to use the available window width, keeps names and paths readable with ellipsis when space is tight, and shows the full path as a tooltip. Its horizontal scrollbar is disabled so rows stay within the panel.
 - **Custom Lock Toggles**: Each app row uses a purpose-built toggle switch with clear enabled/disabled states, alongside consistently sized status and Remove controls.
+- **Live Usage Summaries**: App rows show whether an app is currently in focus or running, its current session foreground time, today's foreground time, and session count when available. Summaries refresh while the dashboard is visible.
+- **Per-App Usage History**: Select **Info** on an app row to open its usage view with foreground-time and session history.
 
-The main window opens at `860 × 580` pixels and can be resized down to `620 × 440` pixels. App rows adjust to the available width as the window is resized.
+The main window opens at `900 × 600` pixels and can be resized down to `660 × 440` pixels. App rows adjust to the available width as the window is resized.
 
 ## Setup & Run
 
