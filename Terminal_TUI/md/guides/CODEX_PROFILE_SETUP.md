@@ -39,6 +39,8 @@ Your PowerShell Profile ($PROFILE)
 $env:CODEX_HOME
 ```
 
+The managed script also defines a `codex` function for selected profiles. It resolves the installed `codex` application (rather than calling itself) and forwards all arguments with `--no-daemon`. This lets profiles whose directories are shared with other Windows users run Codex without the daemon's private-directory check rejecting `app-server-daemon`. If Codex is not on `PATH`, the function reports that directly.
+
 ## Usage
 
 1. **Switch Codex account in Terminal TUI** (via Settings → AI Usage or Codex badge menu)
@@ -68,8 +70,8 @@ cat ~/.terminal_tui/codex_profile.ps1
 # 2. Check CODEX_HOME is set
 $env:CODEX_HOME
 
-# 3. Test with Codex CLI
-codex whoami
+# 3. Test with Codex CLI (runs in foreground for the selected profile)
+codex --version
 ```
 
 ## Troubleshooting

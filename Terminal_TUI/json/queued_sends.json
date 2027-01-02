@@ -1,18 +1,3 @@
 {
-  "items": [
-    {
-      "id": "q_mye87unn_1",
-      "project": "Terminal TUI",
-      "chatId": "c_1798882480_ce2236",
-      "manual": true,
-      "text": "read md files now in my windows terminal codex shows this error previously something happened and we probably fixed it but it works ok in my terminal tui not on windows terminal for some reason\nPowerShell 7.6.9\r\nLoading personal and system profiles took 548ms.\r\nPS C:\\Users\\nahid> codex\r\nError: failed to create daemon state directory C:\\Users\\nahid\\.codex-others\\.codex-04\\app-server-daemon: path is not private to the current user\r\nTo work without the background server, rerun the same command with --no-daemon (including resume or fork and its arguments).\r\nPS C:\\Users\\nahid>",
-      "segments": [],
-      "attachments": [],
-      "referencedFiles": [],
-      "skills": [],
-      "referencedAgents": [],
-      "referencedThreads": [],
-      "referencedElements": []
-    }
-  ]
+  "items": []
 }

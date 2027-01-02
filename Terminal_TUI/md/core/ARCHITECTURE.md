@@ -210,7 +210,7 @@ Terminal TUI manages which Codex account is active through a separate PowerShell
 - **Auto-creation:** Script is created if missing; directory is created with `os.makedirs(..., exist_ok=True)`
 - **Safe import:** Profile import is guarded with `Test-Path` check to prevent errors if file is deleted
 - **Frontend behavior:** First-time setup shows a modal with copy-paste instructions for adding the import line to `$PROFILE`
-- **Persistence:** The separate script contains only `$env:CODEX_HOME = '<path>'` and is auto-managed by Terminal TUI
+- **Persistence:** The auto-managed script sets `$env:CODEX_HOME` and defines a `codex` PowerShell function. The function resolves the first `codex` application on `PATH`, invokes it with `--no-daemon`, and forwards `@args`; a missing executable produces a clear error. Foreground mode avoids Codex's daemon-directory privacy check for profile homes shared with other Windows users.
 
 This design keeps the user's main PowerShell profile clean while allowing Terminal TUI to manage Codex accounts centrally.
 

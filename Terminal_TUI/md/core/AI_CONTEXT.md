@@ -199,7 +199,7 @@ md/
 | Feature | Backend | Frontend | Notes |
 |---------|---------|----------|-------|
 | Settings modal | `app.py` `/api/config`, `/api/config/save` | `#settings-modal` tabs | Saves to `tui_config.json` |
-| Codex profiles | `app.py` `/api/codex/profiles`, `/set-profile` | AI Usage tab | Writes `~/.terminal_tui/codex_profile.ps1` |
+| Codex profiles | `app.py` `/api/codex/profiles`, `/set-profile` | AI Usage tab | Writes `~/.terminal_tui/codex_profile.ps1`; selected-profile terminals get a `codex` wrapper that resolves the executable and forwards arguments with `--no-daemon` for shared Windows profile homes |
 | Gemini proxy config | `app.py` reads `tui_config.json` `gemini_proxy` | Settings → AI Usage | Auto-start on demand |
 | Theme customization | Per-workspace in `projects.json` | Customize Workspace modal | Terminal + card colors |
 | Font customization | Per-workspace in `projects.json` | Customize Workspace modal | Family + size |

@@ -20,6 +20,8 @@ Then reload your profile:
 2. **Switch Codex account** (Settings → AI Usage, or click Codex badge)
 3. **Done!** New terminals automatically use the selected account
 
+For a selected profile, the generated PowerShell script also wraps `codex` with the supported `--no-daemon` option. Arguments such as `resume` and `fork` are forwarded, so shared profile folders can be used from regular Windows Terminal sessions without Codex's daemon privacy error.
+
 ## How It Works
 
 ```

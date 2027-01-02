@@ -4529,6 +4529,17 @@ def api_codex_set_profile():
 
 # Set the active Codex account
 $env:CODEX_HOME = '{codex_home_escaped}'
+
+# Selected profiles may be shared with other Windows users. Codex requires a
+# private home for its daemon, so use its supported foreground mode instead.
+function codex {{
+    $codexCommand = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $codexCommand) {{
+        Write-Error 'Codex CLI was not found on PATH.'
+        return
+    }}
+    & $codexCommand.Source --no-daemon @args
+}}
 """
         
         with open(tui_script_path, 'w', encoding='utf-8') as f:

@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-02] - Run Selected Codex Profiles Without the Daemon
+- The PowerShell script generated for a selected Codex profile now defines a `codex` wrapper that resolves the installed executable and forwards arguments with `--no-daemon`.
+- This avoids Codex's daemon state-directory privacy error for profile homes shared with other Windows users; missing Codex installations produce a clear PATH error.
+
 ## [2027-01-02] - Browse Saved Agent Sessions Across Workspaces
 - Added an **All workspaces** toggle to the Agent Session Picker to list saved Codex, Pi, Kiro, Antigravity, and Freebuff sessions across configured workspaces and other detected folders.
 - Cross-workspace results include a workspace badge and searchable workspace name; counts and empty states describe the selected scope.
