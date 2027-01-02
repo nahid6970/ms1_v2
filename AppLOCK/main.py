@@ -37,7 +37,7 @@ from ui_dialogs import (
     UnlockPromptDialog,
     get_exe_icon,
 )
-from win_utils import is_admin, launch_process, resolve_shortcut
+from win_utils import bring_window_to_front, is_admin, launch_process, resolve_shortcut
 
 
 SINGLE_INSTANCE_KEY = "PyAppLockerSingleInstanceV1"
@@ -320,7 +320,8 @@ class MainWindow(QMainWindow):
 
         menu = QMenu()
         open_act = QAction("Open PyAppLocker", self)
-        open_act.triggered.connect(self.request_show_dashboard)
+        # Let the native tray menu close before opening a modal auth prompt.
+        open_act.triggered.connect(self._open_from_tray)
         menu.addAction(open_act)
 
         self.tray_toggle_act = QAction(self)
@@ -451,6 +452,7 @@ class MainWindow(QMainWindow):
         if self.isVisible() and not self.isMinimized():
             self.raise_()
             self.activateWindow()
+            bring_window_to_front(int(self.winId()))
             return
 
         if not self._dashboard_authenticated:
@@ -463,13 +465,17 @@ class MainWindow(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        bring_window_to_front(int(self.winId()))
+
+    def _open_from_tray(self, _checked: bool = False) -> None:
+        QTimer.singleShot(0, self.request_show_dashboard)
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
             QSystemTrayIcon.ActivationReason.DoubleClick,
             QSystemTrayIcon.ActivationReason.Trigger,
         ):
-            self.request_show_dashboard()
+            self._open_from_tray()
 
     def _browse_add_app(self) -> None:
         desktop = str(Path.home() / "Desktop")

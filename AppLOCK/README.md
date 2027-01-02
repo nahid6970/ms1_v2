@@ -6,6 +6,7 @@ A Windows background application locker built with **Python + PyQt6**. Add any `
 
 - **Lock Any App or Desktop Shortcut**: Browse `.exe` files, `.lnk` desktop shortcuts (automatically resolved), or pick directly from currently running apps.
 - **Background Protection & System Tray**: Runs silently in the background (`--minimized` flag supported) and minimizes to the system tray when closed.
+- **Reliable Tray Dashboard Access**: Opening PyAppLocker from the tray closes the native tray menu before showing any dashboard authentication prompt, then raises and activates the dashboard in the foreground.
 - **Auto-Launch Prompt**: Immediately intercepts locked app launches, preserves the shortcut's command-line arguments/working directory, and relaunches the app once unlocked.
 - **Auto Re-Lock**: Automatically re-locks once all windows of the unlocked app close (or after a configurable timer).
 - **Dashboard & Quit Protection**: Optional PIN/password protection before opening the dashboard, pausing protection, or exiting from the system tray.
