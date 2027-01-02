@@ -1,4 +1,8 @@
 # Recent Development Log
+## [2027-01-02] - Track AppLOCK Usage and Add AI Studio Extension Icons
+- AppLOCK now samples tracked applications for running process count, aggregate memory use, foreground focus time, and active window title. It persists daily foreground totals and up to 50 recent sessions per app in `%APPDATA%/PyAppLocker/usage.json`, finalizing active sessions at monitor shutdown.
+- Added 16, 32, 48, and 128 pixel icon assets for the AI Studio Bridge Chrome extension and wired them into the manifest for the extension and toolbar action.
+
 ## [2027-01-02] - Quote Selected Chat Text in a Follow-Up
 - Selecting text in a chat message opens a compact action popover to quote the selection or add it as a comment/context reference to the composer.
 - Quote references retain the source message ID and role, appear as removable composer chips, and can jump back to the source message; they also survive draft and queued-send restoration.

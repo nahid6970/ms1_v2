@@ -68,6 +68,57 @@ QLabel#pathLabel {
     color: #64748B;
 }
 
+QLabel#statsLabel {
+    font-size: 11px;
+    color: #94A3B8;
+}
+
+QLabel#statsActiveLabel {
+    font-size: 11px;
+    color: #34D399;
+    font-weight: 600;
+}
+
+QLabel#statValueLabel {
+    font-size: 16px;
+    font-weight: 700;
+    color: #F8FAFC;
+}
+
+QLabel#statCaptionLabel {
+    font-size: 11px;
+    color: #94A3B8;
+}
+
+QTableWidget {
+    background-color: #0F172A;
+    border: 1px solid #23304A;
+    border-radius: 10px;
+    gridline-color: #1E293B;
+    color: #E2E8F0;
+    selection-background-color: rgba(99, 102, 241, 0.25);
+    selection-color: #FFFFFF;
+}
+
+QHeaderView::section {
+    background-color: #151E32;
+    color: #94A3B8;
+    border: none;
+    border-bottom: 1px solid #23304A;
+    padding: 7px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QTableWidget QTableCornerButton::section {
+    background-color: #151E32;
+    border: none;
+}
+
+QTableWidget, QAbstractItemView {
+    color-scheme: dark;
+}
+
 QLabel#errorLabel {
     font-size: 12px;
     color: #F87171;
@@ -247,6 +298,10 @@ QScrollBar::handle:vertical:hover {
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
+}
+
+QScrollBar::corner {
+    background: transparent;
 }
 
 QListWidget {

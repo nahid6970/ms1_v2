@@ -7,6 +7,8 @@ import psutil
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from config import normalize_exe_path
+from usage_tracker import UsageTracker
+from win_utils import get_foreground_window_info
 
 
 class AppMonitor(QObject):
@@ -20,11 +22,16 @@ class AppMonitor(QObject):
     status_changed = pyqtSignal()
     access_error = pyqtSignal(str, str)  # (app_name, message)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        parent: QObject | None = None,
+        usage_tracker: UsageTracker | None = None,
+    ) -> None:
         super().__init__(parent)
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._usage_tracker = usage_tracker
 
         self._protection_enabled = True
         self._relock_mode = "until_closed"
@@ -32,6 +39,8 @@ class AppMonitor(QObject):
 
         self._locked_by_exe: dict[str, dict[str, Any]] = {}
         self._locked_names: set[str] = set()
+        self._all_apps_by_exe: dict[str, dict[str, Any]] = {}
+        self._all_app_names: set[str] = set()
 
         self._known_pids: set[int] = set()
         self._pending_prompts: set[str] = set()
@@ -56,6 +65,8 @@ class AppMonitor(QObject):
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.5)
+        if self._usage_tracker is not None:
+            self._usage_tracker.finalize_all_on_exit()
 
     def configure(
         self,
@@ -70,10 +81,14 @@ class AppMonitor(QObject):
             self._unlock_minutes = max(1, int(unlock_minutes))
             self._locked_by_exe.clear()
             self._locked_names.clear()
+            self._all_apps_by_exe.clear()
+            self._all_app_names.clear()
             for app in apps:
+                norm = app["norm_path"]
+                self._all_apps_by_exe[norm] = dict(app)
+                self._all_app_names.add(os.path.basename(norm))
                 if not app.get("enabled", True):
                     continue
-                norm = app["norm_path"]
                 self._locked_by_exe[norm] = dict(app)
                 self._locked_names.add(os.path.basename(norm))
 
@@ -257,8 +272,53 @@ class AppMonitor(QObject):
                 for app_entry, cmdline, cwd in intercept_events:
                     self.app_intercepted.emit(app_entry, cmdline, cwd)
 
+                if self._usage_tracker is not None and tick_counter % 7 == 0:
+                    self._sample_usage()
+
             except Exception:
                 pass
 
             tick_counter += 1
             self._stop_event.wait(0.15)
+
+    def _sample_usage(self) -> None:
+        with self._lock:
+            tracked_exes = set(self._all_apps_by_exe.keys())
+            tracked_names = set(self._all_app_names)
+
+        if not tracked_exes:
+            self._usage_tracker.update_sample({}, None, "")
+            return
+
+        fg_pid, fg_title = get_foreground_window_info()
+        fg_norm: str | None = None
+        running_info: dict[str, dict[str, Any]] = {}
+
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                pid = proc.info.get("pid")
+                if not pid or pid == self._own_pid or pid <= 4:
+                    continue
+                pname = (proc.info.get("name") or "").lower()
+                if pname not in tracked_names:
+                    continue
+                exe = proc.exe()
+                if not exe:
+                    continue
+                norm = normalize_exe_path(exe)
+                if norm not in tracked_exes:
+                    continue
+
+                slot = running_info.setdefault(norm, {"pid_count": 0, "rss_mb": 0.0})
+                slot["pid_count"] += 1
+                try:
+                    slot["rss_mb"] += proc.memory_info().rss / (1024.0 * 1024.0)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+
+                if fg_pid and pid == fg_pid:
+                    fg_norm = norm
+            except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+                continue
+
+        self._usage_tracker.update_sample(running_info, fg_norm, fg_title)

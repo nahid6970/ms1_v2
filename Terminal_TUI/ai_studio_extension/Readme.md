@@ -1,5 +1,7 @@
 ### 1. One-Time Setup
 
+The unpacked extension includes toolbar and extension-page icons at 16, 32, 48, and 128 pixels under `icons/`. The manifest uses the same assets for the extension listing and its toolbar action.
+
 1. **Restart Terminal TUI (`app.py`)** so the new `/api/browser/aistudio/projects` route, CORS headers, and ephemeral-port filter load.
 2. Open **`chrome://extensions`** in your regular Chrome.
 3. Turn on **Developer mode** (top right).

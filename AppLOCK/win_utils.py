@@ -90,6 +90,35 @@ def bring_window_to_front(hwnd: int) -> None:
         pass
 
 
+def get_foreground_window_info() -> tuple[int, str]:
+    """
+    Return (pid, window_title) for the current foreground window on Windows.
+    Returns (0, "") if unavailable.
+    """
+    if not is_windows():
+        return 0, ""
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return 0, ""
+
+        pid = ctypes.wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        pid_val = int(pid.value)
+
+        title = ""
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+
+        return pid_val, title
+    except Exception:
+        return 0, ""
+
+
 def get_startup_command() -> str:
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}" --minimized'
