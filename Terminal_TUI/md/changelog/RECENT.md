@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-02] - Quote Selected Chat Text in a Follow-Up
+- Selecting text in a chat message opens a compact action popover to quote the selection or add it as a comment/context reference to the composer.
+- Quote references retain the source message ID and role, appear as removable composer chips, and can jump back to the source message; they also survive draft and queued-send restoration.
+- The chat stream accepts up to 12 quote references, truncates each quote to 4,000 characters, stores compact quote descriptors with the user message, and adds readable quoted text to provider prompt context.
+
 ## [2027-01-02] - Run Selected Codex Profiles Without the Daemon
 - The PowerShell script generated for a selected Codex profile now defines a `codex` wrapper that resolves the installed executable and forwards arguments with `--no-daemon`.
 - This avoids Codex's daemon state-directory privacy error for profile homes shared with other Windows users; missing Codex installations produce a clear PATH error.

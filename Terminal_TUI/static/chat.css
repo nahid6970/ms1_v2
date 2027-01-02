@@ -12848,3 +12848,191 @@ button.tchat-thread-running-icon.error:hover {
 .tchat-snp-item.dragging .tchat-snp-drag-handle {
     cursor: grabbing;
 }
+
+/* Highlight-to-Quote / Comment Selection Toolbar & Cards */
+.tchat-quote-popover {
+    position: fixed;
+    z-index: 9500;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(56, 189, 248, 0.14);
+    backdrop-filter: blur(10px);
+    color-scheme: dark;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px) scale(0.97);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.tchat-quote-popover.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+}
+
+.tchat-quote-pop-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #e2e8f0;
+    font-size: 0.74rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.tchat-quote-pop-btn:hover {
+    background: rgba(148, 163, 184, 0.16);
+    color: #fff;
+}
+
+.tchat-quote-pop-btn.primary {
+    color: #7dd3fc;
+    background: rgba(14, 165, 233, 0.14);
+    border-color: rgba(56, 189, 248, 0.3);
+}
+
+.tchat-quote-pop-btn.primary:hover {
+    background: rgba(14, 165, 233, 0.24);
+    color: #e0f2fe;
+}
+
+.tchat-quote-chip {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 8px;
+    max-width: min(360px, 78vw);
+    padding: 5px 6px 5px 0;
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(15, 23, 42, 0.72));
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: #e2e8f0;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tchat-quote-chip:hover {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.18), rgba(15, 23, 42, 0.8));
+}
+
+.tchat-quote-chip-bar {
+    width: 3px;
+    flex-shrink: 0;
+    background: #38bdf8;
+    border-radius: 2px;
+    margin-left: 5px;
+}
+
+.tchat-quote-chip-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+}
+
+.tchat-quote-chip-label {
+    font-size: 0.63rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #7dd3fc;
+}
+
+.tchat-quote-chip-text {
+    font-size: 0.73rem;
+    color: #cbd5e1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tchat-quote-chip-rm {
+    align-self: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+    font-size: 0.82rem;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tchat-quote-chip-rm:hover {
+    background: #dc2626;
+    color: #fff;
+}
+
+.tchat-quote-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    max-width: min(460px, 82vw);
+    padding: 7px 10px 7px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-left: 3px solid #38bdf8;
+    background: rgba(14, 165, 233, 0.09);
+    color: #e2e8f0;
+    text-align: left;
+    font-family: inherit;
+    cursor: default;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tchat-quote-card.clickable {
+    cursor: pointer;
+}
+
+.tchat-quote-card.clickable:hover {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: rgba(14, 165, 233, 0.16);
+}
+
+.tchat-quote-card-label {
+    font-size: 0.64rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #7dd3fc;
+}
+
+.tchat-quote-card-text {
+    font-size: 0.75rem;
+    line-height: 1.42;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+@keyframes tchatMsgJumpFlash {
+    0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); background: rgba(14, 165, 233, 0.16); }
+    100% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); background: transparent; }
+}
+
+.tchat-msg.tchat-msg-jump-flash {
+    border-radius: 10px;
+    animation: tchatMsgJumpFlash 1.6s ease-out;
+}

@@ -10308,6 +10308,7 @@ def api_chat_stream():
     referenced_agents = data.get("referenced_agents") or []
     referenced_threads_in = data.get("referenced_threads") if isinstance(data.get("referenced_threads"), list) else []
     referenced_elements_in = data.get("referenced_elements") if isinstance(data.get("referenced_elements"), list) else []
+    referenced_quotes_in = data.get("referenced_quotes") if isinstance(data.get("referenced_quotes"), list) else []
     req_codex_account_id = str(data.get("codexAccountId") or "").strip()
     req_kiro_account_id = str(data.get("kiroAccountId") or "").strip()
     replace_from_id = str(data.get("replace_from_id") or "").strip()
@@ -10361,7 +10362,7 @@ def api_chat_stream():
             chat["kiro_session_id"] = ""
             rewrote_history = True
 
-    if not user_text and not attachments_in and not referenced_files and not referenced_threads_in and not referenced_elements_in and not preserved_attachments:
+    if not user_text and not attachments_in and not referenced_files and not referenced_threads_in and not referenced_elements_in and not referenced_quotes_in and not preserved_attachments:
         return jsonify({"error": "Message is empty"}), 400
 
     cfg = _load_chat_config()
@@ -10456,6 +10457,7 @@ def api_chat_stream():
     # to the active AI turn so all four providers can read the referenced thread.
     thread_candidates: List[Dict[str, Any]] = []
     element_candidates: List[Dict[str, Any]] = []
+    quote_candidates: List[Dict[str, Any]] = []
     base_saved_attachments: List[Dict[str, Any]] = []
     prompt_attachments: List[Dict[str, Any]] = []
     for a in attachments:
@@ -10463,6 +10465,8 @@ def api_chat_stream():
             thread_candidates.append(a)
         elif isinstance(a, dict) and a.get("type") == "element":
             element_candidates.append(a)
+        elif isinstance(a, dict) and a.get("type") == "quote":
+            quote_candidates.append(a)
         elif isinstance(a, dict) and a.get("type") == "file":
             base_saved_attachments.append(a)
         else:
@@ -10476,6 +10480,9 @@ def api_chat_stream():
     for el_ref in referenced_elements_in[:6]:
         if isinstance(el_ref, dict):
             element_candidates.append(el_ref)
+    for q_ref in referenced_quotes_in[:12]:
+        if isinstance(q_ref, dict):
+            quote_candidates.append(q_ref)
 
     seen_threads = set()
     thread_descriptors: List[Dict[str, Any]] = []
@@ -10547,12 +10554,45 @@ def api_chat_stream():
             except OSError:
                 pass
 
+    quote_descriptors: List[Dict[str, Any]] = []
+    for q_raw in quote_candidates[:12]:
+        q_text = str(q_raw.get("text") or "").strip()
+        if not q_text:
+            continue
+        if len(q_text) > 4000:
+            q_text = q_text[:4000].rstrip() + "…"
+        q_msg_id = str(q_raw.get("msg_id") or "").strip()
+        q_role = str(q_raw.get("role") or "assistant").strip().lower()
+        if q_role not in ("assistant", "user"):
+            q_role = "assistant"
+        q_label = "AI response" if q_role == "assistant" else "Your message"
+        q_id = str(q_raw.get("id") or f"q_{uuid.uuid4().hex[:8]}").strip()
+        q_snippet = " ".join(q_text.split())
+        q_name = (q_snippet[:64] + "…") if len(q_snippet) > 64 else q_snippet
+        desc = {
+            "type": "quote",
+            "id": q_id,
+            "msg_id": q_msg_id,
+            "role": q_role,
+            "name": q_name,
+            "text": q_text,
+        }
+        quote_descriptors.append(desc)
+        header = f"Quoted from an earlier {q_label}"
+        if q_msg_id:
+            header += f" (message id: {q_msg_id})"
+        prompt_attachments.append({
+            "type": "text",
+            "name": f"Quote: {q_name[:40]}",
+            "content": f"{header}:\n> " + "\n> ".join(q_text.splitlines()),
+        })
+
     attachments = prompt_attachments
     user_msg = {
         "id": f"m_{uuid.uuid4().hex[:8]}",
         "role": "user",
         "content": user_text,
-        "attachments": base_saved_attachments + thread_descriptors + element_descriptors,
+        "attachments": base_saved_attachments + thread_descriptors + element_descriptors + quote_descriptors,
         "skills": [s["name"] for s in skill_blocks],
         "agents": agent_names,
         "created_at": _now_iso(),

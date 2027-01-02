@@ -91,6 +91,7 @@
         customAgents: [],       // loaded from /api/chat/agents
         referencedThreads: [],  // {project, chat_id, title, message_count}
         referencedElements: [], // picked DOM elements from live browser pane
+        referencedQuotes: [],   // highlighted snippets from chat messages {id, msg_id, role, text}
         acItems: [],
         acIndex: 0,
         acMode: null,           // '@' | '$' | '/'
@@ -1005,6 +1006,7 @@
             state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
+            state.referencedQuotes = [];
         } else {
             removeComposerDraft(state.project, null);
             setComposerDraftContext(state.project, data.chat?.id);
@@ -1220,7 +1222,7 @@
                 const queuedSend = allQueue.splice(nextIdx, 1)[0];
                 state.queuedSend = allQueue;
                 syncQueuedSendIndicator();
-                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedAgents: queuedSend.referencedAgents, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements }));
+                queueMicrotask(() => sendMessage({ queuedSend: true, text: queuedSend.text, segments: queuedSend.segments, attachments: queuedSend.attachments, referencedFiles: queuedSend.referencedFiles, skills: queuedSend.skills, referencedAgents: queuedSend.referencedAgents, referencedThreads: queuedSend.referencedThreads, referencedElements: queuedSend.referencedElements, referencedQuotes: queuedSend.referencedQuotes }));
             }
         }
     }
@@ -1261,6 +1263,7 @@
             state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
+            state.referencedQuotes = [];
             try { localStorage.setItem('tui-chat-last-' + state.project, data.chat.id); } catch (_) {}
             await refreshThreadListOnly();
             renderActiveChat();
@@ -5516,6 +5519,13 @@
                     imgParts.push(`<img class="tchat-msg-img" src="${escHtml(src)}" alt="${escHtml(a.name || 'image')}" data-preview-src="${escHtml(src)}" title="${escHtml(a.name || 'Preview image')}" />`);
                 } else if (a.type === 'element') {
                     chipParts.push(renderSentElementCard(a));
+                } else if (a.type === 'quote' && a.text) {
+                    const qRoleLabel = a.role === 'user' ? 'Quoted prompt' : 'Quoted reply';
+                    const qText = String(a.text || '');
+                    const qShort = qText.length > 180 ? (qText.slice(0, 180) + '…') : qText;
+                    const qMsgAttr = a.msg_id ? ` data-jump-msg-id="${escHtml(a.msg_id)}"` : '';
+                    const qTitle = a.msg_id ? 'Click to jump to the original message' : qRoleLabel;
+                    chipParts.push(`<button type="button" class="tchat-quote-card${a.msg_id ? ' clickable' : ''}"${qMsgAttr} title="${escHtml(qTitle)}"><span class="tchat-quote-card-label">${escHtml(qRoleLabel)}${a.msg_id ? ' ↗' : ''}</span><span class="tchat-quote-card-text">${escHtml(qShort)}</span></button>`);
                 } else if (a.type === 'thread' && a.chat_id) {
                     const label = a.title || a.name || a.chat_id;
                     const refProj = a.project || state.project || '';
@@ -6285,6 +6295,7 @@
         state.referencedAgents = [];
         state.referencedThreads = [];
         state.referencedElements = [];
+        state.referencedQuotes = [];
         atts.forEach(a => {
             if (!a || typeof a !== 'object') return;
             if (a.type === 'image') {
@@ -6300,6 +6311,8 @@
                 });
             } else if (a.type === 'element') {
                 state.referencedElements.push({ ...a });
+            } else if (a.type === 'quote' && a.text) {
+                state.referencedQuotes.push({ ...a });
             } else if (a.source === 'workspace' && a.path) {
                 const rel = String(a.path).replace(/^@/, '');
                 if (!state.referencedFiles.includes(rel)) state.referencedFiles.push(rel);
@@ -6328,6 +6341,7 @@
             state.referencedSkills = [];
             state.referencedThreads = [];
             state.referencedElements = [];
+            state.referencedQuotes = [];
             renderAttachmentChips();
             return;
         }
@@ -6342,6 +6356,7 @@
         state.referencedSkills = Array.isArray(saved.referencedSkills) ? [...saved.referencedSkills] : [];
         state.referencedThreads = Array.isArray(saved.referencedThreads) ? [...saved.referencedThreads] : [];
         state.referencedElements = Array.isArray(saved.referencedElements) ? [...saved.referencedElements] : [];
+        state.referencedQuotes = Array.isArray(saved.referencedQuotes) ? [...saved.referencedQuotes] : [];
         renderAttachmentChips();
     }
 
@@ -6353,6 +6368,7 @@
             referencedSkills: [...state.referencedSkills],
             referencedThreads: [...state.referencedThreads],
             referencedElements: [...state.referencedElements],
+            referencedQuotes: [...state.referencedQuotes],
         };
     }
 
@@ -6600,6 +6616,7 @@
         if (fileCount) extraTags.push(`${fileCount} file${fileCount === 1 ? '' : 's'}`);
         if ((item.referencedThreads || []).length) extraTags.push(`${item.referencedThreads.length} thread`);
         if ((item.referencedElements || []).length) extraTags.push(`${item.referencedElements.length} el`);
+        if ((item.referencedQuotes || []).length) extraTags.push(`${item.referencedQuotes.length} quote${item.referencedQuotes.length === 1 ? '' : 's'}`);
         if (textOneLine) {
             return extraTags.length ? `${textOneLine} [${extraTags.join(', ')}]` : textOneLine;
         }
@@ -6615,7 +6632,8 @@
             state.referencedSkills.length ||
             state.referencedAgents.length ||
             state.referencedThreads.length ||
-            state.referencedElements.length
+            state.referencedElements.length ||
+            state.referencedQuotes.length
         );
         if (!hasContent) return false;
         if (!Array.isArray(state.queuedSend)) state.queuedSend = state.queuedSend ? [state.queuedSend] : [];
@@ -6632,6 +6650,7 @@
             referencedAgents: [...state.referencedAgents],
             referencedThreads: [...state.referencedThreads],
             referencedElements: [...state.referencedElements],
+            referencedQuotes: [...state.referencedQuotes],
         });
         clearComposerEditor();
         resetPromptHistory();
@@ -6641,6 +6660,7 @@
         state.referencedAgents = [];
         state.referencedThreads = [];
         state.referencedElements = [];
+        state.referencedQuotes = [];
         renderAttachmentChips();
         autoResizeInput();
         persistComposerDraft();
@@ -6679,6 +6699,7 @@
             referencedAgents: item.referencedAgents,
             referencedThreads: item.referencedThreads,
             referencedElements: item.referencedElements,
+            referencedQuotes: item.referencedQuotes,
         });
     }
 
@@ -6695,7 +6716,8 @@
             state.referencedSkills.length ||
             state.referencedAgents.length ||
             state.referencedThreads.length ||
-            state.referencedElements.length
+            state.referencedElements.length ||
+            state.referencedQuotes.length
         );
         if (hasCurrent) {
             const ok = await showConfirmDialog(
@@ -6746,6 +6768,7 @@
         state.referencedAgents = [...(item.referencedAgents || [])];
         state.referencedThreads = [...(item.referencedThreads || [])];
         state.referencedElements = [...(item.referencedElements || [])];
+        state.referencedQuotes = [...(item.referencedQuotes || [])];
         syncQueuedSendIndicator();
         renderAttachmentChips();
         autoResizeInput();
@@ -6870,6 +6893,21 @@
                     <button type="button" class="tchat-el-rm" data-rm-el="${i}" aria-label="Remove element">×</button>
                 </div>`);
         });
+        state.referencedQuotes.forEach((q, i) => {
+            const qText = String(q.text || '');
+            const qShort = qText.replace(/\s+/g, ' ').trim();
+            const preview = qShort.length > 84 ? (qShort.slice(0, 84) + '…') : qShort;
+            const roleLabel = q.role === 'user' ? 'Prompt' : 'Reply';
+            parts.push(`
+                <div class="tchat-quote-chip" data-quote-idx="${i}" data-jump-msg-id="${escHtml(q.msg_id || '')}" title="${escHtml(q.msg_id ? 'Click to jump to source message' : preview)}">
+                    <span class="tchat-quote-chip-bar" aria-hidden="true"></span>
+                    <div class="tchat-quote-chip-body">
+                        <span class="tchat-quote-chip-label">${escHtml(roleLabel)} quote</span>
+                        <span class="tchat-quote-chip-text">${escHtml(preview)}</span>
+                    </div>
+                    <button type="button" class="tchat-quote-chip-rm" data-rm-quote="${i}" aria-label="Remove quote">×</button>
+                </div>`);
+        });
         state.referencedThreads.forEach((t, i) => {
             const countTxt = Number(t.message_count) > 0 ? ` · ${Number(t.message_count)}` : '';
             parts.push(`<span class="tchat-chip thread clickable" data-preview-thread="${i}" title="Click to preview ${escHtml(t.project)}: ${escHtml(t.title)}">${THREAD_REF_ICON_SVG}<span>${escHtml(t.title)}${escHtml(countTxt)}</span> <button type="button" data-rm-thread="${i}" aria-label="Remove referenced thread">×</button></span>`);
@@ -6919,6 +6957,14 @@
             }
         });
         el.innerHTML = parts.join('');
+        el.querySelectorAll('[data-rm-quote]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedQuotes.splice(Number(b.dataset.rmQuote), 1); renderAttachmentChips(); });
+        el.querySelectorAll('.tchat-quote-chip[data-jump-msg-id]').forEach(card => {
+            card.onclick = (e) => {
+                if (e.target.closest('[data-rm-quote]')) return;
+                const mid = card.dataset.jumpMsgId;
+                if (mid) jumpToChatMessage(mid);
+            };
+        });
         el.querySelectorAll('[data-rm-el]').forEach(b => b.onclick = (e) => { e.stopPropagation(); state.referencedElements.splice(Number(b.dataset.rmEl), 1); renderAttachmentChips(); });
         el.querySelectorAll('.tchat-el-chip').forEach(card => {
             card.onclick = (e) => {
@@ -7646,7 +7692,8 @@
         const agentsToSend = useDirectOpts ? (overrideOpts.referencedAgents || []) : state.referencedAgents;
         const threadsToSend = useDirectOpts ? (overrideOpts.referencedThreads || []) : state.referencedThreads;
         const elsToSend = useDirectOpts ? (overrideOpts.referencedElements || []) : state.referencedElements;
-        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length && !agentsToSend.length) return;
+        const quotesToSend = useDirectOpts ? (overrideOpts.referencedQuotes || []) : state.referencedQuotes;
+        if (!text && !attsToSend.length && !filesToSend.length && !threadsToSend.length && !elsToSend.length && !quotesToSend.length && !agentsToSend.length) return;
 
         // Slash commands (normal composer sends only)
         if (!isOverride && text.startsWith('/') && !attsToSend.length) {
@@ -7742,6 +7789,7 @@
             referenced_agents: (agentsToSend || []).map(a => typeof a === 'string' ? a : a.id),
             referenced_threads: threadsToSend,
             referenced_elements: elsToSend,
+            referenced_quotes: quotesToSend,
             codexAccountId: getSelectedCodexAccount(),
             kiroAccountId: getSelectedKiroAccount(),
             force_reseed: Boolean(overrideOpts?.forceReseed),
@@ -7804,6 +7852,7 @@
                     message_count: t.message_count || 0,
                 })),
                 ...elsToSend.map(el => ({ ...el, type: 'element' })),
+                ...quotesToSend.map(q => ({ ...q, type: 'quote' })),
             ],
             segments: segsToSend.length ? segsToSend : undefined,
             skills: skillsToSend,
@@ -7835,6 +7884,7 @@
             state.referencedAgents = [];
             state.referencedThreads = [];
             state.referencedElements = [];
+            state.referencedQuotes = [];
             renderAttachmentChips();
         }
         const isTargetVisible = (state.project === runProject && state.activeChat?.id === runChatId);
@@ -15347,6 +15397,12 @@
                 openReferencedThread(threadRefBtn.dataset.openThreadProject, threadRefBtn.dataset.openThreadId);
                 return;
             }
+            const jumpMsgBtn = e.target.closest('[data-jump-msg-id]');
+            if (jumpMsgBtn && jumpMsgBtn.dataset.jumpMsgId) {
+                e.preventDefault();
+                jumpToChatMessage(jumpMsgBtn.dataset.jumpMsgId);
+                return;
+            }
             const msgAttPreviewBtn = e.target.closest('[data-msg-att-preview]');
             if (msgAttPreviewBtn && state.activeChat) {
                 const msgId = msgAttPreviewBtn.closest('.tchat-msg')?.dataset.msgId;
@@ -20302,6 +20358,191 @@
     } else {
         bindEvents();
     }
+
+    // ------------------------------------------------------------------
+    // Highlight-to-Quote / Comment Selection Toolbar (Option A)
+    // ------------------------------------------------------------------
+
+    let _quotePopoverEl = null;
+    let _pendingSelectionQuote = null;
+
+    function jumpToChatMessage(msgId) {
+        if (!msgId) return;
+        const container = $('tchat-messages');
+        if (!container) return;
+        const target = container.querySelector(`.tchat-msg[data-msg-id="${CSS.escape(String(msgId))}"]`);
+        if (!target) {
+            showChatToast('Original message is not in the current view');
+            return;
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.remove('tchat-msg-jump-flash');
+        void target.offsetWidth;
+        target.classList.add('tchat-msg-jump-flash');
+        setTimeout(() => target.classList.remove('tchat-msg-jump-flash'), 1800);
+    }
+
+    function hideQuoteSelectionPopover() {
+        _pendingSelectionQuote = null;
+        if (_quotePopoverEl) {
+            _quotePopoverEl.classList.remove('show');
+            _quotePopoverEl.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    function attachQuoteToComposer(quoteObj) {
+        if (!quoteObj || !String(quoteObj.text || '').trim()) return;
+        const cleanText = String(quoteObj.text).trim().slice(0, 4000);
+        const already = state.referencedQuotes.some(q => q.msg_id === (quoteObj.msg_id || '') && q.text === cleanText);
+        if (!already) {
+            state.referencedQuotes.push({
+                type: 'quote',
+                id: 'q_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                msg_id: String(quoteObj.msg_id || ''),
+                role: quoteObj.role === 'user' ? 'user' : 'assistant',
+                text: cleanText,
+            });
+        }
+        renderAttachmentChips();
+        persistComposerDraft();
+        const input = $('tchat-input');
+        if (input) {
+            input.focus();
+            placeCaretAtEnd(input);
+        }
+        try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+        hideQuoteSelectionPopover();
+        showChatToast('Quote attached — add your comment or question');
+    }
+
+    function ensureQuoteSelectionPopover() {
+        if (_quotePopoverEl) return _quotePopoverEl;
+        const pop = document.createElement('div');
+        pop.id = 'tchat-quote-popover';
+        pop.className = 'tchat-quote-popover';
+        pop.setAttribute('role', 'toolbar');
+        pop.setAttribute('aria-label', 'Selection actions');
+        pop.setAttribute('aria-hidden', 'true');
+        pop.innerHTML = `
+            <button type="button" id="tchat-quote-ask-btn" class="tchat-quote-pop-btn primary" title="Quote this selection in the composer">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Quote / Ask</span>
+            </button>
+            <button type="button" id="tchat-quote-copy-btn" class="tchat-quote-pop-btn" title="Copy selected text">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy</span>
+            </button>
+        `;
+        document.body.appendChild(pop);
+        pop.addEventListener('mousedown', (e) => {
+            // Keep the text selection alive while clicking toolbar buttons.
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        pop.querySelector('#tchat-quote-ask-btn')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (_pendingSelectionQuote) attachQuoteToComposer(_pendingSelectionQuote);
+        });
+        pop.querySelector('#tchat-quote-copy-btn')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const txt = _pendingSelectionQuote?.text || '';
+            if (txt) {
+                navigator.clipboard?.writeText(txt).then(() => {
+                    showChatToast('Copied selection');
+                }).catch(() => {});
+            }
+            hideQuoteSelectionPopover();
+        });
+        _quotePopoverEl = pop;
+        return pop;
+    }
+
+    function maybeShowQuoteSelectionPopover() {
+        const container = $('tchat-messages');
+        if (!container || !container.offsetParent) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const text = String(sel.toString() || '').trim();
+        if (!text || text.length < 2) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const range = sel.getRangeAt(0);
+        const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        const endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+        if (!startEl || !endEl) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const msgEl = startEl.closest('.tchat-msg.assistant');
+        const endMsgEl = endEl.closest('.tchat-msg.assistant');
+        if (!msgEl || msgEl !== endMsgEl || !container.contains(msgEl)) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        if (startEl.closest('input, textarea, [contenteditable="true"], .tchat-edit-box')) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const rect = range.getBoundingClientRect();
+        if (!rect || (!rect.width && !rect.height)) {
+            hideQuoteSelectionPopover();
+            return;
+        }
+        const pop = ensureQuoteSelectionPopover();
+        _pendingSelectionQuote = {
+            msg_id: msgEl.dataset.msgId || '',
+            role: 'assistant',
+            text,
+        };
+        pop.classList.add('show');
+        pop.setAttribute('aria-hidden', 'false');
+        const popRect = pop.getBoundingClientRect();
+        let top = rect.top - popRect.height - 8;
+        if (top < 8) top = rect.bottom + 8;
+        top = Math.max(8, Math.min(window.innerHeight - popRect.height - 8, top));
+        let left = rect.left + (rect.width / 2) - (popRect.width / 2);
+        left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, left));
+        pop.style.top = `${Math.round(top)}px`;
+        pop.style.left = `${Math.round(left)}px`;
+    }
+
+    (function initQuoteSelectionEvents() {
+        let timer = null;
+        document.addEventListener('mouseup', (e) => {
+            if (e.target.closest?.('#tchat-quote-popover')) return;
+            clearTimeout(timer);
+            timer = setTimeout(maybeShowQuoteSelectionPopover, 15);
+        });
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'Escape') {
+                hideQuoteSelectionPopover();
+                return;
+            }
+            if (e.shiftKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                clearTimeout(timer);
+                timer = setTimeout(maybeShowQuoteSelectionPopover, 30);
+            }
+        });
+        document.addEventListener('mousedown', (e) => {
+            if (!e.target.closest?.('#tchat-quote-popover')) {
+                hideQuoteSelectionPopover();
+            }
+        });
+        document.addEventListener('scroll', () => {
+            if (_quotePopoverEl?.classList.contains('show')) {
+                hideQuoteSelectionPopover();
+            }
+        }, true);
+    })();
 
     // ------------------------------------------------------------------
     // Pinned / Saved Messages & Code Snippets ("Snippets from AI")
