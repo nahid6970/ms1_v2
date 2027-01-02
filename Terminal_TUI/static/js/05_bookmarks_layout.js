@@ -45,14 +45,19 @@
                 if (!response.ok || !result.ok) {
                     throw new Error(result.error || 'Could not restart Gemini Live bridge.');
                 }
-                if (typeof showToast === 'function') {
-                    showToast('Gemini Live bridge restarted (port 18766).', 'success');
+                const stopped = Array.isArray(result.stopped_pids) && result.stopped_pids.length
+                    ? `Stopped PID ${result.stopped_pids.join(', ')} and started fresh.`
+                    : 'Started fresh on port 18766.';
+                if (typeof showTerminalCommandToast === 'function') {
+                    showTerminalCommandToast('Gemini Live Bridge Restarted', stopped, null, null);
+                } else {
+                    alert(`Gemini Live bridge restarted. ${stopped}`);
                 }
             } catch (err) {
                 console.error('Error restarting Live bridge:', err);
                 const msg = err?.message || 'Could not restart Gemini Live bridge.';
-                if (typeof showToast === 'function') {
-                    showToast(msg, 'error');
+                if (typeof showTerminalCommandToast === 'function') {
+                    showTerminalCommandToast('Live Bridge Restart Failed', msg, null, null);
                 } else {
                     alert(msg);
                 }
