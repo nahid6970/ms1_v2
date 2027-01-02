@@ -1,6 +1,6 @@
 # Recent Development Log
 ## [2027-01-02] - Track AppLOCK Usage and Add AI Studio Extension Icons
-- AppLOCK now samples tracked applications for running process count, aggregate memory use, foreground focus time, and active window title. It persists daily foreground totals and up to 50 recent sessions per app in `%APPDATA%/PyAppLocker/usage.json`, finalizing active sessions at monitor shutdown.
+- AppLOCK now samples tracked applications for running process count, aggregate memory use, foreground focus time, and active window title. Per-app usage dialogs show live status, today and all-time foreground totals, current-session details, and up to 50 recent sessions, with a clear-history action. Data is persisted in `%APPDATA%/PyAppLocker/usage.json`, separate from configuration, and active sessions are finalized at monitor shutdown.
 - Added 16, 32, 48, and 128 pixel icon assets for the AI Studio Bridge Chrome extension and wired them into the manifest for the extension and toolbar action.
 
 ## [2027-01-02] - Quote Selected Chat Text in a Follow-Up

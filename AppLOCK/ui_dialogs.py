@@ -13,6 +13,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QColor, QIcon, QMouseEvent
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -20,17 +21,22 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
 from config import ConfigManager, normalize_exe_path
 from styles import create_shield_icon
+from usage_tracker import UsageTracker, format_duration, format_timestamp
 from win_utils import bring_window_to_front, is_autostart_enabled, set_autostart
 
 
@@ -637,3 +643,219 @@ class SettingsDialog(QDialog):
             }
         )
         self.accept()
+
+
+class AppUsageDialog(QDialog):
+    """
+    Shows live session stats, daily/total foreground focus time, and recent
+    session history for a single app managed by PyAppLocker.
+    """
+
+    def __init__(
+        self,
+        app_entry: dict[str, Any],
+        usage_tracker: UsageTracker,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.app_entry = app_entry
+        self.usage_tracker = usage_tracker
+        self.norm_path = app_entry["norm_path"]
+
+        self.setWindowTitle(f"Usage & Sessions — {app_entry['name']}")
+        self.resize(740, 520)
+        self.setMinimumSize(580, 400)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
+
+        # Header
+        header = QHBoxLayout()
+        header.setSpacing(12)
+
+        icon_lbl = QLabel()
+        icon_lbl.setFixedSize(40, 40)
+        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_lbl.setPixmap(get_exe_icon(app_entry["path"]).pixmap(36, 36))
+        header.addWidget(icon_lbl)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        name_lbl = QLabel(app_entry["name"])
+        name_lbl.setObjectName("titleLabel")
+        path_lbl = QLabel(app_entry["path"])
+        path_lbl.setObjectName("pathLabel")
+        path_lbl.setWordWrap(True)
+        title_col.addWidget(name_lbl)
+        title_col.addWidget(path_lbl)
+        header.addLayout(title_col, 1)
+
+        self.live_badge = QLabel("Stopped")
+        self.live_badge.setObjectName("badgeDisabled")
+        self.live_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header.addWidget(self.live_badge)
+
+        layout.addLayout(header)
+
+        # Summary stat cards
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(10)
+        self.today_fg_val = self._make_stat_card(cards_row, "Today Foreground")
+        self.total_fg_val = self._make_stat_card(cards_row, "All-Time Foreground")
+        self.sessions_val = self._make_stat_card(cards_row, "Sessions")
+        self.last_used_val = self._make_stat_card(cards_row, "Last Used")
+        layout.addLayout(cards_row)
+
+        # Current active session card
+        self.current_card = QFrame()
+        self.current_card.setObjectName("card")
+        cur_layout = QVBoxLayout(self.current_card)
+        cur_layout.setContentsMargins(14, 12, 14, 12)
+        cur_layout.setSpacing(4)
+
+        cur_heading = QLabel("Current Session")
+        cur_heading.setObjectName("sectionLabel")
+        self.cur_stats_lbl = QLabel("")
+        self.cur_stats_lbl.setObjectName("subtitleLabel")
+        self.cur_title_lbl = QLabel("")
+        self.cur_title_lbl.setObjectName("pathLabel")
+        self.cur_title_lbl.setWordWrap(True)
+
+        cur_layout.addWidget(cur_heading)
+        cur_layout.addWidget(self.cur_stats_lbl)
+        cur_layout.addWidget(self.cur_title_lbl)
+        layout.addWidget(self.current_card)
+
+        # Session history table
+        hist_lbl = QLabel("Recent Sessions")
+        hist_lbl.setObjectName("sectionLabel")
+        layout.addWidget(hist_lbl)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
+            ["Started", "Ended", "Foreground", "Total Open", "Switches", "Last Window Title"]
+        )
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setShowGrid(True)
+
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 1)
+
+        # Footer actions
+        btn_row = QHBoxLayout()
+        clear_btn = QPushButton("Clear History")
+        clear_btn.setObjectName("dangerBtn")
+        clear_btn.clicked.connect(self._on_clear_history)
+        btn_row.addWidget(clear_btn)
+        btn_row.addStretch(1)
+
+        close_btn = QPushButton("Close")
+        close_btn.setObjectName("primaryBtn")
+        close_btn.clicked.connect(self.accept)
+        btn_row.addWidget(close_btn)
+        layout.addLayout(btn_row)
+
+        self._refresh()
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._refresh)
+        self._timer.start()
+
+    def _make_stat_card(self, parent_layout: QHBoxLayout, caption: str) -> QLabel:
+        card = QFrame()
+        card.setObjectName("card")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(12, 10, 12, 10)
+        box.setSpacing(2)
+
+        cap_lbl = QLabel(caption)
+        cap_lbl.setObjectName("statCaptionLabel")
+        val_lbl = QLabel("—")
+        val_lbl.setObjectName("statValueLabel")
+
+        box.addWidget(cap_lbl)
+        box.addWidget(val_lbl)
+        parent_layout.addWidget(card, 1)
+        return val_lbl
+
+    def _refresh(self) -> None:
+        summary = self.usage_tracker.get_app_summary(self.norm_path)
+
+        if summary["is_foreground"]:
+            self.live_badge.setText("In Foreground")
+            self.live_badge.setObjectName("badgeUnlocked")
+        elif summary["is_running"]:
+            self.live_badge.setText("Running")
+            self.live_badge.setObjectName("badgeLocked")
+        else:
+            self.live_badge.setText("Stopped")
+            self.live_badge.setObjectName("badgeDisabled")
+        self.live_badge.style().unpolish(self.live_badge)
+        self.live_badge.style().polish(self.live_badge)
+
+        self.today_fg_val.setText(format_duration(summary["today_fg_seconds"]))
+        self.total_fg_val.setText(format_duration(summary["total_fg_seconds"]))
+        self.sessions_val.setText(str(summary["session_count"]))
+        self.last_used_val.setText(format_timestamp(summary["last_used"]))
+
+        cur = summary["current_session"]
+        if cur is not None:
+            self.current_card.show()
+            rss_txt = f"{cur['current_rss_mb']:.0f} MB RAM" if cur["current_rss_mb"] > 0 else "RAM n/a"
+            self.cur_stats_lbl.setText(
+                f"Foreground: {format_duration(cur['fg_seconds'])}   •   "
+                f"Open: {format_duration(cur['total_seconds'])}   •   "
+                f"Switches: {cur['fg_switches']}   •   "
+                f"{cur['pid_count']} proc(s)   •   {rss_txt}"
+            )
+            title = cur.get("last_title", "")
+            self.cur_title_lbl.setText(
+                f"Active window: {title}" if title else "Active window: (none captured yet)"
+            )
+        else:
+            self.current_card.hide()
+
+        history = self.usage_tracker.get_app_history(self.norm_path)
+        self.table.setRowCount(len(history))
+        for row_idx, s in enumerate(history):
+            items = [
+                format_timestamp(s.get("started_at")),
+                format_timestamp(s.get("ended_at")),
+                format_duration(float(s.get("fg_seconds", 0.0))),
+                format_duration(float(s.get("total_seconds", 0.0))),
+                str(int(s.get("fg_switches", 0))),
+                s.get("last_title", "") or "—",
+            ]
+            for col_idx, text in enumerate(items):
+                item = QTableWidgetItem(text)
+                if col_idx in (2, 3, 4):
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                self.table.setItem(row_idx, col_idx, item)
+
+    def _on_clear_history(self) -> None:
+        reply = QMessageBox.question(
+            self,
+            "Clear Usage History",
+            f"Clear saved session history for '{self.app_entry['name']}'?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        self.usage_tracker.clear_app_history(self.norm_path)
+        self._refresh()
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        super().closeEvent(event)
