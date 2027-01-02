@@ -224,6 +224,7 @@
             </div>
             <div style="padding:0 14px 8px;display:flex;align-items:center;gap:10px;">
                 <button id="agent-session-selection-mode-toggle" type="button" onclick="toggleAgentSessionSelectionMode()" style="padding:6px 10px;border:1px solid #333;border-radius:6px;background:#111;color:#c4c4c4;font-size:.72rem;cursor:pointer;">Select</button>
+                <button id="agent-session-all-workspaces-toggle" type="button" onclick="toggleAgentSessionShowAll()" aria-pressed="false" title="Show saved sessions from all workspaces and folders" style="padding:6px 10px;border:1px solid #333;border-radius:6px;background:#111;color:#c4c4c4;font-size:.72rem;cursor:pointer;">All workspaces</button>
                 <label id="agent-session-select-all-label" style="display:none;align-items:center;gap:7px;color:#c4c4c4;font-size:.73rem;cursor:pointer;">
                     <input id="agent-session-select-all" type="checkbox" onchange="toggleAllVisibleAgentSessions(this.checked)" style="accent-color:#a78bfa;">
                     Select all matching

@@ -5733,7 +5733,7 @@ def _antigravity_cli_conversation_summary(session_id, session_path, project_path
                 cwd = '\\\\' + parsed.netloc + cwd.replace('/', '\\')
             else:
                 cwd = cwd.replace('/', os.sep)
-    if not cwd or not _path_is_within(cwd, project_path):
+    if project_path and (not cwd or not _path_is_within(cwd, project_path)):
         return None
 
     def readable_summary_text(value):
@@ -5890,7 +5890,7 @@ def _freebuff_chat_summary(session_id, session_path, project_path, include_messa
                 ).strip()
         except (OSError, ValueError, TypeError, AttributeError):
             cwd = ''
-    if not cwd or not _path_is_within(cwd, project_path):
+    if project_path and (not cwd or not _path_is_within(cwd, project_path)):
         return None
 
     title = ''
@@ -6277,11 +6277,33 @@ def _parse_agent_session_file_once(agent, session_path, project_path):
 def api_agent_sessions():
     """List saved Codex, Pi, Kiro, Antigravity CLI, and Freebuff conversations."""
     project_name = (request.args.get('project') or '').strip()
+    show_all = str(request.args.get('all') or '').strip().lower() in {'1', 'true', 'yes'}
     projects = scan_projects()
     project = next((item for item in projects if item['name'].casefold() == project_name.casefold()), None)
-    if not project:
+    if not project and not show_all:
         return jsonify({'error': 'Workspace not found.'}), 404
-    project_path = os.path.normcase(os.path.realpath(os.path.abspath(project['path'])))
+    project_path = os.path.normcase(os.path.realpath(os.path.abspath(project['path']))) if project else None
+    project_match_path = project['path'] if project else (os.path.expanduser('~'))
+    project_path_entries = sorted(
+        [
+            (os.path.normcase(os.path.realpath(os.path.abspath(item['path']))), item['name'])
+            for item in projects
+            if item.get('path') and item.get('name')
+        ],
+        key=lambda pair: len(pair[0]),
+        reverse=True,
+    )
+
+    def _resolve_workspace_name(norm_cwd, raw_cwd):
+        for proj_norm, proj_name in project_path_entries:
+            try:
+                if os.path.commonpath([proj_norm, norm_cwd]) == proj_norm:
+                    return proj_name
+            except ValueError:
+                continue
+        if raw_cwd:
+            return os.path.basename(raw_cwd.rstrip('\\/')) or raw_cwd
+        return 'Unknown'
 
     profile_home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
     codex_profiles = _codex_profile_entries(profile_home)
@@ -6289,21 +6311,22 @@ def api_agent_sessions():
     for profile in codex_profiles:
         session_roots.extend(
             (agent, root, profile['id'], profile['name'], profile['home'], '', '', '')
-            for agent, root in _agent_session_roots(profile_home, project['path'], profile['home'])
+            for agent, root in _agent_session_roots(profile_home, project_match_path, profile['home'])
             if agent == 'codex'
         )
     session_roots.extend(
         (agent, root, '', '', '', profile['id'], profile['name'], profile['home'])
         for profile in _kiro_profile_entries(profile_home)
-        for agent, root in _agent_session_roots(profile_home, project['path'], kiro_home=profile['home'])
+        for agent, root in _agent_session_roots(profile_home, project_match_path, kiro_home=profile['home'])
         if agent == 'kiro'
     )
     session_roots.extend(
         (agent, root, '', '', '', '', '', '')
-        for agent, root in _agent_session_roots(profile_home, project['path'])
+        for agent, root in _agent_session_roots(profile_home, project_match_path)
         if agent == 'pi'
     )
-    title_overrides = get_runtime_state_val('agent_session_title_overrides', dict).get(project['name'], {})
+    all_title_overrides = get_runtime_state_val('agent_session_title_overrides', dict)
+    title_overrides = all_title_overrides.get(project['name'], {}) if project else {}
 
     sessions = []
     seen_ids = set()
@@ -6355,11 +6378,12 @@ def api_agent_sessions():
                         session_cwd = os.path.normcase(os.path.realpath(os.path.abspath(cwd)))
                         entry['normCwd'] = session_cwd
                         cache_dirty = True
-                    try:
-                        if os.path.commonpath([project_path, session_cwd]) != project_path:
+                    if not show_all:
+                        try:
+                            if os.path.commonpath([project_path, session_cwd]) != project_path:
+                                continue
+                        except ValueError:
                             continue
-                    except ValueError:
-                        continue
                     session_identity = (agent, session_id, os.path.normcase(os.path.realpath(session_path)))
                     if session_identity in seen_ids:
                         continue
@@ -6367,15 +6391,17 @@ def api_agent_sessions():
                     # For matching Kiro sessions, verify transcript file hasn't grown/changed.
                     transcript_sig = _file_sig(_kiro_transcript_path(session_path)) if agent == 'kiro' else None
                     if not entry.get('summaryComplete') or (agent == 'kiro' and entry.get('transcriptSig') != transcript_sig):
-                        entry = _parse_agent_session_file_once(agent, session_path, project_path)
+                        entry = _parse_agent_session_file_once(agent, session_path, session_cwd if show_all else project_path)
                         entry['sig'] = sig
                         if agent == 'kiro':
                             entry['transcriptSig'] = transcript_sig
                         index_cache[cache_key] = entry
                         cache_dirty = True
 
+                    ws_name = _resolve_workspace_name(session_cwd, cwd) if show_all else (project['name'] if project else '')
+                    ws_overrides = all_title_overrides.get(ws_name, {}) if show_all else title_overrides
                     base_title = str(entry.get('kiroTitle') or '').strip() if agent == 'kiro' else ''
-                    title = title_overrides.get(f'{agent}:{session_id}') or base_title or str(entry.get('title') or '')
+                    title = ws_overrides.get(f'{agent}:{session_id}') or title_overrides.get(f'{agent}:{session_id}') or base_title or str(entry.get('title') or '')
                     if agent == 'kiro' and not title:
                         continue
 
@@ -6385,6 +6411,7 @@ def api_agent_sessions():
                         'sessionId': session_id,
                         'title': title or 'Untitled chat',
                         'cwd': cwd,
+                        'workspaceName': ws_name,
                         'lastModified': modified_at,
                         'sessionPath': os.path.abspath(session_path),
                         'codexHome': codex_home if agent == 'codex' else None,
@@ -6436,7 +6463,7 @@ def api_agent_sessions():
                             cwd = f'\\\\{parsed_uri.netloc}{cwd.replace("/", "\\\\")}'
                         else:
                             cwd = cwd.replace('/', os.sep)
-                if not cwd or not _path_is_within(cwd, project_path):
+                if not show_all and (not cwd or not _path_is_within(cwd, project_path)):
                     continue
                 try:
                     modified_value = str(modified_at or '')
@@ -6444,11 +6471,15 @@ def api_agent_sessions():
                     last_modified = _datetime.fromisoformat(modified_value.replace('Z', '+00:00')).timestamp()
                 except (ValueError, TypeError, OverflowError):
                     last_modified = os.path.getmtime(antigravity_summary_db)
+                ag_norm_cwd = os.path.normcase(os.path.realpath(os.path.abspath(cwd))) if cwd else ''
+                ag_ws_name = _resolve_workspace_name(ag_norm_cwd, cwd) if show_all else (project['name'] if project else '')
+                ag_overrides = all_title_overrides.get(ag_ws_name, {}) if show_all else title_overrides
                 sessions.append({
                     'agent': 'antigravity',
                     'sessionId': conversation_id,
-                    'title': title_overrides.get(f'antigravity:{conversation_id}') or str(title or '').strip() or 'Antigravity conversation',
+                    'title': ag_overrides.get(f'antigravity:{conversation_id}') or title_overrides.get(f'antigravity:{conversation_id}') or str(title or '').strip() or 'Antigravity conversation',
                     'cwd': cwd,
+                    'workspaceName': ag_ws_name,
                     'lastModified': last_modified,
                     'sessionPath': antigravity_summary_db,
                     'tokenEstimate': 0,
@@ -6559,16 +6590,21 @@ def api_agent_sessions():
                         session_cwd = entry.get('normCwd') or ''
                         if not session_cwd:
                             continue
-                        try:
-                            if os.path.commonpath([project_path, session_cwd]) != project_path:
+                        if not show_all:
+                            try:
+                                if os.path.commonpath([project_path, session_cwd]) != project_path:
+                                    continue
+                            except ValueError:
                                 continue
-                        except ValueError:
-                            continue
+                        fb_cwd = str(entry.get('cwd') or '')
+                        fb_ws_name = _resolve_workspace_name(session_cwd, fb_cwd) if show_all else (project['name'] if project else '')
+                        fb_overrides = all_title_overrides.get(fb_ws_name, {}) if show_all else title_overrides
                         sessions.append({
                             'agent': 'freebuff',
                             'sessionId': session_id,
-                            'title': title_overrides.get(f'freebuff:{session_id}') or str(entry.get('title') or '').strip() or 'Freebuff conversation',
-                            'cwd': str(entry.get('cwd') or ''),
+                            'title': fb_overrides.get(f'freebuff:{session_id}') or title_overrides.get(f'freebuff:{session_id}') or str(entry.get('title') or '').strip() or 'Freebuff conversation',
+                            'cwd': fb_cwd,
+                            'workspaceName': fb_ws_name,
                             'lastModified': float(entry.get('lastModified') or 0.0),
                             'sessionPath': chat_dir,
                             'tokenEstimate': int(entry.get('tokenEstimate') or 0),
@@ -6582,10 +6618,11 @@ def api_agent_sessions():
     conversations = get_runtime_state_val('agent_handoff_conversations', list)
     registry_changed = False
     for session in sessions:
+        session_project_name = session.get('workspaceName') or (project['name'] if project else '')
         token = session.get('handoffToken')
         if token:
             for conversation in conversations:
-                if conversation.get('project') != project['name']:
+                if conversation.get('project') != session_project_name:
                     continue
                 for handoff in conversation.get('handoffs', []):
                     if (handoff.get('token') != token or handoff.get('targetAgent') != session['agent'] or
@@ -6607,7 +6644,7 @@ def api_agent_sessions():
                 for member in conversation.get('sessions', [])
                 if isinstance(member, dict)
             }
-            if conversation.get('project') != project['name'] or (session['agent'], session['sessionId']) not in member_keys:
+            if conversation.get('project') != session_project_name or (session['agent'], session['sessionId']) not in member_keys:
                 continue
             session['originAgent'] = conversation.get('originAgent', session['agent'])
             session['activeAgent'] = conversation.get('activeAgent', session['agent'])
@@ -6812,12 +6849,13 @@ def api_agent_session_delete():
     agent = str(data.get('agent') or '').strip().lower()
     session_id = str(data.get('sessionId') or '').strip()
     session_path = os.path.abspath(os.path.expanduser(str(data.get('sessionPath') or '')))
+    allow_all = bool(data.get('allowAll'))
     if agent not in {'codex', 'pi', 'kiro', 'antigravity', 'freebuff'} or not re.fullmatch(r'[A-Za-z0-9._-]{8,128}', session_id):
         return jsonify({'error': 'Invalid agent session.'}), 400
     project = next((item for item in scan_projects() if item['name'].casefold() == project_name.casefold()), None)
-    if not project:
+    if not project and not allow_all:
         return jsonify({'error': 'Workspace not found.'}), 404
-    project_path = os.path.normcase(os.path.realpath(os.path.abspath(project['path'])))
+    project_path = None if allow_all else os.path.normcase(os.path.realpath(os.path.abspath(project['path'])))
     profile_home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
     files_to_delete = []
     if agent == 'antigravity':
@@ -6871,12 +6909,20 @@ def api_agent_session_delete():
         except sqlite3.Error as exc:
             return jsonify({'error': f'Could not update the Antigravity conversation index: {exc}'}), 409
         title_overrides = get_runtime_state_val('agent_session_title_overrides', dict)
-        project_overrides = title_overrides.get(project['name'], {})
-        project_overrides.pop(f'antigravity:{session_id}', None)
-        if project_overrides:
-            title_overrides[project['name']] = project_overrides
-        else:
-            title_overrides.pop(project['name'], None)
+        override_key = f'antigravity:{session_id}'
+        if allow_all:
+            for p_name in list(title_overrides.keys()):
+                if isinstance(title_overrides.get(p_name), dict):
+                    title_overrides[p_name].pop(override_key, None)
+                    if not title_overrides[p_name]:
+                        title_overrides.pop(p_name, None)
+        elif project:
+            project_overrides = title_overrides.get(project['name'], {})
+            project_overrides.pop(override_key, None)
+            if project_overrides:
+                title_overrides[project['name']] = project_overrides
+            else:
+                title_overrides.pop(project['name'], None)
         set_runtime_state_val('agent_session_title_overrides', title_overrides)
     elif agent == 'freebuff':
         summary = _freebuff_chat_summary(session_id, session_path, project_path)
@@ -6893,19 +6939,27 @@ def api_agent_session_delete():
         except OSError as exc:
             return jsonify({'error': f'Could not delete the Freebuff conversation folder: {exc}'}), 409
         title_overrides = get_runtime_state_val('agent_session_title_overrides', dict)
-        project_overrides = title_overrides.get(project['name'], {})
-        project_overrides.pop(f'freebuff:{session_id}', None)
-        if project_overrides:
-            title_overrides[project['name']] = project_overrides
-        else:
-            title_overrides.pop(project['name'], None)
+        override_key = f'freebuff:{session_id}'
+        if allow_all:
+            for p_name in list(title_overrides.keys()):
+                if isinstance(title_overrides.get(p_name), dict):
+                    title_overrides[p_name].pop(override_key, None)
+                    if not title_overrides[p_name]:
+                        title_overrides.pop(p_name, None)
+        elif project:
+            project_overrides = title_overrides.get(project['name'], {})
+            project_overrides.pop(override_key, None)
+            if project_overrides:
+                title_overrides[project['name']] = project_overrides
+            else:
+                title_overrides.pop(project['name'], None)
         set_runtime_state_val('agent_session_title_overrides', title_overrides)
         with _AGENT_SESSION_INDEX_LOCK:
             index_cache = _get_agent_session_index_cache()
             if index_cache.pop(f"freebuff:{os.path.normcase(os.path.abspath(chat_dir))}", None) is not None:
                 _save_agent_session_index_cache(index_cache)
     else:
-        allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path']) if root_agent == agent]
+        allowed_roots = [root for root_agent, root in _agent_session_roots(profile_home, project['path'] if project else profile_home) if root_agent == agent]
         allowed_extension = session_path.lower().endswith('.json' if agent == 'kiro' else '.jsonl')
         if (not allowed_extension or
                 not any(_path_is_within(session_path, root) for root in allowed_roots)):
@@ -6914,7 +6968,7 @@ def api_agent_session_delete():
             metadata = _agent_session_metadata(agent, session_path)
             stored_id = str(metadata.get('session_id') or metadata.get('sessionId') or metadata.get('id') or '')
             cwd = str(metadata.get('cwd') or '')
-            cwd_matches = bool(cwd and _path_is_within(cwd, project_path))
+            cwd_matches = True if allow_all else bool(cwd and _path_is_within(cwd, project_path))
             if not cwd_matches:
                 # Allow deleting sessions listed under a renamed/moved workspace via the index cache
                 # as long as the file path, extension, stored session ID, and file signature match.
@@ -6966,7 +7020,7 @@ def api_agent_session_delete():
     registry_changed = False
     deleted_key = (agent, session_id)
     for conversation in conversations:
-        if conversation.get('project') == project['name']:
+        if allow_all or (project and conversation.get('project') == project['name']):
             members = [member for member in conversation.get('sessions', []) if isinstance(member, dict)]
             remaining = [member for member in members if (member.get('agent'), member.get('sessionId')) != deleted_key]
             if len(remaining) != len(members):

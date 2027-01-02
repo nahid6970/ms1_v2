@@ -82,6 +82,47 @@
         let agentSavedSessions = [];
         let selectedAgentSessionKeys = new Set();
         let agentSessionSelectionMode = false;
+        let agentSessionShowAll = false;
+
+        function agentSessionsApiUrl(project) {
+            return `/api/agent/sessions?project=${encodeURIComponent(project || '')}${agentSessionShowAll ? '&all=1' : ''}`;
+        }
+
+        function agentSessionCountLabel(count) {
+            return `${count} saved ${count === 1 ? 'session' : 'sessions'} ${agentSessionShowAll ? 'across all workspaces' : 'in this workspace'}`;
+        }
+
+        function syncAgentSessionShowAllButton() {
+            const btn = document.getElementById('agent-session-all-workspaces-toggle');
+            if (!btn) return;
+            btn.setAttribute('aria-pressed', agentSessionShowAll ? 'true' : 'false');
+            btn.style.borderColor = agentSessionShowAll ? 'rgba(167,139,250,.55)' : '#333';
+            btn.style.background = agentSessionShowAll ? 'rgba(124,58,237,.18)' : '#111';
+            btn.style.color = agentSessionShowAll ? '#ddd6fe' : '#c4c4c4';
+        }
+
+        async function toggleAgentSessionShowAll() {
+            agentSessionShowAll = !agentSessionShowAll;
+            selectedAgentSessionKeys.clear();
+            syncAgentSessionShowAllButton();
+            const title = document.getElementById('agent-session-picker-title');
+            const count = document.getElementById('agent-session-picker-count');
+            const list = document.getElementById('agent-session-list');
+            if (title) title.textContent = agentSessionShowAll ? 'All saved AI agent sessions' : `Continue a chat in ${activeProject}`;
+            if (count) count.textContent = 'Loading saved sessions…';
+            if (list) list.innerHTML = '<div style="padding:24px 12px;text-align:center;color:#888;font-size:.8rem;">Loading agent sessions…</div>';
+            try {
+                const response = await fetch(agentSessionsApiUrl(activeProject));
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load agent sessions.');
+                agentSavedSessions = data.sessions || [];
+                if (count) count.textContent = agentSessionCountLabel(agentSavedSessions.length);
+                filterAgentSessions();
+            } catch (error) {
+                if (count) count.textContent = 'Could not load saved sessions';
+                if (list) list.innerHTML = `<div style="padding:24px 12px;text-align:center;color:#fca5a5;font-size:.8rem;">${escapeHtml(String(error.message || error))}</div>`;
+            }
+        }
         let codexLimitsAutoRefreshIntervalId = null;
         let codexUsageAccounts = [];
         let codexDefaultHome = '';
@@ -1314,16 +1355,17 @@
             input.value = '';
             selectedAgentSessionKeys.clear();
             agentSessionSelectionMode = false;
-            title.textContent = `Continue a chat in ${activeProject}`;
+            syncAgentSessionShowAllButton();
+            title.textContent = agentSessionShowAll ? 'All saved AI agent sessions' : `Continue a chat in ${activeProject}`;
             count.textContent = 'Loading saved sessions…';
             list.innerHTML = '<div style="padding:24px 12px;text-align:center;color:#888;font-size:.8rem;">Loading agent sessions…</div>';
             loadCodexLimits(false);
             try {
-                const response = await fetch(`/api/agent/sessions?project=${encodeURIComponent(activeProject)}`);
+                const response = await fetch(agentSessionsApiUrl(activeProject));
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not load agent sessions.');
                 agentSavedSessions = data.sessions || [];
-                count.textContent = `${agentSavedSessions.length} saved ${agentSavedSessions.length === 1 ? 'session' : 'sessions'} in this workspace`;
+                count.textContent = agentSessionCountLabel(agentSavedSessions.length);
                 filterAgentSessions();
                 input.focus();
             } catch (error) {
@@ -1470,7 +1512,7 @@
         function toggleAllVisibleAgentSessions(selected) {
             const query = (document.getElementById('agent-session-search')?.value || '').trim().toLowerCase();
             const visible = agentSavedSessions.filter(session =>
-                `${session.agent} ${session.originAgent || ''} ${session.activeAgent || ''} ${session.codexAccountName || ''} ${session.kiroAccountName || ''} ${session.title} ${session.cwd} ${session.sessionId}`.toLowerCase().includes(query)
+                `${session.agent} ${session.originAgent || ''} ${session.activeAgent || ''} ${session.codexAccountName || ''} ${session.kiroAccountName || ''} ${session.workspaceName || ''} ${session.title} ${session.cwd} ${session.sessionId}`.toLowerCase().includes(query)
             ).filter(session => !session.isReadOnlySession || session.agent === 'antigravity');
             visible.forEach(session => {
                 const key = agentSessionSelectionKey(session);
@@ -1496,7 +1538,7 @@
                     const response = await fetch('/api/agent/session', {
                         method: 'DELETE',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ project, agent: session.agent, sessionId: session.sessionId, sessionPath: session.sessionPath }),
+                        body: JSON.stringify({ project, agent: session.agent, sessionId: session.sessionId, sessionPath: session.sessionPath, allowAll: agentSessionShowAll }),
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Delete failed');
@@ -1513,14 +1555,14 @@
                 }
             }
             try {
-                const response = await fetch(`/api/agent/sessions?project=${encodeURIComponent(project)}`);
+                const response = await fetch(agentSessionsApiUrl(project));
                 if (response.ok) {
                     const data = await response.json();
                     agentSavedSessions = data.sessions || agentSavedSessions;
                 }
             } catch (_) {}
             const count = document.getElementById('agent-session-picker-count');
-            if (count) count.textContent = `${agentSavedSessions.length} saved ${agentSavedSessions.length === 1 ? 'session' : 'sessions'} in this workspace`;
+            if (count) count.textContent = agentSessionCountLabel(agentSavedSessions.length);
             filterAgentSessions();
             if (failures.length) {
                 const deletedCount = sessions.length - failures.length;
@@ -2435,10 +2477,10 @@
             const list = document.getElementById('agent-session-list');
             const query = (document.getElementById('agent-session-search')?.value || '').trim().toLowerCase();
             const matches = agentSavedSessions.filter(session =>
-                `${session.agent} ${session.originAgent || ''} ${session.activeAgent || ''} ${session.codexAccountName || ''} ${session.kiroAccountName || ''} ${session.title} ${session.cwd} ${session.sessionId}`.toLowerCase().includes(query)
+                `${session.agent} ${session.originAgent || ''} ${session.activeAgent || ''} ${session.codexAccountName || ''} ${session.kiroAccountName || ''} ${session.workspaceName || ''} ${session.title} ${session.cwd} ${session.sessionId}`.toLowerCase().includes(query)
             );
             if (!matches.length) {
-                list.innerHTML = `<div style="padding:26px 12px;text-align:center;color:#888;font-size:.8rem;">${agentSavedSessions.length ? 'No matching sessions.' : 'No saved agent sessions were found in this workspace.'}</div>`;
+                list.innerHTML = `<div style="padding:26px 12px;text-align:center;color:#888;font-size:.8rem;">${agentSavedSessions.length ? 'No matching sessions.' : (agentSessionShowAll ? 'No saved agent sessions were found.' : 'No saved agent sessions were found in this workspace.')}</div>`;
                 updateAgentSessionSelectionControls(matches);
                 return;
             }
@@ -2466,6 +2508,9 @@
                 const sessionDomKey = `${session.agent}-${sessionProfileId || 'default'}-${session.sessionId}`.replace(/[^A-Za-z0-9_-]/g, '-');
                 const isSelected = selectedAgentSessionKeys.has(agentSessionSelectionKey(session));
                 const profileName = session.agent === 'codex' ? (session.codexAccountName || 'Default') : session.agent === 'kiro' ? (session.kiroAccountName || 'Default') : '';
+                const workspaceBadge = agentSessionShowAll && session.workspaceName
+                    ? `<span class="agent-session-workspace" data-testid="agent-session-workspace" title="Workspace: ${escapeHtml(session.workspaceName)}" style="flex:none;display:inline-flex;align-items:center;padding:3px 7px;border:1px solid rgba(167,139,250,.28);border-radius:6px;background:rgba(124,58,237,.1);color:#ddd6fe;font-size:.65rem;font-weight:600;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(session.workspaceName)}</span>`
+                    : '';
                 const accountBadge = ['codex', 'kiro'].includes(session.agent)
                     ? `<span class="agent-session-account" data-testid="agent-session-account" title="${escapeHtml(agentName)} profile: ${escapeHtml(profileName)}" style="flex:none;display:inline-flex;align-items:center;padding:3px 7px;border:1px solid rgba(52,211,153,.24);border-radius:6px;background:rgba(16,185,129,.08);color:#6ee7b7;font-size:.65rem;font-weight:600;white-space:nowrap;">${escapeHtml(profileName)}</span>`
                     : '';
@@ -2480,7 +2525,7 @@
                         <span style="min-width:0;flex:1;display:flex;flex-direction:column;align-items:stretch;gap:5px;">
                             <span style="font-size:.8rem;font-weight:600;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(sessionTitle)}</span>
                             <span style="font-size:.67rem;color:#999;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(sessionPath)}</span>
-                            <span class="agent-session-meta" data-testid="agent-session-meta" style="font-size:.67rem;color:#a1a1aa;display:flex;align-items:center;gap:8px;min-width:0;">${accountBadge}<span class="agent-session-timestamp" data-testid="agent-session-timestamp" title="${escapeHtml(date)}" aria-label="Last activity ${escapeHtml(date)}" style="flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid rgba(148,163,184,.22);border-radius:6px;background:rgba(148,163,184,.09);color:#d1d5db;font-size:.69rem;font-weight:600;line-height:1.1;white-space:nowrap;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:#a78bfa;flex:none;"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>${escapeHtml(dateLabel)}</span>${trailMarkup}</span>
+                            <span class="agent-session-meta" data-testid="agent-session-meta" style="font-size:.67rem;color:#a1a1aa;display:flex;align-items:center;gap:8px;min-width:0;">${workspaceBadge}${accountBadge}<span class="agent-session-timestamp" data-testid="agent-session-timestamp" title="${escapeHtml(date)}" aria-label="Last activity ${escapeHtml(date)}" style="flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid rgba(148,163,184,.22);border-radius:6px;background:rgba(148,163,184,.09);color:#d1d5db;font-size:.69rem;font-weight:600;line-height:1.1;white-space:nowrap;"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:#a78bfa;flex:none;"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>${escapeHtml(dateLabel)}</span>${trailMarkup}</span>
                         </span>
                     </button>
                     <span class="agent-session-row-actions" data-testid="agent-session-row-actions" style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:46%;">

@@ -1,4 +1,9 @@
 # Recent Development Log
+## [2027-01-02] - Browse Saved Agent Sessions Across Workspaces
+- Added an **All workspaces** toggle to the Agent Session Picker to list saved Codex, Pi, Kiro, Antigravity, and Freebuff sessions across configured workspaces and other detected folders.
+- Cross-workspace results include a workspace badge and searchable workspace name; counts and empty states describe the selected scope.
+- Session deletion, including bulk deletion, supports the all-workspaces view while retaining the existing workspace-scoped default.
+
 ## [2027-01-01] - Log Browser Chat Errors and UI Freeze Diagnostics
 - Added `POST /api/chat/client-incident`, which bounds and records browser client incident payloads through the shared incident logger.
 - The chat client reports uncaught JavaScript errors, unhandled promise rejections, main-thread long tasks of 500 ms or more, and visible event-loop stalls of eight seconds or more, with current stream context and DOM size where relevant.

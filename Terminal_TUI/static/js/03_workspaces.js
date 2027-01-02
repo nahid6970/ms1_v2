@@ -15,6 +15,7 @@
                         agent,
                         sessionId,
                         sessionPath: session.sessionPath,
+                        allowAll: typeof agentSessionShowAll !== 'undefined' && agentSessionShowAll,
                     }),
                 });
                 const data = await response.json();
@@ -22,14 +23,21 @@
                 selectedAgentSessionKeys.delete(agentSessionSelectionKey(session));
                 agentSavedSessions = agentSavedSessions.filter(item => !(item.agent === agent && item.sessionId === sessionId && item.sessionPath === session.sessionPath));
                 try {
-                    const refreshResponse = await fetch(`/api/agent/sessions?project=${encodeURIComponent(activeProject)}`);
+                    const refreshUrl = typeof agentSessionsApiUrl === 'function'
+                        ? agentSessionsApiUrl(activeProject)
+                        : `/api/agent/sessions?project=${encodeURIComponent(activeProject)}`;
+                    const refreshResponse = await fetch(refreshUrl);
                     if (refreshResponse.ok) {
                         const refreshed = await refreshResponse.json();
                         agentSavedSessions = refreshed.sessions || agentSavedSessions;
                     }
                 } catch (refreshError) {}
                 const count = document.getElementById('agent-session-picker-count');
-                count.textContent = `${agentSavedSessions.length} saved ${agentSavedSessions.length === 1 ? 'session' : 'sessions'} in this workspace`;
+                if (count) {
+                    count.textContent = typeof agentSessionCountLabel === 'function'
+                        ? agentSessionCountLabel(agentSavedSessions.length)
+                        : `${agentSavedSessions.length} saved ${agentSavedSessions.length === 1 ? 'session' : 'sessions'} in this workspace`;
+                }
                 filterAgentSessions();
             } catch (error) {
                 const msg = String(error.message || error);
