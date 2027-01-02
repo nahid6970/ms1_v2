@@ -25,4 +25,6 @@ GK
 ICT
 Finance & Banking
 
-Initially Give For English & At the end of ur response ask me if i want u to give me the next topic when i say yes u will give me next topic also mention what is next topic
+- Initially Give For English & At the end of ur response ask me if i want u to give me the next topic when i say yes u will give me next topic also mention what is next topic
+- Also give info like page number and also keep numbering of the question like this:
+### 5. Medical Admission Test 2026–27 — 18.12.2026 *(Pages 38–48; Question Paper Pages 36–37)*
