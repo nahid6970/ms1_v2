@@ -13,6 +13,8 @@ The main execution modes are:
 3. **Codex MCP:** `codex exec` starts `codex_mcp_server.py` over stdio → MCP `initialize`/`tools/list`/`tools/call` handlers → delegates to `gemini_cli.FUNCTIONS` and `gemini_cli.execute_tool()`.
 4. **Screen paint:** REPL `/paint` or tool dispatch → launch `screen_paint.py` detached on Windows → overlay reads complete newline-terminated UTF-8 paint commands from a local JSONL IPC queue. AI draw coordinates default to physical pixels and are mapped per monitor to logical overlay coordinates; logical input is also supported.
 
+Gemini Live text-only behavior is controlled by `--live-text-only` or the persisted `live_text_only` model preference. In the REPL, `/live text` enables it, `/live voice` disables it, `/live toggle` switches it, and `/live` reports the current setting. It applies to Gemini Live requests; the bridge suppresses audio payload playback while text transcription/events continue. The Gemini Live desktop app can pass the startup flag for `live:*` models through its CLI Settings option.
+
 ## Tech stack
 
 | Area | Technology | Role / evidence |

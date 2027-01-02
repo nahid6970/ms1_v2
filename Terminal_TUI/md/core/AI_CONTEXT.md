@@ -8,6 +8,8 @@
 ## What It Is
 A **web-based multi-workspace terminal dashboard** for Windows/Termux. Each workspace maps to a project folder with a persistent shell session (PowerShell on Windows, bash on Termux), advanced git integration, split panes, mobile controls, integrated chat, file explorer, and AI-powered workflows.
 
+The global restart control includes a separate Gemini Live Bridge action. `POST /api/live-bridge/restart` restarts the Node bridge script `gemini_live_bridge.mjs` on port `18766` and waits for its `/health` endpoint before returning success.
+
 ---
 
 ## Tech Stack

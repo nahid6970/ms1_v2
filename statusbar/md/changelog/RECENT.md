@@ -1,5 +1,10 @@
 # Recent Development Log
 
+## [2027-01-03] Add a Gemini CLI Live text-only setting
+**What We Accomplished:** Added **Live models: text-only mode** to CLI Settings. The WebSocket server persists it as `cli_live_text_only` in `gemini_live_config.json` and starts Gemini CLI with `--live-text-only` only for selected models whose IDs begin with `live:`.
+
+**Files Modified:** `gemini-live-app/server.js`, `gemini-live-app/src/main.jsx`, `Gemini_CLI/gemini_cli.py`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/changelog/RECENT.md`.
+
 ## [2027-01-01] Script monitor compact status and action controls
 **What We Accomplished:** Replaced text status pills with compact green/red status dots and converted Run/Rerun, Kill, and Edit actions to tooltip-labeled SVG icon buttons. Fixed the status and actions column widths, centered the actions, removed table focus outlines, and kept the dialog's initial content-based size stable during status refreshes.
 

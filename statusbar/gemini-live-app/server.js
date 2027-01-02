@@ -203,7 +203,7 @@ wss.on('connection', async (client, request) => {
 
     send({ type: 'cliProjectRoot', path: settings.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli' });
 
-    send({ type: 'cliOptions', noNotify: Boolean(settings.cli_no_notify), noMemory: Boolean(settings.cli_no_memory) });
+    send({ type: 'cliOptions', noNotify: Boolean(settings.cli_no_notify), noMemory: Boolean(settings.cli_no_memory), liveTextOnly: Boolean(settings.cli_live_text_only) });
 
     send({ type: 'cliModels', models: loadCliModels() });
 
@@ -213,7 +213,7 @@ wss.on('connection', async (client, request) => {
 
         const message = JSON.parse(raw);
 
-        if (message.type === 'setCliOptions') { const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); config.cli_no_notify = Boolean(message.noNotify); config.cli_no_memory = Boolean(message.noMemory); fs.writeFileSync(cfgPath, JSON.stringify(config, null, 2) + '\n', 'utf8'); send({ type: 'cliOptions', noNotify: config.cli_no_notify, noMemory: config.cli_no_memory }); }
+        if (message.type === 'setCliOptions') { const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); config.cli_no_notify = Boolean(message.noNotify); config.cli_no_memory = Boolean(message.noMemory); if (typeof message.liveTextOnly === 'boolean') config.cli_live_text_only = message.liveTextOnly; fs.writeFileSync(cfgPath, JSON.stringify(config, null, 2) + '\n', 'utf8'); send({ type: 'cliOptions', noNotify: config.cli_no_notify, noMemory: config.cli_no_memory, liveTextOnly: Boolean(config.cli_live_text_only) }); }
 
         else if (message.type === 'setCliProjectRoot') {
 
@@ -503,7 +503,8 @@ wss.on('connection', async (client, request) => {
           }
           cliSessionPersonas.set(sessionKey, `${reqPersona}:${reqSys}`);
           const pythonExe = process.env.PYTHON_EXECUTABLE || 'python';
-          const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', finalConversation];
+          const useLiveTextOnly = Boolean(cfg.cli_live_text_only) && /^live:/i.test(model);
+          const args = [script, ...sessionArgs, '--save-transcript', sessionPath, '--password', cfg.cli_api_password, ...(cfg.cli_no_notify ? ['--no-notify'] : []), ...(cfg.cli_no_memory ? ['--no-memory'] : []), ...(useLiveTextOnly ? ['--live-text-only'] : []), '--model', model, '--project-root', cfg.cli_project_root || 'C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli', '--max-tool-loops', '8', '--raw-output', '-p', finalConversation];
           console.log(`[CLI DEBUG] Spawning: ${pythonExe} ${args.map(a => a.includes(' ') ? `"${a}"` : a).join(' ')}`);
           console.log(`[CLI DEBUG] Model: ${model}, Conversation: ${conversation.substring(0, 50)}...`);
           const myCliGen = ++cliRequestSeq;

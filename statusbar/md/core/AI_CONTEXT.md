@@ -94,7 +94,7 @@ statusbar/
 | **Conversations** | `src/main.jsx`: ConversationsDialog, rename/delete | localStorage: `gemini-conversations`, `gemini-active-conversation-id` |
 | **Mini Mode** | `src/main.jsx`: `setMiniMode()`, height sync; `electron/main.cjs`: `window:setMiniMode` IPC | localStorage: `gemini-mini-mode` |
 | **Wake Word** | `src/main.jsx`: `wakeArmedRef`, pre-wake buffer | localStorage: `gemini-wake-word`, `gemini-end-wake-word`, `gemini-wake-buffer-seconds` |
-| **Settings** | `src/main.jsx`: SettingsPanel, project picker | gemini_live_config.json: `cli_project_root`, `cli_no_notify`, `cli_no_memory` |
+| **Settings** | `src/main.jsx`: SettingsPanel, project picker, CLI option controls | gemini_live_config.json: `cli_project_root`, `cli_no_notify`, `cli_no_memory`, `cli_live_text_only` |
 
 ---
 

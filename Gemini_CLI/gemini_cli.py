@@ -1196,6 +1196,7 @@ if Completer is not None:
             ("/mm", "Open model picker / switch model"),
             ("/codex", "Show Codex CLI status, set reasoning effort, or reset thread"),
             ("/effort", "Pick or set Codex reasoning effort (low/medium/high/xhigh/max)"),
+            ("/live", "Toggle Gemini Live text-only mode (/live text|voice|status)"),
             ("/paint", "Launch transparent screen paint/annotation overlay"),
             ("/test", "Test Gemini models; hide only unsupported models"),
             ("/testapi", "Test saved API accounts with the selected model"),
@@ -6480,6 +6481,7 @@ class GeminiLiveClient:
         tool_names: Optional[List[str]] = None,
         tavily_accounts: Optional[Dict[str, str]] = None,
         max_tool_loops: int = 8,
+        text_only: bool = False,
         on_event: Optional[Callable[[str], None]] = None,
         on_error: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
@@ -6491,12 +6493,48 @@ class GeminiLiveClient:
         else:
             decls = [FUNCTIONS[n] for n in tool_names if n in FUNCTIONS]
 
+        eff_sys = system_instruction or ""
+        turns = self._contents_to_live_turns(contents)
+        if text_only:
+            text_only_block = (
+                "\n\n=== CRITICAL OVERRIDE: STRICT TEXT-ONLY MODE ===\n"
+                "- Audio playback is DISABLED. You are communicating purely as a text/data API.\n"
+                "- DO NOT speak, narrate, greet, acknowledge, or use conversational/spoken-style sentences.\n"
+                "- DO NOT write filler like 'Sure!', 'Here is...', 'Let me check...', or 'Got it'.\n"
+                "- Output ONLY direct, compact, structured text: bullet lists, key-value pairs, valid Markdown tables, or code blocks.\n"
+                "- Write immediately to the point with maximum density and zero small talk."
+            )
+            eff_sys = f"{eff_sys}{text_only_block}".strip()
+            if turns:
+                handshake = [
+                    {
+                        "role": "user",
+                        "parts": [{
+                            "text": "From now on you don't have to talk. Just give me in text format or with code or table like that, okay?"
+                        }],
+                    },
+                    {
+                        "role": "model",
+                        "parts": [{
+                            "text": "Understood. Pure data format from now on."
+                        }],
+                    },
+                ]
+                insert_at = max(0, len(turns) - 1)
+                turns[insert_at:insert_at] = handshake
+                last_turn = turns[-1]
+                if isinstance(last_turn, dict) and last_turn.get("role") == "user":
+                    last_turn.setdefault("parts", []).append({
+                        "text": "\n\n(Remember: don't talk, pure text/code/table/data format only.)"
+                    })
+
         payload: Dict[str, Any] = {
             "turn_id": turn_id,
             "model": slug,
-            "turns": self._contents_to_live_turns(contents),
-            "system_instruction": system_instruction or "",
+            "turns": turns,
+            "system_instruction": eff_sys,
             "function_declarations": decls,
+            "text_only": bool(text_only),
         }
 
         req = urllib.request.Request(
@@ -8996,6 +9034,7 @@ def default_model_prefs() -> Dict[str, Any]:
         "device_mode": "pc",
         "ssh_devices": {},
         "codex_reasoning_effort": DEFAULT_CODEX_REASONING_EFFORT,
+        "live_text_only": False,
     }
 
 
@@ -9069,6 +9108,7 @@ def load_model_prefs() -> Dict[str, Any]:
                 if str(data.get("codex_reasoning_effort") or DEFAULT_CODEX_REASONING_EFFORT).lower() in CODEX_REASONING_EFFORTS
                 else DEFAULT_CODEX_REASONING_EFFORT
             ),
+            "live_text_only": normalize_bool(data.get("live_text_only", False)),
         })
         return prefs
     except Exception:
@@ -9111,6 +9151,7 @@ def save_model_prefs(
     device_mode: str = "pc",
     ssh_devices: Optional[Dict[str, Dict[str, str]]] = None,
     codex_reasoning_effort: str = DEFAULT_CODEX_REASONING_EFFORT,
+    live_text_only: bool = False,
 ) -> str:
     account_model_prefs = serialize_model_prefs(hidden_models, speed_tags, model_usage_counts, failover_uses)
     api_accounts = {
@@ -9142,6 +9183,7 @@ def save_model_prefs(
             if str(codex_reasoning_effort).lower() in CODEX_REASONING_EFFORTS
             else DEFAULT_CODEX_REASONING_EFFORT
         ),
+        "live_text_only": bool(live_text_only),
     }
     MODEL_PREFS_FILE.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return f"Saved model preferences to {MODEL_PREFS_FILE}"
@@ -10819,6 +10861,7 @@ def main() -> int:
     parser.add_argument("--no-notify", action="store_true", help="Disable desktop notifications")
     parser.add_argument("--no-memory", action="store_true", help="Disable memory tools for this run")
     parser.add_argument("--reasoning-effort", choices=list(CODEX_REASONING_EFFORTS), default=None, help="Reasoning effort for Codex CLI models")
+    parser.add_argument("--live-text-only", action="store_true", help="Force Gemini Live (live:*) models into strict text/data-only mode")
     args = parser.parse_args()
     global NOTIFICATIONS_ENABLED
     NOTIFICATIONS_ENABLED = not args.no_notify
@@ -10851,6 +10894,7 @@ def main() -> int:
     codex_reasoning_effort = str(args.reasoning_effort or model_prefs.get("codex_reasoning_effort") or DEFAULT_CODEX_REASONING_EFFORT).lower()
     if codex_reasoning_effort not in CODEX_REASONING_EFFORTS:
         codex_reasoning_effort = DEFAULT_CODEX_REASONING_EFFORT
+    live_text_only = bool(args.live_text_only or model_prefs.get("live_text_only", False))
     codex_client = CodexExecClient()
     codex_thread_id: Optional[str] = None
     last_assistant_response_text = ""
@@ -11264,6 +11308,7 @@ def main() -> int:
             device_mode,
             ssh_devices,
             codex_reasoning_effort,
+            live_text_only,
         )
 
     def add_or_edit_ssh_device(existing_name: str = "") -> None:
@@ -11463,6 +11508,7 @@ def main() -> int:
                     tool_names=enabled_tool_names(disabled_tools, no_memory=args.no_memory),
                     tavily_accounts=ensure_tavily_accounts_loaded(),
                     max_tool_loops=tool_loop_limit,
+                    text_only=live_text_only,
                     on_event=info,
                     on_error=error,
                 )
@@ -12202,6 +12248,24 @@ def main() -> int:
                         error(msg)
                     else:
                         info(msg)
+                    continue
+                if command == "/live":
+                    arg_val = remainder.strip().lower()
+                    if arg_val in {"text", "text-only", "text_only", "on"}:
+                        live_text_only = True
+                        persist_selection()
+                        info("Gemini Live mode set to: text-only (strict pure data/text output).")
+                    elif arg_val in {"voice", "audio", "normal", "off"}:
+                        live_text_only = False
+                        persist_selection()
+                        info("Gemini Live mode set to: voice/conversational.")
+                    elif arg_val == "toggle":
+                        live_text_only = not live_text_only
+                        persist_selection()
+                        info(f"Gemini Live mode set to: {'text-only' if live_text_only else 'voice/conversational'}.")
+                    else:
+                        mode_label = "text-only" if live_text_only else "voice/conversational"
+                        info(f"Gemini Live mode: {mode_label} (usage: /live text | voice | toggle)")
                     continue
                 if command in {"/codex", "/effort"}:
                     def _pick_or_set_codex_effort(raw_level: str) -> None:

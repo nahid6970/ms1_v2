@@ -1,5 +1,10 @@
 # Feature Specifications
 
+## Gemini Live Bridge Restart
+The global restart control opens a menu with **Restart Terminal TUI** and **Restart Live Bridge**. The bridge action calls `POST /api/live-bridge/restart`, stops a listener on port `18766` when possible, launches `gemini_live_bridge.mjs` with Node.js, and checks `/health` for up to six seconds. The menu closes on outside click or Escape and reports success or failure with a toast.
+
+**Implementation:** `templates/index.html` (`#restart-action-wrap`, `#restart-action-menu`), `static/js/05_bookmarks_layout.js` (`restartLiveBridge()`), `app.py` (`api_live_bridge_restart()`).
+
 ## Chat Queued Sends and Rich Prompt History
 The integrated Chat composer persists pending drafts and messages waiting for automatic send through `GET`/`PUT /api/chat/queued-sends`; the backend stores the queue in `json/queued_sends.json` and the client restores it during Chat initialization. Cross-workspace prompt history includes user messages that contain attachments even when their text is empty, preserves attachment metadata, inline image segments, and referenced skills, and deduplicates entries using prompt text plus attachment identity. Browsing history restores the message content and chips; returning past the newest history entry restores the complete composer draft, including attachments and file, skill, thread, and element references.
 

@@ -2,6 +2,68 @@
             window.location.reload();
         }
 
+        function closeRestartMenu() {
+            const menu = document.getElementById('restart-action-menu');
+            const toggle = document.getElementById('restart-action-toggle');
+            if (menu) menu.style.display = 'none';
+            if (toggle) toggle.setAttribute('aria-expanded', 'false');
+        }
+
+        function toggleRestartMenu(event) {
+            if (event) event.stopPropagation();
+            const menu = document.getElementById('restart-action-menu');
+            const toggle = document.getElementById('restart-action-toggle');
+            if (!menu) return;
+            const willOpen = menu.style.display === 'none' || !menu.style.display;
+            menu.style.display = willOpen ? 'block' : 'none';
+            if (toggle) toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        }
+
+        document.addEventListener('click', (event) => {
+            const wrap = document.getElementById('restart-action-wrap');
+            if (wrap && !wrap.contains(event.target)) {
+                closeRestartMenu();
+            }
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                closeRestartMenu();
+            }
+        });
+
+        async function restartLiveBridge() {
+            const toggle = document.getElementById('restart-action-toggle');
+            const prevTitle = toggle ? toggle.title : '';
+            if (toggle) {
+                toggle.disabled = true;
+                toggle.title = 'Restarting Live bridge…';
+            }
+            try {
+                const response = await fetch('/api/live-bridge/restart', { method: 'POST' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.ok) {
+                    throw new Error(result.error || 'Could not restart Gemini Live bridge.');
+                }
+                if (typeof showToast === 'function') {
+                    showToast('Gemini Live bridge restarted (port 18766).', 'success');
+                }
+            } catch (err) {
+                console.error('Error restarting Live bridge:', err);
+                const msg = err?.message || 'Could not restart Gemini Live bridge.';
+                if (typeof showToast === 'function') {
+                    showToast(msg, 'error');
+                } else {
+                    alert(msg);
+                }
+            } finally {
+                if (toggle) {
+                    toggle.disabled = false;
+                    toggle.title = prevTitle || 'Restart options';
+                }
+            }
+        }
+
         // Reset terminal sessions, then restart the Flask app so backend code changes load.
         async function resetAllSessions() {
             if (appRestartInProgress) return;

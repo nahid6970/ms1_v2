@@ -52,6 +52,7 @@
 - Voice, Text, and CLI model selectors are independent. Text models use the app catalog; CLI models are read from `Gemini_CLI/model_prefs.json` (`model_usage_counts`, sorted by usage descending) with `Gemini_CLI/pi/models.json` as fallback; Live voice models include Gemini 4 Live, Gemini 3.8 Live, and Gemini 2.5 Flash Native Audio.
 - CLI mode stores its transcript in `%APPDATA%/Gemini Live/cli-session.json`, passes only the latest user turn into the resumed CLI session, and preserves tool exchanges. Its project folder is configurable from Settings.
 - CLI Settings can suppress CLI desktop notifications and memory tools. The CLI also supports app integration flags `--raw-output`, `--no-notify`, and `--no-memory`.
+- CLI Settings includes **Live models: text-only mode**. Its value is persisted as `cli_live_text_only` in `gemini_live_config.json`; the server passes `--live-text-only` only when the selected CLI model starts with `live:`.
 - The CLI bridge sends tool activity and process failures to the UI. App-managed CLI tools handle basic system status and local time; other tasks run through the full CLI tool loop.
 - Microphone modes: **Continuous**, **Pause after reply**, and **Wake with �Gemini.�** The chosen mode persists across launches. In Wake mode, Settings also provides an optional **End wake word**, a configurable **Pre-wake buffer (seconds)** (5–300s, default 60s), and a **Send end wake word to input field** toggle.
 

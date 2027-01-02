@@ -1,5 +1,11 @@
 # Recent Development History
 
+## [2027-01-03] - Add persistent Gemini Live text-only mode
+- Added `--live-text-only` and the `/live text|voice|toggle` command. The preference is stored as `live_text_only` in model preferences and defaults to off.
+- Live requests in text-only mode ask for compact structured text and send a `text_only` flag to the Node bridge, which skips audio output payloads while retaining text transcription events.
+- Gemini Live desktop CLI settings can enable the mode for `live:*` models.
+**Files Modified:** `gemini_cli.py`, `md/core/FEATURES.md`, `md/core/AI_CONTEXT.md`, `md/changelog/RECENT.md`, `statusbar/gemini-live-app/server.js`, `statusbar/gemini-live-app/src/main.jsx`.
+
 ## [2027-01-01] - Add `mouse_hold` and `keyboard_hold` long-press tools
 - Added `os_mouse_hold()` / `mouse_hold(x?, y?, duration_ms=3000, button="left", modifiers="")` and `os_keyboard_hold()` / `keyboard_hold(key, duration_ms=3000)` in `gemini_cli.py` (50–30000 ms, guaranteed release in `finally`).
 - Registered both tools in `FUNCTIONS`, `execute_tool()`, `tools.json`, and the Codex MCP prompt hint so Gemini, Gemini Live (`live:*`), Codex (`codex:*`), and other shared-tool callers can perform long-press and key-hold actions.

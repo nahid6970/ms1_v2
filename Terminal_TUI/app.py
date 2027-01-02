@@ -2784,6 +2784,85 @@ def api_sessions_reset():
         "restarting": True,
     })
 
+@app.route('/api/live-bridge/restart', methods=['POST'])
+def api_live_bridge_restart():
+    """Stop any running Gemini Live bridge on port 18766 and start a fresh instance."""
+    bridge_port = 18766
+    bridge_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gemini_live_bridge.mjs')
+    node_exe = shutil.which('node')
+    if not node_exe or not os.path.isfile(bridge_path):
+        return jsonify({"ok": False, "error": "Node.js or gemini_live_bridge.mjs is missing."}), 500
+
+    stopped_pids = []
+    try:
+        import psutil
+        seen_pids = set()
+        for conn in psutil.net_connections(kind='tcp'):
+            if conn.laddr and conn.laddr.port == bridge_port and conn.status == psutil.CONN_LISTEN and conn.pid:
+                if conn.pid in seen_pids or conn.pid == os.getpid():
+                    continue
+                seen_pids.add(conn.pid)
+                try:
+                    proc = psutil.Process(conn.pid)
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2.5)
+                    except psutil.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=1.5)
+                    stopped_pids.append(conn.pid)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+    except Exception:
+        if os.name == 'nt':
+            try:
+                subprocess.run(
+                    [
+                        'powershell', '-NoProfile', '-Command',
+                        f"Get-NetTCPConnection -LocalPort {bridge_port} -State Listen -ErrorAction SilentlyContinue | "
+                        "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=6,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+            except Exception:
+                pass
+
+    try:
+        subprocess.Popen(
+            [node_exe, bridge_path],
+            cwd=os.path.dirname(bridge_path),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"Could not start Live bridge: {exc}"}), 500
+
+    import urllib.request
+    healthy = False
+    deadline = time.monotonic() + 6.0
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{bridge_port}/health", timeout=0.8) as resp:
+                if resp.status == 200:
+                    healthy = True
+                    break
+        except Exception:
+            time.sleep(0.2)
+
+    if not healthy:
+        return jsonify({
+            "ok": False,
+            "stopped_pids": stopped_pids,
+            "error": f"Live bridge did not respond on port {bridge_port} within 6s.",
+        }), 500
+
+    return jsonify({"ok": True, "port": bridge_port, "stopped_pids": stopped_pids})
+
 @app.route('/api/session/<project>/stop', methods=['POST'])
 def api_session_stop(project):
     with sessions_lock:

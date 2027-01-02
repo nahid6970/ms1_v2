@@ -1,4 +1,9 @@
 # Recent Development Log
+
+## [2027-01-03] Add a dedicated Gemini Live Bridge restart action
+- Changed the global restart button into a menu with separate Terminal TUI and Gemini Live Bridge restart actions. The menu supports outside-click and Escape dismissal.
+- Added `POST /api/live-bridge/restart`: it stops a listener on port `18766` when possible, launches `gemini_live_bridge.mjs`, then polls `/health` for up to six seconds and reports the result.
+**Files Modified:** `app.py`, `gemini_live_bridge.mjs`, `static/js/05_bookmarks_layout.js`, `templates/index.html`, `md/core/FEATURES.md`, `md/changelog/RECENT.md`.
 ## [2027-01-02] - Track AppLOCK Usage and Add AI Studio Extension Icons
 - AppLOCK now samples tracked applications for running process count, aggregate memory use, foreground focus time, and active window title. Per-app usage dialogs show live status, today and all-time foreground totals, current-session details, and up to 50 recent sessions, with a clear-history action. Data is persisted in `%APPDATA%/PyAppLocker/usage.json`, separate from configuration, and active sessions are finalized at monitor shutdown.
 - Added 16, 32, 48, and 128 pixel icon assets for the AI Studio Bridge Chrome extension and wired them into the manifest for the extension and toolbar action.

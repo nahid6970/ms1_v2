@@ -517,6 +517,7 @@ function App() {
   const [cliProjectRoot, setCliProjectRoot] = useState('C:/Users/nahid/delta/ms1/Terminal_TUI/gemini_terminal_cli');
   const [cliNoNotify, setCliNoNotify] = useState(false);
   const [cliNoMemory, setCliNoMemory] = useState(false);
+  const [cliLiveTextOnly, setCliLiveTextOnly] = useState(false);
   const [fontDialog, setFontDialog] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [fontQuery, setFontQuery] = useState('');
@@ -902,10 +903,11 @@ function App() {
     });
   }
 
-  function saveCliOptions(noNotify, noMemory) {
+  function saveCliOptions(noNotify, noMemory, liveTextOnly = cliLiveTextOnly) {
     setCliNoNotify(noNotify);
     setCliNoMemory(noMemory);
-    ws.current?.send(JSON.stringify({ type: 'setCliOptions', noNotify, noMemory }));
+    setCliLiveTextOnly(liveTextOnly);
+    ws.current?.send(JSON.stringify({ type: 'setCliOptions', noNotify, noMemory, liveTextOnly }));
   }
   function selectPersona(id) {
     setPersona(id);
@@ -1279,6 +1281,7 @@ function App() {
         if (m.type === 'cliOptions') {
           setCliNoNotify(m.noNotify);
           setCliNoMemory(m.noMemory);
+          if (typeof m.liveTextOnly === 'boolean') setCliLiveTextOnly(m.liveTextOnly);
         }
         if (m.type === 'cliModels') {
           setCliModels(m.models || []);
@@ -2310,12 +2313,31 @@ function App() {
               {mode === 'cli' && (
                 <>
                   <label className="auto-pause-setting">
-                    <input type="checkbox" checked={cliNoNotify} onChange={e => saveCliOptions(e.target.checked, cliNoMemory)} />
+                    <input
+                      id="cli-no-notify-checkbox"
+                      type="checkbox"
+                      checked={cliNoNotify}
+                      onChange={e => saveCliOptions(e.target.checked, cliNoMemory, cliLiveTextOnly)}
+                    />
                     Disable CLI notifications
                   </label>
                   <label className="auto-pause-setting">
-                    <input type="checkbox" checked={cliNoMemory} onChange={e => saveCliOptions(cliNoNotify, e.target.checked)} />
+                    <input
+                      id="cli-no-memory-checkbox"
+                      type="checkbox"
+                      checked={cliNoMemory}
+                      onChange={e => saveCliOptions(cliNoNotify, e.target.checked, cliLiveTextOnly)}
+                    />
                     Disable CLI memory
+                  </label>
+                  <label className="auto-pause-setting">
+                    <input
+                      id="cli-live-text-only-checkbox"
+                      type="checkbox"
+                      checked={cliLiveTextOnly}
+                      onChange={e => saveCliOptions(cliNoNotify, cliNoMemory, e.target.checked)}
+                    />
+                    Live models: text-only mode
                   </label>
                 </>
               )}

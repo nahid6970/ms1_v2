@@ -143,6 +143,7 @@ const server = http.createServer(async (req, res) => {
         : '';
 
       const rawDecls = Array.isArray(body.function_declarations) ? body.function_declarations : [];
+      const textOnly = Boolean(body.text_only);
       // gemini-4-live fails to emit toolCall with NON_BLOCKING when thinkingLevel is LOW/MEDIUM/HIGH
       // (returns a spoken "system error"). Force BLOCKING + default/MINIMAL thinking when tools are enabled.
       const useThinking = requestedThinking && rawDecls.length === 0 ? requestedThinking : '';
@@ -240,7 +241,7 @@ const server = http.createServer(async (req, res) => {
               writeEvent({ type: 'token', text: String(sc.outputTranscription.text) });
             }
             const parts = sc.modelTurn?.parts;
-            if (Array.isArray(parts)) {
+            if (Array.isArray(parts) && !textOnly) {
               for (const part of parts) {
                 const inline = part?.inlineData;
                 if (inline?.data && String(inline.mimeType || '').startsWith('audio/pcm')) {
