@@ -44,7 +44,7 @@
   {
     "id": "snp_myc0qf2f",
     "label": "git commit",
-    "prompt": "Commit and push all current working tree changes, including modified and untracked files",
+    "prompt": "At the end Commit and push all current working tree changes, including modified and untracked files also do it only current project folder file not for other folders coz i have other projects on the same git repo",
     "auto_send": false
   },
   {
