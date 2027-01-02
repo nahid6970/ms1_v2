@@ -1,5 +1,9 @@
 # 1. Project DNA (Permanent)
 
+## 2027-01-02 — Ruler measurement label placement
+
+- Reworked ruler dimension pills to use consistent measured rectangles and draw around the crosshair in opposite quadrants. Placement stays within an inset of the active monitor and separates the labels when their rectangles would overlap.
+
 ## 2027-01-02 — Screen ruler / scale mode
 
 - Added ruler mode (`7`/`U`) with live horizontal and vertical measurements between color edges, an adjustable RGB tolerance, axis selection, and manual drag measurements.

@@ -1813,24 +1813,73 @@ class RegionSelector(QDialog):
             "w":right-left+1,"h":bottom-top+1,
         }
 
-    def _draw_ruler_pill(self,p,text,cx,cy,accent):
+    def _ruler_pill_size(self,p,text):
         p.save()
         f=p.font()
-        f.setPointSizeF(7.5)
+        f.setPointSizeF(7.2)
         f.setBold(True)
         p.setFont(f)
         fm=p.fontMetrics()
         tw=fm.horizontalAdvance(text)+10; th=fm.height()+4
+        p.restore()
+        return tw,th
+
+    def _draw_ruler_pill_rect(self,p,text,rect,accent):
+        p.save()
+        f=p.font()
+        f.setPointSizeF(7.2)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QPen(QColor(accent),1))
+        p.setBrush(QColor(14,16,22,248))
+        p.drawRoundedRect(rect,4,4)
+        p.setPen(QColor(accent))
+        p.drawText(rect,Qt.AlignmentFlag.AlignCenter,text)
+        p.restore()
+
+    def _draw_ruler_pill(self,p,text,cx,cy,accent):
+        tw,th=self._ruler_pill_size(p,text)
         rx=max(8,min(self.width()-tw-8,int(cx-tw//2)))
         ry=max(8,min(self.height()-th-8,int(cy-th//2)))
         pill=QRect(rx,ry,tw,th)
-        p.setPen(QPen(QColor(accent),1))
-        p.setBrush(QColor(14,16,22,248))
-        p.drawRoundedRect(pill,4,4)
-        p.setPen(QColor(accent))
-        p.drawText(pill,Qt.AlignmentFlag.AlignCenter,text)
-        p.restore()
+        self._draw_ruler_pill_rect(p,text,pill,accent)
         return pill
+
+    def _draw_ruler_cross_pills(self,p,cx,cy,h_text,v_text):
+        mon=self._monitor_at(QPoint(cx,cy))
+        bounds=mon[1] if mon else self.rect()
+        safe=bounds.adjusted(8,8,-8,-8)
+        gap=10
+        h_rect=v_rect=None
+
+        if h_text:
+            hw,hh=self._ruler_pill_size(p,h_text)
+            hx=cx-gap-hw
+            hy=cy-gap-hh
+            if hx<safe.left(): hx=cx+gap
+            if hy<safe.top(): hy=cy+gap
+            hx=max(safe.left(),min(safe.right()-hw+1,hx))
+            hy=max(safe.top(),min(safe.bottom()-hh+1,hy))
+            h_rect=QRect(hx,hy,hw,hh)
+
+        if v_text:
+            vw,vh=self._ruler_pill_size(p,v_text)
+            vx=cx+gap
+            vy=cy+gap
+            if vx+vw-1>safe.right(): vx=cx-gap-vw
+            if vy+vh-1>safe.bottom(): vy=cy-gap-vh
+            vx=max(safe.left(),min(safe.right()-vw+1,vx))
+            vy=max(safe.top(),min(safe.bottom()-vh+1,vy))
+            v_rect=QRect(vx,vy,vw,vh)
+
+        if h_rect and v_rect and h_rect.adjusted(-4,-4,4,4).intersects(v_rect):
+            if h_rect.bottom()+5+v_rect.height()<=safe.bottom():
+                v_rect.moveTop(h_rect.bottom()+5)
+            else:
+                v_rect.moveTop(max(safe.top(),h_rect.top()-5-v_rect.height()))
+
+        if h_rect: self._draw_ruler_pill_rect(p,h_text,h_rect,CP_CYAN)
+        if v_rect: self._draw_ruler_pill_rect(p,v_text,v_rect,CP_YELLOW)
 
     def _copy_ruler_measurement(self):
         if self.start and self.end and (self.end-self.start).manhattanLength()>3:
@@ -2140,20 +2189,10 @@ class RegionSelector(QDialog):
                 p.setBrush(QColor(17,17,17,220))
                 p.drawEllipse(QPointF(cx,cy),3.5,3.5)
 
-                # 2. Draw value pills on top so lines never cut through them
-                if self.ruler_axis in ("both","h"):
-                    h_x=(lx1+lx2)//2
-                    h_y=cy-16 if cy>36 else cy+16
-                    if self.ruler_axis=="both" and abs(h_x-cx)<36:
-                        h_x=(cx-42) if (cx-lx1>=lx2-cx and cx>76) else (cx+42)
-                    self._draw_ruler_pill(p,f"↔ {sp['w']}px",h_x,h_y,CP_CYAN)
-
-                if self.ruler_axis in ("both","v"):
-                    v_x=cx+38 if cx+78<self.width() else cx-38
-                    v_y=(ty1+ty2)//2
-                    if self.ruler_axis=="both" and abs(v_y-cy)<24:
-                        v_y=(cy+24) if (ty2-cy>=cy-ty1 and cy+44<self.height()) else (cy-24)
-                    self._draw_ruler_pill(p,f"↕ {sp['h']}px",v_x,v_y,CP_YELLOW)
+                # 2. Draw value pills in balanced opposite quadrants around the crosshair
+                h_txt=f"↔ {sp['w']}px" if self.ruler_axis in ("both","h") else None
+                v_txt=f"↕ {sp['h']}px" if self.ruler_axis in ("both","v") else None
+                self._draw_ruler_cross_pills(p,cx,cy,h_txt,v_txt)
             p.restore()
 
         if self.toast_text:

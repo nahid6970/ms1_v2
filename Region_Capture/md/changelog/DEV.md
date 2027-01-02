@@ -1,5 +1,9 @@
 # Development Changelog
 
+## 2027-01-02 — Ruler measurement label placement
+
+- Added reusable ruler pill sizing and rectangle drawing helpers. Horizontal and vertical labels now use balanced opposite quadrants around the crosshair, clamp to the active monitor's inset bounds, and shift apart when needed to prevent overlap.
+
 ## 2027-01-02 — Screen ruler / scale mode
 
 - Added ruler mode (`7`/`U`) with RGB color-edge scanning, horizontal/vertical/both axis controls, adjustable tolerance, live pixel-span guides, and manual drag measurement.
