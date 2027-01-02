@@ -15,3 +15,14 @@ When processing or generating question bank notes from PDFs, adhere strictly to 
 3. **Explanation / Info ("Why"):**
    - Provide a concise explanation or grammatical rule / background info:
      `* **Why:** [Explanation or context]`
+	 
+We are Gonna split topics like this
+English
+Math
+Analytical Ability + Puzzle
+Bangla
+GK
+ICT
+Finance & Banking
+
+Initially Give For English & At the end of ur response ask me if i want u to give me the next topic when i say yes u will give me next topic also mention what is next topic
