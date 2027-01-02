@@ -1,3 +1,19 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "q_myet1zng_3",
+      "project": "mycell - 5018",
+      "chatId": "c_1798897707_056ced",
+      "manual": true,
+      "text": "also for hidden text use something that would use the same length as the real text length",
+      "segments": [],
+      "attachments": [],
+      "referencedFiles": [],
+      "skills": [],
+      "referencedAgents": [],
+      "referencedThreads": [],
+      "referencedElements": [],
+      "referencedQuotes": []
+    }
+  ]
 }
